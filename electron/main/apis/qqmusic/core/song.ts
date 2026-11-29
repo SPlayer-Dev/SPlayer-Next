@@ -12,9 +12,13 @@ export interface QMAudioInfo {
   title_extra?: string;
   interval?: number;
   singer?: Array<{ id?: number; mid?: string; name?: string }>;
-  album?: { mid?: string; name?: string; title?: string; pmid?: string };
+  album?: { mid?: string; name?: string; title?: string; pmid?: string; time_public?: string };
   /** 碟片索引，从 0 开始 */
   index_cd?: number;
+  /** 专辑内音轨号，从 1 开始 */
+  index_album?: number;
+  /** 发行日期（如 YYYY-MM-DD） */
+  time_public?: string;
   file?: {
     media_mid?: string;
     size_128mp3?: number;
@@ -33,6 +37,18 @@ export interface QMAudioInfo {
     price_album?: number;
   };
 }
+
+/**
+ * 从发行日期字符串提取年份
+ * @param raw - 发行日期字符串（如 "2023-06-19"）
+ * @returns 有效年份，无法解析时返回 undefined
+ */
+const parseYear = (raw: string | undefined): number | undefined => {
+  const match = raw?.trim().match(/^(\d{4})/);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  return year >= 1800 && year <= 9999 ? year : undefined;
+};
 
 /**
  * 将 QM 上游歌曲转换为跨进程歌曲结构
@@ -55,6 +71,8 @@ export const normalizeQMSong = (song: QMAudioInfo, albumMid = ""): QMSong => {
     album: song.album?.name || song.album?.title || "",
     albumMid: mid,
     disc: song.index_cd !== undefined ? song.index_cd + 1 : undefined,
+    track: song.index_album && song.index_album > 0 ? song.index_album : undefined,
+    year: parseYear(song.time_public ?? song.album?.time_public),
     duration: (song.interval ?? 0) * 1000,
     mediaMid: song.file?.media_mid ?? "",
     pay: {

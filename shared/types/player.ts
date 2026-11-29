@@ -134,6 +134,10 @@ export interface Track {
   discTitle?: string;
   /** 曲目编号 */
   track?: number;
+  /** 发行年份 */
+  year?: number;
+  /** 流派/风格 */
+  genre?: string;
   /** 时长（毫秒） */
   duration: number;
   /** 封面 */

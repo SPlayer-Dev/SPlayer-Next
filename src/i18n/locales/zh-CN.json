@@ -2328,7 +2328,7 @@
     },
     "downloadEmbedMeta": {
       "label": "内嵌元信息",
-      "description": "将标题、艺术家、专辑写入文件标签"
+      "description": "将标题、艺术家、专辑、音轨号、碟号、年份、流派等写入文件标签"
     },
     "downloadEmbedLyric": {
       "label": "内嵌歌词",

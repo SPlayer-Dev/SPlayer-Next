@@ -16,6 +16,12 @@ export interface KGSong {
   disc?: number;
   /** 碟片名称 */
   discTitle?: string;
+  /** 音轨号，从 1 开始 */
+  track?: number;
+  /** 发行年份 */
+  year?: number;
+  /** 专辑艺术家 */
+  albumArtist?: string;
   cover?: string;
   coverOriginal?: string;
   interval: number;

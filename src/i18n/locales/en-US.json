@@ -2328,7 +2328,7 @@
     },
     "downloadEmbedMeta": {
       "label": "Embed Metadata",
-      "description": "Write title, artist, and album into file tags"
+      "description": "Write title, artist, album, track/disc number, year, genre, etc. into file tags"
     },
     "downloadEmbedLyric": {
       "label": "Embed Lyrics",

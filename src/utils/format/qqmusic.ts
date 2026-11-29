@@ -78,8 +78,10 @@ export const qqSongToTrack = (song: QMSong): Track => {
       : song.artist
         ? [{ name: song.artist }]
         : [],
-    album: song.album ? { id: song.albumMid, name: song.album, cover } : undefined,
+    album: song.album ? { id: song.albumMid, name: song.album, cover, year: song.year } : undefined,
     disc: song.disc,
+    track: song.track,
+    year: song.year,
     duration: song.duration ?? 0,
     quality: audio?.quality,
     fileSize: audio?.fileSize,

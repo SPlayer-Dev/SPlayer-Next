@@ -10,6 +10,10 @@ export interface QMSong {
   albumMid?: string;
   /** 碟号，从 1 开始 */
   disc?: number;
+  /** 音轨号，从 1 开始 */
+  track?: number;
+  /** 发行年份 */
+  year?: number;
   cover?: string;
   coverOriginal?: string;
   /** 歌曲时长，单位为毫秒 */
