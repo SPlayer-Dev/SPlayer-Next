@@ -1085,10 +1085,11 @@ export const registerPlayerIpc = (): void => {
     });
   });
 
-  // 渲染进程同步当前歌曲喜欢状态到托盘与缩略图工具栏
+  // 渲染进程同步当前歌曲喜欢状态到托盘、缩略图工具栏与外部 API 快照
   ipcMain.on("player:syncLikeState", (_event, liked: boolean) => {
     setTrayLikeState(liked);
     getThumbar()?.updateLike(liked);
+    nowPlaying.onLikeStateChange(liked);
   });
 
   // 转发渲染端发起的播放控制

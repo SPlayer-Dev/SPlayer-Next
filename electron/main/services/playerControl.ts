@@ -121,6 +121,7 @@ export const playerControl = {
   stop: (): void => sendToMain("player:event", { type: "stop" }),
   next: (): void => sendToMain("player:event", { type: "next" }),
   prev: (): void => sendToMain("player:event", { type: "prev" }),
+  toggleLike: (): void => sendToMain("player:event", { type: "toggleLike" }),
   setShuffle: (mode: ShuffleMode): void =>
     sendToMain("player:event", { type: "setShuffle", data: { mode } }),
   setRepeat: (mode: RepeatMode): void =>
