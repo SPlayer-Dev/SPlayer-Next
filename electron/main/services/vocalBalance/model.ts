@@ -2,17 +2,15 @@ import { app } from "electron";
 import { fork } from "node:child_process";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
-import type { VocalBalanceModel } from "@shared/types/vocalBalance";
 
 export type VocalSeparator = ReturnType<typeof createVocalSeparator>;
 
 /**
  * 创建可中断的独立推理进程，在同一进程上连续提交播放窗口
  * @param modelDirectory - 包含双轨模型文件的目录
- * @param model - 此次分离使用的模式
  * @returns 一次处理一个窗口的分离器
  */
-export function createVocalSeparator(modelDirectory: string, model: VocalBalanceModel) {
+export function createVocalSeparator(modelDirectory: string) {
   const require = createRequire(import.meta.url);
   const platform = process.platform === "win32" ? "win" : process.platform;
   const runtime = createRequire(require.resolve("sherpa-onnx-node")).resolve(
@@ -29,16 +27,12 @@ export function createVocalSeparator(modelDirectory: string, model: VocalBalance
         ? "DYLD_LIBRARY_PATH"
         : "LD_LIBRARY_PATH";
   env[pathKey] = [libraryDirectory, env[pathKey]].filter(Boolean).join(delimiter);
-  const child = fork(
-    join(root, "out", "main", "vocal-balance.worker.js"),
-    [modelDirectory, model],
-    {
-      env,
-      execArgv: [],
-      serialization: "advanced",
-      stdio: ["ignore", "ignore", "pipe", "ipc"],
-    },
-  );
+  const child = fork(join(root, "out", "main", "vocal-balance.worker.js"), [modelDirectory], {
+    env,
+    execArgv: [],
+    serialization: "advanced",
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
+  });
   let closed: Error | undefined;
   let stderr = "";
   let pending:

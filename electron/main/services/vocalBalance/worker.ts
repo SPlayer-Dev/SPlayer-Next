@@ -17,8 +17,7 @@ interface SeparationSession {
 const rate = 44_100;
 const edgePadding = 4096;
 const hop = 1024;
-const quality = process.argv[3] === "quality";
-const vocalGain = quality ? 1.035 : 1;
+const vocalGain = 1.035;
 let session: SeparationSession | undefined;
 
 /**
@@ -28,17 +27,9 @@ let session: SeparationSession | undefined;
  */
 function loadSession(directory: string): SeparationSession {
   const { OfflineSourceSeparation } = createRequire(import.meta.url)("sherpa-onnx-node");
-  const weights = quality
-    ? { uvr: { model: join(directory, "UVR_MDXNET_9482.onnx") } }
-    : {
-        spleeter: {
-          vocals: join(directory, "vocals.fp16.onnx"),
-          accompaniment: join(directory, "accompaniment.fp16.onnx"),
-        },
-      };
   return new OfflineSourceSeparation({
     model: {
-      ...weights,
+      uvr: { model: join(directory, "UVR_MDXNET_9482.onnx") },
       provider: `cpu:${cpuConfig}`,
       numThreads: 2,
     },
@@ -52,18 +43,13 @@ function loadSession(directory: string): SeparationSession {
  */
 function separate(pcm: Float32Array): Float32Array {
   const frames = pcm.length / 2;
-  if (
-    !(pcm instanceof Float32Array) ||
-    !Number.isInteger(frames) ||
-    frames < 1 ||
-    frames > rate * 12
-  ) {
+  if (!(pcm instanceof Float32Array) || !Number.isInteger(frames) || frames < 1) {
     throw new Error("人声分离窗口长度无效");
   }
   const paddedFrames = Math.ceil((frames + edgePadding * 2) / hop) * hop;
   // UVR 达到单窗有效长度时会补出第二个批次，使峰值内存翻倍
-  if (quality && paddedFrames >= (256 - 1) * hop - 6144) {
-    throw new Error("高音质分离窗口超过单次推理长度");
+  if (paddedFrames >= (256 - 1) * hop - 6144) {
+    throw new Error("人声分离窗口超过单次推理长度");
   }
   session ??= loadSession(process.argv[2]);
   if (session.sampleRate !== rate) throw new Error("人声模型采样率不匹配");

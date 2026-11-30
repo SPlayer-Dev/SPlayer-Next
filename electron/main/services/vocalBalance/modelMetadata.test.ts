@@ -4,15 +4,11 @@ import { mkdtemp, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  encodeQualityModelMetadata,
-  prepareQualityVocalModel,
-  qualityModelAsset,
-} from "./modelMetadata";
+import { encodeVocalModelMetadata, prepareVocalModel, vocalModelAsset } from "./modelMetadata";
 
 test("补充 UVR 的原始 FFT 配置，生成稳定且无重复键的 ONNX 元数据", () => {
-  const bytes = encodeQualityModelMetadata();
-  assert.equal(bytes.length, qualityModelAsset.installedBytes - qualityModelAsset.bytes);
+  const bytes = encodeVocalModelMetadata();
+  assert.equal(bytes.length, vocalModelAsset.installedBytes - vocalModelAsset.bytes);
   assert.equal(
     createHash("sha256").update(bytes).digest("hex"),
     "17215e004ee7b84225c061ee01d6edb667cce5d8a8c42acf8fcc532d62080c49",
@@ -40,9 +36,9 @@ test("同尺寸的损坏模型和截断下载不能追加元数据", async (t) =
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, "model.part");
   await writeFile(file, "");
-  await assert.rejects(prepareQualityVocalModel(file), /大小不匹配/);
+  await assert.rejects(prepareVocalModel(file), /大小不匹配/);
   assert.equal((await stat(file)).size, 0);
-  await truncate(file, qualityModelAsset.bytes);
-  await assert.rejects(prepareQualityVocalModel(file), /摘要不匹配/);
-  assert.equal((await stat(file)).size, qualityModelAsset.bytes);
+  await truncate(file, vocalModelAsset.bytes);
+  await assert.rejects(prepareVocalModel(file), /摘要不匹配/);
+  assert.equal((await stat(file)).size, vocalModelAsset.bytes);
 });

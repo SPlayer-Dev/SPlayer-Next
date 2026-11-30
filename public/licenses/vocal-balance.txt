@@ -1,24 +1,18 @@
 SPlayer-Next vocal balance
 
-Spleeter pretrained weights: Deezer SA
-https://github.com/deezer/spleeter
-FP16 ONNX conversion: sherpa-onnx
-https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/tree/93ba771920ade509f8cbd6825b1a90856c797e08
-
 UVR_MDXNET_9482 pretrained weights: Ultimate Vocal Remover, Anjok07 and aufr33
 https://github.com/Anjok07/ultimatevocalremovergui#license
 https://github.com/TRvlvr/model_repo/releases/tag/all_public_uvr_models
 MDX spectral parameters: https://github.com/TRvlvr/application_data
 SPlayer-Next appends ONNX metadata for inference with sherpa-onnx.
 
-The independently downloaded models and the ONNX Runtime used by the native
+The independently downloaded model and the ONNX Runtime used by the native
 inference package carry the following MIT notices.
 https://github.com/microsoft/onnxruntime
 https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt
 
 MIT License
 
-Copyright (c) 2019-present, Deezer SA. (Spleeter)
 Ultimate Vocal Remover and its developers (UVR_MDXNET_9482)
 Copyright (c) Microsoft Corporation (ONNX Runtime)
 
