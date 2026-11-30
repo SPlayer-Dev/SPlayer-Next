@@ -188,6 +188,8 @@ export interface MediaInfo {
 
 /** 播放器加载后返回的完整数据 */
 export interface LoadResult {
+  /** 本次提交的原生代次，用于核对提前到达的终止通知 */
+  generation?: number;
   detail: TrackDetail;
   /** 交接完成时的真实播放锚点，避免将已经播放的新曲重置到零 */
   playback?: { position: number; state: PlayerState; speed: number; timestamp: number };
@@ -201,6 +203,12 @@ export interface LoadOptions {
   preparedId?: string;
   /** 是否自动播放，默认 true */
   autoPlay?: boolean;
+  /** 已解析的网络音源应当重新取址的时间戳，单位为毫秒 */
+  refreshAt?: number;
+  /** 曲目展示时间轴上的加载起点，单位为毫秒 */
+  startPosition?: number;
+  /** 同一轮播放换源时保留打卡进度 */
+  preservePlayback?: boolean;
   /**
    * 渲染层下发的权威 Track 元数据，用于 SMTC/托盘/窗口标题
    * streaming/online 源应当下发；本地源缺省时主进程回退到引擎解析的 tag
@@ -237,15 +245,16 @@ export type TransitionPreference = "conservative" | "standard" | "eager";
 export type MotionCoverSource = "off" | "ncm" | "am" | "amFirst";
 
 export type PlayerEvent =
-  | { type: "status"; data: PlayerStatus }
+  | { type: "status"; data: PlayerStatus; terminal?: boolean }
   | { type: "position"; data: { position: number; duration: number } }
   | { type: "transitionReady"; data: { id: string; position: number; endPosition?: number } }
   | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" } }
-  | { type: "seek"; data: { position: number } }
-  | { type: "ended" }
-  | { type: "sourceError" }
+  | { type: "seekTo"; data: { position: number; requestId?: string } }
+  | { type: "ended"; generation?: number }
+  | { type: "sourceError"; data: PlaybackFailure }
   | { type: "play" }
   | { type: "pause" }
+  | { type: "stop" }
   | { type: "next" }
   | { type: "prev" }
   | { type: "playTrack"; data: { track: Track } }
@@ -265,12 +274,23 @@ export interface FftData {
   rdata: number[];
 }
 
+/** 引擎报告的单次播放故障 */
+export interface PlaybackFailure {
+  error: string;
+  position: number;
+  /** 原生播放代次，设备重建后仍可区分旧通知 */
+  generation: number;
+  httpStatus?: number;
+}
+
 /** IPC 响应包装 */
 export interface IpcResponse<T = void> {
   success: boolean;
   data?: T;
   /** 错误码（对应 ErrorCode 枚举） */
   error?: string;
+  /** 媒体请求的 HTTP 状态，用于由音源策略决定是否重新取址 */
+  httpStatus?: number;
 }
 
 /** 真实音频流与硬件输出信息 */
@@ -429,6 +449,8 @@ export interface PlayerApi {
    * @param snapshot - 队列分页及当前播放索引
    */
   respondQueue: (requestId: string, snapshot: PlaybackQueueSnapshot) => void;
+  /** 回传外部定位请求的最终结果 */
+  respondSeek: (requestId: string, success: boolean) => void;
   /** 订阅播放事件 */
   onEvent: (callback: (event: PlayerEvent) => void) => () => void;
 }

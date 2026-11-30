@@ -80,10 +80,21 @@ const runReinit = (player: PlayerInstance, attempt: number): void => {
     });
 };
 
-/** 串行重建音频输出，合并重建期间到达的设备变化 / 输出流错误 */
+/**
+ * 立即静音并同步暂停意图，防止在途换源恢复播放
+ * @param player - 正在切换输出的播放器
+ */
+export const pauseForDeviceSwitch = (player: PlayerInstance): void => {
+  player.pauseImmediately();
+  sendToMain("player:event", { type: "pause" });
+};
+
+/**
+ * 串行重建音频输出，合并重建期间到达的设备变化和输出流错误
+ * @param player - 需要重建输出的播放器
+ */
 export const requestReinit = (player: PlayerInstance): void => {
-  // 流错误触发的重建
-  if (pauseOnDeviceSwitch) player.pauseImmediately();
+  if (pauseOnDeviceSwitch) pauseForDeviceSwitch(player);
   if (reinitPromise !== null || retryTimer !== null) {
     pendingReinitPlayer = player;
     return;
@@ -94,7 +105,11 @@ export const requestReinit = (player: PlayerInstance): void => {
   }, REINIT_DELAY_MS);
 };
 
-/** 处理一次设备变化信号 */
+/**
+ * 处理一次设备变化信号
+ * @param notifyListChange - 是否通知设备列表变化
+ * @param defaultChanged - 系统是否报告默认设备变化
+ */
 const handleDeviceChange = (notifyListChange: boolean, defaultChanged: boolean): void => {
   const player = activePlayer;
   if (player === null) return;
@@ -131,10 +146,9 @@ const handleDeviceChange = (notifyListChange: boolean, defaultChanged: boolean):
     const shouldReinit = defaultSwitched && currentDefaultId !== null && selectedDevice === null;
     if (shouldReinit || (outputBroken && currentDefault !== null && selectedDevice === null)) {
       requestReinit(player);
-    }
-    // Linux 的 cpal PipeWire 后端默认设备名恒为哨兵值，上面判不出切换
-    if (defaultChanged && selectedDevice === null && pauseOnDeviceSwitch) {
-      player.pauseImmediately();
+    } else if (defaultChanged && selectedDevice === null && pauseOnDeviceSwitch) {
+      // PipeWire 的默认设备名固定，系统通知仍可触发暂停
+      pauseForDeviceSwitch(player);
     }
   } catch (error) {
     playerLog.warn("检查音频设备变化失败:", error);

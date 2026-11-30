@@ -4,7 +4,7 @@ mod reader;
 mod stem_processing;
 use processing::run_dsp_safely;
 pub(crate) use reader::HTTP_PROXY;
-use reader::{build_resamplers, open_source, run_decoding_loop};
+use reader::{build_resamplers, open_source, run_decoding_loop, seek_reader};
 
 pub(crate) mod buffer;
 pub(crate) mod source;
@@ -17,10 +17,10 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use ffmpeg_audio::{
-    sys, AudioError, AudioReader, HttpAudioSource, HttpCancelHandle, HttpProxy, ResampleOptions,
-    Resampler, SeekMode,
+    AudioError, AudioReader, HttpAudioSource, HttpCancelHandle, HttpProxy, ResampleOptions,
+    Resampler, SeekMode, sys,
 };
 use parking_lot::{Mutex, RwLock};
 use tracing::debug;
@@ -59,6 +59,7 @@ pub struct DecoderData {
     fft_resampler: Resampler,
     /// 网络中断句柄仅由远端源持有，stop() 取消后可在 seek 前重置
     cancel_handle: Option<HttpCancelHandle>,
+    input_failure: Arc<Mutex<Option<AudioErrorKind>>>,
 }
 
 /// 已打开且完成元数据读取的音源，等待按实际输出流采样率创建重采样器
@@ -67,16 +68,14 @@ pub struct PreparedDecoder {
     metadata: AudioMetadata,
     replay_gain_db: Option<f32>,
     cancel_handle: Option<HttpCancelHandle>,
+    input_failure: Arc<Mutex<Option<AudioErrorKind>>>,
 }
 
 impl PreparedDecoder {
     /// CUE 预载从子曲目起点准备，避免切入时丢弃已经准备的 PCM
     pub fn seek_start(&mut self, position_secs: f64) -> Result<()> {
         if position_secs > 0.0 {
-            let target = Duration::from_secs_f64(position_secs);
-            self.reader
-                .seek(target, SeekMode::Accurate)
-                .or_else(|_| self.reader.seek(target, SeekMode::Coarse))?;
+            seek_reader(&mut self.reader, &self.input_failure, position_secs)?;
         }
         Ok(())
     }
@@ -114,7 +113,7 @@ pub fn prepare_decode(
     cover_cache_dir: Option<&str>,
     cancel_handle: HttpCancelHandle,
 ) -> Result<PreparedDecoder> {
-    let (reader, cancel_handle) = open_source(source, cancel_handle)?;
+    let (reader, cancel_handle, input_failure) = open_source(source, cancel_handle)?;
 
     let info = reader.source_info();
     let duration_secs = reader.duration().map(|d| d.as_secs_f64()).unwrap_or(0.0);
@@ -155,6 +154,7 @@ pub fn prepare_decode(
         metadata,
         replay_gain_db,
         cancel_handle,
+        input_failure,
     })
 }
 
@@ -174,6 +174,7 @@ pub fn start_prepared_decode(
         mut metadata,
         replay_gain_db,
         cancel_handle,
+        input_failure,
     } = prepared;
     let target_rate = shared.sample_rate();
     let (player_resampler, fft_resampler) =
@@ -192,6 +193,7 @@ pub fn start_prepared_decode(
         player_resampler,
         fft_resampler,
         cancel_handle: cancel_handle.clone(),
+        input_failure,
     };
 
     let handle = thread::Builder::new()

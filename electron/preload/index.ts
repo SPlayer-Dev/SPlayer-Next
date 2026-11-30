@@ -244,6 +244,13 @@ const api = {
      */
     respondQueue: (requestId: string, snapshot: PlaybackQueueSnapshot) =>
       ipcRenderer.send(`player:queue-response:${requestId}`, snapshot),
+    /**
+     * 回传外部定位请求的结果
+     * @param requestId - 定位请求标识
+     * @param success - 是否已定位到目标位置
+     */
+    respondSeek: (requestId: string, success: boolean) =>
+      ipcRenderer.send(`player:seek-response:${requestId}`, success),
     // 订阅主进程推送的播放事件
     onEvent: (callback: (event: unknown) => void) => subscribe("player:event", callback),
   },

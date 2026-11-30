@@ -8,8 +8,8 @@ impl AudioPlayer {
         let tsfn = callback.build_threadsafe_function().build()?;
 
         // 用闭包包裹 tsfn，在内部做 PlayerEvent → JsPlayerEvent 转换
-        let emitter: player::EventEmitter = Arc::new(move |event: PlayerEvent| {
-            let js_event = match event {
+        let emitter: player::EventEmitter = Arc::new(move |event: PlayerEvent, generation| {
+            let mut js_event = match event {
                 PlayerEvent::StateChanged { state } => JsPlayerEvent {
                     event_type: "stateChanged".into(),
                     state: Some(state_to_str(state).into()),
@@ -19,8 +19,10 @@ impl AudioPlayer {
                     event_type: "ended".into(),
                     ..Default::default()
                 },
-                PlayerEvent::SourceError => JsPlayerEvent {
+                PlayerEvent::SourceError { reason, position } => JsPlayerEvent {
                     event_type: "sourceError".into(),
+                    reason: Some(reason),
+                    position: Some(position),
                     ..Default::default()
                 },
                 PlayerEvent::Position { position, duration } => JsPlayerEvent {
@@ -64,11 +66,18 @@ impl AudioPlayer {
                     ..Default::default()
                 },
             };
+            js_event.generation = generation as f64;
             tsfn.call(js_event, ThreadsafeFunctionCallMode::NonBlocking);
         });
 
         self.inner.lock().set_event_callback(emitter);
         Ok(())
+    }
+
+    /// 获取当前播放代次，校验原生队列里等待推送的事件
+    #[napi]
+    pub fn get_playback_generation(&self) -> f64 {
+        self.inner.lock().playback_generation() as f64
     }
 
     /// 当前平台是否支持原生音频设备监听

@@ -1,11 +1,13 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crossbeam_queue::ArrayQueue;
 use ffmpeg_audio::HttpCancelHandle;
 use parking_lot::{Condvar, Mutex};
+
+use crate::error::AudioErrorKind;
 
 /// 解码后的 PCM 音频数据块
 pub struct AudioChunk {
@@ -56,7 +58,7 @@ pub struct Shared {
     /// 比 is_done() 更准确：is_done 只表示缓冲区空，all_consumed 表示输出回调已消费完
     all_consumed: AtomicBool,
     /// 解码线程因读取失败（网络中断 / URL 失效）中止，区别于正常 EOF
-    decode_failed: AtomicBool,
+    decode_failure: Mutex<Option<AudioErrorKind>>,
     /// 音量归一化增益因子（线性值，1.0 = 无增益）
     /// 使用 AtomicU32 + f32::to_bits/from_bits 实现原子 f32
     normalization_gain: AtomicU32,
@@ -120,7 +122,7 @@ impl Shared {
             sample_rate,
             channels,
             all_consumed: AtomicBool::new(false),
-            decode_failed: AtomicBool::new(false),
+            decode_failure: Mutex::new(None),
             normalization_gain: AtomicU32::new(1.0_f32.to_bits()),
             normalization_enabled: AtomicBool::new(false),
             cancel_handle: Mutex::new(None),
@@ -246,12 +248,22 @@ impl Shared {
 
     /// 标记解码因读取失败中止（网络中断 / URL 失效）
     pub fn mark_decode_failed(&self) {
-        self.decode_failed.store(true, Ordering::Release);
+        self.mark_decode_failure(AudioErrorKind::DecodeFailed);
+    }
+
+    /// 保留第一个明确的输入或解码故障，避免 DSP 收尾覆盖原始原因
+    pub fn mark_decode_failure(&self, kind: AudioErrorKind) {
+        self.decode_failure.lock().get_or_insert(kind);
+    }
+
+    /// 获取解码线程结束时记录的故障原因
+    pub fn decode_failure(&self) -> Option<AudioErrorKind> {
+        *self.decode_failure.lock()
     }
 
     /// 解码是否因读取失败中止
     pub fn is_decode_failed(&self) -> bool {
-        self.decode_failed.load(Ordering::Acquire)
+        self.decode_failure().is_some()
     }
 
     /// 基于实际消费采样数的精确播放位置（秒）

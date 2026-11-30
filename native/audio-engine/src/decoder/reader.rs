@@ -1,23 +1,18 @@
-use super::input::AudioInput;
+use super::input::{AudioInput, ObservedInput};
 use super::*;
 
 impl DecoderData {
     /// 在已有 reader 上 seek，失败时调用方应回退到完整 load
     ///
     /// seek 后两个重采样器要 flush 掉残留样本，否则播放/FFT会带上上一段尾巴
-    pub fn seek(&mut self, position_secs: f64) -> bool {
+    pub fn seek(&mut self, position_secs: f64) -> Result<()> {
         if let Some(handle) = &self.cancel_handle {
             handle.reset();
         }
-        let target = Duration::from_secs_f64(position_secs);
-        if self.reader.seek(target, SeekMode::Accurate).is_err()
-            && self.reader.seek(target, SeekMode::Coarse).is_err()
-        {
-            return false;
-        }
+        seek_reader(&mut self.reader, &self.input_failure, position_secs)?;
         let _ = self.player_resampler.flush();
         let _ = self.fft_resampler.flush();
-        true
+        Ok(())
     }
 
     /// 获取网络中断句柄，恢复解码时绑定到新的共享状态
@@ -32,6 +27,29 @@ impl DecoderData {
     }
 }
 
+/// 格式无法精确定位时尝试粗略定位，输入故障交由调用方按原因处理
+pub(super) fn seek_reader(
+    reader: &mut AudioReader,
+    failure: &Mutex<Option<AudioErrorKind>>,
+    position: f64,
+) -> Result<()> {
+    let target = Duration::try_from_secs_f64(position)?;
+    failure.lock().take();
+    let first = reader.seek(target, SeekMode::Accurate);
+    if first.is_ok() {
+        return Ok(());
+    }
+    if let Some(kind) = failure.lock().take() {
+        return first.map_err(Into::into).with_audio_kind(kind);
+    }
+    let second = reader.seek(target, SeekMode::Coarse);
+    let kind = failure
+        .lock()
+        .take()
+        .unwrap_or(AudioErrorKind::DecodeFailed);
+    second.map_err(Into::into).with_audio_kind(kind)
+}
+
 /// 网络音频代理策略，由主进程按应用代理设置同步，不读取系统代理
 pub(crate) static HTTP_PROXY: RwLock<HttpProxy> = RwLock::new(HttpProxy::Direct);
 
@@ -40,21 +58,42 @@ pub(crate) static HTTP_PROXY: RwLock<HttpProxy> = RwLock::new(HttpProxy::Direct)
 pub(super) fn open_source(
     source: &str,
     cancel_handle: HttpCancelHandle,
-) -> Result<(AudioReader, Option<HttpCancelHandle>)> {
-    let (reader, cancel) = if source.starts_with("http://") || source.starts_with("https://") {
+) -> Result<(
+    AudioReader,
+    Option<HttpCancelHandle>,
+    Arc<Mutex<Option<AudioErrorKind>>>,
+)> {
+    let failure = Arc::new(Mutex::new(None));
+    let remote = source.starts_with("http://") || source.starts_with("https://");
+    let (reader, cancel) = if remote {
         let proxy = HTTP_PROXY.read().clone();
         let http = HttpAudioSource::new_with_proxy(source, &cancel_handle, &proxy)?;
-        let reader = AudioReader::new(AudioInput::new(http)?)
-            .with_context(|| format!("打开网络音频失败: {source}"))?;
+        let input = ObservedInput {
+            inner: http,
+            failure: Arc::clone(&failure),
+            remote,
+        };
+        let reader = AudioReader::new(AudioInput::new(input)?);
         (reader, Some(cancel_handle))
     } else {
         let file = File::open(source).with_context(|| format!("打开本地文件失败: {source}"))?;
-        let reader = AudioReader::new(AudioInput::new(file)?)
-            .with_context(|| format!("打开本地音频失败: {source}"))?;
+        let input = ObservedInput {
+            inner: file,
+            failure: Arc::clone(&failure),
+            remote,
+        };
+        let reader = AudioReader::new(AudioInput::new(input)?);
         (reader, None)
     };
 
-    Ok((reader, cancel))
+    let reader = reader.context("打开音频失败").or_else(|error| {
+        let kind = failure
+            .lock()
+            .take()
+            .unwrap_or(AudioErrorKind::DecodeFailed);
+        Err(error).with_audio_kind(kind)
+    })?;
+    Ok((reader, cancel, failure))
 }
 
 fn build_player_resampler(
@@ -107,7 +146,17 @@ pub(super) fn run_decoding_loop(data: &mut DecoderData, shared: &Shared) {
             return;
         }
 
-        match data.reader.receive_frame() {
+        let frame_result = data.reader.receive_frame();
+        if !matches!(frame_result, Ok(Some(_))) {
+            if shared.is_stopping() {
+                return;
+            }
+            if let Some(kind) = data.input_failure.lock().take() {
+                shared.mark_decode_failure(kind);
+                return;
+            }
+        }
+        match frame_result {
             Ok(Some(frame)) => {
                 // 1-to-N: 同一帧顺序喂两个重采样器
                 if data.player_resampler.process::<f32>(Some(&frame)).is_err() {
@@ -182,11 +231,6 @@ pub(super) fn run_decoding_loop(data: &mut DecoderData, shared: &Shared) {
                 return;
             }
             Err(e) => {
-                // stop/切歌触发的 HTTP 取消不是源故障
-                if shared.is_stopping() {
-                    debug!(error = %e, "解码线程因停止信号退出");
-                    return;
-                }
                 // 本地 File 的 io::Error 可能经 ffmpeg_audio read 回调映射为 AVERROR(EIO)
                 let io_failure = match &e {
                     AudioError::Io(_) => true,

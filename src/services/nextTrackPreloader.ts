@@ -138,7 +138,8 @@ export const consumePreloadedTrack = (track: Track): NextTrackPreloadResult | nu
     invalidateNextTrackPreload();
     return null;
   }
-  if (cachedResult.contextKey !== currentKey) {
+  const refreshAt = cachedResult.source?.refreshAt;
+  if (cachedResult.contextKey !== currentKey || (refreshAt != null && refreshAt <= Date.now())) {
     // 上下文已改变（如切换了音质），当前缓存作废
     invalidateNextTrackPreload();
     return null;

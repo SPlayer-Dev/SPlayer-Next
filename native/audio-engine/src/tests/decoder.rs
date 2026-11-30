@@ -46,7 +46,7 @@ fn real_decoder_preserves_duration_and_pitch_across_output_rates() {
         let mut decoder = worker.join().unwrap();
         std::fs::remove_file(path).unwrap();
         if input == 192_000 && output == 192_000 {
-            assert!(decoder.seek(0.25));
+            decoder.seek(0.25).unwrap();
             decoder.reconfigure_player_output(48_000, 2).unwrap();
             let resumed = Shared::new(48_000, 2);
             let worker = crate::decoder::resume_decode(

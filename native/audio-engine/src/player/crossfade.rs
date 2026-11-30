@@ -1,7 +1,7 @@
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 
 use super::preload::PreparedPlayback;
 use super::{InnerPlayer, PlayerState};
@@ -270,7 +270,9 @@ impl InnerPlayer {
         self.playback.as_ref()?.drain_retired();
         self.transitioning.store(false, Ordering::Release);
         self.transition_dsp = None;
+        self.load_token.fetch_add(1, Ordering::AcqRel);
         self.start_position_timer();
+        self.start_fft_timer();
         Some(transition.ready.metadata.clone())
     }
 }

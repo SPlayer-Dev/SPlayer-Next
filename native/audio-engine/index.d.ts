@@ -95,6 +95,8 @@ export declare class AudioPlayer {
   setExclusiveMode(enabled: boolean): Promise<void>
   /** 注册事件回调，Rust 侧会在状态变化、位置更新、播放结束时主动调用 */
   onEvent(callback: (event: JsPlayerEvent) => void): void
+  /** 获取当前播放代次，校验原生队列里等待推送的事件 */
+  getPlaybackGeneration(): number
   /** 当前平台是否支持原生音频设备监听 */
   supportsDeviceWatcher(): boolean
   /**
@@ -110,9 +112,10 @@ export declare class AudioPlayer {
    * @param source - 音频文件路径或网络地址
    * @param autoPlay - 是否自动播放，false 时加载后立即暂停
    * @param preparedId - 待消费的预载任务标识，未命中或不兼容时执行普通加载
+   * @param startPosition - 指定解码起点，单位为秒
    * @returns 音频元信息，复用预载时额外返回预载起点
    */
-  load(source: string, autoPlay?: boolean, preparedId?: string | undefined | null): Promise<JsMusicMetadata>
+  load(source: string, autoPlay?: boolean, preparedId?: string | undefined | null, startPosition?: number | undefined | null): Promise<JsMusicMetadata>
   /** 设置封面缓存目录（在 load 前调用一次即可） */
   setCoverCacheDir(dir: string): void
   /**
@@ -325,6 +328,8 @@ export interface JsMusicMetadata {
 export interface JsPlayerEvent {
   /** 事件类型："stateChanged" | "ended" | "sourceError" | "position" | "transitionChanged" | "fftData" | "outputStalled" | "outputFailed" | "outputFallback" */
   type: string
+  /** 由事件生产者捕获的播放代次 */
+  generation: number
   /** 状态（仅 stateChanged 时有值） */
   state?: string
   /** 位置（秒，仅 position 时有值） */

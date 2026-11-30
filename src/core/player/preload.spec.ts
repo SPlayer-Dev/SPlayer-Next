@@ -110,9 +110,9 @@ vi.mock("@/services/nextTrackPreloader", () => ({
 vi.mock("@/composables/useFavorite", () => ({ useFavorite: vi.fn() }));
 vi.mock("@/composables/useToast", () => ({ toast: { info: vi.fn() } }));
 vi.mock("@/utils/color", () => ({ extractColorFromUrl: vi.fn() }));
-vi.mock("@/utils/errors", () => ({
+vi.mock("@/utils/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/errors")>()),
   handleError: vi.fn(),
-  isSkippableError: (code: string) => code === "FILE_DECODE_ERROR",
 }));
 vi.mock("@/utils/preset/skipKeywords", () => ({ shouldSkipKeywordTrack: () => false }));
 vi.mock("@/i18n", () => ({ default: { global: { t: (value: string) => value } } }));
