@@ -1,12 +1,11 @@
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createI18n } from "vue-i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { VocalBalanceModel, VocalBalanceState } from "@shared/types/vocalBalance";
+import type { VocalBalanceState } from "@shared/types/vocalBalance";
 import zh from "@/i18n/locales/zh-CN.json";
 import VocalBalanceControl from "./VocalBalanceControl.vue";
 
 const ready: VocalBalanceState = {
-  model: "fast",
   balance: 0,
   component: "ready",
   status: "idle",
@@ -24,7 +23,6 @@ const render = (snapshot: Promise<VocalBalanceState>) => {
   const api = {
     getState: vi.fn(() => snapshot),
     setBalance: vi.fn<(value: number) => Promise<void>>().mockResolvedValue(undefined),
-    setModel: vi.fn<(model: VocalBalanceModel) => Promise<void>>().mockResolvedValue(undefined),
     install: vi.fn().mockResolvedValue(undefined),
     cancelInstall: vi.fn().mockResolvedValue(undefined),
     onStateChanged: vi.fn<(_listener: (value: VocalBalanceState) => void) => () => void>(
@@ -59,7 +57,6 @@ describe("人声与伴奏调节", () => {
     expect(wrapper.get("input").element.value).toBe("42");
     expect(wrapper.get("input").attributes("aria-valuetext")).toBe("偏向人声 42%");
     expect(api.setBalance).not.toHaveBeenCalled();
-    expect(api.setModel).not.toHaveBeenCalled();
     wrapper.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
@@ -99,76 +96,22 @@ describe("人声与伴奏调节", () => {
     expect(api.cancelInstall).toHaveBeenCalledOnce();
   });
 
-  it.each(["ready", "missing"] as const)(
-    "当前模型为 %s 时切换失败，重试会重新选择目标模型并保留偏向",
-    async (component) => {
-      const fast = { ...ready, component, balance: 0.65 };
-      const { wrapper, api, publish } = render(Promise.resolve(fast));
-      api.setModel
-        .mockRejectedValueOnce(new Error("暂时无法切换模型"))
-        .mockImplementationOnce(async (model) => publish({ ...fast, model, component: "ready" }));
-      await flushPromises();
-      await wrapper.get<HTMLInputElement>('input[value="quality"]').setValue();
-      await flushPromises();
-      expect(wrapper.get("[role=alert]").text()).toBe("暂时无法切换模型");
-      expect(wrapper.get<HTMLInputElement>('input[value="fast"]').element.checked).toBe(true);
-      await wrapper
-        .findAll("button")
-        .find((item) => item.text() === "重试")!
-        .trigger("click");
-      await flushPromises();
-      expect(api.setModel.mock.calls).toEqual([["quality"], ["quality"]]);
-      expect(api.setBalance).not.toHaveBeenCalled();
-      expect(api.install).not.toHaveBeenCalled();
-      expect(wrapper.find("[role=alert]").exists()).toBe(false);
-      expect(wrapper.get<HTMLInputElement>('input[value="quality"]').element.checked).toBe(true);
-      expect(wrapper.get<HTMLInputElement>('input[type="range"]').element.value).toBe("65");
-    },
-  );
-
-  it("高音质尚未安装时保留偏向，下载安装锁定模式，取消后可以切回快速", async () => {
-    const fast: VocalBalanceState = { ...ready, balance: -0.47, status: "ready" };
-    const quality: VocalBalanceState = {
-      ...fast,
-      model: "quality",
-      component: "missing",
-      status: "idle",
-    };
-    const { wrapper, api, publish } = render(Promise.resolve(fast));
-    api.setModel.mockImplementation(async (model) => publish(model === "quality" ? quality : fast));
-    api.install.mockImplementation(async () => publish({ ...quality, component: "downloading" }));
-    api.cancelInstall.mockImplementation(async () => publish(quality));
+  it("分离失败时按当前偏向重试，成功后恢复就绪状态", async () => {
+    const { wrapper, api, publish } = render(
+      Promise.resolve({ ...ready, balance: -0.47, status: "error" }),
+    );
+    api.setBalance.mockImplementation(async (balance) =>
+      publish({ ...ready, balance, status: "ready" }),
+    );
     await flushPromises();
-    const slider = wrapper.get<HTMLInputElement>('input[type="range"]');
-    const fastMode = wrapper.get<HTMLInputElement>('input[value="fast"]');
-    const qualityMode = wrapper.get<HTMLInputElement>('input[value="quality"]');
-    await qualityMode.setValue();
-    await flushPromises();
-    expect(qualityMode.element.checked).toBe(true);
-    expect(wrapper.text()).toContain("730 MiB");
-    expect(slider.element.value).toBe("-47");
-    expect(slider.element.disabled).toBe(true);
     expect(wrapper.get("[role=status]").text()).toContain("原声");
     await wrapper
       .findAll("button")
-      .find((item) => item.text().includes("下载组件"))!
+      .find((button) => button.text() === "重试")!
       .trigger("click");
     await flushPromises();
-    expect(qualityMode.element.disabled).toBe(true);
-    expect(fastMode.element.disabled).toBe(true);
-    await wrapper
-      .findAll("button")
-      .find((item) => item.text() === "取消")!
-      .trigger("click");
-    await flushPromises();
-    expect(fastMode.element.disabled).toBe(false);
-    await fastMode.setValue();
-    await flushPromises();
-    expect(fastMode.element.checked).toBe(true);
-    expect(slider.element.value).toBe("-47");
-    expect(slider.element.disabled).toBe(false);
-    expect(wrapper.text()).not.toContain("730 MiB");
-    expect(api.setModel.mock.calls).toEqual([["quality"], ["fast"]]);
-    expect(api.setBalance).not.toHaveBeenCalled();
+    expect(api.setBalance).toHaveBeenCalledExactlyOnceWith(-0.47);
+    expect(wrapper.get("input").element.value).toBe("-47");
+    expect(wrapper.get("[role=status]").text()).toContain("已就绪");
   });
 });

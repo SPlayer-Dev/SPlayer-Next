@@ -1,22 +1,16 @@
 <script setup lang="ts">
-import type { VocalBalanceModel, VocalBalanceState } from "@shared/types/vocalBalance";
+import type { VocalBalanceState } from "@shared/types/vocalBalance";
 import { formatFileSize } from "@/utils/format";
 
 const { t } = useI18n();
 const state = shallowRef<VocalBalanceState | null>(null);
 const percent = ref(0);
-const issue = shallowRef<{ message: string; model?: VocalBalanceModel }>();
+const issue = ref("");
 const installing = ref(false);
-const requestedModel = ref<VocalBalanceModel | null>(null);
-const models: VocalBalanceModel[] = ["fast", "quality"];
 let sending = false;
 let unsubscribe: (() => void) | undefined;
 
-const selectedModel = computed(() => requestedModel.value ?? state.value?.model);
-const modelLocked = computed(
-  () => !state.value || installing.value || state.value.component === "downloading",
-);
-const canAdjust = computed(() => !requestedModel.value && state.value?.component === "ready");
+const canAdjust = computed(() => state.value?.component === "ready");
 const selected = computed(() => {
   if (!percent.value) return t("vocalBalance.original");
   return t(percent.value < 0 ? "vocalBalance.towardBacking" : "vocalBalance.towardVocals", {
@@ -37,48 +31,19 @@ const hint = computed(() => {
  */
 const receive = (snapshot: VocalBalanceState): void => {
   state.value = snapshot;
-  if (issue.value?.model === snapshot.model) issue.value = undefined;
   if (!sending) percent.value = Math.round(snapshot.balance * 100);
-};
-
-/**
- * 按操作顺序切换模型，连续按方向键时保留最后的选择
- * @param model - 新选中的分离模式
- */
-const setModel = async (model: VocalBalanceModel): Promise<void> => {
-  if (modelLocked.value || selectedModel.value === model) return;
-  const pending = requestedModel.value !== null;
-  requestedModel.value = model;
-  if (pending) return;
-  issue.value = undefined;
-  try {
-    let submitted: VocalBalanceModel;
-    do {
-      submitted = requestedModel.value;
-      await window.api.vocalBalance.setModel(submitted);
-    } while (requestedModel.value !== submitted);
-  } catch (error) {
-    if (requestedModel.value !== state.value?.model) {
-      issue.value = {
-        message: error instanceof Error ? error.message : String(error),
-        model: requestedModel.value,
-      };
-    }
-  } finally {
-    requestedModel.value = null;
-  }
 };
 
 /** 读取当前状态，等待期间收到的推送优先 */
 const refresh = async (): Promise<void> => {
-  issue.value = undefined;
+  issue.value = "";
   const previous = state.value;
   try {
     const snapshot = await window.api.vocalBalance.getState();
     if (state.value === previous) receive(snapshot);
   } catch (error) {
     if (state.value === previous)
-      issue.value = { message: error instanceof Error ? error.message : String(error) };
+      issue.value = error instanceof Error ? error.message : String(error);
   }
 };
 
@@ -96,7 +61,7 @@ const setBalance = async (value: number): Promise<void> => {
   percent.value = value;
   if (sending) return;
   sending = true;
-  issue.value = undefined;
+  issue.value = "";
   try {
     let submitted: number;
     do {
@@ -104,7 +69,7 @@ const setBalance = async (value: number): Promise<void> => {
       await window.api.vocalBalance.setBalance(submitted / 100);
     } while (percent.value !== submitted);
   } catch (error) {
-    issue.value = { message: error instanceof Error ? error.message : String(error) };
+    issue.value = error instanceof Error ? error.message : String(error);
   } finally {
     sending = false;
   }
@@ -115,13 +80,13 @@ const setBalance = async (value: number): Promise<void> => {
  * @param cancel - 是否取消下载
  */
 const updateInstallation = async (cancel: boolean): Promise<void> => {
-  issue.value = undefined;
+  issue.value = "";
   if (!cancel) installing.value = true;
   try {
     if (cancel) await window.api.vocalBalance.cancelInstall();
     else await window.api.vocalBalance.install();
   } catch (error) {
-    issue.value = { message: error instanceof Error ? error.message : String(error) };
+    issue.value = error instanceof Error ? error.message : String(error);
   } finally {
     if (!cancel) installing.value = false;
   }
@@ -138,7 +103,7 @@ const updateInstallation = async (cancel: boolean): Promise<void> => {
         <SButton
           variant="ghost"
           class="min-h-10"
-          :disabled="!state || percent === 0 || requestedModel !== null"
+          :disabled="!state || percent === 0"
           @click="setBalance(0)"
         >
           <template #icon><IconLucideRotateCcw /></template>
@@ -173,42 +138,6 @@ const updateInstallation = async (cancel: boolean): Promise<void> => {
       </div>
     </SCard>
 
-    <div>
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-        <span id="vocal-model-label" class="text-sm text-on-surface">
-          {{ t("vocalBalance.mode") }}
-        </span>
-        <div
-          role="radiogroup"
-          aria-labelledby="vocal-model-label"
-          class="inline-flex rounded-lg bg-on-surface/6 p-0.5"
-        >
-          <label v-for="model in models" :key="model" class="relative">
-            <input
-              type="radio"
-              name="vocal-separation-model"
-              :value="model"
-              :checked="selectedModel === model"
-              :disabled="modelLocked"
-              class="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-              @change="setModel(model)"
-            />
-            <span
-              class="pointer-events-none flex min-h-10 items-center rounded-md px-3 text-xs font-medium text-on-surface-variant peer-checked:bg-surface-bright peer-checked:text-primary peer-checked:shadow-sm peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-primary peer-disabled:opacity-55"
-            >
-              {{ t(`vocalBalance.models.${model}`) }}
-            </span>
-          </label>
-        </div>
-      </div>
-      <p
-        v-if="selectedModel === 'quality'"
-        class="mt-1.5 text-xs leading-relaxed text-on-surface-variant"
-      >
-        {{ t("vocalBalance.qualityMemory") }}
-      </p>
-    </div>
-
     <div class="flex items-center justify-between gap-3">
       <p
         id="vocal-balance-hint"
@@ -218,20 +147,11 @@ const updateInstallation = async (cancel: boolean): Promise<void> => {
         {{ hint }}
       </p>
       <SButton
-        v-if="issue?.model && !modelLocked"
-        variant="secondary"
-        class="shrink-0 min-h-10"
-        @click="setModel(issue.model)"
-      >
-        {{ t("common.retry") }}
-      </SButton>
-      <SButton
-        v-else-if="state?.component === 'missing' || state?.component === 'error'"
+        v-if="state?.component === 'missing' || state?.component === 'error'"
         type="primary"
         variant="secondary"
         class="shrink-0 min-h-10"
         :loading="installing"
-        :disabled="requestedModel !== null"
         @click="updateInstallation(false)"
       >
         <template #icon><IconLucideDownload /></template>
@@ -276,7 +196,7 @@ const updateInstallation = async (cancel: boolean): Promise<void> => {
       </span>
     </div>
     <p v-if="issue || state?.error" role="alert" class="break-words text-xs text-error">
-      {{ issue?.message || state?.error }}
+      {{ issue || state?.error }}
     </p>
   </div>
 </template>

@@ -148,12 +148,9 @@
     "towardBacking": "偏向伴奏 {amount}%",
     "towardVocals": "偏向人声 {amount}%",
     "install": "下载组件",
-    "mode": "分离模型",
-    "models": { "fast": "快速", "quality": "高音质" },
-    "qualityMemory": "高音质模式占用更多内存，实测分离进程峰值约 730 MiB，实际占用因设备而异",
     "waiting": "播放歌曲后开始分离",
     "component": {
-      "missing": "当前使用原声，下载所选模型后会应用当前偏向",
+      "missing": "下载分离组件后即可调节人声与伴奏",
       "downloading": "正在安装分离组件",
       "error": "分离组件安装失败",
       "unsupported": "当前系统暂不支持分离组件"

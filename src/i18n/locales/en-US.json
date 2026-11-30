@@ -148,12 +148,9 @@
     "towardBacking": "{amount}% toward instrumental",
     "towardVocals": "{amount}% toward vocals",
     "install": "Download",
-    "mode": "Separation model",
-    "models": { "fast": "Fast", "quality": "High quality" },
-    "qualityMemory": "High quality uses more memory. The separation process peaked at about 730 MiB in testing. Usage varies by device",
     "waiting": "Play a track to start separation",
     "component": {
-      "missing": "Using the original mix. Download the selected model to apply your balance",
+      "missing": "Download the separation component to adjust vocals and instrumental",
       "downloading": "Installing separation components",
       "error": "Component installation failed",
       "unsupported": "Separation is unavailable on this system"
