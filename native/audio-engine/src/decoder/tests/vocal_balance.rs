@@ -37,8 +37,8 @@ fn both_extremes_stay_aligned_across_segments() {
     let session = VocalBalance::default();
     let start = i64::from(MODEL_RATE) * 18;
     session.set_origin(18.0);
-    assert!(session.push(segment(start, 4096), 17.0));
-    assert!(session.push(segment(start + 4096, 4096), 17.0));
+    assert!(session.push(segment(start, 4096), 17.0, 0.0));
+    assert!(session.push(segment(start + 4096, 4096), 17.0, 0.0));
     for target in [-1.0, 1.0] {
         session.set_target(target);
         let mut block = chunk(4096, 2);
@@ -82,7 +82,7 @@ fn surround_center_is_dry_and_missing_stems_fade_out() {
     let session = VocalBalance::default();
     let mut data = segment(0, 4410);
     data.reference = [0.5, -0.25].repeat(4410);
-    assert!(session.push(data, 0.0));
+    assert!(session.push(data, 0.0, 0.0));
     let mut block = chunk(480, 6);
     let mut current = 0.0;
     assert!(!session.mix(&mut block, 0, 48_000, 6, &mut current, None));
@@ -114,14 +114,14 @@ fn surround_center_is_dry_and_missing_stems_fade_out() {
 fn segment_capacity_and_expiration_are_enforced() {
     let session = VocalBalance::default();
     for index in 0..MAX_SEGMENTS {
-        assert!(session.push(segment(index as i64 * 1000, 1000), 0.0));
+        assert!(session.push(segment(index as i64 * 1000, 1000), 0.0, 0.0));
     }
-    assert!(!session.push(segment(4000, 1000), 0.0));
-    assert!(session.push(segment(0, 1000), 0.0));
+    assert!(!session.push(segment(4000, 1000), 0.0, 0.0));
+    assert!(session.push(segment(0, 1000), 0.0, 0.0));
     session.set_target(1.0);
     session.mix(&mut chunk(1100, 2), 0, MODEL_RATE, 2, &mut 0.0, None);
-    assert!(!session.push(segment(0, 1000), 0.0));
-    assert!(session.push(segment(4000, 1000), 0.0));
+    assert!(!session.push(segment(0, 1000), 0.0, 1100.0 / f64::from(MODEL_RATE)));
+    assert!(session.push(segment(4000, 1000), 0.0, 0.0));
 }
 
 /// 验证过渡窗口在缺少全曲分片时使用已有声部，离开窗口后恢复原曲
@@ -149,26 +149,40 @@ fn automix_fallback_serves_both_solo_endpoints() {
     }
 }
 
-/// 切换分片步长时旧声部平滑退出，暂停时清空仍持有的短尾
+/// 检查在分片边界前暂停时，仍能安装听者所处的分片与紧接的下一段
 #[test]
-fn model_reset_accepts_new_grid_without_an_amplitude_step() {
+fn paused_output_can_accept_a_segment_already_seen_by_dsp() {
     let session = VocalBalance::default();
-    session.push(segment(0, 8000), 0.0);
+    session.set_target(1.0);
+    let mut current = 0.0;
+    session.mix(&mut chunk(1400, 2), 0, MODEL_RATE, 2, &mut current, None);
+    let paused = 980.0 / f64::from(MODEL_RATE);
+    assert!(session.push(segment(0, 1000), 0.0, paused));
+    assert!(session.push(segment(1000, 5900), 0.0, paused));
+    let mut block = chunk(2000, 2);
+    session.mix(&mut block, 1400, MODEL_RATE, 2, &mut current, None);
+    assert_eq!(block.player_samples[2500], 0.5);
+}
+
+/// 检查拖回中点时平滑恢复原曲，暂停中再次启用允许重复送入同一段
+#[test]
+fn returning_to_center_and_reenabling_preserves_continuity() {
+    let session = VocalBalance::default();
+    session.push(segment(0, 8000), 0.0, 0.0);
     session.set_target(1.0);
     let mut current = 0.0;
     session.mix(&mut chunk(2000, 2), 0, MODEL_RATE, 2, &mut current, None);
     session.set_target(0.0);
-    session.reset_segments(true);
-    let mut next = segment(1024, 6000);
-    next.vocals.fill(-0.15);
-    assert!(session.push(next, 0.0));
-    session.set_target(1.0);
-    let mut block = chunk(2700, 2);
+    let mut block = chunk(2000, 2);
     session.mix(&mut block, 2000, MODEL_RATE, 2, &mut current, None);
     assert!((block.player_samples[0] - 0.5).abs() < 0.001);
-    assert!((block.player_samples[2210] - 0.75).abs() < 0.01);
-    assert!((block.player_samples[4600] + 0.3).abs() < 0.001);
-    session.reset_segments(false);
-    let state = session.segments.lock();
-    assert!(state.queue.is_empty() && state.retiring.is_none());
+    assert_eq!(block.player_samples[2210], 0.75);
+    assert!(session.segments.lock().queue.is_empty());
+    session.set_target(-1.0);
+    assert!(session.push(segment(0, 8000), 0.0, 0.0));
+    assert!(session.push(segment(0, 8000), 0.0, 0.0));
+    let mut block = chunk(2000, 2);
+    session.mix(&mut block, 4000, MODEL_RATE, 2, &mut current, None);
+    assert!((block.player_samples[0] - 0.75).abs() < 0.001);
+    assert_eq!(block.player_samples[2210], 0.25);
 }

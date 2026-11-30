@@ -141,6 +141,7 @@ fn compressed_seek_preserves_continuous_model_and_playback_phase() {
                 vocals: samples,
             },
             4.16379,
+            0.0,
         );
         let mut head_samples = 0;
         let mut dry = Vec::new();

@@ -166,8 +166,6 @@ export declare class AudioPlayer {
    * @returns 成功交接时返回下一曲元信息，槽位失效时返回空值
    */
   transitionToPrepared(id: string, source: string, remainingSeconds: number, preference: string, nextEndSeconds?: number | undefined | null, currentEndSeconds?: number | undefined | null, automix?: JsAutoMixPlan | undefined | null): Promise<JsMusicMetadata | null>
-  /** 清除当前模型的前瞻分片，播放中只保留原声过渡所需的短尾 */
-  resetVocalSegments(): void
   /**
    * 平滑调整人声与伴奏的比例，中点保留原始音频
    * @param balance - 范围为负一至正一，正值偏向人声

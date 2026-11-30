@@ -11,12 +11,6 @@ pub struct JsVocalBalancePosition {
 
 #[napi]
 impl AudioPlayer {
-    /// 清除当前模型的前瞻分片，播放中只保留原声过渡所需的短尾
-    #[napi]
-    pub fn reset_vocal_segments(&self) {
-        self.inner.lock().reset_vocal_segments();
-    }
-
     /// 平滑调整人声与伴奏的比例，中点保留原始音频
     /// @param balance - 范围为负一至正一，正值偏向人声
     #[napi]

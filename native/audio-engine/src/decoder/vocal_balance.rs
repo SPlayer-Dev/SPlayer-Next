@@ -43,8 +43,6 @@ impl VocalSegment {
 #[derive(Default)]
 struct Segments {
     queue: VecDeque<VocalSegment>,
-    retiring: Option<VocalSegment>,
-    read_through: i64,
     origin: Option<f64>,
     mixing: bool,
     primary_mix: f32,
@@ -60,31 +58,6 @@ pub(crate) struct VocalBalance {
 }
 
 impl VocalBalance {
-    /// 为旧模型保留正在播放的短暂淡出尾段，立即释放其余前瞻数据
-    /// @param playing - 暂停时直接释放全部分片
-    pub fn reset_segments(&self, playing: bool) {
-        let mut state = self.segments.lock();
-        let position = state.read_through;
-        state.retiring = state
-            .queue
-            .front()
-            .filter(|item| {
-                playing && state.mixing && item.start <= position && position < item.end()
-            })
-            .map(|item| {
-                let start = (position - item.start) as usize * 2;
-                let frames = (RAMP_SECONDS * f64::from(MODEL_RATE)).ceil() as usize + 2;
-                let end = (start + frames * 2).min(item.vocals.len());
-                VocalSegment {
-                    start: position,
-                    vocals: item.vocals[start..end].to_vec(),
-                    reference: item.reference[start..end].to_vec(),
-                }
-            });
-        state.queue.clear();
-        state.history_end = None;
-    }
-
     /// 取得按文件原点校正后的当前解码起点
     /// @param seek_base - 未提供时间戳时使用的定位秒数
     /// @returns 零号输出帧在源文件上的时间
@@ -122,13 +95,18 @@ impl VocalBalance {
     /// 安装同一音源上的连续有效区，快速重新启用时沿用已排队的相同分片
     /// @param segment - 以文件绝对帧号标记的双声道人声和原曲参考
     /// @param seek_base - 未提供时间戳的格式所用的解码起点秒数
+    /// @param consumed - 输出端自本次解码起点实际消费的秒数
     /// @returns 分片被接收时为真
-    pub fn push(&self, segment: VocalSegment, seek_base: f64) -> bool {
+    pub fn push(&self, segment: VocalSegment, seek_base: f64, consumed: f64) -> bool {
         let mut state = self.segments.lock();
-        state
+        let origin = *state
             .origin
             .get_or_insert_with(|| seek_base * f64::from(MODEL_RATE));
         let end = segment.end();
+        // 暂停时 DSP 已填满输出缓冲，按听者位置接受跨过缓冲边界的分片
+        if end as f64 <= origin + consumed * f64::from(MODEL_RATE) {
+            return false;
+        }
         let index = state
             .queue
             .partition_point(|item| item.start < segment.start);
@@ -139,8 +117,7 @@ impl VocalBalance {
         {
             return true;
         }
-        if end <= state.read_through
-            || state.queue.len() == MAX_SEGMENTS
+        if state.queue.len() == MAX_SEGMENTS
             || index > 0 && state.queue[index - 1].end() > segment.start
             || state.queue.get(index).is_some_and(|next| next.start < end)
         {
@@ -178,9 +155,7 @@ impl VocalBalance {
         let channels = usize::from(channels);
         let block_end =
             base + (offset + (chunk.player_samples.len() / channels) as u64) as f64 * ratio;
-        state.read_through = block_end.floor() as i64;
-        if state.retiring.is_none()
-            && auto_mix_range.is_none()
+        if auto_mix_range.is_none()
             && state
                 .queue
                 .front()
@@ -207,19 +182,11 @@ impl VocalBalance {
             let fallback = auto_mix_range.as_ref().map_or(0.0, |range| {
                 ((relative - range.start).min(range.end - relative) / ramp).clamp(0.0, 1.0) as f32
             });
-            if state
-                .retiring
-                .as_ref()
-                .is_some_and(|item| index >= item.end())
-            {
-                state.retiring = None;
-            }
-            let retiring = state.retiring.as_ref().filter(|item| item.start <= index);
-            let segment =
-                retiring.or_else(|| state.queue.front().filter(|item| item.start <= index));
-            let next = state.queue.get(1).filter(|item| {
-                retiring.is_none() && segment.is_some_and(|previous| item.start == previous.end())
-            });
+            let segment = state.queue.front().filter(|item| item.start <= index);
+            let next = state
+                .queue
+                .get(1)
+                .filter(|item| segment.is_some_and(|previous| item.start == previous.end()));
             let coverage = segment.map_or(0.0, |item| {
                 if next.is_some() {
                     1.0
@@ -234,11 +201,7 @@ impl VocalBalance {
             } else {
                 state.primary_mix + (coverage - state.primary_mix).clamp(-step, step)
             };
-            let desired = if retiring.is_some() {
-                0.0
-            } else {
-                target * coverage.max(fallback)
-            };
+            let desired = target * coverage.max(fallback);
             *balance += (desired - *balance).clamp(-step, step);
             if *balance == 0.0 || segment.is_none() && fallback == 0.0 {
                 state.primary_mix = primary_mix;

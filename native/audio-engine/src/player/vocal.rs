@@ -3,14 +3,6 @@ use crate::decoder::vocal_balance::VocalSegment;
 use super::InnerPlayer;
 
 impl InnerPlayer {
-    /// 切换分离模型时清除本次播放的分片，让新模型立即提交不同长度的有效区
-    pub fn reset_vocal_segments(&self) {
-        if let Some(shared) = &self.shared {
-            shared
-                .vocal_balance
-                .reset_segments(self.state == super::PlayerState::Playing);
-        }
-    }
     /// 将用户选择的人声偏向应用到已提交的播放会话
     /// @param balance - 伴奏端为负一，人声端为正一
     pub fn set_vocal_balance(&mut self, balance: f32) {
@@ -55,6 +47,8 @@ impl InnerPlayer {
             return false;
         }
         shared.vocal_balance.prepare(shared.sample_rate());
-        shared.vocal_balance.push(segment, self.seek_base)
+        shared
+            .vocal_balance
+            .push(segment, self.seek_base, shared.consumed_position())
     }
 }
