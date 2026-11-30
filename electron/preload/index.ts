@@ -59,7 +59,7 @@ const subscribe = <T>(channel: string, callback: (data: T) => void): (() => void
  * @returns nsis | portable | appx | dmg | appimage
  */
 const getInstallType = (): "nsis" | "portable" | "appx" | "dmg" | "appimage" => {
-  if (process.env.PORTABLE_EXECUTABLE_DIR) return "portable";
+  if (process.env.SPLAYER_PORTABLE === "1") return "portable";
   if (process.execPath.includes("WindowsApps")) return "appx";
   if (process.platform === "darwin") return "dmg";
   if (process.platform === "linux") return "appimage";
