@@ -94,6 +94,18 @@ const toggleLyric = (): void => {
     <SButton
       type="cover"
       variant="text"
+      circle
+      size="large"
+      class="opacity-45 hover:opacity-80"
+      :aria-label="t('vocalBalance.title')"
+      :title="t('vocalBalance.title')"
+      @click="status.vocalBalanceOpen = true"
+    >
+      <IconLucideMic class="size-6" />
+    </SButton>
+    <SButton
+      type="cover"
+      variant="text"
       size="auto"
       class="opacity-45 hover:opacity-80"
       :disabled="!hasLyric"

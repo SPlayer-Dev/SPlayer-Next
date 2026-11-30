@@ -16,6 +16,10 @@ const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
 const settings = useSettingsStore();
+const { t } = useI18n();
+const VocalBalanceControl = defineAsyncComponent(
+  () => import("@/components/player/VocalBalanceControl.vue"),
+);
 const { sidebarCollapsed } = useResponsiveLayout();
 
 // 接入 orpheus 协议唤起与外部音频文件播放
@@ -227,4 +231,12 @@ const playerBarInnerClass = computed(() => {
   <MusicCommentsDialog />
   <!-- 输出信息弹窗 -->
   <AudioInfoDialog />
+  <SDialog
+    v-model:open="status.vocalBalanceOpen"
+    :title="t('vocalBalance.title')"
+    width="min(440px, calc(100vw - 32px))"
+    destroy-on-close
+  >
+    <VocalBalanceControl />
+  </SDialog>
 </template>

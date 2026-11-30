@@ -139,6 +139,33 @@
     "location": "来自{location}",
     "page": "第 {page} / {total} 页"
   },
+  "vocalBalance": {
+    "title": "人声与伴奏",
+    "backing": "伴奏",
+    "original": "原声",
+    "vocals": "人声",
+    "reset": "恢复原声",
+    "towardBacking": "偏向伴奏 {amount}%",
+    "towardVocals": "偏向人声 {amount}%",
+    "install": "下载组件",
+    "mode": "分离模型",
+    "models": { "fast": "快速", "quality": "高音质" },
+    "qualityMemory": "高音质模式占用更多内存，实测分离进程峰值约 730 MiB，实际占用因设备而异",
+    "waiting": "播放歌曲后开始分离",
+    "component": {
+      "missing": "当前使用原声，下载所选模型后会应用当前偏向",
+      "downloading": "正在安装分离组件",
+      "error": "分离组件安装失败",
+      "unsupported": "当前系统暂不支持分离组件"
+    },
+    "status": {
+      "idle": "向左突出伴奏，向右突出人声",
+      "preparing": "正在分离当前片段，准备好后自动切入",
+      "ready": "当前片段已就绪，可随时调节",
+      "slow": "分离速度暂时跟不上播放，未就绪的片段使用原声",
+      "error": "当前片段分离失败，正在使用原声"
+    }
+  },
   "equalizer": {
     "title": "均衡器",
     "preamp": "前级",
@@ -2265,6 +2292,7 @@
       "artists": "歌手头像",
       "backgrounds": "背景图",
       "songs": "歌曲文件",
+      "vocalSegments": "调节人声分轨",
       "motionCovers": "动态封面",
       "lyric": "歌词内容缓存",
       "lyricTTML": "TTML 歌词缓存",

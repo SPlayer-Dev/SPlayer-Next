@@ -5,6 +5,7 @@ import { useSettingsStore } from "@/stores/settings";
 import * as player from "@/core/player";
 import { VOLUME_STEP, volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import IconLucideSliders from "~icons/lucide/sliders-horizontal";
+import IconLucideMic from "~icons/lucide/mic";
 import IconLucideGauge from "~icons/lucide/gauge";
 import IconLucideMoreVertical from "~icons/lucide/more-vertical";
 import IconLucideClock from "~icons/lucide/clock";
@@ -65,14 +66,20 @@ const fmModeOpen = ref(false);
 const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   { key: "audioInfo", label: t("quality.outputInfo"), icon: IconLucideAudioWaveform },
   { key: "equalizer", label: t("equalizer.title"), icon: IconLucideSliders },
+  { key: "vocalBalance", label: t("vocalBalance.title"), icon: IconLucideMic },
   { key: "speed", label: t("speed.title"), icon: IconLucideGauge },
   { key: "abLoop", label: t("abLoop.title"), icon: IconLucideRepeat2 },
   { key: "autoClose", label: t("autoClose.title"), icon: IconLucideClock },
 ]);
 
+/**
+ * 打开播放工具菜单中选择的面板
+ * @param key - 菜单项标识
+ */
 const onMoreMenuSelect = (key: string): void => {
   if (key === "audioInfo") status.audioInfoOpen = true;
   else if (key === "equalizer") equalizerOpen.value = true;
+  else if (key === "vocalBalance") status.vocalBalanceOpen = true;
   else if (key === "speed") speedOpen.value = true;
   else if (key === "abLoop") abLoopOpen.value = true;
   else if (key === "autoClose") autoCloseOpen.value = true;
