@@ -26,7 +26,7 @@ impl DspState {
 /// @param tempo - 用户和自动混音使用的变速处理器
 /// @param state - 单路保护、复用缓冲及声部处理器
 /// @param channels - 输出声道数
-/// @param normalization_enabled - 是否启用响度归一化
+/// @param protect_mix - 是否需要保护响度归一化或人声调节后的峰值
 /// @returns 已处理且源计数准确的音频块
 fn process_audio_chunk(
     mut chunk: AudioChunk,
@@ -34,7 +34,7 @@ fn process_audio_chunk(
     tempo: &Mutex<StretchProcessor>,
     state: &mut DspState,
     channels: u16,
-    normalization_enabled: bool,
+    protect_mix: bool,
 ) -> AudioChunk {
     if chunk.player_samples.is_empty() {
         return chunk;
@@ -67,7 +67,7 @@ fn process_audio_chunk(
         std::mem::swap(&mut chunk.player_samples, &mut stems.mix);
     }
     // 无均衡、变速或响度处理时保留满幅母带，声部重组不额外启用限幅
-    if stretched || eq_enabled || normalization_enabled {
+    if stretched || eq_enabled || protect_mix {
         state.limiter.process(
             &mut chunk.player_samples,
             channels,
@@ -84,7 +84,9 @@ fn process_audio_chunk(
 fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<StretchProcessor>) {
     let mut state = DspState::new(shared.take_player_buffer());
     let mut source_samples = 0_u64;
+    let mut balance = 0.0;
     while let Some(mut chunk) = shared.pop_decoded() {
+        let mut auto_mix_range = None;
         if let Some(window) = shared.stems() {
             chunk.stem_samples = window.read(
                 source_samples,
@@ -96,6 +98,9 @@ fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<Str
                 shared.set_stems(None);
             }
             if let Some(samples) = &mut chunk.stem_samples {
+                if shared.channels() == 2 {
+                    auto_mix_range = Some(window.vocal_range());
+                }
                 let gain = chunk.normalization_gain;
                 samples
                     .iter_mut()
@@ -103,6 +108,14 @@ fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<Str
                     .for_each(|sample| *sample *= gain);
             }
         }
+        let adjusted = shared.vocal_balance.mix(
+            &mut chunk,
+            source_samples / u64::from(shared.channels()),
+            shared.sample_rate(),
+            shared.channels(),
+            &mut balance,
+            auto_mix_range,
+        );
         source_samples += chunk.source_sample_count;
         if chunk.stem_samples.is_none() {
             state.stems = None;
@@ -115,7 +128,7 @@ fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<Str
             tempo,
             &mut state,
             shared.channels(),
-            shared.is_normalization_enabled(),
+            adjusted || shared.is_normalization_enabled(),
         );
         shared.push_output(chunk);
         if shared.is_stopping() {

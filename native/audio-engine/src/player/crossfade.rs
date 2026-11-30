@@ -1,7 +1,7 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::{ensure, Result};
 
 use super::preload::PreparedPlayback;
 use super::{InnerPlayer, PlayerState};
@@ -252,6 +252,11 @@ impl InnerPlayer {
         if let Some(handle) = self.pending_load_handle.take() {
             handle.cancel();
         }
+        transition
+            .ready
+            .shared
+            .vocal_balance
+            .set_target(self.vocal_balance);
         if let Some(shared) = self.shared.replace(Arc::clone(&transition.ready.shared)) {
             shared.stop();
         }

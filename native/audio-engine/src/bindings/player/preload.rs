@@ -22,6 +22,7 @@ impl Task for PrepareNextTask {
     type JsValue = bool;
 
     /// 执行文件读取与解码，取消时释放尚未提交的备用资源
+    /// @returns 可提交的备用槽位或取消状态
     fn compute(&mut self) -> Result<Self::Output> {
         (|| -> anyhow::Result<Self::Output> {
             if self.cancelled.load(Ordering::Acquire) {
@@ -38,6 +39,9 @@ impl Task for PrepareNextTask {
             prepared.seek_start(self.start_position)?;
             let config = &self.config;
             let shared = Shared::new(config.sample_rate, config.channels);
+            shared
+                .vocal_balance
+                .set_target(self.inner.lock().vocal_balance());
             shared.set_preloading(true);
             shared.set_normalization_enabled(config.normalization);
             if let Some(stems) = &self.stems {
@@ -90,6 +94,9 @@ impl Task for PrepareNextTask {
     }
 
     /// 仅提交仍有效的预载代次，过期资源随返回值丢弃而释放
+    /// @param _env - 当前绑定环境
+    /// @param ready - 后台准备的可选槽位
+    /// @returns 槽位是否已安装
     fn resolve(&mut self, _env: Env, ready: Self::Output) -> Result<Self::JsValue> {
         let Some(ready) = ready else {
             return Ok(false);
@@ -99,6 +106,10 @@ impl Task for PrepareNextTask {
         {
             return Ok(false);
         }
+        ready
+            .shared
+            .vocal_balance
+            .set_target(player.vocal_balance());
         player.preload.ready = Some(ready);
         Ok(true)
     }

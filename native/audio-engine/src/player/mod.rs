@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use anyhow::Result;
@@ -9,7 +9,7 @@ use tracing::{debug, info};
 
 use crate::decoder;
 use crate::decoder::buffer::Shared;
-use crate::dsp::equalizer::{EQ_BAND_COUNT, Equalizer};
+use crate::dsp::equalizer::{Equalizer, EQ_BAND_COUNT};
 use crate::dsp::fft::FftAnalyzer;
 use crate::dsp::tempo::StretchProcessor;
 use crate::output::playback::PlaybackHandle;
@@ -20,6 +20,7 @@ mod crossfade;
 mod events;
 pub(crate) mod preload;
 mod transition;
+mod vocal;
 
 pub use crossfade::AutoMixSettings;
 #[cfg(test)]
@@ -51,6 +52,7 @@ pub struct InnerPlayer {
     current_source: Option<String>,
     /// 用户设置的目标音量（fade 期间 sink 音量会变化，需要记住目标值）
     target_volume: f32,
+    vocal_balance: f32,
     /// 渐变时长（毫秒），0 表示禁用
     fade_duration_ms: u64,
     /// 封面缓存目录
@@ -170,6 +172,7 @@ impl InnerPlayer {
             seek_base: 0.0,
             current_source: None,
             target_volume: 1.0,
+            vocal_balance: 0.0,
             fade_duration_ms: 200,
             cover_cache_dir: None,
             event_callback: None,

@@ -1,13 +1,34 @@
 use super::input::{AudioInput, ObservedInput};
 use super::*;
 
+/// 以首两帧的实际样本数建立稳定原点，涵盖编解码器首包额外裁剪
+/// @param reader - 尚未定位的音源读头，调用后应执行 seek
+/// @returns 文件零号 PCM 帧对应的容器时间，缺少时间戳时为空
+pub(super) fn file_origin_before_seek(reader: &mut AudioReader) -> Result<Option<Duration>> {
+    let rate = f64::from(reader.source_info().sample_rate);
+    ensure!(rate > 0.0, "音源没有有效采样率");
+    let Some(first) = reader.receive_frame()? else {
+        return Ok(None);
+    };
+    let start = first.pts();
+    let length = Duration::from_secs_f64(first.samples() as f64 / rate);
+    Ok(reader
+        .receive_frame()?
+        .and_then(|frame| frame.pts())
+        .map(|pts| pts.saturating_sub(length))
+        .or(start))
+}
+
 impl DecoderData {
-    /// 在已有 reader 上 seek，失败时调用方应回退到完整 load
-    ///
-    /// seek 后两个重采样器要 flush 掉残留样本，否则播放/FFT会带上上一段尾巴
+    /// 保留源时间原点后定位，并清空播放与频谱重采样器的旧数据
+    /// @param position_secs - 文件内的目标秒数
+    /// @returns 定位或读取失败时的错误
     pub fn seek(&mut self, position_secs: f64) -> Result<()> {
         if let Some(handle) = &self.cancel_handle {
             handle.reset();
+        }
+        if self.file_origin.is_none() {
+            self.file_origin = file_origin_before_seek(&mut self.reader).ok().flatten();
         }
         seek_reader(&mut self.reader, &self.input_failure, position_secs)?;
         let _ = self.player_resampler.flush();
@@ -58,11 +79,7 @@ pub(crate) static HTTP_PROXY: RwLock<HttpProxy> = RwLock::new(HttpProxy::Direct)
 pub(super) fn open_source(
     source: &str,
     cancel_handle: HttpCancelHandle,
-) -> Result<(
-    AudioReader,
-    Option<HttpCancelHandle>,
-    Arc<Mutex<Option<AudioErrorKind>>>,
-)> {
+) -> Result<(AudioReader, Option<HttpCancelHandle>, InputFailure)> {
     let failure = Arc::new(Mutex::new(None));
     let remote = source.starts_with("http://") || source.starts_with("https://");
     let (reader, cancel) = if remote {
@@ -139,6 +156,10 @@ pub(super) fn run_decoding_loop(data: &mut DecoderData, shared: &Shared) {
 
     // 用于日志诊断：记录是否曾成功解码过帧
     let mut had_success = false;
+    let capture_origin = data.file_origin.is_none();
+    let rate = f64::from(data.reader.source_info().sample_rate);
+    let mut head_frames = 0;
+    let mut head_samples = 0;
 
     loop {
         // 背压：缓冲区满时阻塞等待消费
@@ -158,6 +179,22 @@ pub(super) fn run_decoding_loop(data: &mut DecoderData, shared: &Shared) {
         }
         match frame_result {
             Ok(Some(frame)) => {
+                if head_frames < 2 {
+                    if let Some(position) = frame.pts() {
+                        let start = position
+                            .saturating_sub(Duration::from_secs_f64(head_samples as f64 / rate));
+                        if capture_origin {
+                            data.file_origin = Some(start);
+                        }
+                        if let Some(origin) = data.file_origin {
+                            shared
+                                .vocal_balance
+                                .set_origin(start.saturating_sub(origin).as_secs_f64());
+                        }
+                    }
+                    head_samples += frame.samples();
+                    head_frames += 1;
+                }
                 // 1-to-N: 同一帧顺序喂两个重采样器
                 if data.player_resampler.process::<f32>(Some(&frame)).is_err() {
                     debug!("player resampler 处理失败，结束解码");

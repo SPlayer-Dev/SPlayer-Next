@@ -5,7 +5,9 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { AudioPlayer } = require(process.env.SPLAYER_AUDIO_ENGINE_MODULE || "../audio-engine.node");
+const { AudioPlayer, VocalAnalysisReader } = require(
+  process.env.SPLAYER_AUDIO_ENGINE_MODULE || "../audio-engine.node",
+);
 
 /**
  * 创建无需外部音源的静音 WAV，避免测试依赖网络服务。
@@ -51,6 +53,48 @@ async function within(promise) {
     clearTimeout(timer);
   }
 }
+
+test("取消人声分析读头时中断挂起的 HTTP 打开与后续读取", async (t) => {
+  let requestArrived;
+  const received = new Promise((resolve) => {
+    requestArrived = resolve;
+  });
+  const server = http.createServer(() => requestArrived());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const reader = new VocalAnalysisReader(`http://127.0.0.1:${server.address().port}/analysis`, 0);
+  const pending = reader.read(44100);
+  await within(received);
+  reader.cancel();
+  await within(assert.rejects(pending));
+  await assert.rejects(reader.read(44100));
+});
+
+test("同一文件跳播后拒绝上一代的人声分片", async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "splayer-vocal-seek-"));
+  const fixture = createFixture(directory);
+  const player = new AudioPlayer();
+  t.after(() => {
+    player.stop();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  player.setVocalBalance(1);
+  await player.load(fixture, false);
+  const initial = player.getVocalBalancePosition();
+  assert.equal(initial.source, fixture);
+  await player.seek(0.5);
+  const current = player.getVocalBalancePosition();
+  assert.ok(Math.abs(current.position - 0.5) < 0.001);
+  assert.notEqual(current.generation, initial.generation);
+  const samples = new Float32Array(44100);
+  assert.equal(player.pushVocalSegment(initial.generation, 22050, samples, samples), false);
+  assert.equal(player.pushVocalSegment(current.generation, 22050, samples, samples), true);
+  player.stop();
+  assert.equal(player.getVocalBalancePosition(), null);
+});
 
 for (const action of ["stop", "replace"]) {
   test(`挂起 HTTP 加载后 ${action} 不提交过期音源`, { timeout: 30000 }, async (t) => {

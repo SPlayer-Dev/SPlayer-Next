@@ -166,8 +166,48 @@ export declare class AudioPlayer {
    * @returns 成功交接时返回下一曲元信息，槽位失效时返回空值
    */
   transitionToPrepared(id: string, source: string, remainingSeconds: number, preference: string, nextEndSeconds?: number | undefined | null, currentEndSeconds?: number | undefined | null, automix?: JsAutoMixPlan | undefined | null): Promise<JsMusicMetadata | null>
+  /** 清除当前模型的前瞻分片，播放中只保留原声过渡所需的短尾 */
+  resetVocalSegments(): void
+  /**
+   * 平滑调整人声与伴奏的比例，中点保留原始音频
+   * @param balance - 范围为负一至正一，正值偏向人声
+   */
+  setVocalBalance(balance: number): void
+  /**
+   * 读取同一代次下的实际音源和当前位置，供主进程调度前瞻分离
+   * @returns 已提交的播放会话，尚未就绪时为空
+   */
+  getVocalBalancePosition(): JsVocalBalancePosition | null
+  /**
+   * 将分离后的连续有效区投递到当前播放会话
+   * @param generation - 开始分析该音源时的播放代次
+   * @param startFrame - 从源文件起点计数的 44100 Hz 帧号
+   * @param samples - 44100 Hz 双声道交错人声
+   * @param reference - 与声部处于同一重采样相位的立体声原曲
+   * @returns 当前会话接收该片段时为真
+   */
+  pushVocalSegment(generation: number, startFrame: number, samples: Float32Array, reference: Float32Array): boolean
   /** 创建新的播放器实例 */
   constructor()
+}
+
+/** 可在打开远端音源期间取消的独立分离读头 */
+export declare class VocalAnalysisReader {
+  /**
+   * 建立惰性读头，第一次读取才打开文件或发送网络请求
+   * @param source - 由主进程解析后的本地文件路径或实际 HTTP 地址
+   * @param startFrame - 从音源起点计数的 44100 Hz 帧号
+   * @returns 用于连续预读的可取消会话
+   */
+  constructor(source: string, startFrame: number)
+  /**
+   * 在后台解码连续的有效帧，不占用播放解码器或主进程线程
+   * @param frameCount - 请求读取的双声道帧数
+   * @returns 44100 Hz 交错双声道浮点样本，到达末尾后为空
+   */
+  read(frameCount: number): Promise<Float32Array>
+  /** 立即中断在途网络请求并释放空闲解码器 */
+  cancel(): void
 }
 
 /**
@@ -451,6 +491,13 @@ export interface JsTrackTags {
   lyrics?: string
   /** 是否有内嵌封面 */
   hasCover: boolean
+}
+
+/** 提供给主进程分离任务的绝对源时间和实际播放音源 */
+export interface JsVocalBalancePosition {
+  generation: number
+  position: number
+  source: string
 }
 
 /**
