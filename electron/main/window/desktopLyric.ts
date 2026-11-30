@@ -8,19 +8,22 @@ import { broadcast } from "@main/utils/broadcast";
 import { isLinux, isWin } from "@main/utils/config";
 import { isAppQuitting } from "@main/utils/lifecycle";
 import type { DesktopLyricUnlockButtonBounds } from "@shared/types/window";
+import type { DesktopLyricOrientation } from "@shared/types/settings";
 
 let desktopLyricWindow: BrowserWindow | null = null;
 
-/** 最小宽度 */
-const MIN_WIDTH = 400;
-/** 最大宽度 */
-const MAX_WIDTH = 10000;
-/** 默认高度 */
-const FALLBACK_HEIGHT = 200;
-/** 默认宽度 */
-const FALLBACK_WIDTH = 800;
+/** 自由边最小尺寸 */
+const MIN_LONG_SIDE = 400;
+/** 自由边最大尺寸 */
+const MAX_LONG_SIDE = 10000;
+/** 默认短边尺寸 */
+const FALLBACK_SHORT_SIDE = 200;
+/** 默认长边尺寸 */
+const FALLBACK_LONG_SIDE = 800;
 /** 光标位置轮询间隔（ms） */
 const CURSOR_POLL_MS = 150;
+/** 当前窗口排列方向 */
+let currentOrientation: DesktopLyricOrientation = "horizontal";
 
 /**
  * 权威尺寸缓存
@@ -183,14 +186,77 @@ export const saveDesktopLyricState = (): void => {
 
 /** 锁定窗口高度 */
 export const applyDesktopLyricHeight = (height: number): void => {
+  applyDesktopLyricLayout("horizontal", height);
+};
+
+/**
+ * 根据排列方向更新桌面歌词窗口尺寸约束
+ * 横排时锁高宽自由，竖排时锁宽高自由；方向变化时自动翻转长宽并约束在当前屏幕内
+ * @param orientation - 排列方向
+ * @param fixedSize - 锁定边尺寸（px）
+ */
+export const applyDesktopLyricLayout = (
+  orientation: DesktopLyricOrientation,
+  fixedSize: number,
+): void => {
   const win = getDesktopLyricWindow();
   if (!win) return;
-  const h = Math.round(height);
-  cachedSize.height = h;
-  win.setMinimumSize(MIN_WIDTH, h);
-  win.setMaximumSize(MAX_WIDTH, h);
+  const size = Math.round(fixedSize);
   const { x, y } = win.getBounds();
-  win.setBounds({ x, y, width: cachedSize.width, height: h });
+  const display = screen.getDisplayMatching({
+    x,
+    y,
+    width: Math.max(1, cachedSize.width),
+    height: Math.max(1, cachedSize.height),
+  });
+  const wa = display.workArea;
+  const flipped = currentOrientation !== orientation;
+
+  let nextWidth: number;
+  let nextHeight: number;
+  let minWidth: number;
+  let maxWidth: number;
+  let minHeight: number;
+  let maxHeight: number;
+  if (orientation === "vertical") {
+    nextWidth = size;
+    const rawHeight = flipped
+      ? Math.max(MIN_LONG_SIDE, cachedSize.width)
+      : Math.max(MIN_LONG_SIDE, cachedSize.height);
+    nextHeight = Math.min(rawHeight, Math.max(MIN_LONG_SIDE, wa.height));
+    minWidth = nextWidth;
+    maxWidth = nextWidth;
+    minHeight = MIN_LONG_SIDE;
+    maxHeight = MAX_LONG_SIDE;
+  } else {
+    nextHeight = size;
+    const rawWidth = flipped
+      ? Math.max(MIN_LONG_SIDE, cachedSize.height)
+      : Math.max(MIN_LONG_SIDE, cachedSize.width);
+    nextWidth = Math.min(rawWidth, Math.max(MIN_LONG_SIDE, wa.width));
+    minWidth = MIN_LONG_SIDE;
+    maxWidth = MAX_LONG_SIDE;
+    minHeight = nextHeight;
+    maxHeight = nextHeight;
+  }
+
+  let nextX = x;
+  let nextY = y;
+  if (flipped || store.get("desktopLyric").limitBounds) {
+    nextX = Math.max(wa.x, Math.min(wa.x + wa.width - nextWidth, nextX));
+    nextY = Math.max(wa.y, Math.min(wa.y + wa.height - nextHeight, nextY));
+  }
+
+  currentOrientation = orientation;
+  cachedSize.width = nextWidth;
+  cachedSize.height = nextHeight;
+  // 先放宽旧约束再 setBounds，避免横竖排互换时旧的 min/max 限制截断目标尺寸
+  win.setMinimumSize(1, 1);
+  win.setMaximumSize(MAX_LONG_SIDE, MAX_LONG_SIDE);
+  win.setBounds({ x: nextX, y: nextY, width: nextWidth, height: nextHeight });
+  win.setMinimumSize(minWidth, minHeight);
+  win.setMaximumSize(maxWidth, maxHeight);
+  saveWindowState();
 };
 
 /** 创建桌面歌词窗口，如果窗口已存在则显示并聚焦 */
@@ -202,16 +268,31 @@ export const createDesktopLyricWindow = (): BrowserWindow => {
   }
   const config = store.get("desktopLyric");
   const saved = store.get("windowStates.desktopLyric");
-  const initialHeight = saved.height || FALLBACK_HEIGHT;
-  const initialWidth = saved.width || FALLBACK_WIDTH;
+  currentOrientation = config.orientation ?? "horizontal";
+  const isVertical = currentOrientation === "vertical";
+  const initialWidth = isVertical
+    ? saved.width > 0 && saved.width < MIN_LONG_SIDE
+      ? saved.width
+      : FALLBACK_SHORT_SIDE
+    : saved.width >= MIN_LONG_SIDE
+      ? saved.width
+      : FALLBACK_LONG_SIDE;
+  const initialHeight = isVertical
+    ? saved.height >= MIN_LONG_SIDE
+      ? saved.height
+      : FALLBACK_LONG_SIDE
+    : saved.height > 0 && saved.height < MIN_LONG_SIDE
+      ? saved.height
+      : FALLBACK_SHORT_SIDE;
 
   desktopLyricWindow = createWindow({
     width: initialWidth,
     height: initialHeight,
     ...(saved.x !== null && saved.y !== null ? { x: saved.x, y: saved.y } : {}),
-    minWidth: MIN_WIDTH,
-    minHeight: initialHeight,
-    maxHeight: initialHeight,
+    minWidth: isVertical ? initialWidth : MIN_LONG_SIDE,
+    maxWidth: isVertical ? initialWidth : MAX_LONG_SIDE,
+    minHeight: isVertical ? MIN_LONG_SIDE : initialHeight,
+    maxHeight: isVertical ? MAX_LONG_SIDE : initialHeight,
     title: "SPlayer-Next - Desktop Lyric",
     frame: false,
     transparent: true,

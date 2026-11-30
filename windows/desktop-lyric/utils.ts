@@ -11,6 +11,7 @@ export interface DisplayItem {
   scrollEnabled?: boolean;
   isPlaceholder?: boolean;
   isNext?: boolean;
+  isTranslation?: boolean;
   /** 决定滚动进度的歌词行，翻译行指向对应的原文行 */
   timingLine?: LyricLine;
 }
@@ -30,7 +31,7 @@ export const makePlaceholderLine = (text: string): LyricLine => ({
 });
 
 /**
- * 行索引对应的 absolute top
+ * 行索引对应的轴向偏移（横排为 top，竖排为 right 偏移）
  * @param index 行索引
  * @param fontSize 主字号 px
  */

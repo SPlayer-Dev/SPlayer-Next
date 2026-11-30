@@ -432,6 +432,9 @@ const api = {
       subscribe("desktopLyric:configChange", callback),
     // 将窗口高度锁定到指定像素
     setHeight: (height: number) => ipcRenderer.invoke("desktopLyric:setHeight", height),
+    // 根据排列方向更新窗口锁定边尺寸
+    setLayout: (orientation: "horizontal" | "vertical", fixedSize: number) =>
+      ipcRenderer.invoke("desktopLyric:setLayout", orientation, fixedSize),
     // 上报解锁按钮在窗口内容区内的命中区域
     setUnlockButtonBounds: (bounds: DesktopLyricUnlockButtonBounds) =>
       ipcRenderer.send("desktopLyric:setUnlockButtonBounds", bounds),

@@ -6,6 +6,7 @@ import {
   computeLyricScrollOffset,
   computeSingingProgress,
   measureHorizontalScrollRange,
+  measureVerticalScrollRange,
 } from "./lyricScroll";
 
 describe("歌词横向滚动范围", () => {
@@ -56,6 +57,15 @@ describe("歌词横向滚动范围", () => {
     expect(measureHorizontalScrollRange(container, content)).toEqual({
       startOffset: 30,
       distance: 60,
+    });
+  });
+
+  it("竖排模式读取高度与纵向偏移", () => {
+    const container = { clientHeight: 200 };
+    const content = { scrollHeight: 320, offsetTop: -60 };
+    expect(measureVerticalScrollRange(container, content)).toEqual({
+      startOffset: 60,
+      distance: 120,
     });
   });
 });

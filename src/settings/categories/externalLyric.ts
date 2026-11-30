@@ -14,6 +14,16 @@ const desktopLyricSection: SettingSection = {
       defaultValue: false,
     },
     {
+      key: "desktopLyricOrientation",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopLyric.orientation" },
+      options: [
+        { value: "horizontal", labelKey: "settings.desktopLyricOrientation.horizontal" },
+        { value: "vertical", labelKey: "settings.desktopLyricOrientation.vertical" },
+      ],
+      defaultValue: "horizontal",
+    },
+    {
       key: "desktopLyricFontSize",
       type: "select",
       binding: { store: "settings", path: "system.desktopLyric.fontSize" },

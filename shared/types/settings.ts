@@ -101,8 +101,13 @@ export interface MediaSettings {
 /** 桌面歌词对齐方式 */
 export type DesktopLyricAlign = "left" | "center" | "right" | "justify";
 
+/** 桌面歌词排列方向 */
+export type DesktopLyricOrientation = "horizontal" | "vertical";
+
 /** 桌面歌词配置 */
 export interface DesktopLyricSettings {
+  /** 排列方向 */
+  orientation: DesktopLyricOrientation;
   /** 字号 */
   fontSize: number;
   /** 字重 */

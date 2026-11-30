@@ -1446,6 +1446,12 @@
       "label": "双行显示",
       "description": "同时显示当前行与下一行"
     },
+    "desktopLyricOrientation": {
+      "label": "排列方向",
+      "description": "切换桌面歌词横排或竖排显示",
+      "horizontal": "横排",
+      "vertical": "竖排"
+    },
     "desktopLyricAlign": {
       "label": "对齐方式",
       "description": "歌词文本的水平对齐",

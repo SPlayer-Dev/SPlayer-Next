@@ -1446,6 +1446,12 @@
       "label": "Double Line",
       "description": "Show current and next line together"
     },
+    "desktopLyricOrientation": {
+      "label": "Orientation",
+      "description": "Switch desktop lyric between horizontal and vertical layout",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
     "desktopLyricAlign": {
       "label": "Alignment",
       "description": "Horizontal alignment of lyric text",
