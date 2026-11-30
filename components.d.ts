@@ -26,6 +26,7 @@ declare module 'vue' {
     BackgroundRender: typeof import('./src/components/player/FullPlayer/background/BackgroundRender.vue')['default']
     BottomSpectrum: typeof import('./src/components/player/FullPlayer/background/BottomSpectrum.vue')['default']
     ClassicLayout: typeof import('./src/components/player/FullPlayer/layouts/standard/ClassicLayout.vue')['default']
+    CloudMatchDialog: typeof import('./src/components/modals/CloudMatchDialog.vue')['default']
     CloudUploadDialog: typeof import('./src/components/modals/CloudUploadDialog.vue')['default']
     ComboboxAnchor: typeof import('reka-ui')['ComboboxAnchor']
     ComboboxContent: typeof import('reka-ui')['ComboboxContent']
