@@ -13,12 +13,14 @@ use napi::Result;
 use napi_derive::napi;
 
 mod backend;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-mod unsupported;
-#[cfg(target_os = "windows")]
-mod windows;
+#[cfg_attr(target_os = "windows", path = "windows.rs")]
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos")),
+    path = "unsupported.rs"
+)]
+mod platform;
 
 use backend::{CaptureBackend, CaptureConfig, CaptureSink, CaptureSource};
 
@@ -71,7 +73,7 @@ impl AudioCaptureSession {
     /// 当前平台是否支持本机采集
     #[napi]
     pub fn is_supported(&self) -> bool {
-        platform_supported()
+        platform::platform_supported()
     }
 
     /// 开始采集
@@ -86,12 +88,12 @@ impl AudioCaptureSession {
             "microphone" => CaptureSource::Microphone,
             other => return Err(napi::Error::from_reason(format!("未知采集来源: {other}"))),
         };
-        if !platform_supported() {
+        if !platform::platform_supported() {
             return Err(napi::Error::from_reason("当前平台不支持本机采集"));
         }
         let cfg = CaptureConfig {
             source,
-            duration_ms: config.duration_ms,
+            duration_ms: config.duration_ms.clamp(3_000, 12_000),
         };
         let tsfn = callback.build_threadsafe_function().build()?;
         let emitter: backend::CaptureEmitter = Arc::new(move |event: JsCaptureEvent| {
@@ -101,25 +103,26 @@ impl AudioCaptureSession {
         let cancelled = Arc::clone(&self.inner.cancelled);
         let backend = Arc::clone(&self.inner.backend);
         thread::spawn(move || {
-            let mut sink = CaptureSink::new(emitter, 16000, cfg.duration_ms);
-            let _com = match init_com() {
+            let mut sink = CaptureSink::new(emitter, backend::TARGET_SAMPLE_RATE, cfg.duration_ms);
+            #[cfg(target_os = "windows")]
+            let _com = match platform::init_com() {
                 Ok(guard) => guard,
                 Err(e) => {
                     sink.emit_error(e);
                     return;
                 }
             };
-            match open_backend(&cfg, Arc::clone(&cancelled)) {
+            match platform::open_backend(&cfg, Arc::clone(&cancelled)) {
                 Ok(b) => {
                     if cancelled.load(Ordering::Acquire) {
                         b.cancel();
                     }
                     *backend.lock().unwrap() = Some(Arc::clone(&b));
-                    sink.set_sample_rate(b.sample_rate());
                     match b.run(&mut sink) {
                         Ok(()) => sink.emit_done(b.is_cancelled()),
                         Err(e) => sink.emit_error(e),
                     }
+                    backend.lock().unwrap().take();
                 }
                 Err(e) => sink.emit_error(e),
             }
@@ -134,54 +137,5 @@ impl AudioCaptureSession {
         if let Some(b) = self.inner.backend.lock().unwrap().as_ref() {
             b.cancel();
         }
-    }
-}
-
-fn platform_supported() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        windows::platform_supported()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::platform_supported()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        unsupported::platform_supported()
-    }
-}
-
-/// 在当前线程初始化平台采集环境（Windows: COM MTA），守卫随作用域结束自动清理
-fn init_com() -> std::result::Result<impl Drop, backend::BackendError> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::init_com()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::init_com()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        unsupported::init_com()
-    }
-}
-
-fn open_backend(
-    config: &CaptureConfig,
-    cancelled: Arc<AtomicBool>,
-) -> std::result::Result<Arc<dyn CaptureBackend>, backend::BackendError> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::open_backend(config, cancelled)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::open_backend(config, cancelled)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        unsupported::open_backend(config, cancelled)
     }
 }

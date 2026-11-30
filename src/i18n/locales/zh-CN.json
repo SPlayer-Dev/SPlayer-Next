@@ -267,9 +267,10 @@
     "error": {
       "unsupported": "当前平台不支持本机采集",
       "no-device": "未找到可用的音频设备",
-      "permission-denied": "缺少麦克风权限，请在系统设置中授权",
+      "permission-denied": "请在系统设置中允许 SPlayer 录制{source}",
       "capture-failed": "音频采集失败",
       "silent-input": "没有采集到声音，请检查音频输出",
+      "silent-system-mac": "未采集到系统声音。请确认其他应用正在播放，并在系统设置的「隐私与安全性」中允许 SPlayer 录制系统音频",
       "network": "匹配服务不可用，请稍后重试",
       "afp-unavailable": "音频指纹库不可用",
       "unknown": "识别失败，请重试"

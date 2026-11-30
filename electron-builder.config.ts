@@ -145,9 +145,11 @@ const config: Configuration = {
     darkModeSupport: true,
     category: "public.app-category.music",
     entitlementsInherit: "public/entitlements.mac.plist",
+    extraResources: [{ from: "resources/mac", to: ".", filter: ["*.lproj/InfoPlist.strings"] }],
     extendInfo: {
       NSCameraUsageDescription: "Application requests access to the device's camera.",
-      NSMicrophoneUsageDescription: "Application requests access to the device's microphone.",
+      NSMicrophoneUsageDescription: "Use the microphone to identify music playing nearby.",
+      NSAudioCaptureUsageDescription: "Capture system audio to identify music playing on this Mac.",
       NSDocumentsFolderUsageDescription:
         "Application requests access to the user's Documents folder.",
       NSDownloadsFolderUsageDescription:

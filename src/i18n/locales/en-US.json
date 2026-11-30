@@ -267,9 +267,10 @@
     "error": {
       "unsupported": "System audio capture is not supported on this platform",
       "no-device": "No audio input device found",
-      "permission-denied": "Microphone permission denied, please grant access in system settings",
+      "permission-denied": "Allow SPlayer to record {source} in system settings",
       "capture-failed": "Audio capture failed",
       "silent-input": "No sound detected, please check audio output",
+      "silent-system-mac": "No system audio detected. Play audio in another app and allow SPlayer to record system audio in System Settings under Privacy & Security",
       "network": "Matching service unavailable, please try again later",
       "afp-unavailable": "Audio fingerprint library unavailable",
       "unknown": "Recognition failed, please try again"

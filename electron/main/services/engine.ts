@@ -36,9 +36,9 @@ export const getEngine = (): AudioEngineModule => {
   return audioEngine;
 };
 
-/** 将应用代理设置同步到原生引擎，对之后打开的网络音频生效 */
+/** 同步新音频流的代理设置，reqwest 使用 socks5h 让代理解析目标域名 */
 export const syncEngineProxy = (): void => {
-  audioEngine?.setHttpProxy(getNetworkProxyUrl());
+  audioEngine?.setHttpProxy(getNetworkProxyUrl()?.replace(/^socks5:/, "socks5h:") ?? null);
 };
 
 /**
