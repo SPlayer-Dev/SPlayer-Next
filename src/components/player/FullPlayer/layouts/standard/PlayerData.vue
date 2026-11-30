@@ -174,7 +174,7 @@ const alignItems = computed(() => {
       <IconSpExplicit
         v-if="displayTrack.explicit && !settings.preset.hideExplicitTag"
         :aria-label="t('songList.explicitTagLabel')"
-        class="inline-block align-[-0.1em] ml-1.5 size-[0.65em] text-cover/75"
+        class="shrink-0 ml-1.5 size-[0.75em] translate-y-[0.04em] text-cover/75"
       />
     </SMarquee>
     <!-- 副标题/注释 -->
