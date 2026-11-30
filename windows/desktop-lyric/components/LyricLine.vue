@@ -316,6 +316,8 @@ onBeforeUnmount(() => {
 }
 .dl-text {
   display: inline-block;
+  padding: 2px 0.2em;
+  box-sizing: border-box;
   filter: drop-shadow(0 0 1px var(--dl-stroke, transparent))
     drop-shadow(0 0 2px var(--dl-stroke, transparent));
 }
