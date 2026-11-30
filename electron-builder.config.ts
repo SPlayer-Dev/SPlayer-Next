@@ -62,7 +62,12 @@ const config: Configuration = {
   ],
   // 保留的语言
   electronLanguages: ["zh-CN", "en-US"],
-  asarUnpack: ["public/**"],
+  asarUnpack: [
+    "public/**",
+    "out/main/vocal-balance.worker.js",
+    "out/main/**/*.conf",
+    "node_modules/sherpa-onnx-*/**",
+  ],
   extraResources: [
     {
       from: "native/audio-engine",

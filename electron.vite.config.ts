@@ -36,6 +36,10 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           index: resolve(__dirname, "electron/main/index.ts"),
+          "vocal-balance.worker": resolve(
+            __dirname,
+            "electron/main/services/vocalBalance/worker.ts",
+          ),
           // 插件 host worker
           "host.worker": resolve(__dirname, "electron/main/plugins/host.worker.ts"),
           // 听歌识曲指纹 worker
