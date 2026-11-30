@@ -90,7 +90,7 @@ const lyricCategory: SettingCategory = {
       ],
     },
     {
-      id: "lyricTTML",
+      id: "lyricExtensions",
       items: [
         {
           key: "enableOnlineTTMLLyric",

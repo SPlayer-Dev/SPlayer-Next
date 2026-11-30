@@ -407,7 +407,7 @@ const resolveLocalRepoLyric = async (track: Track): Promise<ResolvedLyric | null
   const settings = useSettingsStore();
   const localLyric = settings.system.localLyric;
   if (!localLyric?.enableLocalLyricOverride || localLyric.repoDirs.length === 0) return null;
-  const resp = await window.api.lyrics.matchLocalLyric(track);
+  const resp = await window.api.lyrics.matchLocalLyric(track, [...settings.lyric.lyricFormatOrder]);
   if (!resp.ok || !resp.data) return null;
   return {
     source: { source: "external", format: detectFormat(resp.data) },

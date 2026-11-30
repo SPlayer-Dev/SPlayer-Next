@@ -138,10 +138,13 @@ describe("resolveUserLyric 手动选择优先", () => {
     expect(mockMatchById).not.toHaveBeenCalled();
   });
 
-  it("没有手动选择时回退本地歌词库", async () => {
+  it("没有手动选择时按当前格式偏好匹配本地歌词库", async () => {
     mockGetManualMatch.mockResolvedValue(null);
-
-    const result = await resolveUserLyric(createTrack("song"));
+    const settings = useSettingsStore();
+    settings.lyric.lyricFormatOrder = ["lrc", "ttml"];
+    const track = createTrack("song");
+    const result = await resolveUserLyric(track);
+    expect(mockMatchLocalLyric).toHaveBeenCalledWith(track, ["lrc", "ttml"]);
 
     expect(result?.source).toEqual({ source: "external", format: "ttml" });
     expect(mockMatchById).not.toHaveBeenCalled();

@@ -797,7 +797,7 @@
       "audioSource": "播放音源",
       "scrobble": "听歌打卡",
       "lyricContent": "歌词内容",
-      "lyricTTML": "TTML 歌词",
+      "lyricExtensions": "歌词扩展",
       "lyricExclude": "歌词排除",
       "lyricGeneral": "内容样式",
       "lyricDisplay": "显示效果",
@@ -2202,7 +2202,7 @@
     "localLyricRepoDirs": {
       "label": "歌词库目录",
       "description": "选择存放歌词文件的目录，支持 .ttml / .lrc / .lys / .ass / .srt，应用会递归查找并按元信息或歌曲 ID 匹配",
-      "hint": "文件命名为「歌曲ID.后缀名」或「任意前缀.歌曲ID.后缀名」即可按歌曲 ID 命中（ID 为纯数字）",
+      "hint": "文件命名为「歌曲ID.后缀名」或「任意前缀.歌曲ID.后缀名」可匹配网易云和 QQ 音乐的数字歌曲 ID",
       "choose": "添加目录",
       "clear": "移除",
       "unset": "尚未添加目录"

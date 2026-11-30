@@ -34,10 +34,10 @@ SPlayer-Next supports LRC, QRC, YRC, and TTML, including word-by-word highlighti
 
 If you maintain your own lyric files, register one or more local folders as a lyrics library:
 
-- Enable **Settings → Lyrics → Local lyrics library** (Beta).
+- Enable **Settings → Lyrics → Lyric Extensions → Local lyrics library** (Beta).
 - Add folders containing lyric files. `.ttml`, `.lrc`, `.lys`, `.ass`, and `.srt` are supported, and folders are scanned recursively.
-- Tracks are matched by metadata (TTML `<amll:meta>`, LRC / LyS `[ti:]` / `[ar:]`) or by the numeric song ID in the file name (`songID.ext` or `any-prefix.songID.ext`; the numeric QQ Music song ID works too).
-- When several files match, the one with the highest lyric format priority wins; earlier folders win over later ones.
+- Tracks are matched by metadata (TTML `<amll:meta>`, LRC / LyS `[ti:]` / `[ar:]`) or by the numeric song ID in the file name (`songID.ext` or `any-prefix.songID.ext`; supported for NetEase Cloud Music and QQ Music).
+- For equally good matches, the configured lyric format order applies. Earlier folders take priority within the same format.
 - A local match takes precedence over online lyrics.
 
 ### Lyrics windows

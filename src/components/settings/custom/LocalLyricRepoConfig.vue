@@ -1,35 +1,36 @@
 <script setup lang="ts">
-import IconLucideFolder from "~icons/lucide/folder";
-import IconLucideFolderPlus from "~icons/lucide/folder-plus";
-import IconLucideTrash2 from "~icons/lucide/trash-2";
-
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{ modelValue: string[] }>();
-const emit = defineEmits<{ "update:modelValue": [value: string[]] }>();
+const dirs = defineModel<string[]>({ required: true });
 
 const { t } = useI18n();
 
 const open = ref(false);
 
-const dirs = computed(() => props.modelValue ?? []);
-
+/**
+ * 提取用于列表显示的目录名称
+ * @param dir - 目录路径
+ * @returns 展示名称
+ */
 const folderName = (dir: string): string => {
   const parts = dir.replace(/\\/g, "/").split("/").filter(Boolean);
   return parts[parts.length - 1] || dir;
 };
 
+/** 添加所选歌词目录，并保留用户指定的顺序 */
 const choose = async () => {
   const dir = await window.api.lyrics.pickLyricRepoDir();
   if (!dir || dirs.value.includes(dir)) return;
-  emit("update:modelValue", [...dirs.value, dir]);
+  dirs.value = [...dirs.value, dir];
 };
 
-const remove = (dir: string) =>
-  emit(
-    "update:modelValue",
-    dirs.value.filter((item) => item !== dir),
-  );
+/**
+ * 从歌词库移除目录
+ * @param dir - 要移除的目录路径
+ */
+const remove = (dir: string) => {
+  dirs.value = dirs.value.filter((item) => item !== dir);
+};
 </script>
 
 <template>
@@ -48,7 +49,7 @@ const remove = (dir: string) =>
         :key="dir"
         class="flex items-center gap-3 rounded-lg bg-on-surface/4 px-3 py-2"
       >
-        <IconLucideFolder class="size-4 shrink-0 text-on-surface-variant" />
+        <IconLucideFolderOpen class="size-4 shrink-0 text-on-surface-variant" />
         <div class="min-w-0 flex-1">
           <div class="truncate text-sm text-on-surface">{{ folderName(dir) }}</div>
           <div class="truncate text-xs text-on-surface-variant/60">{{ dir }}</div>
@@ -59,7 +60,7 @@ const remove = (dir: string) =>
           :title="t('settings.localLyricRepoDirs.clear')"
           @click="remove(dir)"
         >
-          <template #icon><IconLucideTrash2 /></template>
+          <template #icon><IconLucideTrash /></template>
         </SButton>
       </div>
 
