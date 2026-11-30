@@ -2,6 +2,7 @@ import { app } from "electron";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { AutoMixComponentId } from "@shared/types/automix";
+import type { VocalBalanceModel } from "@shared/types/vocalBalance";
 
 /**
  * 便携模式：将 userData 重定向到 exe 同级 UserData 目录
@@ -43,7 +44,10 @@ export const pluginsDir = path.join(dataRoot, "plugins");
 export const modelsDir = path.join(dataRoot, "models");
 
 /** 人声调节独立下载的双轨模型 */
-export const vocalModelDir = path.join(modelsDir, "vocal-balance", "spleeter-fp16-v1");
+export const vocalModelDirs: Record<VocalBalanceModel, string> = {
+  fast: path.join(modelsDir, "vocal-balance", "spleeter-fp16-v1"),
+  quality: path.join(modelsDir, "vocal-balance", "mdx9482-v1"),
+};
 
 /** AutoMix 各组件独立的安装目录，升级某组件只改它的目录，其余组件已安装的文件继续有效 */
 export const automixDirs: Record<AutoMixComponentId, string> = {

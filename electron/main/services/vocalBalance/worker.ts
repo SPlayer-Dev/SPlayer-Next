@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import cpuConfig from "./model-cpu.conf?asset";
 
-interface SpleeterSession {
+interface SeparationSession {
   sampleRate: number;
   /**
    * 在同一模型会话中处理左右声道
@@ -15,23 +15,30 @@ interface SpleeterSession {
 }
 
 const rate = 44_100;
-const fftSize = 4096;
+const edgePadding = 4096;
 const hop = 1024;
-let session: SpleeterSession | undefined;
+const quality = process.argv[3] === "quality";
+const vocalGain = quality ? 1.035 : 1;
+let session: SeparationSession | undefined;
 
 /**
  * 在独立进程内创建双轨分离会话，后续音频窗口共用同一组权重
  * @param directory - 已校验的模型目录
  * @returns 使用 CPU 执行的分离会话
  */
-function loadSession(directory: string): SpleeterSession {
+function loadSession(directory: string): SeparationSession {
   const { OfflineSourceSeparation } = createRequire(import.meta.url)("sherpa-onnx-node");
+  const weights = quality
+    ? { uvr: { model: join(directory, "UVR_MDXNET_9482.onnx") } }
+    : {
+        spleeter: {
+          vocals: join(directory, "vocals.fp16.onnx"),
+          accompaniment: join(directory, "accompaniment.fp16.onnx"),
+        },
+      };
   return new OfflineSourceSeparation({
     model: {
-      spleeter: {
-        vocals: join(directory, "vocals.fp16.onnx"),
-        accompaniment: join(directory, "accompaniment.fp16.onnx"),
-      },
+      ...weights,
       provider: `cpu:${cpuConfig}`,
       numThreads: 2,
     },
@@ -53,14 +60,18 @@ function separate(pcm: Float32Array): Float32Array {
   ) {
     throw new Error("人声分离窗口长度无效");
   }
+  const paddedFrames = Math.ceil((frames + edgePadding * 2) / hop) * hop;
+  // UVR 达到单窗有效长度时会补出第二个批次，使峰值内存翻倍
+  if (quality && paddedFrames >= (256 - 1) * hop - 6144) {
+    throw new Error("高音质分离窗口超过单次推理长度");
+  }
   session ??= loadSession(process.argv[2]);
   if (session.sampleRate !== rate) throw new Error("人声模型采样率不匹配");
-  const paddedFrames = Math.ceil((frames + fftSize * 2) / hop) * hop;
   const left = new Float32Array(paddedFrames);
   const right = new Float32Array(paddedFrames);
   for (let i = 0; i < frames; i++) {
-    left[fftSize + i] = pcm[i * 2];
-    right[fftSize + i] = pcm[i * 2 + 1];
+    left[edgePadding + i] = pcm[i * 2];
+    right[edgePadding + i] = pcm[i * 2 + 1];
   }
   const { stems } = session.process({
     samples: [left, right],
@@ -68,13 +79,13 @@ function separate(pcm: Float32Array): Float32Array {
     enableExternalBuffer: false,
   });
   const [vocalLeft, vocalRight] = stems[0];
-  if (Math.min(vocalLeft.length, vocalRight.length) < fftSize + frames) {
+  if (Math.min(vocalLeft.length, vocalRight.length) < edgePadding + frames) {
     throw new Error("人声模型输出长度不足");
   }
   const vocals = new Float32Array(pcm.length);
   for (let i = 0; i < frames; i++) {
-    vocals[i * 2] = vocalLeft[fftSize + i];
-    vocals[i * 2 + 1] = vocalRight[fftSize + i];
+    vocals[i * 2] = vocalLeft[edgePadding + i] * vocalGain;
+    vocals[i * 2 + 1] = vocalRight[edgePadding + i] * vocalGain;
   }
   return vocals;
 }
