@@ -50,6 +50,9 @@ export const getBackgroundsDir = (): string => path.join(getAppCacheDir(), "back
 /** 当前生效的歌曲缓存目录 */
 export const getSongCacheDir = (): string => path.join(getAppCacheDir(), "songs");
 
+/** 获取本地音源的有界人声分段缓存目录 */
+export const getVocalSegmentCacheDir = (): string => path.join(getAppCacheDir(), "vocal-segments");
+
 /** 当前生效的动态封面目录 */
 export const getMotionCoverCacheDir = (): string => path.join(getAppCacheDir(), "motion-covers");
 

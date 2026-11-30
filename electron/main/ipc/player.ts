@@ -62,6 +62,7 @@ import { JsPlayerEvent } from "@splayer/audio-engine";
 import type { JsMusicMetadata } from "@splayer/audio-engine";
 import type { AutoMixPrepareOptions, TransitionMode } from "@shared/types/automix";
 import { canAutoMix } from "@main/services/automix/planner";
+import { updateVocalPlayback } from "@main/services/vocalBalance/playback";
 
 type AudioEngineModule = typeof import("@splayer/audio-engine");
 let eventPlayer: InstanceType<AudioEngineModule["AudioPlayer"]> | undefined;
@@ -174,6 +175,11 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
       case "sourceError": {
         const terminal = event.type !== "stateChanged";
         const state = terminal ? "stopped" : ((event.state ?? "idle") as PlayerState);
+        updateVocalPlayback(
+          inst,
+          state,
+          activeCueRange ? (activeCueRange.startMs + activeCueRange.durationMs) / 1000 : undefined,
+        );
         if (event.type === "ended") {
           lastfm.onEnded();
           neteaseScrobble.onEnded();
@@ -235,6 +241,11 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         break;
       }
       case "position": {
+        updateVocalPlayback(
+          inst,
+          "playing",
+          activeCueRange ? (activeCueRange.startMs + activeCueRange.durationMs) / 1000 : undefined,
+        );
         const posMs = toDisplayPositionMs(toMs(event.position ?? 0));
         const durMs = toDisplayDurationMs(toMs(event.duration ?? 0));
         const endPosition = toDisplayPositionMs(

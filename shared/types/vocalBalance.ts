@@ -1,9 +1,5 @@
-/** 用户选择的分离模式 */
-export type VocalBalanceModel = "fast" | "quality";
-
 /** 渲染端显示的人声平衡与分离组件状态 */
 export interface VocalBalanceState {
-  model: VocalBalanceModel;
   /** -1 为伴奏端，0 为原声，1 为人声端 */
   balance: number;
   component: "missing" | "downloading" | "ready" | "error" | "unsupported";
@@ -26,11 +22,6 @@ export interface VocalBalanceApi {
    * @param value - 从 -1 到 1 的偏向值，0 为原声
    */
   setBalance(value: number): Promise<void>;
-  /**
-   * 切换分离模型并保留当前偏向
-   * @param model - 快速或高音质模式
-   */
-  setModel(model: VocalBalanceModel): Promise<void>;
   /** 下载并安装缺少的分离组件 */
   install(): Promise<void>;
   /** 取消当前组件安装 */

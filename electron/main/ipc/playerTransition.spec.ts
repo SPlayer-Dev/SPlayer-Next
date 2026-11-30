@@ -53,6 +53,7 @@ vi.mock("@main/services/engine", () => {
 vi.mock("@main/services/playerControl", () => ({
   playerControl: { syncQueueIndex: vi.fn() },
 }));
+vi.mock("@main/services/vocalBalance/playback", () => ({ updateVocalPlayback: vi.fn() }));
 vi.mock("@main/services/playerPreload", () => ({
   prepareNextTrack: vi.fn(),
   cancelPreparedTrack: mocks.cancel,
