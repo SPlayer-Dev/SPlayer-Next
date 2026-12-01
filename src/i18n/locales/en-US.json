@@ -140,7 +140,7 @@
     "page": "Page {page} / {total}"
   },
   "vocalBalance": {
-    "title": "Vocal & Instrumental Balance",
+    "title": "Vocals & Accompaniment",
     "backing": "Instrumental",
     "original": "Original mix",
     "vocals": "Vocals",
@@ -858,6 +858,7 @@
       "streaming": "Media Source Config",
       "mediaServerManagement": "Media Source Management",
       "songCache": "Song Cache",
+      "cacheLimits": "Cache Limits",
       "downloadLocation": "Download Settings",
       "downloadGeneral": "Download Options",
       "downloadTags": "What to Write",
@@ -991,7 +992,9 @@
       "error": "Installation failed"
     },
     "vocalSeparationModel": {
-      "label": "Vocal separation model",
+      "label": "Manage separation models",
+      "description": "Install the model to adjust the balance between vocals and backing music",
+      "hint": "The model runs on your device. Removing it restores the original mix.",
       "manage": "Manage model",
       "download": "Download model",
       "missing": "Not installed",
@@ -1000,7 +1003,12 @@
       "error": "Installation failed",
       "unsupported": "Unavailable on this device",
       "unavailable": "Couldn’t check installation status",
-      "cancelFailed": "Couldn’t cancel. Try again."
+      "cancelFailed": "Couldn’t cancel. Try again.",
+      "removeFailed": "Couldn’t delete the model. Try again."
+    },
+    "keepVocalBalanceOnTrackChange": {
+      "label": "Keep balance when switching tracks",
+      "description": "Turn this off to restore the original mix on the next track"
     },
     "transitionPreference": {
       "label": "Mix handoff preference",
@@ -2318,13 +2326,17 @@
       "label": "Cache Streaming Tracks",
       "description": "Cache tracks from personal media servers locally during playback"
     },
-    "motionCoverSizeLimit": {
-      "label": "Animated Cover Cache Limit",
-      "description": "Least recently played covers are removed when the limit is exceeded"
-    },
     "songCacheSizeLimit": {
-      "label": "Size Limit",
-      "description": "When the limit is reached, entries are evicted automatically; ∞ means unlimited"
+      "label": "Song Files",
+      "description": "Choose ∞ for unlimited song storage"
+    },
+    "motionCoverSizeLimit": {
+      "label": "Animated Covers",
+      "description": "Reaching the limit clears the least recently played covers"
+    },
+    "vocalSegmentSizeLimit": {
+      "label": "Vocals & Accompaniment",
+      "description": "Save separated audio segments for repeat plays"
     },
     "downloadEnabled": {
       "label": "Enable Downloads"

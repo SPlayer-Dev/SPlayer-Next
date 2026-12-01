@@ -18,13 +18,11 @@ export interface VocalWindow {
  * @param start - 已对齐的有效区起始帧
  * @returns 包含左侧上下文的读取起点
  */
-export function readStart(start: number): number {
-  return Math.max(0, start - CONTEXT);
-}
+export const readStart = (start: number): number => Math.max(0, start - CONTEXT);
 
 /**
  * 连续预读并沿用相邻窗口的上下文，避免在线歌曲反复请求同一段
- * @param read - 返回至多指定帧数的交错立体声 PCM
+ * @param read - 读取指定帧数的交错立体声 PCM，音源末尾允许不足
  * @param start - 首个有效区在模型时间轴上的起始帧
  * @param end - CUE 子曲目或音源末端的帧号
  * @returns 按播放顺序排列的模型输入和有效区
@@ -42,9 +40,11 @@ export async function* vocalWindows(
     const target = Math.min(start + SEGMENT_FRAMES + BLEND + CONTEXT, end);
     const needed = target - cursor;
     const next = needed > 0 ? await read(needed) : new Float32Array();
-    const pcm = new Float32Array(carried.length + next.length);
-    pcm.set(carried);
-    pcm.set(next, carried.length);
+    const pcm = carried.length ? new Float32Array(carried.length + next.length) : next;
+    if (carried.length) {
+      pcm.set(carried);
+      pcm.set(next, carried.length);
+    }
     cursor += next.length / 2;
     end = next.length / 2 < needed ? cursor : end;
     const frames = Math.min(SEGMENT_FRAMES, end - start);
@@ -62,10 +62,16 @@ export async function* vocalWindows(
  * @param previous - 上一窗口对当前开头的预测
  * @returns 可直接播放的有效区和下一次交叉淡化所需的尾部
  */
-export function joinVocals(window: VocalWindow, prediction: Float32Array, previous?: Float32Array) {
+export const joinVocals = (
+  window: VocalWindow,
+  prediction: Float32Array,
+  previous?: Float32Array,
+) => {
   const { offset, frames } = window;
   if (prediction.length !== window.pcm.length) throw new Error("分轨输出未对齐");
-  const vocals = prediction.slice(offset * 2, (offset + frames) * 2);
+  const vocals = previous
+    ? prediction.slice(offset * 2, (offset + frames) * 2)
+    : prediction.subarray(offset * 2, (offset + frames) * 2);
   const tail = prediction.slice((offset + frames) * 2, (offset + frames + BLEND) * 2);
   const blendFrames = Math.min(frames, (previous?.length ?? 0) / 2);
   if (previous) {
@@ -78,4 +84,4 @@ export function joinVocals(window: VocalWindow, prediction: Float32Array, previo
     }
   }
   return { vocals, tail };
-}
+};

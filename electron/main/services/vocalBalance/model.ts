@@ -10,7 +10,7 @@ export type VocalSeparator = ReturnType<typeof createVocalSeparator>;
  * @param modelDirectory - 包含双轨模型文件的目录
  * @returns 一次处理一个窗口的分离器
  */
-export function createVocalSeparator(modelDirectory: string) {
+export const createVocalSeparator = (modelDirectory: string) => {
   const require = createRequire(import.meta.url);
   const platform = process.platform === "win32" ? "win" : process.platform;
   const runtime = createRequire(require.resolve("sherpa-onnx-node")).resolve(
@@ -27,7 +27,7 @@ export function createVocalSeparator(modelDirectory: string) {
         ? "DYLD_LIBRARY_PATH"
         : "LD_LIBRARY_PATH";
   env[pathKey] = [libraryDirectory, env[pathKey]].filter(Boolean).join(delimiter);
-  const child = fork(join(root, "out", "main", "vocal-balance.worker.js"), [modelDirectory], {
+  const child = fork(join(root, "out", "main", "vocal-balance.worker.mjs"), [modelDirectory], {
     env,
     execArgv: [],
     serialization: "advanced",
@@ -42,11 +42,11 @@ export function createVocalSeparator(modelDirectory: string) {
    * 使进程关闭或崩溃时等待音频的请求也能结束
    * @param reason - 中断或进程退出的原因
    */
-  function stop(reason: Error): void {
+  const stop = (reason: Error): void => {
     closed ??= reason;
     pending?.reject(closed);
     pending = undefined;
-  }
+  };
 
   child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
     stderr = (stderr + chunk).slice(-2048);
@@ -83,4 +83,4 @@ export function createVocalSeparator(modelDirectory: string) {
       child.kill();
     },
   };
-}
+};

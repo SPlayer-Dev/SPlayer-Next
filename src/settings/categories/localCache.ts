@@ -39,32 +39,29 @@ const localCacheCategory: SettingCategory = {
               binding: { store: "settings", path: "system.cache.songCache.cacheStreaming" },
               defaultValue: false,
             },
-            {
-              key: "songCacheSizeLimit",
-              type: "slider",
-              binding: { store: "settings", path: "system.cache.songCache.sizeLimitGb" },
-              min: 0,
-              max: 50,
-              step: 1,
-              marks: {
-                0: "∞",
-                10: "10G",
-                20: "20G",
-                50: "50G",
-              },
-              defaultValue: 10,
-            },
           ],
           childrenCondition: () => useSettingsStore().system.cache?.songCache?.enabled === true,
         },
       ],
     },
     {
-      id: "cache",
+      id: "cacheLimits",
       items: [
+        {
+          key: "songCacheSizeLimit",
+          type: "slider",
+          keywords: ["settings.section.cacheLimits"],
+          binding: { store: "settings", path: "system.cache.songCache.sizeLimitGb" },
+          min: 0,
+          max: 50,
+          step: 1,
+          marks: { 0: "∞", 10: "10 GB", 20: "20 GB", 50: "50 GB" },
+          defaultValue: 10,
+        },
         {
           key: "motionCoverSizeLimit",
           type: "select",
+          keywords: ["settings.section.cacheLimits"],
           binding: { store: "settings", path: "system.cache.motionCoverSizeLimitMb" },
           options: [
             { value: 100, label: "100 MB" },
@@ -74,6 +71,24 @@ const localCacheCategory: SettingCategory = {
           ],
           defaultValue: 300,
         },
+        {
+          key: "vocalSegmentSizeLimit",
+          type: "select",
+          keywords: ["settings.section.cacheLimits"],
+          binding: { store: "settings", path: "system.cache.vocalSegmentSizeLimitMb" },
+          options: [
+            { value: 100, label: "100 MB" },
+            { value: 200, label: "200 MB" },
+            { value: 500, label: "500 MB" },
+            { value: 1024, label: "1 GB" },
+          ],
+          defaultValue: 200,
+        },
+      ],
+    },
+    {
+      id: "cache",
+      items: [
         {
           key: "fileCacheManager",
           type: "custom",

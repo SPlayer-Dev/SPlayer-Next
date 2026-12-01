@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   mediaEvent: (_event: { type: string; positionMs?: number }) => {},
   scrobbleRestart: vi.fn(),
   lastfmRestart: vi.fn(),
+  keepVocalBalance: true,
+  resetVocalBalance: vi.fn(),
 }));
 vi.mock("electron", () => ({
   ipcMain: {
@@ -54,8 +56,10 @@ vi.mock("@main/services/playerControl", () => ({
   playerControl: { syncQueueIndex: vi.fn() },
 }));
 vi.mock("@main/services/vocalBalance/playback", () => ({ updateVocalPlayback: vi.fn() }));
+vi.mock("./vocalBalance", () => ({ resetVocalBalance: mocks.resetVocalBalance }));
 vi.mock("@main/services/playerPreload", () => ({
   prepareNextTrack: vi.fn(),
+  getPreparedAutoMixPlan: vi.fn(),
   cancelPreparedTrack: mocks.cancel,
   takeTransitionReady: vi.fn(),
   setCurrentTransitionRange: vi.fn(),
@@ -104,7 +108,11 @@ vi.mock("@main/services/thumbar", () => ({ getThumbar: () => null }));
 vi.mock("@main/services/tray", () => ({ setTraySongName: vi.fn(), setTrayPlayState: vi.fn() }));
 vi.mock("@main/services/thumbnail", () => ({ setTaskbarThumbnailCover: vi.fn() }));
 vi.mock("@main/window", () => ({ getMainWindow: () => null }));
-vi.mock("@main/store", () => ({ store: { get: () => false } }));
+vi.mock("@main/store", () => ({
+  store: {
+    get: (key: string) => key === "system.keepVocalBalanceOnTrackChange" && mocks.keepVocalBalance,
+  },
+}));
 
 const meta = { title: "Next", duration: 10, artist: "", album: "" };
 const options = { meta: { id: "next", title: "Next", source: "local", artists: [] } };
@@ -134,6 +142,7 @@ describe("交接响应的主进程竞态保护", () => {
     vi.clearAllMocks();
     mocks.handlers.clear();
     mocks.reset.length = 0;
+    mocks.keepVocalBalance = true;
     mocks.seek.mockResolvedValue(undefined);
     mocks.load.mockResolvedValue(meta);
     mocks.streamingPrepare.mockReset().mockResolvedValue(undefined);
@@ -211,6 +220,41 @@ describe("交接响应的主进程竞态保护", () => {
     ).toMatchObject({ success: true, data: { playback: { state: "playing" } } });
     expect(mocks.metadata).toHaveBeenCalledOnce();
     expect(mocks.prepareTransition).toHaveBeenCalledOnce();
+  });
+
+  it("关闭保留后，只有成功切换到另一首歌才恢复原声", async () => {
+    const album = "C:/Music/Album.flac";
+    await invoke("player:load", "first.wav", {});
+    await invoke("player:load", album, options);
+    expect(mocks.resetVocalBalance).not.toHaveBeenCalled();
+    mocks.keepVocalBalance = false;
+    await invoke("player:seek", 0, true);
+    await invoke("player:load", process.platform === "win32" ? "c:\\music\\album.flac" : album, {});
+    mocks.load.mockRejectedValueOnce(new Error("[DecodeFailed]"));
+    await invoke("player:load", "broken.wav", {});
+    expect(mocks.resetVocalBalance).not.toHaveBeenCalled();
+    const cue = { ...options.meta, cueStartMs: 0, cueEndMs: 5000 };
+    expect(await invoke("player:load", album, { meta: cue, preparedId: "slot" })).toMatchObject({
+      success: true,
+    });
+    await invoke("player:load", album, { meta: cue });
+    expect(mocks.resetVocalBalance).toHaveBeenCalledTimes(1);
+    mocks.transition.mockResolvedValueOnce(meta);
+    await invoke("player:transitionPrepared", "slot2", album, 5000, "standard", {
+      meta: { ...cue, cueStartMs: 5000, cueEndMs: 10000 },
+    });
+    expect(mocks.resetVocalBalance).toHaveBeenCalledTimes(2);
+  });
+
+  it("首次播放、同一在线曲目的续签和本地缓存保留调节", async () => {
+    mocks.keepVocalBalance = false;
+    const remote = { meta: { ...options.meta, source: "netease" } };
+    await invoke("player:load", "https://music/song?token=1", remote);
+    await invoke("player:load", "https://music/song?token=2", remote);
+    await invoke("player:load", "cached.wav", remote);
+    expect(mocks.resetVocalBalance).not.toHaveBeenCalled();
+    await invoke("player:load", "cached.wav", { meta: { ...remote.meta, id: "other" } });
+    expect(mocks.resetVocalBalance).toHaveBeenCalledOnce();
   });
 
   it("流媒体加载由主进程解析地址，解码成功后才绑定播放会话", async () => {

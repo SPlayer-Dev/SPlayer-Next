@@ -31,7 +31,7 @@ const notify = vi.fn();
  * @param source - 实际播放地址或本地路径
  * @returns 原生接口和可检查的会话与调度记录
  */
-function createPlayer(source = "https://example.test/audio") {
+const createPlayer = (source = "https://example.test/audio") => {
   const position = { generation: 1, position: 0, source };
   const status = { state: "playing" as PlayerState };
   const getVocalBalancePosition = vi.fn(() => position);
@@ -44,7 +44,7 @@ function createPlayer(source = "https://example.test/audio") {
     setVocalBalance: vi.fn(),
   };
   return { native: api as unknown as AudioPlayer, position, status, ...api };
-}
+};
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -142,10 +142,11 @@ describe("人声分离播放调度", () => {
     );
   });
 
-  it("模型在第二段超时落后时回退，追上后恢复可调状态，在线源不落盘", async () => {
+  it("连续播放中后继分片落后时回退，追上后恢复可调，在线源不落盘", async () => {
     const player = createPlayer();
     let finish!: () => void;
     mocks.separate
+      .mockImplementationOnce(async (pcm) => pcm)
       .mockImplementationOnce(async (pcm) => pcm)
       .mockImplementationOnce((pcm) => new Promise((resolve) => (finish = () => resolve(pcm))));
     player.pushVocalSegment.mockImplementation(
@@ -155,14 +156,64 @@ describe("人声分离播放调度", () => {
     playback.setVocalTarget(player.native, 0.8);
     await flushPromises();
     expect(notify.mock.calls.flat()).toEqual(["preparing", "ready"]);
-    player.position.position = (SEGMENT_FRAMES * 2 + 100) / SAMPLE_RATE;
+    player.position.position = (SEGMENT_FRAMES * 3 + 100) / SAMPLE_RATE;
     playback.updateVocalPlayback(player.native, "playing");
     expect(notify).toHaveBeenLastCalledWith("slow");
     finish();
     await flushPromises();
+    player.position.position = (SEGMENT_FRAMES * 4 + 100) / SAMPLE_RATE;
+    playback.updateVocalPlayback(player.native, "playing");
     expect(notify).toHaveBeenLastCalledWith("ready");
     expect(mocks.readCache).not.toHaveBeenCalled();
     expect(mocks.saveCache).not.toHaveBeenCalled();
+  });
+
+  it("首个有效分片算完即生效，连续拖动只更新混音参数", async () => {
+    const player = createPlayer();
+    let finish!: () => void;
+    mocks.separate.mockImplementation(
+      (pcm) => new Promise((resolve) => (finish = () => resolve(pcm))),
+    );
+    playback.setVocalTarget(player.native, -0.5);
+    await flushPromises();
+    player.getVocalBalancePosition.mockClear();
+    playback.setVocalTarget(player.native, -0.7);
+    playback.setVocalTarget(player.native, -1);
+    expect(player.getVocalBalancePosition).not.toHaveBeenCalled();
+    expect(mocks.reader).toHaveBeenCalledOnce();
+    finish();
+    await flushPromises();
+    expect(player.pushVocalSegment).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenLastCalledWith("ready");
+  });
+
+  it("首个预测已播完时直接跳到下一网格，第一份有效结果立即提交", async () => {
+    const player = createPlayer();
+    const seconds = SEGMENT_FRAMES / SAMPLE_RATE;
+    let finish!: () => void;
+    mocks.separate.mockImplementation(
+      (pcm) => new Promise((resolve) => (finish = () => resolve(pcm))),
+    );
+    player.pushVocalSegment.mockImplementation(
+      (_generation, start, vocals) =>
+        start + vocals.length / 2 > player.position.position * SAMPLE_RATE,
+    );
+    player.position.position = 0.9 * seconds;
+    playback.setVocalTarget(player.native, 1);
+    await flushPromises();
+    player.position.position = 1.6 * seconds;
+    finish();
+    await flushPromises();
+    expect(mocks.reader.mock.calls.at(-1)?.[1]).toBe(readStart(2 * SEGMENT_FRAMES));
+    expect(mocks.createSeparator).toHaveBeenCalledOnce();
+    player.position.position = 2.2 * seconds;
+    finish();
+    await flushPromises();
+    expect(player.pushVocalSegment.mock.calls.map(([, start]) => start)).toEqual([
+      0,
+      2 * SEGMENT_FRAMES,
+    ]);
+    expect(notify).toHaveBeenLastCalledWith("ready");
   });
 
   it("写入本地缓存尚未结束时继续准备下一窗口", async () => {
@@ -187,7 +238,7 @@ describe("人声分离播放调度", () => {
     playback.setVocalTarget(player.native, 1);
     await flushPromises();
     for (let i = 1; i <= 2; i++) {
-      player.position.position = (SEGMENT_FRAMES * 1.5 * i) / SAMPLE_RATE;
+      player.position.position = (SEGMENT_FRAMES * 1.5 * i + 16) / SAMPLE_RATE;
       finish();
       await flushPromises();
     }
@@ -234,6 +285,28 @@ describe("人声分离播放调度", () => {
     expect(mocks.createSeparator).toHaveBeenCalledTimes(2);
     expect(player.pushVocalSegment).toHaveBeenCalledOnce();
     expect(mocks.saveCache).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenLastCalledWith("ready");
+  });
+
+  it("同步预读失败不打断播放，同一代次等待重试；原生拒绝的新偏向不生效", async () => {
+    const player = createPlayer();
+    player.status.state = "paused";
+    mocks.reader.mockImplementationOnce(function () {
+      throw new Error("预读不可用");
+    });
+    expect(() => playback.setVocalTarget(player.native, -0.4)).not.toThrow();
+    expect(playback.getVocalTarget()).toBe(-0.4);
+    expect(notify).toHaveBeenLastCalledWith("error");
+    playback.updateVocalPlayback(player.native, "paused");
+    expect(mocks.reader).toHaveBeenCalledOnce();
+    player.setVocalBalance.mockImplementationOnce(() => {
+      throw new Error("播放器已释放");
+    });
+    expect(() => playback.setVocalTarget(player.native, 1)).toThrow("播放器已释放");
+    expect(playback.getVocalTarget()).toBe(-0.4);
+    playback.setVocalTarget(player.native, -0.4);
+    await flushPromises();
+    expect(mocks.reader).toHaveBeenCalledTimes(2);
     expect(notify).toHaveBeenLastCalledWith("ready");
   });
 

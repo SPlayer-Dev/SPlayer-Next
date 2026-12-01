@@ -35,6 +35,7 @@ import { startServer, stopServer } from "@main/server";
 import { startMcpServer, stopMcpServer } from "@main/services/mcp/http";
 import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
+import { trimVocalCache } from "@main/services/vocalBalance/cache";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
@@ -43,9 +44,12 @@ import { refreshPowerBlocker } from "@main/utils/powerBlocker";
  * 应用配置写入后的副作用
  * @param keyPath - 配置路径
  * @param value - 新值
+ * @returns 需要等待的后台任务
  */
-const applyConfigChange = (keyPath: string, value: unknown): void => {
+const applyConfigChange = (keyPath: string, value: unknown): void | Promise<void> => {
   switch (keyPath) {
+    case "cache.vocalSegmentSizeLimitMb":
+      return trimVocalCache();
     case "player.keepScreenAwake":
       refreshPowerBlocker();
       break;
@@ -159,7 +163,7 @@ export const registerConfigIpc = (): void => {
       throw new Error(`无效的更新通道: ${String(value)}`);
     }
     store.set(keyPath, value);
-    applyConfigChange(keyPath, value);
+    return applyConfigChange(keyPath, value);
   });
   ipcMain.handle("config:getAll", () => store.store);
   ipcMain.handle("config:reset", () => {

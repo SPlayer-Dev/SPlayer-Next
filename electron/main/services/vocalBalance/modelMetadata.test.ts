@@ -6,29 +6,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { encodeVocalModelMetadata, prepareVocalModel, vocalModelAsset } from "./modelMetadata";
 
-test("补充 UVR 的原始 FFT 配置，生成稳定且无重复键的 ONNX 元数据", () => {
+test("生成的 ONNX 元数据与已校验的模型版本一致", () => {
   const bytes = encodeVocalModelMetadata();
   assert.equal(bytes.length, vocalModelAsset.installedBytes - vocalModelAsset.bytes);
   assert.equal(
     createHash("sha256").update(bytes).digest("hex"),
     "17215e004ee7b84225c061ee01d6edb667cce5d8a8c42acf8fcc532d62080c49",
   );
-  const metadata = new Map<string, string>();
-  for (let offset = 0; offset < bytes.length;) {
-    assert.equal(bytes[offset], 0x72);
-    const end = offset + 2 + bytes[offset + 1];
-    assert.equal(bytes[offset + 2], 0x0a);
-    const keyEnd = offset + 4 + bytes[offset + 3];
-    const key = bytes.toString("utf8", offset + 4, keyEnd);
-    assert.equal(bytes[keyEnd], 0x12);
-    assert.equal(keyEnd + 2 + bytes[keyEnd + 1], end);
-    assert.equal(metadata.has(key), false);
-    metadata.set(key, bytes.toString("utf8", keyEnd + 2, end));
-    offset = end;
-  }
-  assert.equal(metadata.get("n_fft"), "6144");
-  assert.equal(metadata.get("win_length"), "6144");
-  assert.equal(metadata.get("dim_f"), "2048");
 });
 
 test("同尺寸的损坏模型和截断下载不能追加元数据", async (t) => {

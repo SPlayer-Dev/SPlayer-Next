@@ -64,8 +64,8 @@ const config: Configuration = {
   electronLanguages: ["zh-CN", "en-US"],
   asarUnpack: [
     "public/**",
-    "out/main/vocal-balance.worker.js",
-    "out/main/**/*.conf",
+    "out/main/vocal-balance.worker.mjs",
+    "out/main/chunks/model-cpu-*.conf",
     "node_modules/sherpa-onnx-*/**",
   ],
   extraResources: [

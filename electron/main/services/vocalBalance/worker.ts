@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import cpuConfig from "./model-cpu.conf?asset";
 
@@ -25,23 +26,26 @@ let session: SeparationSession | undefined;
  * @param directory - 已校验的模型目录
  * @returns 使用 CPU 执行的分离会话
  */
-function loadSession(directory: string): SeparationSession {
+const loadSession = (directory: string): SeparationSession => {
   const { OfflineSourceSeparation } = createRequire(import.meta.url)("sherpa-onnx-node");
-  return new OfflineSourceSeparation({
+  const model: SeparationSession = new OfflineSourceSeparation({
     model: {
       uvr: { model: join(directory, "UVR_MDXNET_9482.onnx") },
       provider: `cpu:${cpuConfig}`,
-      numThreads: 2,
+      // 给播放和界面留出 CPU，推理最多占用四个线程
+      numThreads: Math.min(4, Math.ceil(availableParallelism() / 2)),
     },
   });
-}
+  if (model.sampleRate !== rate) throw new Error("人声模型采样率不匹配");
+  return model;
+};
 
 /**
  * 为短时傅里叶变换补齐两端，再按输入帧坐标取回立体声人声
  * @param pcm - 44.1 kHz 交错双声道窗口，含调用方提供的相邻上下文
  * @returns 和原始窗口逐帧对齐的人声
  */
-function separate(pcm: Float32Array): Float32Array {
+const separate = (pcm: Float32Array): Float32Array => {
   const frames = pcm.length / 2;
   if (!(pcm instanceof Float32Array) || !Number.isInteger(frames) || frames < 1) {
     throw new Error("人声分离窗口长度无效");
@@ -52,7 +56,6 @@ function separate(pcm: Float32Array): Float32Array {
     throw new Error("人声分离窗口超过单次推理长度");
   }
   session ??= loadSession(process.argv[2]);
-  if (session.sampleRate !== rate) throw new Error("人声模型采样率不匹配");
   const left = new Float32Array(paddedFrames);
   const right = new Float32Array(paddedFrames);
   for (let i = 0; i < frames; i++) {
@@ -74,7 +77,7 @@ function separate(pcm: Float32Array): Float32Array {
     vocals[i * 2 + 1] = vocalRight[edgePadding + i] * vocalGain;
   }
   return vocals;
-}
+};
 
 process.on("message", (pcm: Float32Array) => {
   try {

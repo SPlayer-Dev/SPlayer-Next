@@ -140,7 +140,7 @@
     "page": "第 {page} / {total} 页"
   },
   "vocalBalance": {
-    "title": "声部平衡",
+    "title": "人声与伴奏",
     "backing": "伴奏",
     "original": "原声",
     "vocals": "人声",
@@ -858,6 +858,7 @@
       "streaming": "媒体源配置",
       "mediaServerManagement": "媒体源管理",
       "songCache": "歌曲缓存",
+      "cacheLimits": "缓存上限",
       "cache": "缓存管理",
       "database": "数据库管理",
       "downloadLocation": "下载配置",
@@ -991,7 +992,9 @@
       "error": "安装失败"
     },
     "vocalSeparationModel": {
-      "label": "声部分离模型",
+      "label": "分离模型管理",
+      "description": "安装后可调节歌曲中人声与伴奏的比例",
+      "hint": "模型在本机运行，删除后会恢复原声",
       "manage": "管理模型",
       "download": "下载模型",
       "missing": "未安装",
@@ -1000,7 +1003,12 @@
       "error": "安装失败",
       "unsupported": "当前设备暂不支持",
       "unavailable": "无法读取安装状态",
-      "cancelFailed": "取消失败，可再试一次"
+      "cancelFailed": "取消失败，可再试一次",
+      "removeFailed": "删除失败，可再试一次"
+    },
+    "keepVocalBalanceOnTrackChange": {
+      "label": "切歌时保留调节",
+      "description": "关闭后，切到下一首时恢复原声"
     },
     "transitionPreference": {
       "label": "混音交接倾向",
@@ -2304,7 +2312,7 @@
       "artists": "歌手头像",
       "backgrounds": "背景图",
       "songs": "歌曲文件",
-      "vocalSegments": "声部平衡缓存",
+      "vocalSegments": "人声与伴奏缓存",
       "motionCovers": "动态封面",
       "lyric": "歌词内容缓存",
       "lyricTTML": "TTML 歌词缓存",
@@ -2318,13 +2326,17 @@
       "label": "缓存流媒体",
       "description": "播放个人流媒体服务器歌曲时缓存至本地"
     },
-    "motionCoverSizeLimit": {
-      "label": "动态封面缓存上限",
-      "description": "超出后自动清理最久未播放的动态封面"
-    },
     "songCacheSizeLimit": {
-      "label": "缓存上限",
-      "description": "缓存达到上限后将自动清理，∞ 表示不限制"
+      "label": "歌曲文件",
+      "description": "∞ 表示不限制歌曲缓存大小"
+    },
+    "motionCoverSizeLimit": {
+      "label": "动态封面",
+      "description": "超出上限时清理最久未播放的动态封面"
+    },
+    "vocalSegmentSizeLimit": {
+      "label": "人声与伴奏",
+      "description": "保存已分离的片段，再次播放时可直接使用"
     },
     "downloadEnabled": {
       "label": "启用下载功能"

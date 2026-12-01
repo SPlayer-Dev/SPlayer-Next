@@ -31,7 +31,7 @@ const properties = {
  * 将固定的短字符串编码为 ONNX ModelProto.metadata_props 字段
  * @returns 可在已校验的原始模型末尾追加的 protobuf 字节
  */
-export function encodeVocalModelMetadata(): Buffer {
+export const encodeVocalModelMetadata = (): Buffer => {
   const fields = Object.entries(properties).map(([key, value]) => {
     const name = Buffer.from(key);
     const text = Buffer.from(value);
@@ -46,7 +46,7 @@ export function encodeVocalModelMetadata(): Buffer {
     return Buffer.concat([Buffer.from([0x72, entry.length]), entry]);
   });
   return Buffer.concat(fields);
-}
+};
 
 /**
  * 按发布清单检查模型大小与摘要
@@ -54,24 +54,24 @@ export function encodeVocalModelMetadata(): Buffer {
  * @param bytes - 正确的字节数
  * @param hash - 正确的 SHA-256 摘要
  */
-export async function verifyVocalModelFile(
+export const verifyVocalModelFile = async (
   file: string,
   bytes: number,
   hash: string,
-): Promise<void> {
+): Promise<void> => {
   if ((await stat(file)).size !== bytes) throw new Error("人声模型大小不匹配");
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(file)) digest.update(chunk);
   if (digest.digest("hex") !== hash) throw new Error("人声模型摘要不匹配");
-}
+};
 
 /**
  * 仅为已确认的上游模型追加推理参数，校验完成后由安装器发布临时文件
  * @param partialPath - 下载完成且由安装器独占的临时文件路径
  */
-export async function prepareVocalModel(partialPath: string): Promise<void> {
+export const prepareVocalModel = async (partialPath: string): Promise<void> => {
   const { bytes, hash, installedBytes, installedHash } = vocalModelAsset;
   await verifyVocalModelFile(partialPath, bytes, hash);
   await appendFile(partialPath, encodeVocalModelMetadata());
   await verifyVocalModelFile(partialPath, installedBytes, installedHash);
-}
+};

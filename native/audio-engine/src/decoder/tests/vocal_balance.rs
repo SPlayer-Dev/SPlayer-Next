@@ -156,6 +156,8 @@ fn paused_output_can_accept_a_segment_already_seen_by_dsp() {
     session.set_target(1.0);
     let mut current = 0.0;
     session.mix(&mut chunk(1400, 2), 0, MODEL_RATE, 2, &mut current, None);
+    let rendered = session.rendered_position(MODEL_RATE);
+    assert!(!session.push(segment(0, 1000), 0.0, rendered));
     let paused = 980.0 / f64::from(MODEL_RATE);
     assert!(session.push(segment(0, 1000), 0.0, paused));
     assert!(session.push(segment(1000, 5900), 0.0, paused));
@@ -185,4 +187,25 @@ fn returning_to_center_and_reenabling_preserves_continuity() {
     session.mix(&mut block, 4000, MODEL_RATE, 2, &mut current, None);
     assert!((block.player_samples[0] - 0.75).abs() < 0.001);
     assert_eq!(block.player_samples[2210], 0.25);
+}
+
+/// 窗口末尾快速经过中点时，已就绪的后继分片仍能连续消音
+#[test]
+fn crossing_center_at_a_ready_boundary_keeps_the_next_segment() {
+    let session = VocalBalance::default();
+    session.set_target(-1.0);
+    assert!(session.push(segment(0, 4800), 0.0, 0.0));
+    assert!(session.push(segment(4800, 4800), 0.0, 0.0));
+    let mut current = 0.0;
+    session.mix(&mut chunk(4500, 2), 0, MODEL_RATE, 2, &mut current, None);
+    session.set_target(0.0);
+    session.set_target(-1.0);
+    let mut after = chunk(3000, 2);
+    session.mix(&mut after, 4500, MODEL_RATE, 2, &mut current, None);
+    assert!(after
+        .player_samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .all(|frame| *frame == [0.25, 1.0]));
 }

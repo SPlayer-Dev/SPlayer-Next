@@ -62,12 +62,17 @@ const playerCategory: SettingCategory = {
           key: "vocalSeparationModel",
           type: "custom",
           component: VocalSeparationModel,
-          hideDescription: true,
           keywords: [
             "settings.section.vocalBalance",
             "vocalBalance.vocals",
             "vocalBalance.backing",
           ],
+        },
+        {
+          key: "keepVocalBalanceOnTrackChange",
+          type: "switch",
+          binding: { store: "settings", path: "system.system.keepVocalBalanceOnTrackChange" },
+          defaultValue: true,
         },
       ],
     },

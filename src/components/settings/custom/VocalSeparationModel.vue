@@ -8,42 +8,46 @@ const { t } = useI18n();
 
 const open = ref(false);
 const { state, error, refresh } = useVocalBalanceState(open);
-const pending = ref<"install" | "cancel" | null>(null);
-const failedAction = ref<"install" | "cancel" | null>(null);
+type ModelAction = "install" | "cancelInstall" | "remove";
+const pending = ref<ModelAction | null>(null);
+const failedAction = ref<ModelAction | null>(null);
 
 const statusText = computed(() => {
   if (error.value) return t("settings.vocalSeparationModel.unavailable");
   const component = state.value?.component;
   if (!component) return t("common.loading");
-  if (component === "downloading" && failedAction.value === "cancel")
+  if (component === "downloading" && failedAction.value === "cancelInstall")
     return t("settings.vocalSeparationModel.cancelFailed");
+  if (component === "ready" && failedAction.value === "remove")
+    return t("settings.vocalSeparationModel.removeFailed");
   if (component === "missing" && failedAction.value === "install")
     return t("settings.vocalSeparationModel.error");
   return t(`settings.vocalSeparationModel.${component}`);
 });
 
 /**
- * 安装模型或取消当前下载，安装期间仍可取消
- * @param action - 用户选择的安装操作
+ * 安装、取消下载或删除分离模型
+ * @param action - 用户选择的模型操作
  */
-async function updateInstallation(action: "install" | "cancel"): Promise<void> {
+const updateInstallation = async (action: ModelAction): Promise<void> => {
+  if (pending.value === action) return;
   pending.value = action;
   failedAction.value = null;
   try {
-    if (action === "install") await window.api.vocalBalance.install();
-    else await window.api.vocalBalance.cancelInstall();
+    await window.api.vocalBalance[action]();
   } catch {
-    failedAction.value = action;
+    if (pending.value === action) failedAction.value = action;
   } finally {
     if (pending.value === action) pending.value = null;
   }
-}
+};
 </script>
 
 <template>
   <SDialog
     v-model:open="open"
     :title="t('settings.vocalSeparationModel.label')"
+    :description="t('settings.vocalSeparationModel.hint')"
     width="min(460px, calc(100vw - 32px))"
   >
     <template #trigger>
@@ -57,7 +61,9 @@ async function updateInstallation(action: "install" | "cancel"): Promise<void> {
           <div class="text-sm text-on-surface">UVR-MDXNET-9482</div>
           <div class="mt-1 text-xs text-on-surface-variant tabular-nums">
             <template
-              v-if="state?.component === 'downloading' && !error && failedAction !== 'cancel'"
+              v-if="
+                state?.component === 'downloading' && !error && failedAction !== 'cancelInstall'
+              "
             >
               <span class="sr-only" role="status">{{ statusText }}</span>
               {{ formatFileSize(state.received) }} / {{ formatFileSize(state.total) }}
@@ -96,10 +102,20 @@ async function updateInstallation(action: "install" | "cancel"): Promise<void> {
           v-else-if="state?.component === 'downloading'"
           variant="secondary"
           size="small"
-          :loading="pending === 'cancel'"
-          @click="updateInstallation('cancel')"
+          :loading="pending === 'cancelInstall'"
+          @click="updateInstallation('cancelInstall')"
         >
           {{ t("common.cancel") }}
+        </SButton>
+        <SButton
+          v-else-if="state?.component === 'ready'"
+          variant="secondary"
+          type="error"
+          size="small"
+          :loading="pending === 'remove'"
+          @click="updateInstallation('remove')"
+        >
+          {{ t("common.delete") }}
         </SButton>
       </div>
     </SCard>

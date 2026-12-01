@@ -70,17 +70,23 @@ const getInstallType = (): "nsis" | "portable" | "appx" | "dmg" | "appimage" => 
 // 暴露给渲染进程的自定义 API
 const api = {
   vocalBalance: {
-    /** 读取模型安装及当前混音状态 */
-    getState: () => ipcRenderer.invoke("vocalBalance:getState"),
+    /**
+     * 读取模型安装及当前混音状态
+     * @returns 模型状态、混音比例和下载进度
+     */
+    getState: (): Promise<VocalBalanceState> => ipcRenderer.invoke("vocalBalance:getState"),
     /**
      * 调节伴奏与人声比例
      * @param value - 从负一到一的混音位置
      */
-    setBalance: (value: number) => ipcRenderer.invoke("vocalBalance:setBalance", value),
+    setBalance: (value: number): Promise<void> =>
+      ipcRenderer.invoke("vocalBalance:setBalance", value),
     /** 下载并校验分离模型 */
-    install: () => ipcRenderer.invoke("vocalBalance:install"),
+    install: (): Promise<void> => ipcRenderer.invoke("vocalBalance:install"),
+    /** 删除已安装的分离模型 */
+    remove: (): Promise<void> => ipcRenderer.invoke("vocalBalance:remove"),
     /** 取消本次模型下载 */
-    cancelInstall: () => ipcRenderer.invoke("vocalBalance:cancelInstall"),
+    cancelInstall: (): Promise<void> => ipcRenderer.invoke("vocalBalance:cancelInstall"),
     /**
      * 订阅安装进度与可听分轨状态
      * @param callback - 主窗口的状态回调

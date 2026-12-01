@@ -217,7 +217,7 @@ const onKeydown = (event: KeyboardEvent): void => {
 
 /** popover 是否可见（拖拽点 hover 或拖拽中） */
 const popoverVisible = computed(
-  () => props.showPopover && (isThumbHovering.value || isDragging.value),
+  () => props.showPopover && !!slots.popover && (isThumbHovering.value || isDragging.value),
 );
 
 /** 更新 popover 边缘避让偏移 */
@@ -287,10 +287,14 @@ const onPointerDown = (e: PointerEvent): void => {
   emit("dragStart", value);
 };
 
-/** 移动：更新拖拽值 */
+/**
+ * 经过新的步进位置时才通知正在拖拽的调用方
+ * @param e - 拖动指针事件
+ */
 const onPointerMove = (e: PointerEvent): void => {
-  if (!isDragging.value) return;
+  if (!isDragging.value || props.disabled) return;
   const value = calcValueFromEvent(e);
+  if (value === dragValue.value) return;
   dragValue.value = value;
   emit("change", value);
 };

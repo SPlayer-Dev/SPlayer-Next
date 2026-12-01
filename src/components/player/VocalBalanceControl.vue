@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useVocalBalanceState } from "@/services/vocalBalance";
+import type { STagProps } from "@/components/ui/STag.vue";
 
 const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ "open-settings": [] }>();
 const { t } = useI18n();
 const { state, error, refresh } = useVocalBalanceState(open);
 const percent = ref(0);
-const writeFailed = ref(false);
+const failedPercent = ref<number | null>(null);
 let sending = false;
 
 const available = computed(() => state.value?.component === "ready");
@@ -23,30 +24,36 @@ const selected = computed(() => {
     amount: Math.abs(percent.value),
   });
 });
-const hint = computed(() => {
+const tagTypes = {
+  missing: "default",
+  downloading: "info",
+  unsupported: "default",
+  ready: "success",
+  idle: "success",
+  preparing: "info",
+  slow: "warning",
+  error: "error",
+} as const;
+const feedback = computed<{ key: string; type: STagProps["type"] }>(() => {
   const snapshot = state.value;
-  if (error.value) return t("vocalBalance.loadFailed");
-  if (!snapshot) return t("common.loading");
-  if (!available.value) return t(`vocalBalance.component.${snapshot.component}`);
-  if (writeFailed.value) return t("vocalBalance.writeFailed");
-  if (snapshot.status === "idle" && percent.value !== 0) return t("vocalBalance.waiting");
-  return t(`vocalBalance.status.${snapshot.status}`);
+  if (error.value) return { key: "vocalBalance.loadFailed", type: "error" };
+  if (!snapshot) return { key: "common.loading", type: "default" };
+  if (snapshot.component !== "ready")
+    return {
+      key: `vocalBalance.component.${snapshot.component}`,
+      type: tagTypes[snapshot.component],
+    };
+  if (failedPercent.value !== null) return { key: "vocalBalance.writeFailed", type: "error" };
+  if (snapshot.status === "idle" && percent.value !== 0)
+    return { key: "vocalBalance.waiting", type: "default" };
+  return { key: `vocalBalance.status.${snapshot.status}`, type: tagTypes[snapshot.status] };
 });
-const tagType = computed(() => {
-  const snapshot = state.value;
-  if (error.value || snapshot?.component === "error") return "error";
-  if (snapshot?.component === "downloading") return "info";
-  if (!snapshot || !available.value) return "default";
-  if (writeFailed.value || snapshot.status === "error") return "error";
-  if (snapshot.status === "slow") return "warning";
-  if (snapshot.status === "preparing") return "info";
-  return snapshot.status === "idle" && percent.value !== 0 ? "default" : "success";
-});
+const hint = computed(() => t(feedback.value.key));
 
 watch(
-  () => state.value?.balance,
-  (balance) => {
-    if (!sending && balance != null) percent.value = Math.round(balance * 100);
+  state,
+  (snapshot) => {
+    if (!sending && snapshot) percent.value = Math.round(snapshot.balance * 100);
   },
   { immediate: true },
 );
@@ -56,21 +63,26 @@ watch(
  * @param value - 从伴奏端负一百到人声端正一百的滑块位置
  */
 const setBalance = async (value: number): Promise<void> => {
+  if (value === percent.value && failedPercent.value === null && state.value?.status !== "error")
+    return;
   percent.value = value;
   if (sending) return;
   sending = true;
-  writeFailed.value = false;
-  try {
-    let submitted: number;
-    do {
-      submitted = percent.value;
+  failedPercent.value = null;
+  let submitted: number;
+  let beforeWrite: typeof state.value;
+  do {
+    submitted = percent.value;
+    beforeWrite = state.value;
+    try {
       await window.api.vocalBalance.setBalance(submitted / 100);
-    } while (percent.value !== submitted);
-  } catch {
-    writeFailed.value = true;
-  } finally {
-    sending = false;
-  }
+    } catch {
+      if (submitted === percent.value) failedPercent.value = submitted;
+    }
+  } while (submitted !== percent.value);
+  sending = false;
+  if (state.value && (failedPercent.value !== null || state.value !== beforeWrite))
+    percent.value = Math.round(state.value.balance * 100);
 };
 </script>
 
@@ -112,7 +124,7 @@ const setBalance = async (value: number): Promise<void> => {
           id="vocal-balance-hint"
           role="status"
           size="small"
-          :type="tagType"
+          :type="feedback.type"
           :title="hint"
           class="mr-auto min-w-0"
         >
@@ -122,11 +134,11 @@ const setBalance = async (value: number): Promise<void> => {
           {{ t("common.retry") }}
         </SButton>
         <SButton
-          v-else-if="available && (state?.status === 'error' || writeFailed)"
+          v-else-if="available && (state?.status === 'error' || failedPercent !== null)"
           variant="ghost"
           size="small"
           class="shrink-0"
-          @click="setBalance(percent)"
+          @click="setBalance(failedPercent ?? percent)"
         >
           {{ t("common.retry") }}
         </SButton>

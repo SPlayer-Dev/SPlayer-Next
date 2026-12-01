@@ -1,6 +1,6 @@
 use crate::decoder::vocal_balance::VocalSegment;
 
-use super::InnerPlayer;
+use super::{InnerPlayer, PlayerState};
 
 impl InnerPlayer {
     /// 将用户选择的人声偏向应用到已提交的播放会话
@@ -9,6 +9,9 @@ impl InnerPlayer {
         self.vocal_balance = balance;
         if let Some(shared) = &self.shared {
             shared.vocal_balance.set_target(balance);
+            if balance == 0.0 && self.state == PlayerState::Paused {
+                shared.vocal_balance.release_paused_lookahead();
+            }
         }
         if let Some(ready) = &self.preload.ready {
             ready.shared.vocal_balance.set_target(balance);
@@ -47,8 +50,11 @@ impl InnerPlayer {
             return false;
         }
         shared.vocal_balance.prepare(shared.sample_rate());
-        shared
-            .vocal_balance
-            .push(segment, self.seek_base, shared.consumed_position())
+        let position = if self.state == PlayerState::Playing {
+            shared.vocal_balance.rendered_position(shared.sample_rate())
+        } else {
+            shared.consumed_position()
+        };
+        shared.vocal_balance.push(segment, self.seek_base, position)
     }
 }

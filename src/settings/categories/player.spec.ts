@@ -49,9 +49,7 @@ const transitionItem = playerCategory
   .sections!.flatMap((section) => section.items)
   .find((item) => item.key === "transitionMode")!;
 
-it("中英文均能按声部平衡小标题定位模型，搜索结果省略行说明", () => {
-  const section = playerCategory.sections!.find((entry) => entry.id === "vocalBalance");
-  expect(section?.items).toMatchObject([{ key: "vocalSeparationModel", hideDescription: true }]);
+it("中英文均能按功能名称搜到分离模型管理", () => {
   for (const [locale, messages] of [
     ["zh-CN", zh],
     ["en-US", en],
@@ -61,12 +59,8 @@ it("中英文均能按声部平衡小标题定位模型，搜索结果省略行�
       locale,
       messages: { [locale]: messages },
     }).global;
-    const title = t("settings.section.vocalBalance");
-    expect(title).toBe(messages.vocalBalance.title);
-    expect(te("settings.vocalSeparationModel.description")).toBe(false);
-    expect(searchSettings(title, t, te)).toMatchObject([
-      { itemKey: "vocalSeparationModel", categoryId: "player", description: "", parentKeys: [] },
-    ]);
+    const results = searchSettings(messages.vocalBalance.title, t, te);
+    expect(results.map((item) => item.itemKey)).toContain("vocalSeparationModel");
   }
 });
 

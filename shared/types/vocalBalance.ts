@@ -7,7 +7,6 @@ export interface VocalBalanceState {
   /** 本次组件安装已下载和需要下载的字节数 */
   received: number;
   total: number;
-  error?: string;
 }
 
 /** 播放器内的人声与伴奏调节接口 */
@@ -24,6 +23,8 @@ export interface VocalBalanceApi {
   setBalance(value: number): Promise<void>;
   /** 下载并安装缺少的分离组件 */
   install(): Promise<void>;
+  /** 恢复原声并删除已安装的分离模型 */
+  remove(): Promise<void>;
   /** 取消当前组件安装 */
   cancelInstall(): Promise<void>;
   /**

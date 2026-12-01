@@ -1,12 +1,12 @@
 use std::collections::VecDeque;
 use std::ops::Range;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 use parking_lot::Mutex;
 
 use super::buffer::AudioChunk;
 use super::vocal_resample::{VocalResampler, WING};
-use std::sync::OnceLock;
 
 pub(crate) const MODEL_RATE: u32 = 44_100;
 pub(crate) const MAX_SEGMENT_FRAMES: usize = MODEL_RATE as usize * 16;
@@ -53,6 +53,7 @@ struct Segments {
 #[derive(Default)]
 pub(crate) struct VocalBalance {
     target: AtomicU32,
+    rendered_frames: AtomicU64,
     segments: Mutex<Segments>,
     resampler: OnceLock<VocalResampler>,
 }
@@ -85,26 +86,40 @@ impl VocalBalance {
     pub fn set_target(&self, value: f32) {
         self.target.store(value.to_bits(), Ordering::Relaxed);
         if value == 0.0 {
-            // 暂停期间也释放超前分片，只留下恢复播放时淡出所需的当前片段
             let mut state = self.segments.lock();
-            let keep = usize::from(state.mixing);
-            state.queue.truncate(keep);
+            if !state.mixing {
+                state.queue.clear();
+            }
         }
+    }
+
+    /// 暂停期间无法完成淡出，仅保留恢复播放时所需的当前分片
+    pub fn release_paused_lookahead(&self) {
+        let mut state = self.segments.lock();
+        let keep = usize::from(state.mixing);
+        state.queue.truncate(keep);
+    }
+
+    /// 获取已完成混音的源时长，后到分片不能再改变其输出
+    /// @param rate - 设备采样率
+    /// @returns 相对本次解码起点的秒数
+    pub fn rendered_position(&self, rate: u32) -> f64 {
+        self.rendered_frames.load(Ordering::Relaxed) as f64 / f64::from(rate)
     }
 
     /// 安装同一音源上的连续有效区，快速重新启用时沿用已排队的相同分片
     /// @param segment - 以文件绝对帧号标记的双声道人声和原曲参考
     /// @param seek_base - 未提供时间戳的格式所用的解码起点秒数
-    /// @param consumed - 输出端自本次解码起点实际消费的秒数
+    /// @param position - 播放中的渲染位置或暂停时的听者位置，单位为秒
     /// @returns 分片被接收时为真
-    pub fn push(&self, segment: VocalSegment, seek_base: f64, consumed: f64) -> bool {
+    pub fn push(&self, segment: VocalSegment, seek_base: f64, position: f64) -> bool {
         let mut state = self.segments.lock();
         let origin = *state
             .origin
             .get_or_insert_with(|| seek_base * f64::from(MODEL_RATE));
         let end = segment.end();
         // 暂停时 DSP 已填满输出缓冲，按听者位置接受跨过缓冲边界的分片
-        if end as f64 <= origin + consumed * f64::from(MODEL_RATE) {
+        if end as f64 <= origin + position * f64::from(MODEL_RATE) {
             return false;
         }
         let index = state
@@ -144,6 +159,9 @@ impl VocalBalance {
         balance: &mut f32,
         auto_mix_range: Option<Range<f64>>,
     ) -> bool {
+        let channels = usize::from(channels);
+        let end_frame = offset + (chunk.player_samples.len() / channels) as u64;
+        self.rendered_frames.store(end_frame, Ordering::Relaxed);
         let target = f32::from_bits(self.target.load(Ordering::Relaxed));
         if target == 0.0 && *balance == 0.0 {
             return false;
@@ -152,9 +170,7 @@ impl VocalBalance {
         let step = (1.0 / (RAMP_SECONDS * f64::from(rate))) as f32;
         let mut state = self.segments.lock();
         let base = state.origin.unwrap_or_default();
-        let channels = usize::from(channels);
-        let block_end =
-            base + (offset + (chunk.player_samples.len() / channels) as u64) as f64 * ratio;
+        let block_end = base + end_frame as f64 * ratio;
         if auto_mix_range.is_none()
             && state
                 .queue
@@ -163,6 +179,9 @@ impl VocalBalance {
         {
             *balance = 0.0;
             state.mixing = false;
+            if f32::from_bits(self.target.load(Ordering::Relaxed)) == 0.0 {
+                state.queue.clear();
+            }
             return false;
         }
         let mut changed = false;
@@ -244,7 +263,7 @@ impl VocalBalance {
             state.primary_mix = primary_mix;
         }
         state.mixing = *balance != 0.0;
-        if target == 0.0 && *balance == 0.0 {
+        if *balance == 0.0 && f32::from_bits(self.target.load(Ordering::Relaxed)) == 0.0 {
             state.queue.clear();
         }
         changed

@@ -19,7 +19,7 @@ const status = useStatusStore();
 const settings = useSettingsStore();
 const settingsDialog = useSettingsDialog();
 
-/** 从声部平衡面板定位到设置里的分离模型 */
+/** 从人声与伴奏面板定位到设置里的分离模型 */
 const openVocalModelSettings = (): void => {
   status.vocalBalanceOpen = false;
   settingsDialog.show("player", "vocalSeparationModel");

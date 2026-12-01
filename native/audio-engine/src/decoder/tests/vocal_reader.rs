@@ -134,7 +134,7 @@ fn compressed_seek_preserves_continuous_model_and_playback_phase() {
             .unwrap();
         let session = VocalBalance::default();
         session.set_target(1.0);
-        session.push(
+        assert!(session.push(
             VocalSegment {
                 start: start as i64,
                 reference: samples.clone(),
@@ -142,7 +142,7 @@ fn compressed_seek_preserves_continuous_model_and_playback_phase() {
             },
             4.16379,
             0.0,
-        );
+        ));
         let mut head_samples = 0;
         let mut dry = Vec::new();
         for i in 0..24 {
@@ -165,7 +165,7 @@ fn compressed_seek_preserves_continuous_model_and_playback_phase() {
             fft_samples: Vec::new(),
             source_sample_count: dry.len() as u64,
         };
-        session.mix(&mut block, 0, MODEL_RATE, 2, &mut 0.0, None);
+        assert!(session.mix(&mut block, 0, MODEL_RATE, 2, &mut 0.0, None));
         // 跳入低码率 MP3 时解码器要重新填充位储存器，使用预卷后的真实波形比较
         let warm = (MODEL_RATE as usize / 4) * 2;
         let error = normalized_error(&block.player_samples[warm..], &dry[warm..]);

@@ -19,14 +19,19 @@ const locations = [
  * 核对已安装的权重和推理参数
  * @returns 本地模型完整可用时为真
  */
-export async function hasVocalModels(): Promise<boolean> {
+export const hasVocalModels = async (): Promise<boolean> => {
   try {
     await verifyVocalModelFile(file, vocalModelAsset.installedBytes, vocalModelAsset.installedHash);
     return true;
   } catch {
     return false;
   }
-}
+};
+
+/** 移除已安装的人声分离权重 */
+export const removeVocalModel = (): Promise<void> => {
+  return rm(file, { force: true });
+};
 
 /**
  * 从镜像或上游下载权重，完整性检查通过后写入推理参数
@@ -34,18 +39,21 @@ export async function hasVocalModels(): Promise<boolean> {
  * @param signal - 面板取消或应用退出信号
  * @param progress - 当前下载的字节数
  */
-async function download(
+const download = async (
   partial: string,
   signal: AbortSignal,
   progress: (bytes: number) => void,
-): Promise<void> {
+): Promise<void> => {
   let failure: unknown;
   for (const url of locations) {
     signal.throwIfAborted();
     try {
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
       const response = await net.fetch(url, { signal: requestSignal, credentials: "omit" });
-      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error(`HTTP ${response.status}`);
+      }
       const body = response.body;
       let received = 0;
       let announced = 0;
@@ -70,19 +78,21 @@ async function download(
     }
   }
   throw failure;
-}
+};
 
 /**
  * 复用通过校验的 UVR 模型，缺失或损坏时下载并原子发布
  * @param signal - 面板取消或应用退出信号
  * @param progress - 已下载的模型字节数
  */
-export async function installVocalModels(
+export const installVocalModels = async (
   signal: AbortSignal,
   progress: (bytes: number) => void,
-): Promise<void> {
+): Promise<void> => {
   signal.throwIfAborted();
-  if (!(await hasVocalModels())) {
+  const installed = await hasVocalModels();
+  signal.throwIfAborted();
+  if (!installed) {
     await mkdir(vocalModelDir, { recursive: true });
     const partial = file + ".part";
     try {
@@ -94,4 +104,4 @@ export async function installVocalModels(
     }
   }
   progress(VOCAL_MODEL_BYTES);
-}
+};

@@ -6,14 +6,14 @@ import { joinVocals, readStart, SEGMENT_FRAMES, vocalWindows } from "./windows";
  * @param frames - 原始双声道帧数
  * @returns 带有绝对位置特征的交错采样
  */
-function stereoSignal(frames: number): Float32Array {
+const stereoSignal = (frames: number): Float32Array => {
   const samples = new Float32Array(frames * 2);
   for (let i = 0; i < frames; i++) {
     samples[i * 2] = (i % 199) / 200;
     samples[i * 2 + 1] = -((i % 223) + 1) / 224;
   }
   return samples;
-}
+};
 
 describe("人声分窗与源帧拼接", () => {
   it.each([

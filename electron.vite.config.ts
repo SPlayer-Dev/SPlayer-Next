@@ -48,6 +48,11 @@ export default defineConfig({
             "electron/main/services/recognition/fingerprint.worker.ts",
           ),
         },
+        // 分离进程从 asar 外独立启动，显式声明 ESM 以兼容便携安装目录
+        output: {
+          entryFileNames: ({ name }) =>
+            name === "vocal-balance.worker" ? "[name].mjs" : "[name].js",
+        },
       },
     },
     resolve: {
