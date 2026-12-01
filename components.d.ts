@@ -353,6 +353,8 @@ declare module 'vue' {
     TrackInfo: typeof import('./src/components/player/TrackInfo.vue')['default']
     UiZoomDialog: typeof import('./src/components/modals/UiZoomDialog.vue')['default']
     UpdateDialog: typeof import('./src/components/modals/UpdateDialog.vue')['default']
+    VocalBalanceControl: typeof import('./src/components/player/VocalBalanceControl.vue')['default']
+    VocalSeparationModel: typeof import('./src/components/settings/custom/VocalSeparationModel.vue')['default']
     WindowControls: typeof import('./src/components/layout/WindowControls.vue')['default']
   }
 }

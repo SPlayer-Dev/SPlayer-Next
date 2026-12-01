@@ -1,10 +1,12 @@
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createI18n } from "vue-i18n";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VocalBalanceState } from "@shared/types/vocalBalance";
 import zh from "@/i18n/locales/zh-CN.json";
 import SSlider from "@/components/ui/SSlider.vue";
-import VocalBalanceControl from "./VocalBalanceControl.vue";
+import STag from "@/components/ui/STag.vue";
+
+let VocalBalanceControl: (typeof import("./VocalBalanceControl.vue"))["default"];
 
 const ready: VocalBalanceState = {
   balance: 0,
@@ -32,13 +34,17 @@ const render = (snapshot: Promise<VocalBalanceState>) => {
   };
   vi.stubGlobal("api", { vocalBalance: api });
   const wrapper = mount(VocalBalanceControl, {
+    props: { open: true },
     global: {
-      components: { SSlider },
+      components: { SSlider, STag },
       plugins: [createI18n({ legacy: false, locale: "zh-CN", messages: { "zh-CN": zh } })],
       stubs: {
         SButton: { template: "<button><slot /></button>" },
-        STag: { template: "<span><slot /></span>" },
-        SLoading: true,
+        SDialog: {
+          props: ["open", "title"],
+          template:
+            '<div v-if="open" role="dialog"><slot /><footer><slot name="footer" /></footer></div>',
+        },
       },
     },
   });
@@ -46,12 +52,20 @@ const render = (snapshot: Promise<VocalBalanceState>) => {
 };
 
 enableAutoUnmount(afterEach);
+beforeEach(async () => {
+  vi.resetModules();
+  VocalBalanceControl = (await import("./VocalBalanceControl.vue")).default;
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("声部平衡", () => {
   it("打开时使用最新推送，关闭时解绑，不改写引擎偏向", async () => {
     let finishRead!: (state: VocalBalanceState) => void;
     const { wrapper, api, publish, unsubscribe } = render(new Promise((r) => (finishRead = r)));
+    expect(wrapper.get("output").text()).toBe("—");
+    expect(wrapper.find("[aria-valuenow]").exists()).toBe(false);
+    expect(wrapper.get(".s-slider").attributes("aria-hidden")).toBe("true");
+    expect(wrapper.get("footer [role=status]").text()).toBe(zh.common.loading);
     publish({ ...ready, balance: 0.42, status: "ready" });
     finishRead(ready);
     await flushPromises();
@@ -60,6 +74,40 @@ describe("声部平衡", () => {
     expect(api.setBalance).not.toHaveBeenCalled();
     wrapper.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("首次读取失败时保留无值占位，重试后显示实际伴奏偏向", async () => {
+    const { wrapper, api } = render(Promise.reject(new Error("读取失败")));
+    await flushPromises();
+    expect(wrapper.get("output").text()).toBe("—");
+    expect(wrapper.get("footer [role=status]").text()).toBe("状态读取失败");
+    expect(wrapper.find("[aria-valuenow]").exists()).toBe(false);
+    api.getState.mockResolvedValueOnce({ ...ready, balance: -0.65 });
+    await wrapper.get("footer button").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("output").text()).toBe("偏向伴奏 65%");
+    expect(api.setBalance).not.toHaveBeenCalled();
+  });
+
+  it("重新打开时直接展示已知偏向，校准失败可重试读取", async () => {
+    const { wrapper, api } = render(Promise.resolve({ ...ready, balance: 0.47, status: "ready" }));
+    await flushPromises();
+    await wrapper.setProps({ open: false });
+    let fail!: (error: Error) => void;
+    api.getState.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await wrapper.setProps({ open: true });
+    expect(wrapper.get("output").text()).toBe("偏向人声 47%");
+    fail(new Error("读取失败"));
+    await flushPromises();
+    expect(wrapper.get("footer [role=status]").text()).toBe("状态读取失败");
+    api.getState.mockResolvedValueOnce({ ...ready, balance: 0.18, status: "ready" });
+    await wrapper
+      .findAll("footer button")
+      .find((button) => button.text() === "重试")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.get("output").text()).toBe("偏向人声 18%");
+    expect(api.setBalance).not.toHaveBeenCalled();
   });
 
   it("拖动期间合并旧值，准备期间仍可恢复原声", async () => {
@@ -115,6 +163,26 @@ describe("声部平衡", () => {
     await marks.find((span) => span.text() === "原声")!.trigger("click");
     expect(api.setBalance.mock.calls).toEqual([-1, -0.99, 1, -1, 0].map((value) => [value]));
     expect(wrapper.get("output").text()).toBe("原声");
+  });
+
+  it("底部状态标签随播放状态更新，滑块始终关联同一个提示", async () => {
+    const { wrapper, publish } = render(Promise.resolve(ready));
+    await flushPromises();
+    const tag = wrapper.getComponent(STag);
+    expect(tag.props("size")).toBe("small");
+    expect(tag.attributes("role")).toBe("status");
+    expect(tag.attributes("id")).toBe(wrapper.get("[role=slider]").attributes("aria-describedby"));
+    for (const [status, type] of [
+      ["ready", "success"],
+      ["preparing", "info"],
+      ["slow", "warning"],
+      ["error", "error"],
+    ] as const) {
+      publish({ ...ready, balance: 0.3, status });
+      await flushPromises();
+      expect(tag.props("type")).toBe(type);
+      expect(tag.text()).toBe(zh.vocalBalance.status[status]);
+    }
   });
 
   it("分离失败时按当前偏向重试，成功后恢复就绪状态", async () => {

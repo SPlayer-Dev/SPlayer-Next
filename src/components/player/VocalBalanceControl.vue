@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useVocalBalanceState } from "@/services/vocalBalance";
 
+const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ "open-settings": [] }>();
 const { t } = useI18n();
-const { state, error, refresh } = useVocalBalanceState();
+const { state, error, refresh } = useVocalBalanceState(open);
 const percent = ref(0);
 const writeFailed = ref(false);
 let sending = false;
@@ -24,17 +25,19 @@ const selected = computed(() => {
 });
 const hint = computed(() => {
   const snapshot = state.value;
-  if (!snapshot) return t(error.value ? "vocalBalance.loadFailed" : "common.loading");
+  if (error.value) return t("vocalBalance.loadFailed");
+  if (!snapshot) return t("common.loading");
   if (!available.value) return t(`vocalBalance.component.${snapshot.component}`);
   if (writeFailed.value) return t("vocalBalance.writeFailed");
   if (snapshot.status === "idle" && percent.value !== 0) return t("vocalBalance.waiting");
   return t(`vocalBalance.status.${snapshot.status}`);
 });
-const statusColor = computed(() => {
+const tagType = computed(() => {
   const snapshot = state.value;
-  if (error.value || writeFailed.value || snapshot?.component === "error") return "error";
+  if (error.value || snapshot?.component === "error") return "error";
+  if (snapshot?.component === "downloading") return "info";
   if (!snapshot || !available.value) return "default";
-  if (snapshot.status === "error") return "error";
+  if (writeFailed.value || snapshot.status === "error") return "error";
   if (snapshot.status === "slow") return "warning";
   if (snapshot.status === "preparing") return "info";
   return snapshot.status === "idle" && percent.value !== 0 ? "default" : "success";
@@ -72,18 +75,20 @@ const setBalance = async (value: number): Promise<void> => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-5">
-    <div class="flex flex-col gap-2.5">
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-        <output class="text-xl font-semibold text-primary tabular-nums">{{ selected }}</output>
-        <STag id="vocal-balance-hint" role="status" size="small" :type="statusColor" class="gap-1">
-          <SLoading
-            v-if="state?.status === 'preparing' && available && !writeFailed"
-            aria-hidden="true"
-          />
-          {{ hint }}
-        </STag>
-      </div>
+  <SDialog
+    v-model:open="open"
+    :title="t('vocalBalance.title')"
+    width="min(440px, calc(100vw - 32px))"
+  >
+    <div class="flex flex-col gap-2.5" :aria-busy="!state && !error">
+      <output
+        class="block min-h-5 text-center text-sm font-medium leading-5 tabular-nums"
+        :class="state ? 'text-on-surface' : 'text-on-surface-variant/50'"
+        :aria-hidden="!state || undefined"
+        aria-live="off"
+      >
+        {{ state ? selected : "—" }}
+      </output>
       <SSlider
         :model-value="percent"
         :min="-100"
@@ -91,39 +96,60 @@ const setBalance = async (value: number): Promise<void> => {
         :step="1"
         :marks="marks"
         :disabled="!available"
-        :aria-label="t('vocalBalance.title')"
-        :aria-valuetext="selected"
+        :hide-thumb="!state"
+        :aria-hidden="!state || undefined"
+        :aria-label="state ? t('vocalBalance.title') : undefined"
+        :aria-valuetext="state ? selected : undefined"
         aria-describedby="vocal-balance-hint"
         center-fill
         dots
         @change="setBalance"
       />
     </div>
-    <div class="flex justify-end gap-2">
-      <SButton
-        v-if="state && !available && state.component !== 'unsupported'"
-        variant="secondary"
-        size="small"
-        @click="emit('open-settings')"
-      >
-        {{ t("vocalBalance.openSettings") }}
-      </SButton>
-      <SButton v-if="!state && error" variant="secondary" size="small" @click="refresh">
-        {{ t("common.retry") }}
-      </SButton>
-      <template v-if="available">
+    <template #footer>
+      <div class="flex w-full min-h-8 items-center gap-2">
+        <STag
+          id="vocal-balance-hint"
+          role="status"
+          size="small"
+          :type="tagType"
+          :title="hint"
+          class="mr-auto min-w-0"
+        >
+          <span class="truncate">{{ hint }}</span>
+        </STag>
+        <SButton v-if="error" variant="secondary" size="small" class="shrink-0" @click="refresh">
+          {{ t("common.retry") }}
+        </SButton>
         <SButton
-          v-if="state?.status === 'error' || writeFailed"
+          v-else-if="available && (state?.status === 'error' || writeFailed)"
           variant="ghost"
           size="small"
+          class="shrink-0"
           @click="setBalance(percent)"
         >
           {{ t("common.retry") }}
         </SButton>
-        <SButton variant="secondary" size="small" :disabled="percent === 0" @click="setBalance(0)">
+        <SButton
+          v-if="available"
+          variant="secondary"
+          size="small"
+          class="shrink-0"
+          :disabled="percent === 0"
+          @click="setBalance(0)"
+        >
           {{ t("vocalBalance.reset") }}
         </SButton>
-      </template>
-    </div>
-  </div>
+        <SButton
+          v-else-if="state && state.component !== 'unsupported'"
+          variant="secondary"
+          size="small"
+          class="shrink-0"
+          @click="emit('open-settings')"
+        >
+          {{ t("vocalBalance.openSettings") }}
+        </SButton>
+      </div>
+    </template>
+  </SDialog>
 </template>

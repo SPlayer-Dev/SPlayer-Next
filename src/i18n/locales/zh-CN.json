@@ -819,6 +819,7 @@
       "update": "更新",
       "language": "语言",
       "playControl": "播放控制",
+      "vocalBalance": "@:vocalBalance.title",
       "playBehavior": "播放行为",
       "playbackTransition": "播放过渡",
       "audioSource": "播放音源",
@@ -991,7 +992,6 @@
     },
     "vocalSeparationModel": {
       "label": "声部分离模型",
-      "description": "「声部平衡」使用此模型在本机分离人声与伴奏，支持在线和本地歌曲",
       "manage": "管理模型",
       "download": "下载模型",
       "missing": "未安装",

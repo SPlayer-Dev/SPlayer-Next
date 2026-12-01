@@ -53,10 +53,21 @@ const playerCategory: SettingCategory = {
           defaultValue: false,
           tag: { text: "Beta" },
         },
+      ],
+    },
+    {
+      id: "vocalBalance",
+      items: [
         {
           key: "vocalSeparationModel",
           type: "custom",
           component: VocalSeparationModel,
+          hideDescription: true,
+          keywords: [
+            "settings.section.vocalBalance",
+            "vocalBalance.vocals",
+            "vocalBalance.backing",
+          ],
         },
       ],
     },

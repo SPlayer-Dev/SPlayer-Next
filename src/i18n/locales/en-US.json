@@ -819,6 +819,7 @@
       "update": "Update",
       "language": "Language",
       "playControl": "Playback Control",
+      "vocalBalance": "@:vocalBalance.title",
       "playBehavior": "Playback Behavior",
       "playbackTransition": "Playback Transition",
       "audioSource": "Audio Source",
@@ -991,7 +992,6 @@
     },
     "vocalSeparationModel": {
       "label": "Vocal separation model",
-      "description": "Separates vocals and accompaniment on your device for local and streamed songs",
       "manage": "Manage model",
       "download": "Download model",
       "missing": "Not installed",

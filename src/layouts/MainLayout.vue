@@ -17,10 +17,6 @@ const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
 const settings = useSettingsStore();
-const { t } = useI18n();
-const VocalBalanceControl = defineAsyncComponent(
-  () => import("@/components/player/VocalBalanceControl.vue"),
-);
 const settingsDialog = useSettingsDialog();
 
 /** 从声部平衡面板定位到设置里的分离模型 */
@@ -240,12 +236,8 @@ const playerBarInnerClass = computed(() => {
   <MusicCommentsDialog />
   <!-- 输出信息弹窗 -->
   <AudioInfoDialog />
-  <SDialog
+  <VocalBalanceControl
     v-model:open="status.vocalBalanceOpen"
-    :title="t('vocalBalance.title')"
-    width="min(440px, calc(100vw - 32px))"
-    destroy-on-close
-  >
-    <VocalBalanceControl @open-settings="openVocalModelSettings" />
-  </SDialog>
+    @open-settings="openVocalModelSettings"
+  />
 </template>

@@ -48,26 +48,36 @@ it("两个面板共用一次订阅和初始查询，全部关闭后解除监听"
   expect(remove).toHaveBeenCalledOnce();
 });
 
-it("关闭面板后忽略前次查询的迟到结果，重新打开可以重试", async () => {
+it("保留上次显示的偏向，重新打开时只接受新会话的查询结果", async () => {
   const visible = ref(true);
-  const request = Promise.withResolvers<VocalBalanceState>();
+  const previous = { ...ready, balance: 0.65, status: "ready" } as const;
+  const stale = Promise.withResolvers<VocalBalanceState>();
+  const latest = Promise.withResolvers<VocalBalanceState>();
   const read = vi
     .fn()
-    .mockReturnValueOnce(request.promise)
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValue(ready);
+    .mockResolvedValueOnce(previous)
+    .mockReturnValueOnce(stale.promise)
+    .mockReturnValueOnce(latest.promise)
+    .mockResolvedValueOnce(ready);
   vi.stubGlobal("api", { vocalBalance: { onStateChanged: () => () => {}, getState: read } });
   const panel = mount(
     defineComponent({ setup: () => useVocalBalanceState(visible), render: () => null }),
   );
   try {
+    await flushPromises();
+    const pending = panel.vm.refresh();
     visible.value = false;
     await nextTick();
+    expect(panel.vm.state).toEqual(previous);
     visible.value = true;
+    await nextTick();
+    expect(panel.vm.state).toEqual(previous);
+    stale.resolve({ ...ready, component: "missing" });
+    await pending;
+    expect(panel.vm.state).toEqual(previous);
+    latest.reject(new Error("offline"));
     await flushPromises();
-    request.resolve(ready);
-    await flushPromises();
-    expect(panel.vm.state).toBeNull();
+    expect(panel.vm.state).toEqual(previous);
     expect(panel.vm.error).toBe("offline");
     await panel.vm.refresh();
     expect(panel.vm.state).toEqual(ready);

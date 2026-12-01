@@ -16,17 +16,18 @@ let unsubscribe: (() => void) | undefined;
 let pending: Promise<void> | undefined;
 
 /**
- * 读取当前状态，优先保留读取期间收到的播放与下载进度
+ * 后台校准上次显示的状态，优先保留查询期间推送的播放与下载进度
  * @returns 本次状态读取结束时完成
  */
 function refresh(): Promise<void> {
   if (pending) return pending;
   const previous = state.value;
-  error.value = "";
   const request = window.api.vocalBalance
     .getState()
     .then((snapshot) => {
-      if (pending === request && state.value === previous) state.value = snapshot;
+      if (pending !== request || state.value !== previous) return;
+      state.value = snapshot;
+      error.value = "";
     })
     .catch((reason: unknown) => {
       if (pending === request && state.value === previous)
@@ -60,11 +61,10 @@ export function useVocalBalanceState(active: MaybeRefOrGetter<boolean> = true) {
         }
         onCleanup(() => {
           if (--observers !== 0) return;
+          // 保留上次确认的状态，仅断开推送并让在途查询失效
           unsubscribe?.();
           unsubscribe = undefined;
           pending = undefined;
-          state.value = null;
-          error.value = "";
         });
       },
       { immediate: true },
