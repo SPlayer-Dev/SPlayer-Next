@@ -2254,8 +2254,7 @@
     },
     "localLyricRepoDirs": {
       "label": "Library Folders",
-      "description": "Choose folders containing lyric files (.ttml / .lrc / .lys / .ass / .srt); the app scans them recursively and matches by metadata or song ID",
-      "hint": "Name a file \"songID.ext\" or \"any-prefix.songID.ext\" to match a numeric NetEase Cloud Music or QQ Music song ID",
+      "description": "Choose folders containing lyric files (.ttml / .lrc / .lys / .ass / .srt); scans recursively by metadata, or by \"songID.ext\" / \"prefix.songID.ext\" to match online music platform song IDs",
       "choose": "Add Folder",
       "clear": "Remove",
       "unset": "No folder added"

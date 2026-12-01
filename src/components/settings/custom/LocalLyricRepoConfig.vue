@@ -68,10 +68,6 @@ const remove = (dir: string) => {
         {{ t("settings.localLyricRepoDirs.unset") }}
       </div>
 
-      <div class="mt-1 text-xs text-on-surface-variant/60">
-        {{ t("settings.localLyricRepoDirs.hint") }}
-      </div>
-
       <SButton variant="secondary" block @click="choose">
         <template #icon><IconLucideFolderPlus /></template>
         {{ t("settings.localLyricRepoDirs.choose") }}
