@@ -161,8 +161,8 @@
       "idle": "Ready",
       "preparing": "Processing",
       "ready": "Ready",
-      "slow": "Catching up · Original mix",
-      "error": "Separation failed · Original mix"
+      "slow": "Processing slowly",
+      "error": "Separation failed"
     }
   },
   "equalizer": {
@@ -2304,7 +2304,7 @@
       "artists": "Artist Avatars",
       "backgrounds": "Backgrounds",
       "songs": "Song Files",
-      "vocalSegments": "Vocal separation",
+      "vocalSegments": "Separated Audio Cache",
       "motionCovers": "Animated Covers",
       "lyric": "Lyric Content Cache",
       "lyricTTML": "TTML Lyric Cache",

@@ -161,8 +161,8 @@
       "idle": "准备就绪",
       "preparing": "计算中",
       "ready": "准备就绪",
-      "slow": "计算中，暂播原声",
-      "error": "分离失败，暂播原声"
+      "slow": "计算较慢",
+      "error": "分离失败"
     }
   },
   "equalizer": {
@@ -2304,7 +2304,7 @@
       "artists": "歌手头像",
       "backgrounds": "背景图",
       "songs": "歌曲文件",
-      "vocalSegments": "调节人声分轨",
+      "vocalSegments": "声部平衡缓存",
       "motionCovers": "动态封面",
       "lyric": "歌词内容缓存",
       "lyricTTML": "TTML 歌词缓存",

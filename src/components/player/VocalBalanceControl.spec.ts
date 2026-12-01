@@ -125,7 +125,7 @@ describe("声部平衡", () => {
       publish({ ...ready, balance, status: "ready" }),
     );
     await flushPromises();
-    expect(wrapper.get("[role=status]").text()).toContain("原声");
+    expect(wrapper.get("[role=status]").text()).toBe("分离失败");
     await wrapper
       .findAll("button")
       .find((button) => button.text() === "重试")!
