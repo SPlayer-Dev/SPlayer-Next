@@ -140,27 +140,29 @@
     "page": "第 {page} / {total} 页"
   },
   "vocalBalance": {
-    "title": "人声与伴奏",
+    "title": "声部平衡",
     "backing": "伴奏",
     "original": "原声",
     "vocals": "人声",
     "reset": "恢复原声",
     "towardBacking": "偏向伴奏 {amount}%",
     "towardVocals": "偏向人声 {amount}%",
-    "install": "下载组件",
-    "waiting": "播放歌曲后开始分离",
+    "openSettings": "前往设置",
+    "loadFailed": "状态读取失败",
+    "writeFailed": "调节失败",
+    "waiting": "等待播放",
     "component": {
-      "missing": "下载分离组件后即可调节人声与伴奏",
-      "downloading": "正在安装分离组件",
-      "error": "分离组件安装失败",
-      "unsupported": "当前系统暂不支持分离组件"
+      "missing": "模型未下载",
+      "downloading": "模型下载中",
+      "error": "模型安装失败",
+      "unsupported": "当前系统暂不支持"
     },
     "status": {
-      "idle": "向左突出伴奏，向右突出人声",
-      "preparing": "正在分离当前片段，准备好后自动切入",
-      "ready": "当前片段已就绪，可随时调节",
-      "slow": "分离速度暂时跟不上播放，未就绪的片段使用原声",
-      "error": "当前片段分离失败，正在使用原声"
+      "idle": "准备就绪",
+      "preparing": "计算中",
+      "ready": "准备就绪",
+      "slow": "计算中，暂播原声",
+      "error": "分离失败，暂播原声"
     }
   },
   "equalizer": {
@@ -986,6 +988,19 @@
       "unsupported": "暂不支持",
       "missing": "未安装",
       "error": "安装失败"
+    },
+    "vocalSeparationModel": {
+      "label": "声部分离模型",
+      "description": "「声部平衡」使用此模型在本机分离人声与伴奏，支持在线和本地歌曲",
+      "manage": "管理模型",
+      "download": "下载模型",
+      "missing": "未安装",
+      "ready": "已安装",
+      "downloading": "正在下载",
+      "error": "安装失败",
+      "unsupported": "当前设备暂不支持",
+      "unavailable": "无法读取安装状态",
+      "cancelFailed": "取消失败，可再试一次"
     },
     "transitionPreference": {
       "label": "混音交接倾向",

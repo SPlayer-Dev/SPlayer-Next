@@ -140,27 +140,29 @@
     "page": "Page {page} / {total}"
   },
   "vocalBalance": {
-    "title": "Vocals & Instrumental",
+    "title": "Vocal & Instrumental Balance",
     "backing": "Instrumental",
     "original": "Original mix",
     "vocals": "Vocals",
     "reset": "Restore original",
     "towardBacking": "{amount}% toward instrumental",
     "towardVocals": "{amount}% toward vocals",
-    "install": "Download",
-    "waiting": "Play a track to start separation",
+    "openSettings": "Open settings",
+    "loadFailed": "Status unavailable",
+    "writeFailed": "Adjustment failed",
+    "waiting": "Waiting for playback",
     "component": {
-      "missing": "Download the separation component to adjust vocals and instrumental",
-      "downloading": "Installing separation components",
-      "error": "Component installation failed",
-      "unsupported": "Separation is unavailable on this system"
+      "missing": "Model not downloaded",
+      "downloading": "Downloading model",
+      "error": "Installation failed",
+      "unsupported": "Unavailable on this system"
     },
     "status": {
-      "idle": "Move left for more instrumental or right for more vocals",
-      "preparing": "Separating this section. Your mix will fade in when ready",
-      "ready": "This section is ready to mix",
-      "slow": "Separation is catching up. Unprocessed sections play the original mix",
-      "error": "Separation failed for this section. Playing the original mix"
+      "idle": "Ready",
+      "preparing": "Processing",
+      "ready": "Ready",
+      "slow": "Catching up · Original mix",
+      "error": "Separation failed · Original mix"
     }
   },
   "equalizer": {
@@ -986,6 +988,19 @@
       "unsupported": "Unavailable",
       "missing": "Not installed",
       "error": "Installation failed"
+    },
+    "vocalSeparationModel": {
+      "label": "Vocal separation model",
+      "description": "Separates vocals and accompaniment on your device for local and streamed songs",
+      "manage": "Manage model",
+      "download": "Download model",
+      "missing": "Not installed",
+      "ready": "Installed",
+      "downloading": "Downloading",
+      "error": "Installation failed",
+      "unsupported": "Unavailable on this device",
+      "unavailable": "Couldn’t check installation status",
+      "cancelFailed": "Couldn’t cancel. Try again."
     },
     "transitionPreference": {
       "label": "Mix handoff preference",

@@ -4,6 +4,7 @@ import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useOrpheusProtocol } from "@/composables/useOrpheusProtocol";
 import { useExternalFileHandler } from "@/composables/useExternalFileHandler";
+import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { coverTransitionActive, installCoverTransitions } from "@/services/coverTransition";
 import {
@@ -20,6 +21,14 @@ const { t } = useI18n();
 const VocalBalanceControl = defineAsyncComponent(
   () => import("@/components/player/VocalBalanceControl.vue"),
 );
+const settingsDialog = useSettingsDialog();
+
+/** 从声部平衡面板定位到设置里的分离模型 */
+const openVocalModelSettings = (): void => {
+  status.vocalBalanceOpen = false;
+  settingsDialog.show("player", "vocalSeparationModel");
+};
+
 const { sidebarCollapsed } = useResponsiveLayout();
 
 // 接入 orpheus 协议唤起与外部音频文件播放
@@ -237,6 +246,6 @@ const playerBarInnerClass = computed(() => {
     width="min(440px, calc(100vw - 32px))"
     destroy-on-close
   >
-    <VocalBalanceControl />
+    <VocalBalanceControl @open-settings="openVocalModelSettings" />
   </SDialog>
 </template>
