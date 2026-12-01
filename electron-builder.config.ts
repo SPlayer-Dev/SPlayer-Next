@@ -184,8 +184,8 @@ const config: Configuration = {
       "libuuid1",
       "libsecret-1-0",
       "libpipewire-0.3-0t64 | libpipewire-0.3-0",
-      ],
-    },
+    ],
+  },
   pacman: {
     artifactName: "${name}-${version}-${arch}.${ext}",
     depends: [
