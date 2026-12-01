@@ -1,4 +1,5 @@
 import os from "os";
+import type { LyricFormat } from "lyric-kit";
 import type { PlaybackQueueSnapshot } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
@@ -583,9 +584,15 @@ const api = {
       ipcRenderer.invoke("lyrics:fetchTTMLOverlay", track, platform),
     // 按元数据搜索 AMLL TTML DB
     searchTTML: (track: unknown) => ipcRenderer.invoke("lyrics:searchTTML", track),
-    // 在本地 TTML 歌词库目录中按元信息匹配
-    matchLocalTTML: (track: unknown) => ipcRenderer.invoke("lyrics:matchLocalTTML", track),
-    // 选择本地 TTML 歌词库目录
+    /**
+     * 在本地歌词库中选择符合格式偏好的歌词
+     * @param track - 当前歌曲
+     * @param order - 格式优先级
+     * @returns 歌词原文读取结果
+     */
+    matchLocalLyric: (track: Track, order: readonly LyricFormat[]) =>
+      ipcRenderer.invoke("lyrics:matchLocalLyric", track, order),
+    // 选择本地歌词库目录
     pickLyricRepoDir: () => ipcRenderer.invoke("lyrics:pickLyricRepoDir"),
   },
   opencc: {

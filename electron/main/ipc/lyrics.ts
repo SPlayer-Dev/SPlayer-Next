@@ -28,7 +28,7 @@ import {
   pickBestCandidate,
   type LyricCandidate,
 } from "@main/apis/common/lyric/utils";
-import { matchLocalTTML } from "@main/services/localLyricRepo";
+import { matchLocalLyric } from "@main/services/localLyricRepo";
 import {
   buildFingerprint,
   deleteMatchedId,
@@ -42,8 +42,9 @@ import type {
   LyricMatchResponse,
   LyricMatchSource,
   LyricSearchResponse,
-  LyricTTMLResponse,
+  LyricTextResponse,
 } from "@shared/types/lyrics";
+import type { LyricFormat } from "lyric-kit";
 import type { Platform } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
 
@@ -199,7 +200,7 @@ const resolveCandidates = async (
 const resolveTTMLOverlay = async (
   track: Track,
   platform: "netease" | "qqmusic",
-): Promise<LyricTTMLResponse> => {
+): Promise<LyricTextResponse> => {
   try {
     const ids: string[] = [];
     const push = (v?: string) => {
@@ -243,7 +244,7 @@ export const registerLyricsIpc = (): void => {
         resolveCandidates(platform, keyword, track),
       ),
   );
-  ipcMain.handle("lyrics:fetchTTMLById", async (_evt, id: string): Promise<LyricTTMLResponse> => ({
+  ipcMain.handle("lyrics:fetchTTMLById", async (_evt, id: string): Promise<LyricTextResponse> => ({
     ok: true,
     data: await fetchTTMLById(id),
   }));
@@ -256,7 +257,7 @@ export const registerLyricsIpc = (): void => {
     dedup(`ttml:${platform}:${track.id}`, () => resolveTTMLOverlay(track, platform)),
   );
   ipcMain.handle("lyrics:searchTTML", (_evt, track: Track) =>
-    dedup(`ttmlSearch:${track.id}`, async (): Promise<LyricTTMLResponse> => {
+    dedup(`ttmlSearch:${track.id}`, async (): Promise<LyricTextResponse> => {
       try {
         return { ok: true, data: await searchTTML(track) };
       } catch (err) {
@@ -266,19 +267,19 @@ export const registerLyricsIpc = (): void => {
     }),
   );
   ipcMain.handle(
-    "lyrics:matchLocalTTML",
-    async (_evt, track: Track): Promise<LyricTTMLResponse> => {
+    "lyrics:matchLocalLyric",
+    async (_evt, track: Track, order: LyricFormat[]): Promise<LyricTextResponse> => {
       try {
-        return { ok: true, data: await matchLocalTTML(track) };
+        return { ok: true, data: await matchLocalLyric(track, order) };
       } catch (err) {
-        coreLog.warn(`[lyrics] matchLocalTTML(${track.title}) failed:`, err);
+        coreLog.warn(`[lyrics] matchLocalLyric(${track.title}) failed:`, err);
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
     },
   );
   ipcMain.handle("lyrics:pickLyricRepoDir", async (): Promise<string | null> => {
     const result = await dialog.showOpenDialog({
-      title: "选择本地 TTML 歌词库目录",
+      title: "选择本地歌词库目录",
       properties: ["openDirectory"],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
