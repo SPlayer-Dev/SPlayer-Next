@@ -984,6 +984,10 @@
       "sky": "沉浸环绕声 (Sky)",
       "jymaster": "超清母带 (Master)"
     },
+    "showNeteaseEffectLevels": {
+      "label": "显示网易云音效档位",
+      "description": "高清臻音、沉浸环绕声为音效处理，超清母带为 AI 升频，均非原始音源保真度；开启后在音质选项中显示这些档位"
+    },
     "allowTrialPlay": {
       "label": "允许播放试听",
       "description": "完整音源和插件都不可用时，允许播放平台返回的试听片段"
@@ -2271,7 +2275,7 @@
     },
     "downloadQuality": {
       "label": "下载音质",
-      "description": "下载时优先使用的音质，实际可用受平台与账号权限限制"
+      "description": "下载时优先使用的音质，实际可用受平台与账号权限限制；网易云音效档位由「播放 → 显示网易云音效档位」控制"
     },
     "downloadUsePlayback": {
       "label": "模拟播放下载",

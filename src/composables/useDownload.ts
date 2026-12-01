@@ -1,6 +1,6 @@
 import type { Track } from "@shared/types/player";
 import type { DownloadRequest, DownloadTagOptions, DownloadTask } from "@shared/types/download";
-import { QUALITY_LABELS, type QualityLevel } from "@/utils/quality";
+import { NETEASE_EFFECT_LEVELS, QUALITY_LABELS, type QualityLevel } from "@/utils/quality";
 import { useSettingsStore } from "@/stores/settings";
 import { toast } from "@/composables/useToast";
 
@@ -32,13 +32,22 @@ const DOWNLOAD_QUALITY_LEVELS: QualityLevel[] = [
 export const buildDownloadQualityItems = (
   defaultLabel: string,
   keyPrefix = "",
-): { key: string; label: string }[] => [
-  { key: keyPrefix, label: defaultLabel },
-  ...DOWNLOAD_QUALITY_LEVELS.map((quality) => ({
-    key: `${keyPrefix}${quality}`,
-    label: QUALITY_LABELS[quality],
-  })),
-];
+): { key: string; label: string }[] => {
+  const settings = useSettingsStore();
+  const showEffect =
+    settings.player.showNeteaseEffectLevels ||
+    NETEASE_EFFECT_LEVELS.includes(settings.system.download.quality);
+  const levels = showEffect
+    ? DOWNLOAD_QUALITY_LEVELS
+    : DOWNLOAD_QUALITY_LEVELS.filter((q) => !NETEASE_EFFECT_LEVELS.includes(q));
+  return [
+    { key: keyPrefix, label: defaultLabel },
+    ...levels.map((quality) => ({
+      key: `${keyPrefix}${quality}`,
+      label: QUALITY_LABELS[quality],
+    })),
+  ];
+};
 
 export const useDownload = () => {
   const { t } = useI18n();

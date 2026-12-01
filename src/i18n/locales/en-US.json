@@ -984,6 +984,10 @@
       "sky": "Spatial Audio",
       "jymaster": "Ultra Master"
     },
+    "showNeteaseEffectLevels": {
+      "label": "Show NetEase Effect Quality Levels",
+      "description": "Premium HD and Spatial Audio are DSP effects, and Ultra Master is AI upscaling rather than source fidelity. Enable to show these levels in quality options"
+    },
     "allowTrialPlay": {
       "label": "Allow Trial Playback",
       "description": "Play trial clips returned by the platform only when full sources and plugins are unavailable"
@@ -2271,7 +2275,7 @@
     },
     "downloadQuality": {
       "label": "Download Quality",
-      "description": "Preferred quality for downloads; actual availability depends on platform and account"
+      "description": "Preferred quality for downloads; actual availability depends on platform and account. NetEase effect levels are controlled by Player -> Show NetEase Effect Quality Levels"
     },
     "downloadUsePlayback": {
       "label": "Simulate Playback for Download",

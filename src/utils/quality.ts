@@ -4,6 +4,9 @@ import type { OnlineQualityLevel } from "@shared/types/plugin";
 /** 音质等级 */
 export type QualityLevel = OnlineQualityLevel;
 
+/** 网易云专属档位：jyeffect / sky 为音效处理，jymaster 为 AI 升频，默认不在音质选项中显示 */
+export const NETEASE_EFFECT_LEVELS: QualityLevel[] = ["jyeffect", "sky", "jymaster"];
+
 /** 无损编解码器 */
 const LOSSLESS_CODECS = new Set(["flac", "alac", "ape", "wav", "aiff", "wavpack", "tta"]);
 

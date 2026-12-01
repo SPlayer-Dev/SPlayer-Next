@@ -29,12 +29,14 @@ const applyChange = async (next: unknown): Promise<void> => {
   await props.item.action?.(next);
 };
 
-const selectOptions = computed(() =>
-  (props.item.options ?? []).map((o) => ({
+const selectOptions = computed(() => {
+  const raw = props.item.options;
+  const options = typeof raw === "function" ? raw() : (raw ?? []);
+  return options.map((o) => ({
     value: o.value,
     label: o.label ?? (o.labelKey ? t(o.labelKey) : String(o.value)),
-  })),
-);
+  }));
+});
 
 const isChildrenActive = computed(() => {
   if (props.item.childrenCondition) return props.item.childrenCondition();

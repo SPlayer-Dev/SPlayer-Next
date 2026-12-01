@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import type { QualityLevel } from "@/utils/quality";
+import { NETEASE_EFFECT_LEVELS } from "@/utils/quality";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { getQualityLabel } from "@/utils/quality";
@@ -20,17 +21,26 @@ const canSwitchQuality = computed(() => isPlatform(media.track?.source) && !medi
 const quality = computed(() => media.detail?.quality ?? media.track?.quality);
 const qualityLabel = computed(() => getQualityLabel(quality.value));
 
-/** 音质偏好下拉选项 */
-const qualityOptions = computed<SSelectOption[]>(() => [
-  { value: "lq", label: t("settings.songLevel.lq") },
-  { value: "sq", label: t("settings.songLevel.sq") },
-  { value: "hq", label: t("settings.songLevel.hq") },
-  { value: "lossless", label: t("settings.songLevel.lossless") },
-  { value: "hi-res", label: t("settings.songLevel.hi-res") },
-  { value: "jyeffect", label: t("settings.songLevel.jyeffect") },
-  { value: "sky", label: t("settings.songLevel.sky") },
-  { value: "jymaster", label: t("settings.songLevel.jymaster") },
-]);
+/** 音质偏好下拉选项；音效档位仅在设置开启或当前已选中时显示 */
+const qualityOptions = computed<SSelectOption[]>(() => {
+  const showEffect =
+    settings.player.showNeteaseEffectLevels ||
+    NETEASE_EFFECT_LEVELS.includes(settings.player.songLevel);
+  const options: SSelectOption[] = [
+    { value: "lq", label: t("settings.songLevel.lq") },
+    { value: "sq", label: t("settings.songLevel.sq") },
+    { value: "hq", label: t("settings.songLevel.hq") },
+    { value: "lossless", label: t("settings.songLevel.lossless") },
+    { value: "hi-res", label: t("settings.songLevel.hi-res") },
+  ];
+  if (!showEffect) return options;
+  return [
+    ...options,
+    { value: "jyeffect", label: t("settings.songLevel.jyeffect") },
+    { value: "sky", label: t("settings.songLevel.sky") },
+    { value: "jymaster", label: t("settings.songLevel.jymaster") },
+  ];
+});
 
 const chipBase =
   "inline-flex min-w-9 shrink-0 items-center justify-center px-2 py-1 leading-none rounded-md border border-solid text-xs";

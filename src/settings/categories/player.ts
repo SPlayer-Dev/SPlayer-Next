@@ -1,4 +1,5 @@
 import { useSettingsStore } from "@/stores/settings";
+import { NETEASE_EFFECT_LEVELS } from "@/utils/quality";
 import type { SettingCategory } from "@/types/settings-schema";
 import DeviceSelector from "@/components/settings/custom/DeviceSelector.vue";
 import { isWin } from "@/utils/config";
@@ -86,17 +87,33 @@ const playerCategory: SettingCategory = {
           key: "songLevel",
           type: "select",
           binding: { store: "settings", path: "player.songLevel" },
-          options: [
-            { value: "lq", labelKey: "settings.songLevel.lq" },
-            { value: "sq", labelKey: "settings.songLevel.sq" },
-            { value: "hq", labelKey: "settings.songLevel.hq" },
-            { value: "lossless", labelKey: "settings.songLevel.lossless" },
-            { value: "hi-res", labelKey: "settings.songLevel.hi-res" },
-            { value: "jyeffect", labelKey: "settings.songLevel.jyeffect" },
-            { value: "sky", labelKey: "settings.songLevel.sky" },
-            { value: "jymaster", labelKey: "settings.songLevel.jymaster" },
-          ],
+          options: () => {
+            const player = useSettingsStore().player;
+            const showEffect =
+              player.showNeteaseEffectLevels || NETEASE_EFFECT_LEVELS.includes(player.songLevel);
+            const options = [
+              { value: "lq", labelKey: "settings.songLevel.lq" },
+              { value: "sq", labelKey: "settings.songLevel.sq" },
+              { value: "hq", labelKey: "settings.songLevel.hq" },
+              { value: "lossless", labelKey: "settings.songLevel.lossless" },
+              { value: "hi-res", labelKey: "settings.songLevel.hi-res" },
+            ];
+            return showEffect
+              ? [
+                  ...options,
+                  { value: "jyeffect", labelKey: "settings.songLevel.jyeffect" },
+                  { value: "sky", labelKey: "settings.songLevel.sky" },
+                  { value: "jymaster", labelKey: "settings.songLevel.jymaster" },
+                ]
+              : options;
+          },
           defaultValue: "hq",
+        },
+        {
+          key: "showNeteaseEffectLevels",
+          type: "switch",
+          binding: { store: "settings", path: "player.showNeteaseEffectLevels" },
+          defaultValue: false,
         },
         {
           key: "allowTrialPlay",

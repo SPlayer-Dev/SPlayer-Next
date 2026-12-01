@@ -155,6 +155,7 @@ export const useSettingsStore = defineStore(
       spectrumBarWidth: 4,
       reverseSpectrum: false,
       songLevel: "hq",
+      showNeteaseEffectLevels: false,
       allowTrialPlay: false,
       timeFormat: "current-total",
       showProgressTooltip: true,

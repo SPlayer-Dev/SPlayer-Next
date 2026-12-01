@@ -1,4 +1,6 @@
 import type { SettingCategory } from "@/types/settings-schema";
+import { useSettingsStore } from "@/stores/settings";
+import { NETEASE_EFFECT_LEVELS } from "@/utils/quality";
 import DownloadDirConfig from "@/components/settings/custom/DownloadDirConfig.vue";
 import IconLucideDownload from "~icons/lucide/download";
 
@@ -31,16 +33,27 @@ const downloadCategory: SettingCategory = {
           key: "downloadQuality",
           type: "select",
           binding: { store: "settings", path: "system.download.quality" },
-          options: [
-            { value: "jymaster", label: "Master" },
-            { value: "sky", label: "Sky" },
-            { value: "jyeffect", label: "Premium HD" },
-            { value: "hi-res", label: "Hi-Res" },
-            { value: "lossless", label: "Lossless" },
-            { value: "hq", label: "HQ" },
-            { value: "sq", label: "SQ" },
-            { value: "lq", label: "LQ" },
-          ],
+          options: () => {
+            const settings = useSettingsStore();
+            const showEffect =
+              settings.player.showNeteaseEffectLevels ||
+              NETEASE_EFFECT_LEVELS.includes(settings.system.download.quality);
+            const options = [
+              { value: "hi-res", label: "Hi-Res" },
+              { value: "lossless", label: "Lossless" },
+              { value: "hq", label: "HQ" },
+              { value: "sq", label: "SQ" },
+              { value: "lq", label: "LQ" },
+            ];
+            return showEffect
+              ? [
+                  { value: "jymaster", label: "Master" },
+                  { value: "sky", label: "Sky" },
+                  { value: "jyeffect", label: "Premium HD" },
+                  ...options,
+                ]
+              : options;
+          },
           defaultValue: "lossless",
         },
         {
