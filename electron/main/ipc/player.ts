@@ -611,6 +611,7 @@ export const registerPlayerIpc = (): void => {
     }
     cancelPendingReinit();
     const autoPlay = options.autoPlay ?? true;
+    playerLog.info("加载音频源", { title: options.meta?.title, preparedId: options.preparedId });
     const authoritative = options.meta ?? null;
     const cueRange = cueRangeFromTrack(authoritative);
     const preparedAutoMix = options.preparedId
