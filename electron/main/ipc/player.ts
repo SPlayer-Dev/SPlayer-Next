@@ -274,7 +274,9 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
                 ? "持续低能量"
                 : event.transitionReason === "planned"
                   ? "AutoMix 计划落点"
-                  : "最迟交接边界",
+                  : event.transitionReason === "eof"
+                    ? "当前曲播放结束"
+                    : "最迟交接边界",
             plannedFadeSeconds: event.transitionFadeSeconds,
           });
         }
@@ -282,7 +284,12 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
           type: "transition",
           data: {
             active: event.transitionActive ?? false,
-            mode: event.transitionMode === "automix" ? "automix" : "crossfade",
+            mode:
+              event.transitionMode === "automix"
+                ? "automix"
+                : event.transitionMode === "gapless"
+                  ? "gapless"
+                  : "crossfade",
           },
         } as const;
         sendToMain("player:event", transitionEvent);
@@ -496,13 +503,14 @@ export const registerPlayerIpc = (): void => {
           preference,
           remainingMs: Math.round(remainingMs),
         });
-        const endMs = getTransitionEndMs(
-          activeCueRange
-            ? activeCueRange.startMs + activeCueRange.durationMs
-            : toMs(current.getDuration()),
-          toMs(current.getPosition()),
-          current.getSpeed(),
-        );
+        const fallbackEndMs = activeCueRange
+          ? activeCueRange.startMs + activeCueRange.durationMs
+          : toMs(current.getDuration());
+        // 无缝播放要听到曲目真实的最后一个采样，曲尾静音分析得出的终点会让切换提前
+        const endMs =
+          mode === "gapless"
+            ? fallbackEndMs
+            : getTransitionEndMs(fallbackEndMs, toMs(current.getPosition()), current.getSpeed());
         const remainingSeconds =
           Math.max(0, endMs - toMs(current.getPosition())) / 1000 / current.getSpeed();
         const meta = await current.transitionToPrepared(
@@ -525,6 +533,7 @@ export const registerPlayerIpc = (): void => {
                 })),
               }
             : undefined,
+          mode === "gapless" ? true : undefined,
         );
         if (seq !== loadSeq || current !== getPlayer()) return { success: false };
         if (!meta) {

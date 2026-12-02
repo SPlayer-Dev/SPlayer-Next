@@ -11,13 +11,33 @@ use crate::dsp::{equalizer::Equalizer, tempo::StretchProcessor};
 use crate::metadata::AudioMetadata;
 use parking_lot::Mutex;
 
+/// 在途过渡的种类，决定事件名与调速时的处理方式
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TransitionKind {
+    Crossfade,
+    AutoMix,
+    Gapless,
+}
+
+impl TransitionKind {
+    /// 推送事件时使用的模式名
+    /// @returns 与渲染端过渡模式一致的稳定字符串
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Crossfade => "crossfade",
+            Self::AutoMix => "automix",
+            Self::Gapless => "gapless",
+        }
+    }
+}
+
 /// 在途过渡的第二路 DSP，供用户调整音效时同步两路参数
 pub(super) struct TransitionDsp {
     pub initial_speed: f32,
     pub shared: Arc<Shared>,
     pub equalizer: Arc<Mutex<Equalizer>>,
     pub tempo: Arc<Mutex<StretchProcessor>>,
-    pub automix: bool,
+    pub kind: TransitionKind,
 }
 
 /// 已分析的自动混音参数，源时间使用秒
@@ -62,11 +82,12 @@ impl InnerPlayer {
         }
         Ok(false)
     }
-    /// 沿用现有绑定参数安排帧级过渡，自动混音作为可选扩展
+    /// 沿用现有绑定参数安排帧级过渡，自动混音与无缝播放作为可选扩展
     /// @param id - 预载槽位标识
     /// @param source - 本地预载音源
     /// @param remaining_secs - 当前曲目剩余墙钟秒数
     /// @param preference - 交叉过渡偏好
+    /// @param gapless - 是否只在当前曲真实播完时接续下一曲
     /// @param next_end_seconds - 下一曲 CUE 结束位置
     /// @param current_end_seconds - 当前曲 CUE 结束位置
     /// @param automix - 已分析的自动混音参数
@@ -78,6 +99,7 @@ impl InnerPlayer {
         source: &str,
         remaining_secs: f64,
         preference: &str,
+        gapless: bool,
         next_end_seconds: Option<f64>,
         current_end_seconds: Option<f64>,
         automix: Option<AutoMixSettings>,
@@ -125,10 +147,14 @@ impl InnerPlayer {
         if next_end_seconds.is_some() {
             ready.shared.set_end_position(next_remaining);
         }
-        let (fade_limit, quiet_threshold, quiet_windows_required, search_secs) = match preference {
-            "conservative" => (3.0_f64, 0.04_f32, 4_u8, 1.0_f64),
-            "eager" => (5.0, 0.06, 3, 3.0),
-            _ => (3.6, 0.04, 4, 2.0),
+        let (fade_limit, quiet_threshold, quiet_windows_required, search_secs) = if gapless {
+            (0.0_f64, 0.04_f32, 4_u8, 0.0_f64)
+        } else {
+            match preference {
+                "conservative" => (3.0_f64, 0.04_f32, 4_u8, 1.0_f64),
+                "eager" => (5.0, 0.06, 3, 3.0),
+                _ => (3.6, 0.04, 4, 2.0),
+            }
         };
         let mut fade_secs = fade_limit
             .min(remaining_secs)
@@ -187,6 +213,7 @@ impl InnerPlayer {
                 envelopes: automix
                     .as_ref()
                     .map(|plan| plan.envelopes.as_slice().try_into().unwrap()),
+                gapless,
             },
         );
         let signals = match signals {
@@ -202,7 +229,13 @@ impl InnerPlayer {
             shared: Arc::clone(&ready.shared),
             equalizer: Arc::clone(&ready.equalizer),
             tempo: Arc::clone(&ready.tempo),
-            automix: automix.is_some(),
+            kind: if automix.is_some() {
+                TransitionKind::AutoMix
+            } else if gapless {
+                TransitionKind::Gapless
+            } else {
+                TransitionKind::Crossfade
+            },
         });
         Ok(Some(ArmedTransition {
             ready,
@@ -215,12 +248,12 @@ impl InnerPlayer {
         }))
     }
 
-    /// 用户改变速度或音调时撤回自动混音，交叉过渡维持原有行为
+    /// 用户改变速度或音调时撤回自动混音，交叉过渡与无缝播放维持原有行为
     pub(super) fn cancel_automix(&self) {
         self.tempo.lock().set_automix_rate(1.0);
         if let Some(dsp) = &self.transition_dsp {
             dsp.tempo.lock().set_automix_rate(1.0);
-            if dsp.automix {
+            if dsp.kind == TransitionKind::AutoMix {
                 if let Some(playback) = &self.playback {
                     playback.cancel_transition();
                 }

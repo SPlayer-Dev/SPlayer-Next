@@ -967,7 +967,8 @@
       "description": "Adjust how songs sound when they change",
       "none": "No transition",
       "crossfade": "Crossfade",
-      "automix": "AutoMix"
+      "automix": "AutoMix",
+      "gapless": "Gapless"
     },
     "automixCrossfadeFallback": {
       "label": "Crossfade when mixing fails",

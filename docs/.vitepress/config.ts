@@ -72,6 +72,7 @@ const zhTheme: DefaultTheme.Config = {
     {
       text: "播放过渡",
       items: [
+        { text: "无缝播放", link: "/gapless" },
         { text: "交叉过渡", link: "/crossfade" },
         { text: "AutoMix", link: "/automix" },
       ],

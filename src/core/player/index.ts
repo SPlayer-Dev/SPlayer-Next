@@ -8,6 +8,7 @@ import type {
   Track,
 } from "@shared/types/player";
 import { AUTOMIX_LOOKAHEAD_MS, TRANSITION_LOOKAHEAD_MS } from "@shared/constants/playback";
+import type { TransitionMode } from "@shared/types/automix";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import { handleEvent } from "./events";
@@ -1124,6 +1125,11 @@ export const trySmartTransition = async (
   if (!candidate) return;
   const slot = peekPreparedTrack(candidate.track);
   const autoMix = settings.player.transitionMode === "automix" && slot?.autoMixStartMs != null;
+  const transitionModeArg: TransitionMode | undefined = autoMix
+    ? "automix"
+    : settings.player.transitionMode === "gapless"
+      ? "gapless"
+      : undefined;
   // 不适合 AutoMix 的曲目对按设置改用交叉过渡，关闭时交给曲尾正常切歌
   if (
     (!autoMix &&
@@ -1153,7 +1159,7 @@ export const trySmartTransition = async (
         context: status.currentPlaybackContext,
         autoPlay: true,
       },
-      ...(autoMix ? ["automix" as const] : []),
+      ...(transitionModeArg ? [transitionModeArg] : []),
     );
     if (token !== trackToken) return;
     if (!result.success || !result.data) {

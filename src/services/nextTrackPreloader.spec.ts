@@ -109,6 +109,25 @@ describe("下一曲真实预载", () => {
     );
   });
 
+  it("无缝播放要求原生预载保留曲尾，不裁剪交接点", async () => {
+    mocks.settings.player.transitionMode = "gapless";
+    mocks.resolve.mockResolvedValueOnce({
+      source: "C:/cache/next.bin",
+      provider: "cache",
+      fromCache: true,
+    });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.prepare).toHaveBeenCalledWith(
+      expect.any(String),
+      "C:/cache/next.bin",
+      undefined,
+      "standard",
+      { mode: "gapless" },
+    );
+  });
+
   it("AutoMix 分析不可用时将 PCM 交给交叉过渡，在途检查不能反复消费和重建槽位", async () => {
     mocks.settings.player.transitionMode = "automix";
     mocks.prepare.mockResolvedValue({ ready: true });

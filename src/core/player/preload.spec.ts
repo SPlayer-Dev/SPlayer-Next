@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackContext, Track } from "@shared/types/player";
+import type { TransitionMode } from "@shared/types/automix";
 
 const mocks = vi.hoisted(() => {
   const track = { id: "next", source: "netease", title: "Next", artists: [], duration: 1000 };
@@ -13,7 +14,7 @@ const mocks = vi.hoisted(() => {
   return {
     track,
     transitionPreference: "standard" as "conservative" | "standard" | "eager",
-    transitionMode: "crossfade" as "crossfade" | "automix",
+    transitionMode: "crossfade" as TransitionMode,
     automixCrossfadeFallback: false,
     media,
     status: {
@@ -375,6 +376,15 @@ describe("交叉过渡的队列交接", () => {
     expect(mocks.load).not.toHaveBeenCalled();
     expect(mocks.stop).not.toHaveBeenCalled();
     expect(mocks.onTrackEnded).toHaveBeenCalledWith(false);
+  });
+
+  it("无缝播放把交接模式交给主进程，原生侧等到曲目真实结束", async () => {
+    mocks.transitionMode = "gapless";
+    const { trySmartTransition } = await import("./index");
+    await trySmartTransition(5000);
+    expect(mocks.transition.mock.calls[0][5]).toBe("gapless");
+    expect(mocks.status.playIndex).toBe(1);
+    expect(mocks.load).not.toHaveBeenCalled();
   });
 
   it.each([true, false])(
