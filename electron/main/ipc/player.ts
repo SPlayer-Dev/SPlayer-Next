@@ -501,6 +501,7 @@ export const registerPlayerIpc = (): void => {
         playerLog.info("开始寻找曲尾交接点", {
           to: options.meta?.title,
           preference,
+          mode,
           remainingMs: Math.round(remainingMs),
         });
         const fallbackEndMs = activeCueRange
@@ -540,6 +541,7 @@ export const registerPlayerIpc = (): void => {
           playerLog.info("交叉过渡未启动，等待正常切歌");
           return { success: false };
         }
+        playerLog.info("曲尾交接已接续", { to: options.meta?.title, mode });
         activeCueRange = cueRangeFromTrack(options.meta);
         activeRefreshAt = undefined;
         streamingServerId =
@@ -582,6 +584,11 @@ export const registerPlayerIpc = (): void => {
       } catch (error) {
         cancelPreparedTrack(id);
         if (seq !== loadSeq || current !== getPlayer()) return { success: false };
+        playerLog.warn("曲尾交接失败，转为正常切歌", {
+          mode,
+          source,
+          error: error instanceof Error ? error.message : String(error),
+        });
         return fail(ErrorCode.UNKNOWN, error);
       }
     },
