@@ -47,7 +47,7 @@ jobs:
             runner: macos-latest
             target: macos-arm64
           - name: Linux x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             target: linux-x64
           - name: Linux arm64
             runner: ubuntu-24.04-arm
