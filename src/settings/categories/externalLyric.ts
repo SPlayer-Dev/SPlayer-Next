@@ -14,6 +14,16 @@ const desktopLyricSection: SettingSection = {
       defaultValue: false,
     },
     {
+      key: "desktopLyricOrientation",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopLyric.orientation" },
+      options: [
+        { value: "horizontal", labelKey: "settings.desktopLyricOrientation.horizontal" },
+        { value: "vertical", labelKey: "settings.desktopLyricOrientation.vertical" },
+      ],
+      defaultValue: "horizontal",
+    },
+    {
       key: "desktopLyricFontSize",
       type: "select",
       binding: { store: "settings", path: "system.desktopLyric.fontSize" },
@@ -55,12 +65,6 @@ const desktopLyricSection: SettingSection = {
       key: "desktopLyricWordByWord",
       type: "switch",
       binding: { store: "settings", path: "system.desktopLyric.wordByWord" },
-      defaultValue: true,
-    },
-    {
-      key: "desktopLyricAutoGenerateWordByWord",
-      type: "switch",
-      binding: { store: "settings", path: "system.desktopLyric.autoGenerateWordByWord" },
       defaultValue: true,
     },
     {

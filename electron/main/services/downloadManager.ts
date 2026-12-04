@@ -159,16 +159,59 @@ const streamToFile = async (
   return received;
 };
 
+/**
+ * 校验正整数标签值
+ * @param value - 待校验的数值
+ * @returns 若为正整数则返回该值，否则返回 undefined
+ */
+const positiveInt = (value: number | undefined): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+
 /** 写入标签（封面/元信息/歌词）；失败返回 false 但不影响音频文件 */
 const applyTags = async (req: DownloadRequest, filePath: string): Promise<boolean> => {
-  const { tagOptions } = req;
+  const { tagOptions, track } = req;
   const writeRequest: JsTagWriteRequest = { path: filePath };
   let hasWrite = false;
   if (tagOptions.embedMeta) {
-    writeRequest.title = req.track.title;
-    writeRequest.artist = artistString(req);
-    if (req.track.album?.name) writeRequest.album = req.track.album.name;
-    hasWrite = true;
+    if (track.title) {
+      writeRequest.title = track.title;
+      hasWrite = true;
+    }
+    const artist = artistString(req);
+    if (artist) {
+      writeRequest.artist = artist;
+      hasWrite = true;
+    }
+    const albumName = track.album?.name?.trim();
+    if (albumName) {
+      writeRequest.album = albumName;
+      hasWrite = true;
+    }
+    const albumArtist = track.album?.artist?.trim();
+    if (albumArtist) {
+      writeRequest.albumArtist = albumArtist;
+      hasWrite = true;
+    }
+    const year = positiveInt(track.year ?? track.album?.year);
+    if (year) {
+      writeRequest.year = year;
+      hasWrite = true;
+    }
+    const genre = track.genre?.trim();
+    if (genre) {
+      writeRequest.genre = genre;
+      hasWrite = true;
+    }
+    const trackNumber = positiveInt(track.track);
+    if (trackNumber) {
+      writeRequest.trackNumber = trackNumber;
+      hasWrite = true;
+    }
+    const discNumber = positiveInt(track.disc);
+    if (discNumber) {
+      writeRequest.discNumber = discNumber;
+      hasWrite = true;
+    }
   }
   if (tagOptions.embedLyric && req.lyricText) {
     writeRequest.lyrics = req.lyricText;

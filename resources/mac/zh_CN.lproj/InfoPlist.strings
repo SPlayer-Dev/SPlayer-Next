@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "SPlayer 请求访问摄像头";
+"NSMicrophoneUsageDescription" = "使用麦克风识别附近正在播放的音乐";
+"NSAudioCaptureUsageDescription" = "采集这台 Mac 播放的系统声音，用于听歌识曲";
+"NSDocumentsFolderUsageDescription" = "SPlayer 请求访问「文稿」文件夹";
+"NSDownloadsFolderUsageDescription" = "SPlayer 请求访问「下载」文件夹";

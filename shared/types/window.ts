@@ -1,4 +1,9 @@
-import type { DesktopLyricSettings, DynamicIslandSettings, TaskbarLyricSettings } from "./settings";
+import type {
+  DesktopLyricOrientation,
+  DesktopLyricSettings,
+  DynamicIslandSettings,
+  TaskbarLyricSettings,
+} from "./settings";
 
 /** 窗口管理 API */
 export interface WindowApi {
@@ -63,6 +68,8 @@ export interface DesktopLyricApi {
   onConfigChange: (callback: (config: DesktopLyricSettings) => void) => () => void;
   /** 将窗口高度锁定到指定像素 */
   setHeight: (height: number) => Promise<void>;
+  /** 根据排列方向更新窗口锁定边尺寸，切换方向时自动翻转长宽 */
+  setLayout: (orientation: DesktopLyricOrientation, fixedSize: number) => Promise<void>;
   /** 上报解锁按钮在窗口内容区内的命中区域 */
   setUnlockButtonBounds: (bounds: DesktopLyricUnlockButtonBounds) => void;
   /** 拖拽移动；只传位置，主进程持有权威尺寸 */
@@ -90,6 +97,8 @@ export interface TaskbarLyricLayoutEvent {
   anchor: "left" | "right";
   /** 当前任务栏区域允许的最大窗口宽度 */
   maxWidth: number;
+  /** 任务栏可用高度（DIP），可能小于 Chromium 的最小窗口高度 */
+  height: number;
 }
 
 /** 任务栏歌词 API */

@@ -12,9 +12,21 @@ export const fetchAlbum = async (
   const body = await neteaseApi.album({ id: albumId });
   const raw = body?.album;
   if (!raw) return null;
+  const album = toAlbum(raw);
+  const tracks = songsToTracks(body?.songs).map((track) => ({
+    ...track,
+    year: track.year ?? album.year,
+    album: track.album
+      ? {
+          ...track.album,
+          artist: track.album.artist ?? album.artist,
+          year: track.album.year ?? album.year,
+        }
+      : album,
+  }));
   return {
-    album: toAlbum(raw),
-    tracks: songsToTracks(body?.songs),
+    album,
+    tracks,
     description: typeof raw.description === "string" ? raw.description : undefined,
   };
 };

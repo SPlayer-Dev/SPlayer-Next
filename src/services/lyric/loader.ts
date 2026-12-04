@@ -14,12 +14,13 @@ import {
   embeddedLyricFromDetail,
   isBetterFormat,
   isPluginLyricPreferred,
-  resolveLocalRepoLyric,
   resolveOnlineByPreference,
   resolvePluginLyric,
   resolveStreamingByPreference,
   resolveTTMLOverlay,
+  resolveUserLyric,
   type LocalLyric,
+  type LyricBaseline,
   type OnlineResult,
   type ResolvedLyric,
 } from "@/services/lyric/resolve";
@@ -87,6 +88,12 @@ const commitLocal = (token: number, local: LocalLyric): void => {
   commit(token, local.source, { content: local.content });
 };
 
+/** 本地歌词转为候选结构，用作在线歌词的验证基准 */
+const localToResolved = (local: LocalLyric): ResolvedLyric => ({
+  source: local.source,
+  input: { content: local.content },
+});
+
 /**
  * 提交歌词并返回解析是否有效
  * @param token - 竞态 token
@@ -107,6 +114,15 @@ const commitAndHasParsed = (
 const commitResolvedAndHasParsed = (token: number, resolved: ResolvedLyric): boolean =>
   commitAndHasParsed(token, resolved.source, resolved.input);
 
+/** 偏好切换前展示的歌词，新结果到来前仍留在屏幕上避免闪白 */
+let staleLyric: LyricData = null;
+
+/** 当前展示歌词的格式，偏好切换前的旧歌词不参与比较 */
+const shownLyricFormat = (): LyricFormat | null => {
+  const active = useMediaStore().activeLyric;
+  return active && active !== staleLyric ? active.format : null;
+};
+
 /**
  * 尝试以更优格式提交歌词候选
  * 仅当候选格式优于当前展示格式（或当前无歌词）时写入，避免低优先级结果覆盖优质歌词；
@@ -123,14 +139,13 @@ const commitIfBetter = (
 ): boolean => {
   if (token !== currentToken) return false;
   const media = useMediaStore();
-  const currentFormat = media.activeLyric?.format ?? null;
+  const currentFormat = shownLyricFormat();
   if (currentFormat && !isBetterFormat(source.format, currentFormat)) {
     return false;
   }
 
   const prevSource = media.activeLyric;
   const prevInput = media.lyricContent;
-  const prevParsed = media.parsedLyric;
 
   commit(token, source, input);
 
@@ -138,10 +153,9 @@ const commitIfBetter = (
     return true;
   }
 
-  // 失败回滚
-  if (prevSource && prevParsed.length > 0) {
-    media.setLyric(prevSource, prevInput);
-  }
+  // 失败回滚，此前无歌词时也要清掉，否则空结果的格式会挡住后续来源
+  media.setLyric(prevSource, prevInput);
+  if (prevSource && prevSource === staleLyric) staleLyric = media.activeLyric;
   return false;
 };
 
@@ -149,23 +163,68 @@ const commitIfBetter = (
 let ttmlTriggeredToken = -1;
 
 /**
- * 异步静默触发 TTML 覆盖并尝试升级
+ * 异步静默获取 TTML 覆盖并尝试升级
  * 非阻塞执行，不阻塞基础歌词展示与其它来源抢占
  * @param token - 竞态 token
  * @param track - 歌曲信息
- * @param online - 在线歌词基础结果
+ * @param baseline - 当前展示的主歌词，没有歌词时为 null
  */
-const tryApplyTTMLOverlay = (token: number, track: Track, online: OnlineResult): void => {
-  if (token !== currentToken || ttmlTriggeredToken === token) return;
-  ttmlTriggeredToken = token;
-  resolveTTMLOverlay(track, online)
+const applyTTMLOverlay = (token: number, track: Track, baseline: LyricBaseline | null): void => {
+  resolveTTMLOverlay(track, baseline)
     .then((ttml) => {
       if (token !== currentToken || !ttml) return;
       commitIfBetter(token, ttml.source, ttml.input);
     })
     .catch((err) => {
-      console.warn("[lyricLoader] tryApplyTTMLOverlay failed:", err);
+      console.warn("[lyricLoader] applyTTMLOverlay failed:", err);
     });
+};
+
+/**
+ * 本地歌曲按当前展示的歌词获取 TTML 覆盖，不等在线匹配
+ * @param token - 竞态 token
+ * @param track - 歌曲信息
+ */
+const applyLocalTTMLOverlay = (token: number, track: Track): void => {
+  const media = useMediaStore();
+  const shownFormat = media.parsedLyric.length > 0 ? (media.activeLyric?.format ?? null) : null;
+  // 关闭在线优先时不覆盖已有歌词
+  if (shownFormat && !useSettingsStore().lyric.smartPreferOnline) return;
+  const baseline = shownFormat
+    ? { format: shownFormat, content: media.lyricContent?.content ?? "" }
+    : null;
+  applyTTMLOverlay(token, track, baseline);
+};
+
+/**
+ * 在线歌词就绪后触发 TTML 覆盖，同一轮加载只触发一次
+ * @param token - 竞态 token
+ * @param track - 歌曲信息
+ * @param baseline - 当前展示的主歌词
+ */
+const tryApplyTTMLOverlay = (token: number, track: Track, baseline: LyricBaseline): void => {
+  if (token !== currentToken || ttmlTriggeredToken === token) return;
+  ttmlTriggeredToken = token;
+  applyTTMLOverlay(token, track, baseline);
+};
+
+/**
+ * 提交歌词候选，在线歌词上屏后在后台尝试 TTML 升级
+ * @param token - 竞态 token
+ * @param track - 歌曲信息
+ * @param lyric - 歌词候选
+ */
+const commitCandidate = (token: number, track: Track, lyric: ResolvedLyric): void => {
+  if (
+    commitIfBetter(token, lyric.source, lyric.input) &&
+    lyric.source.source === "online" &&
+    !lyric.pinned
+  ) {
+    tryApplyTTMLOverlay(token, track, {
+      format: lyric.source.format,
+      content: lyric.input.content,
+    });
+  }
 };
 
 /**
@@ -194,7 +253,10 @@ const applyOnline = (
       commitLocal(token, fallbackLocal);
       return;
     }
-    tryApplyTTMLOverlay(token, track, online);
+    tryApplyTTMLOverlay(token, track, {
+      format: online.source.format,
+      content: online.input.content,
+    });
     return;
   }
   // 尝试提交在线歌词
@@ -202,7 +264,8 @@ const applyOnline = (
   // 仅自动模式是智能选择，其余（含跟随自身）均为用户显式指令，来源权威高于格式优劣
   const isExplicit = preference !== "auto";
   // 自动模式下，若当前已展示更优歌词（如候选抢占或插件优选），不降级覆盖
-  if (!isExplicit && current && !isBetterFormat(online.source.format, current.format)) {
+  const shownFormat = shownLyricFormat();
+  if (!isExplicit && shownFormat && !isBetterFormat(online.source.format, shownFormat)) {
     return;
   }
   // 尝试提交在线歌词，若失败则回退本地
@@ -213,17 +276,20 @@ const applyOnline = (
     return;
   }
   // 尝试触发 TTML 覆盖
-  tryApplyTTMLOverlay(token, track, online);
+  tryApplyTTMLOverlay(token, track, {
+    format: online.source.format,
+    content: online.input.content,
+  });
 };
 
 /**
- * 本地 TTML 歌词库匹配：命中即以最高优先级提交，调用方据此跳过在线请求
+ * 手动选择或本地歌词库匹配：命中即以最高优先级提交，调用方据此跳过在线请求
  * @param token - 竞态 token
  * @param track - 歌曲信息
  * @returns 是否命中
  */
-const tryLocalRepo = async (token: number, track: Track): Promise<boolean> => {
-  const resolved = await resolveLocalRepoLyric(track);
+const tryUserLyric = async (token: number, track: Track): Promise<boolean> => {
+  const resolved = await resolveUserLyric(track);
   if (token !== currentToken) return false;
   return resolved ? commitResolvedAndHasParsed(token, resolved) : false;
 };
@@ -278,19 +344,14 @@ const loadStreamingLyric = (
   detail: TrackDetail | null,
 ): Promise<void> =>
   withPluginPrefer(token, track, async () => {
-    const resolved = await resolveStreamingByPreference(track, () => token === currentToken);
+    const resolved = await resolveStreamingByPreference(track, {
+      onCandidate: (lyric) => commitCandidate(token, track, lyric),
+      shouldContinue: () => token === currentToken,
+    });
     if (token !== currentToken) return;
     const embeddedFallback = embeddedLyricFromDetail(detail);
-    if (resolved && commitIfBetter(token, resolved.source, resolved.input)) {
-      if (resolved.source.source === "online") {
-        tryApplyTTMLOverlay(token, track, {
-          source: resolved.source as OnlineResult["source"],
-          input: resolved.input,
-        });
-      }
-      return;
-    }
-    if (token !== currentToken) return;
+    if (resolved) commitCandidate(token, track, resolved);
+    if (token !== currentToken || useMediaStore().parsedLyric.length > 0) return;
     if (await tryPluginFallback(token, track)) return;
     if (embeddedFallback) {
       commitIfBetter(token, embeddedFallback.source, { content: embeddedFallback.content });
@@ -307,13 +368,7 @@ const loadStreamingLyric = (
 const loadPlatformLyric = (token: number, track: Track): Promise<void> =>
   withPluginPrefer(token, track, async () => {
     const online = await resolveOnlineByPreference(track, {
-      hasLocal: false,
-      localFormat: null,
-      onCandidate: (result) => {
-        if (commitIfBetter(token, result.source, result.input)) {
-          tryApplyTTMLOverlay(token, track, result);
-        }
-      },
+      onCandidate: (lyric) => commitCandidate(token, track, lyric),
       shouldContinue: () => token === currentToken,
     });
     if (token !== currentToken) return;
@@ -352,20 +407,10 @@ export const loadForTrack = async (detail: TrackDetail | null): Promise<void> =>
       commit(token, null, null);
       return;
     }
-    const preloaded = await consumePreloadedLyric(track);
-    if (token !== currentToken) return;
-    if (preloaded.hit) {
-      if (commitIfBetter(token, preloaded.lyric.source, preloaded.lyric.input)) {
-        if (preloaded.lyric.source.source === "online") {
-          tryApplyTTMLOverlay(token, track, {
-            source: preloaded.lyric.source as OnlineResult["source"],
-            input: preloaded.lyric.input,
-          });
-        }
-      }
-    }
-    // 本地 TTML 歌词库最高优先
-    if (await tryLocalRepo(token, track)) return;
+    const preloaded = consumePreloadedLyric(track);
+    if (preloaded.hit) commitCandidate(token, track, preloaded.lyric);
+    // 手动选择和本地歌词库最高优先
+    if (await tryUserLyric(token, track)) return;
     if (token !== currentToken) return;
     if (track.source === "plugin") {
       const plugin = await resolvePluginLyric(track);
@@ -391,24 +436,22 @@ export const loadForTrack = async (detail: TrackDetail | null): Promise<void> =>
     if (local) commitLocal(token, local);
     // 本地文件存在但解析后空
     const hasUsableLocal = !!local && media.parsedLyric.length > 0;
-    const localFormat = local?.source.format ?? null;
+    // 在线匹配后拿到平台 ID 会再查一次
+    applyLocalTTMLOverlay(token, track);
 
     await withPluginPrefer(token, track, async () => {
       // 按偏好获取歌词
       const online = await resolveOnlineByPreference(track, {
-        hasLocal: hasUsableLocal,
-        localFormat,
-        onCandidate: (result) => {
-          if (commitIfBetter(token, result.source, result.input)) {
-            tryApplyTTMLOverlay(token, track, result);
-          }
-        },
+        local: hasUsableLocal ? localToResolved(local) : null,
+        onCandidate: (lyric) => commitCandidate(token, track, lyric),
         shouldContinue: () => token === currentToken,
       });
       if (token !== currentToken) return;
-      // id 回查本地 TTML 库
-      if (online && (await tryLocalRepo(token, track))) return;
+      // 在线匹配后再查一次手动选择和本地歌词库
+      if (online && (await tryUserLyric(token, track))) return;
       if (online) {
+        // TTML 先到时不被基础歌词盖掉
+        if (media.activeLyric?.source === "online" && media.activeLyric.format === "ttml") return;
         applyOnline(token, track, online, local);
       } else if (
         !hasUsableLocal &&
@@ -431,8 +474,9 @@ const refreshPreference = async (): Promise<void> => {
   const media = useMediaStore();
   const track = media.track;
   if (!track) return;
-  // 本地 TTML 歌词库最高优先
-  if (await tryLocalRepo(token, track)) return;
+  staleLyric = media.activeLyric;
+  // 手动选择和本地歌词库最高优先
+  if (await tryUserLyric(token, track)) return;
   if (token !== currentToken) return;
   if (track.source === "plugin") {
     const plugin = await resolvePluginLyric(track);
@@ -454,19 +498,13 @@ const refreshPreference = async (): Promise<void> => {
   const detail = media.detail;
   const local = detail ? await readLocal(detail) : null;
   if (token !== currentToken) return;
-  const localFormat = local?.source.format ?? null;
   const showingOnline = media.activeLyric?.source === "online";
 
   await withPluginPrefer(token, track, async () => {
     /** 按偏好获取歌词 */
     const online = await resolveOnlineByPreference(track, {
-      hasLocal: !!local,
-      localFormat,
-      onCandidate: (result) => {
-        if (commitIfBetter(token, result.source, result.input)) {
-          tryApplyTTMLOverlay(token, track, result);
-        }
-      },
+      local: local && localToResolved(local),
+      onCandidate: (lyric) => commitCandidate(token, track, lyric),
       shouldContinue: () => token === currentToken,
     });
     if (token !== currentToken) return;
@@ -475,9 +513,11 @@ const refreshPreference = async (): Promise<void> => {
       return;
     }
     // 目标是本地
-    if (!showingOnline) return;
-    if (local) commitLocal(token, local);
-    else commit(token, null, null);
+    if (showingOnline) {
+      if (local) commitLocal(token, local);
+      else commit(token, null, null);
+    }
+    applyLocalTTMLOverlay(token, track);
   });
 };
 
@@ -487,12 +527,14 @@ export const watchLyricPreference = (): void => {
   watch(
     () => [
       settings.lyric.lyricSourcePreference,
+      settings.lyric.lyricSourceOrder.join(","),
+      settings.lyric.lyricFormatOrder.join(","),
       settings.lyric.smartPreferOnline,
       settings.lyric.preferPluginLyric,
       settings.lyric.detectBackgroundLyrics,
       settings.system.lyric.enableOnlineTTMLLyric,
-      settings.system.localLyric.enableLocalTTMLOverride,
-      settings.system.localLyric.repoDir,
+      settings.system.localLyric.enableLocalLyricOverride,
+      settings.system.localLyric.repoDirs,
     ],
     () => {
       refreshPreference();

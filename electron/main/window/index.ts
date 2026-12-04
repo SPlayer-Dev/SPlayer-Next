@@ -28,6 +28,7 @@ export {
   applyDesktopLyricAlwaysOnTop,
   applyDesktopLyricUnlockButtonBounds,
   applyDesktopLyricHeight,
+  applyDesktopLyricLayout,
   moveDesktopLyricWindow,
   saveDesktopLyricState,
 } from "./desktopLyric";

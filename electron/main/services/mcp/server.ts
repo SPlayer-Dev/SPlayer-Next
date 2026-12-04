@@ -66,6 +66,7 @@ const createServer = (): McpServer => {
     ["stop", "停止播放", () => playerControl.stop()],
     ["next_track", "播放下一曲", () => playerControl.next()],
     ["previous_track", "播放上一曲", () => playerControl.prev()],
+    ["toggle_like", "切换当前曲目喜欢状态", () => playerControl.toggleLike()],
   ] as const;
   for (const [name, description, run] of controls) {
     server.registerTool(

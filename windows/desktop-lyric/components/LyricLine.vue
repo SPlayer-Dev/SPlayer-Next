@@ -4,7 +4,11 @@ import type { LyricLine } from "lyric-kit";
 import type { DesktopLyricAlign } from "@shared/types/settings";
 import { getWordSweepProgress } from "lyric-kit";
 import { getNowPlayingCurrentMs } from "@windows/shared/composables/useNowPlayingSync";
-import { computeHorizontalScrollOffset, measureHorizontalScrollRange } from "../utils";
+import {
+  computeLyricScrollOffset,
+  measureHorizontalScrollRange,
+  measureVerticalScrollRange,
+} from "@windows/shared/lyricScroll";
 
 const props = defineProps<{
   line: LyricLine;
@@ -18,6 +22,12 @@ const props = defineProps<{
   isNext: boolean;
   /** 是否启用文本背景遮罩 */
   backgroundMask: boolean;
+  /** 是否为竖排模式 */
+  vertical?: boolean;
+  /** 竖排两端对齐时主行居左、副行居右 */
+  justify?: boolean;
+  /** 决定滚动进度的歌词行，翻译行传对应的原文行，缺省为自身 */
+  timingLine?: LyricLine;
 }>();
 
 const containerRef = ref<HTMLElement | null>(null);
@@ -27,6 +37,8 @@ const wordRefs: HTMLSpanElement[] = [];
 const overflowPx = ref(0);
 /** 将内容开头对齐容器左侧所需的平移量 */
 const scrollStartPx = ref(0);
+/** 可见容器宽度，用于定位演唱焦点 */
+let containerWidth = 0;
 
 /** 单词进度对应的 gradient --p 位置 */
 const getWordProgress = (
@@ -47,37 +59,51 @@ const lineStyle = computed(() => ({
 }));
 
 /** 缩放原点 */
-const blockStyle = computed(() => ({
-  "--dl-origin":
-    props.align === "left"
-      ? "var(--dl-pad)"
-      : props.align === "right"
-        ? "calc(100% - var(--dl-pad))"
-        : "50%",
-}));
+const blockStyle = computed(() => {
+  if (props.vertical) {
+    return {
+      "--dl-origin":
+        props.align === "left"
+          ? "center var(--dl-pad)"
+          : props.align === "right"
+            ? "center calc(100% - var(--dl-pad))"
+            : "center 50%",
+    };
+  }
+  return {
+    "--dl-origin":
+      props.align === "left"
+        ? "var(--dl-pad) center"
+        : props.align === "right"
+          ? "calc(100% - var(--dl-pad)) center"
+          : "50% center",
+  };
+});
+
+/** 构造当前方向对应的平移动画属性 */
+const formatAxisTranslate = (offset: number): string =>
+  props.vertical ? `translateY(${offset.toFixed(3)}px)` : `translateX(${offset.toFixed(3)}px)`;
 
 /**
- * 内容横向平移量：成为当前行后从开头连续滚动到终点
+ * 内容沿主轴平移量：有逐字时间时跟随演唱位置，否则从开头匀速滚动到终点
  * 不做 Math.round，否则在 overflow 小时会出现明显的像素跳动。
  */
 const getScrollTransform = (currentMs: number): string => {
   const overflow = overflowPx.value;
-  if (overflow <= 0) return "translateX(0)";
-  const { startTime, endTime } = props.line;
-  const offset = computeHorizontalScrollOffset({
+  if (overflow <= 0) return formatAxisTranslate(0);
+  const offset = computeLyricScrollOffset({
     currentMs,
     activatedAtMs: scrollActivatedAtMs,
-    lineStartTime: startTime,
-    lineEndTime: endTime,
-    startOffset: scrollStartPx.value,
-    distance: overflow,
+    timingLine: props.timingLine ?? props.line,
+    containerWidth,
+    range: { startOffset: scrollStartPx.value, distance: overflow },
   });
-  return `translateX(${offset.toFixed(3)}px)`;
+  return formatAxisTranslate(offset);
 };
 
 /**
  * 测量内容溢出量
- * 使用布局宽度避免下一行的 0.8 缩放影响测量结果。
+ * 使用布局尺寸避免下一行的 0.8 缩放影响测量结果。
  */
 const measure = (): void => {
   const outer = containerRef.value;
@@ -87,7 +113,10 @@ const measure = (): void => {
     scrollStartPx.value = 0;
     return;
   }
-  const range = measureHorizontalScrollRange(outer, inner);
+  containerWidth = props.vertical ? outer.clientHeight : outer.clientWidth;
+  const range = props.vertical
+    ? measureVerticalScrollRange(outer, inner)
+    : measureHorizontalScrollRange(outer, inner);
   overflowPx.value = range.distance;
   scrollStartPx.value = range.startOffset;
 };
@@ -119,7 +148,7 @@ const resetScrollPosition = (): void => {
   const inner = contentRef.value;
   if (!inner) return;
   const transform =
-    overflowPx.value > 0 ? `translateX(${scrollStartPx.value.toFixed(3)}px)` : "translateX(0)";
+    overflowPx.value > 0 ? formatAxisTranslate(scrollStartPx.value) : formatAxisTranslate(0);
   lastTransform = transform;
   inner.style.transform = transform;
 };
@@ -175,8 +204,12 @@ const stopRenderLoop = (): void => {
 };
 
 watch(
-  () => [props.fontSize, props.fontWeight, props.align, props.backgroundMask],
-  () => nextTick(measure),
+  () => [props.fontSize, props.fontWeight, props.align, props.backgroundMask, props.vertical],
+  () =>
+    nextTick(() => {
+      measure();
+      resetScrollPosition();
+    }),
 );
 
 watch(
@@ -250,7 +283,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="dl-line-block" :style="blockStyle">
+  <div
+    class="dl-line-block"
+    :class="{ 'is-vertical': vertical, 'is-justify': justify }"
+    :style="blockStyle"
+  >
     <div ref="containerRef" class="dl-line" :style="lineStyle">
       <span ref="contentRef" class="dl-line-inner" :class="{ 'has-mask': backgroundMask }">
         <span class="dl-text">
@@ -310,6 +347,8 @@ onBeforeUnmount(() => {
 }
 .dl-text {
   display: inline-block;
+  padding: 2px 0.2em;
+  box-sizing: border-box;
   filter: drop-shadow(0 0 1px var(--dl-stroke, transparent))
     drop-shadow(0 0 2px var(--dl-stroke, transparent));
 }
@@ -335,5 +374,47 @@ onBeforeUnmount(() => {
 }
 .dl-static.is-unplayed {
   color: var(--dl-unplayed);
+}
+.dl-line-block.is-vertical {
+  top: 0;
+  bottom: 0;
+  left: auto;
+  right: 0;
+  width: auto;
+  height: 100%;
+  padding: var(--dl-pad) 0;
+  transform: translate3d(var(--dl-x, 0px), 0, 0) scale(var(--dl-scale, 1));
+
+  &.is-justify {
+    left: 0;
+    right: auto;
+  }
+
+  .dl-line {
+    width: auto;
+    height: 100%;
+    padding: 0 4px;
+    writing-mode: vertical-rl;
+  }
+
+  .dl-line-inner.has-mask {
+    padding: var(--dl-mask-pad-x, 0.4em) 0.25em;
+  }
+
+  .dl-text {
+    padding: 0.2em 2px;
+  }
+
+  .dl-word {
+    background: linear-gradient(
+      180deg,
+      var(--dl-played) 0%,
+      var(--dl-played) calc(var(--p) - 3px),
+      var(--dl-unplayed) calc(var(--p) + 3px),
+      var(--dl-unplayed) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
 }
 </style>

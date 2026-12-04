@@ -136,6 +136,10 @@ export interface Track {
   discTitle?: string;
   /** 曲目编号 */
   track?: number;
+  /** 发行年份 */
+  year?: number;
+  /** 流派/风格 */
+  genre?: string;
   /** 时长（毫秒） */
   duration: number;
   /** 封面 */
@@ -152,6 +156,8 @@ export interface Track {
   quality?: AudioQuality;
   /** 付费标记 */
   fee?: TrackFee;
+  /** 是否包含露骨内容（脏标） */
+  explicit?: boolean;
   /** 云盘歌曲 */
   cloud?: boolean;
 }
@@ -188,6 +194,8 @@ export interface MediaInfo {
 
 /** 播放器加载后返回的完整数据 */
 export interface LoadResult {
+  /** 本次提交的原生代次，用于核对提前到达的终止通知 */
+  generation?: number;
   detail: TrackDetail;
   /** 交接完成时的真实播放锚点，避免将已经播放的新曲重置到零 */
   playback?: { position: number; state: PlayerState; speed: number; timestamp: number };
@@ -201,6 +209,12 @@ export interface LoadOptions {
   preparedId?: string;
   /** 是否自动播放，默认 true */
   autoPlay?: boolean;
+  /** 已解析的网络音源应当重新取址的时间戳，单位为毫秒 */
+  refreshAt?: number;
+  /** 曲目展示时间轴上的加载起点，单位为毫秒 */
+  startPosition?: number;
+  /** 同一轮播放换源时保留打卡进度 */
+  preservePlayback?: boolean;
   /**
    * 渲染层下发的权威 Track 元数据，用于 SMTC/托盘/窗口标题
    * streaming/online 源应当下发；本地源缺省时主进程回退到引擎解析的 tag
@@ -233,16 +247,20 @@ export interface AudioDevice {
 /** 曲尾交接时机与淡化时长偏好 */
 export type TransitionPreference = "conservative" | "standard" | "eager";
 
+/** 动态封面来源 */
+export type MotionCoverSource = "off" | "ncm" | "am" | "amFirst";
+
 export type PlayerEvent =
-  | { type: "status"; data: PlayerStatus }
+  | { type: "status"; data: PlayerStatus; terminal?: boolean }
   | { type: "position"; data: { position: number; duration: number } }
   | { type: "transitionReady"; data: { id: string; position: number; endPosition?: number } }
   | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" } }
-  | { type: "seek"; data: { position: number } }
-  | { type: "ended" }
-  | { type: "sourceError" }
+  | { type: "seekTo"; data: { position: number; requestId?: string } }
+  | { type: "ended"; generation?: number }
+  | { type: "sourceError"; data: PlaybackFailure }
   | { type: "play" }
   | { type: "pause" }
+  | { type: "stop" }
   | { type: "next" }
   | { type: "prev" }
   | { type: "playTrack"; data: { track: Track } }
@@ -262,12 +280,23 @@ export interface FftData {
   rdata: number[];
 }
 
+/** 引擎报告的单次播放故障 */
+export interface PlaybackFailure {
+  error: string;
+  position: number;
+  /** 原生播放代次，设备重建后仍可区分旧通知 */
+  generation: number;
+  httpStatus?: number;
+}
+
 /** IPC 响应包装 */
 export interface IpcResponse<T = void> {
   success: boolean;
   data?: T;
   /** 错误码（对应 ErrorCode 枚举） */
   error?: string;
+  /** 媒体请求的 HTTP 状态，用于由音源策略决定是否重新取址 */
+  httpStatus?: number;
 }
 
 /** 真实音频流与硬件输出信息 */
@@ -409,8 +438,8 @@ export interface PlayerApi {
   setOutputDevice: (deviceId: string | null, pauseBeforeSwitch?: boolean) => Promise<IpcResponse>;
   /** 获取当前选择的输出设备 ID（None = 跟随系统默认） */
   getSelectedDeviceName: () => Promise<IpcResponse<string | null>>;
-  /** 同步播放模式到托盘 */
-  syncPlayMode: (repeatMode: string, shuffleMode: string) => void;
+  /** 渲染进程同步播放模式到托盘与系统媒体控件 */
+  syncPlayMode: (repeatMode: RepeatMode, shuffleMode: ShuffleMode) => void;
   /**
    * 同步主窗口当前队列索引
    * @param index - 当前队列索引，无当前队列项时为 -1
@@ -426,6 +455,8 @@ export interface PlayerApi {
    * @param snapshot - 队列分页及当前播放索引
    */
   respondQueue: (requestId: string, snapshot: PlaybackQueueSnapshot) => void;
+  /** 回传外部定位请求的最终结果 */
+  respondSeek: (requestId: string, success: boolean) => void;
   /** 订阅播放事件 */
   onEvent: (callback: (event: PlayerEvent) => void) => () => void;
 }

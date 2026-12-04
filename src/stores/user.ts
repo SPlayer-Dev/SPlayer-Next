@@ -29,7 +29,7 @@ import {
 } from "@/apis/playlist/netease";
 import { subscribeAlbum } from "@/apis/album/netease";
 import { subscribeArtist } from "@/apis/artist/netease";
-import { fetchUserCloud, deleteCloudSongs } from "@/apis/cloud/netease";
+import { fetchUserCloud, deleteCloudSongs, matchCloudSong } from "@/apis/cloud/netease";
 
 /** 登录 cookie 保活间隔 */
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -434,6 +434,20 @@ export const useUserStore = defineStore(
       persistCloudCache();
     };
 
+    /**
+     * 纠正云盘歌曲信息匹配
+     * @param sid - 原云盘歌曲 ID
+     * @param matchedTrack - 验证通过的目标曲目
+     */
+    const matchCloudTrack = async (sid: string, matchedTrack: Track): Promise<void> => {
+      const userId = profile.value?.userId;
+      if (!userId) throw new Error("Not logged in");
+      await matchCloudSong(userId, sid, matchedTrack.id);
+      const nextTrack: Track = { ...matchedTrack, cloud: true };
+      cloudTracks.value = cloudTracks.value.map((track) => (track.id === sid ? nextTrack : track));
+      persistCloudCache();
+    };
+
     /** 从缓存恢复轻量内容 */
     const hydrateContentFromCache = async (userId: number): Promise<void> => {
       if (contentHydrated) return;
@@ -816,6 +830,7 @@ export const useUserStore = defineStore(
       ensureCloud,
       refreshCloud,
       removeCloudTracks,
+      matchCloudTrack,
 
       createPlaylist,
       deletePlaylist,

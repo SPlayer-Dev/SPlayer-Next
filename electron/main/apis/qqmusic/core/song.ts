@@ -1,4 +1,5 @@
 import type { QMSong } from "@shared/types/platform/qqmusic";
+import { isExplicitLabel, stripExplicitLabel } from "@shared/utils/explicit";
 import { formatSingerName } from "./config";
 
 /** 搜索、专辑与歌手接口共用的上游歌曲结构 */
@@ -7,11 +8,17 @@ export interface QMAudioInfo {
   mid?: string;
   title?: string;
   name?: string;
+  /** 标题中超出原名部分的展示后缀（如 Explicit 版本标记） */
+  title_extra?: string;
   interval?: number;
   singer?: Array<{ id?: number; mid?: string; name?: string }>;
-  album?: { mid?: string; name?: string; title?: string; pmid?: string };
+  album?: { mid?: string; name?: string; title?: string; pmid?: string; time_public?: string };
   /** 碟片索引，从 0 开始 */
   index_cd?: number;
+  /** 专辑内音轨号，从 1 开始 */
+  index_album?: number;
+  /** 发行日期（如 YYYY-MM-DD） */
+  time_public?: string;
   file?: {
     media_mid?: string;
     size_128mp3?: number;
@@ -32,6 +39,18 @@ export interface QMAudioInfo {
 }
 
 /**
+ * 从发行日期字符串提取年份
+ * @param raw - 发行日期字符串（如 "2023-06-19"）
+ * @returns 有效年份，无法解析时返回 undefined
+ */
+const parseYear = (raw: string | undefined): number | undefined => {
+  const match = raw?.trim().match(/^(\d{4})/);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  return year >= 1800 && year <= 9999 ? year : undefined;
+};
+
+/**
  * 将 QM 上游歌曲转换为跨进程歌曲结构
  * @param song - 上游歌曲数据
  * @param albumMid - 专辑接口已知的专辑 MID
@@ -40,15 +59,20 @@ export interface QMAudioInfo {
 export const normalizeQMSong = (song: QMAudioInfo, albumMid = ""): QMSong => {
   const mid = song.album?.mid ?? albumMid;
   const pictureMid = mid || song.album?.pmid;
+  const rawTitle = song.title ?? song.name ?? "";
+  const explicit = isExplicitLabel(song.title_extra) || isExplicitLabel(rawTitle);
   return {
     id: String(song.id ?? ""),
     mid: song.mid ?? "",
-    name: song.title ?? song.name ?? "",
+    name: explicit ? stripExplicitLabel(rawTitle) : rawTitle,
+    explicit: explicit || undefined,
     artist: formatSingerName(song.singer),
     artists: song.singer ?? [],
     album: song.album?.name || song.album?.title || "",
     albumMid: mid,
     disc: song.index_cd !== undefined ? song.index_cd + 1 : undefined,
+    track: song.index_album && song.index_album > 0 ? song.index_album : undefined,
+    year: parseYear(song.time_public ?? song.album?.time_public),
     duration: (song.interval ?? 0) * 1000,
     mediaMid: song.file?.media_mid ?? "",
     pay: {

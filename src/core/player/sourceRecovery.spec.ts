@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Track } from "@shared/types/player";
+import type { PlayerEvent, Track } from "@shared/types/player";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -66,6 +66,10 @@ const tracks: Track[] = ["current", "next", "last"].map((id) => ({
 const oldUrl = "https://music.example/current?token=expired";
 const newUrl = "https://music.example/current?token=fresh";
 const resumePosition = 42000;
+const sourceFailure = {
+  type: "sourceError",
+  data: { error: "MEDIA_URL_EXPIRED", position: resumePosition, generation: 1, httpStatus: 403 },
+} satisfies PlayerEvent;
 
 let player: typeof import("./index");
 let events: typeof import("./events");
@@ -138,7 +142,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
           finish = resolve;
         }),
     );
-    const recovery = events.handleEvent({ type: "sourceError" });
+    const recovery = events.handleEvent(sourceFailure);
     await vi.advanceTimersByTimeAsync(0);
     expect(status.trackLoading).toBe(true);
     await events.handleEvent({
@@ -162,16 +166,10 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     );
     expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
       newUrl,
-      expect.objectContaining({ autoPlay: false }),
+      expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
     );
-    expect(mocks.seek).toHaveBeenCalledExactlyOnceWith(resumePosition);
-    expect(mocks.load.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.seek.mock.invocationCallOrder[0]!,
-    );
-    expect(mocks.seek.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.play.mock.invocationCallOrder[1]!,
-    );
-    expect(mocks.play).toHaveBeenCalledTimes(2);
+    expect(mocks.seek).not.toHaveBeenCalled();
+    expect(mocks.play).toHaveBeenCalledOnce();
     expect(media.track?.id).toBe("current");
     expect(status.playIndex).toBe(0);
     expect(status.currentSource).toBe(newUrl);
@@ -183,22 +181,25 @@ describe("在线歌曲暂停后地址失效恢复", () => {
   });
 
   it("保持暂停时收到源失效，刷新地址和进度但不自动播放", async () => {
-    await events.handleEvent({ type: "sourceError" });
+    await events.handleEvent(sourceFailure);
     expect(status.state).toBe("paused");
     expect(status.position).toBe(resumePosition);
     expect(media.track?.id).toBe("current");
-    expect(mocks.seek).toHaveBeenCalledExactlyOnceWith(resumePosition);
+    expect(mocks.load).toHaveBeenCalledWith(
+      newUrl,
+      expect.objectContaining({ startPosition: resumePosition }),
+    );
     expect(mocks.play).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("重新取址仍无音源时只跳一首，恢复播放=%s", async (resume) => {
+  it.each([false, true])("重新取址仍无音源时保留当前歌曲，恢复播放=%s", async (resume) => {
     if (resume) await player.play();
     mocks.request.mockResolvedValueOnce({ data: [{ url: null, fee: 0 }] });
-    await events.handleEvent({ type: "sourceError" });
+    await events.handleEvent(sourceFailure);
     await vi.advanceTimersByTimeAsync(2000);
-    expect(media.track?.id).toBe("next");
-    expect(status.state).toBe(resume ? "playing" : "paused");
-    expect(mocks.request.mock.calls.map((call) => call[1].id)).toEqual(["current", "next"]);
+    expect(media.track?.id).toBe("current");
+    expect(status.state).toBe("paused");
+    expect(mocks.request.mock.calls.map((call) => call[1].id)).toEqual(["current"]);
     expect(mocks.seek).not.toHaveBeenCalled();
   });
 
@@ -211,7 +212,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
           finish = resolve;
         }),
     );
-    const recovery = events.handleEvent({ type: "sourceError" });
+    const recovery = events.handleEvent(sourceFailure);
     await vi.advanceTimersByTimeAsync(0);
     if (action === "停止") await player.stop();
     else await player.nextTrack();
@@ -226,22 +227,22 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     expect(media.track?.id).toBe(action === "停止" ? "current" : "next");
   });
 
-  it("恢复进度期间手动停止，迟到的 seek 响应不能重新播放", async () => {
+  it("换源加载期间手动停止，迟到的加载响应不能重新播放", async () => {
     await player.play();
     let finish!: (result: unknown) => void;
-    mocks.seek.mockImplementationOnce(
+    mocks.load.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finish = resolve;
         }),
     );
-    const recovery = events.handleEvent({ type: "sourceError" });
+    const recovery = events.handleEvent(sourceFailure);
     await vi.advanceTimersByTimeAsync(0);
-    expect(mocks.seek).toHaveBeenCalledOnce();
+    expect(mocks.load).toHaveBeenCalledOnce();
     await player.stop();
     mocks.load.mockClear();
     mocks.play.mockClear();
-    finish({ success: true });
+    finish({ success: true, data: { detail: {}, mediaInfo: { duration: 180000 } } });
     await recovery;
     expect(mocks.load).not.toHaveBeenCalled();
     expect(mocks.play).not.toHaveBeenCalled();
@@ -257,7 +258,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
           finish = resolve;
         }),
     );
-    const recovery = events.handleEvent({ type: "sourceError" });
+    const recovery = events.handleEvent(sourceFailure);
     await vi.advanceTimersByTimeAsync(0);
     await player.pause();
     mocks.play.mockClear();
@@ -265,7 +266,144 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     await recovery;
     expect(mocks.play).not.toHaveBeenCalled();
     expect(status.state).toBe("paused");
-    expect(status.position).toBe(available ? resumePosition : 0);
-    expect(media.track?.id).toBe(available ? "current" : "next");
+    expect(status.position).toBe(resumePosition);
+    expect(media.track?.id).toBe("current");
+  });
+
+  it("同一个原生故障只重新取址一次，过期换址成功后不提示", async () => {
+    await events.handleEvent(sourceFailure);
+    await events.handleEvent(sourceFailure);
+    expect(mocks.request).toHaveBeenCalledOnce();
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("按接口有效期静默换址重播，直接从本曲开头加载", async () => {
+    const start = Date.now();
+    mocks.request.mockResolvedValueOnce({ data: [{ url: oldUrl, expi: 2 }] });
+    expect(await player.reloadCurrentTrack(false)).toBe(true);
+    expect(mocks.load).toHaveBeenCalledWith(
+      oldUrl,
+      expect.objectContaining({ refreshAt: start + 2000 }),
+    );
+    await player.play();
+    await vi.advanceTimersByTimeAsync(2000);
+    mocks.seek.mockResolvedValueOnce({ success: false, error: "MEDIA_URL_EXPIRED" });
+    await player.restartCurrentTrack();
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      newUrl,
+      expect.objectContaining({ startPosition: 0, autoPlay: true }),
+    );
+    expect(mocks.seek).toHaveBeenCalledExactlyOnceWith(0, true);
+    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("没有有效期的 QQ 音乐地址遭拒时只刷新一次", async () => {
+    const qq = vi.mocked((await import("@/apis/song/qqmusic")).resolveQQMusicUrl);
+    qq.mockResolvedValue({ available: true, url: newUrl, isTrial: false });
+    media.setTrack({ ...tracks[0]!, source: "qqmusic" });
+    status.repeatMode = "one";
+    await player.play();
+    const failure = { ...sourceFailure.data, error: "PLAYBACK_FAILED" };
+    await events.handleEvent({ type: "sourceError", data: failure });
+    expect(mocks.load).toHaveBeenCalledWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
+    );
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await events.handleEvent({ type: "sourceError", data: { ...failure, generation: 2 } });
+    expect(qq).toHaveBeenCalledOnce();
+    expect(mocks.toast).toHaveBeenCalledOnce();
+  });
+
+  it("等待下一首取址期间暂停，加载时直接保持静音", async () => {
+    const url = Promise.withResolvers<unknown>();
+    mocks.request.mockReturnValueOnce(url.promise);
+    const loading = player.nextTrack();
+    await vi.advanceTimersByTimeAsync(0);
+    await player.pause();
+    url.resolve({ data: [{ url: newUrl }] });
+    await loading;
+    expect(mocks.load).toHaveBeenCalledWith(newUrl, expect.objectContaining({ autoPlay: false }));
+    expect(status.state).toBe("paused");
+  });
+
+  it.each(["取址", "加载"])("换源%s期间先暂停再播放，最后一次操作生效", async (stage) => {
+    const pending = Promise.withResolvers<unknown>();
+    await player.play();
+    if (stage === "取址") mocks.request.mockReturnValueOnce(pending.promise);
+    else mocks.load.mockReturnValueOnce(pending.promise);
+    const recovery = events.handleEvent(sourceFailure);
+    await vi.advanceTimersByTimeAsync(0);
+    await player.pause();
+    await player.play();
+    pending.resolve(
+      stage === "取址"
+        ? { data: [{ url: newUrl }] }
+        : {
+            success: true,
+            data: {
+              detail: {},
+              mediaInfo: { duration: 180000 },
+              playback: {
+                position: resumePosition,
+                state: "paused",
+                speed: 1,
+                timestamp: Date.now(),
+              },
+            },
+          },
+    );
+    await recovery;
+    if (stage === "取址") expect(mocks.load.mock.lastCall?.[1].autoPlay).toBe(true);
+    else expect(mocks.play).toHaveBeenCalledTimes(2);
+    expect(status.state).toBe("playing");
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("过期预检后未取得新地址，保留正在播放的旧流与实际位置", async () => {
+    await player.play();
+    mocks.seek.mockResolvedValueOnce({ success: false, error: "MEDIA_URL_EXPIRED" });
+    mocks.request.mockResolvedValueOnce({ data: [{ url: null, fee: 0 }] });
+    await player.seek(65000);
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.pause).not.toHaveBeenCalled();
+    expect(status.state).toBe("playing");
+    expect(status.position).toBe(resumePosition);
+  });
+
+  it.each([1, 2])("提前收到故障时仅恢复本次加载的代次 %s", async (generation) => {
+    mocks.load.mockImplementationOnce(async () => {
+      await events.handleEvent(sourceFailure);
+      return { success: true, data: { generation, detail: {}, mediaInfo: { duration: 180000 } } };
+    });
+    await player.nextTrack();
+    expect(mocks.load).toHaveBeenCalledTimes(generation === sourceFailure.data.generation ? 2 : 1);
+    expect(status.state).toBe("playing");
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("极短曲在加载响应前结束时只前进一首", async () => {
+    mocks.load.mockImplementationOnce(async () => {
+      await events.handleEvent({ type: "ended", generation: 7 });
+      return { success: true, data: { generation: 7, detail: {}, mediaInfo: { duration: 1 } } };
+    });
+    await player.nextTrack();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(media.track?.id).toBe("last");
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+  });
+
+  it("外部定位等待换源完成后返回成功", async () => {
+    const respond = vi.fn();
+    window.api.player.respondSeek = respond;
+    await player.play();
+    mocks.seek.mockResolvedValueOnce({ success: false, error: "MEDIA_URL_EXPIRED" });
+    await events.handleEvent({ type: "seekTo", data: { position: 65000, requestId: "seek-1" } });
+    expect(mocks.load).toHaveBeenCalledWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: true, startPosition: 65000 }),
+    );
+    expect(respond).toHaveBeenCalledExactlyOnceWith("seek-1", true);
   });
 });

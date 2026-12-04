@@ -40,7 +40,7 @@ const lyricCategory: SettingCategory = {
               key: "smartPreferOnline",
               type: "switch",
               binding: { store: "settings", path: "lyric.smartPreferOnline" },
-              defaultValue: false,
+              defaultValue: true,
             },
           ],
         },
@@ -90,7 +90,7 @@ const lyricCategory: SettingCategory = {
       ],
     },
     {
-      id: "lyricTTML",
+      id: "lyricExtensions",
       items: [
         {
           key: "enableOnlineTTMLLyric",
@@ -108,17 +108,17 @@ const lyricCategory: SettingCategory = {
           ],
         },
         {
-          key: "enableLocalTTMLOverride",
+          key: "enableLocalLyricOverride",
           type: "switch",
-          binding: { store: "settings", path: "system.localLyric.enableLocalTTMLOverride" },
+          binding: { store: "settings", path: "system.localLyric.enableLocalLyricOverride" },
           defaultValue: false,
           tag: { text: "Beta" },
           children: [
             {
-              key: "localLyricRepoDir",
+              key: "localLyricRepoDirs",
               type: "custom",
               component: LocalLyricRepoConfig,
-              binding: { store: "settings", path: "system.localLyric.repoDir" },
+              binding: { store: "settings", path: "system.localLyric.repoDirs" },
             },
           ],
         },
@@ -267,6 +267,19 @@ const lyricCategory: SettingCategory = {
           key: "bgAlwaysBelow",
           type: "switch",
           binding: { store: "settings", path: "lyric.bgAlwaysBelow" },
+          defaultValue: false,
+        },
+        {
+          key: "enableBalancedWrap",
+          type: "switch",
+          binding: { store: "settings", path: "lyric.enableBalancedWrap" },
+          defaultValue: true,
+          visible: () => lyricEngine() === "physics",
+        },
+        {
+          key: "autoGenerateWordByWord",
+          type: "switch",
+          binding: { store: "settings", path: "lyric.autoGenerateWordByWord" },
           defaultValue: false,
         },
         {

@@ -19,14 +19,26 @@ export const fetchQQMusicAlbum = async (
   if (body.code !== 200) throw new Error(body.message || `QM 专辑请求失败: ${body.code}`);
   const tracks = qqSongsToTracks(body.songs);
   const first = tracks[0];
+  const album: Album = {
+    id: body.mid ?? mid,
+    name: first?.album?.name || fallbackName,
+    cover: first?.cover,
+    artist: first?.artists.map((artist) => artist.name).join(" / "),
+    trackCount: body.total ?? tracks.length,
+    year: first?.year,
+  };
   return {
-    album: {
-      id: body.mid ?? mid,
-      name: first?.album?.name || fallbackName,
-      cover: first?.cover,
-      artist: first?.artists.map((artist) => artist.name).join(" / "),
-      trackCount: body.total ?? tracks.length,
-    },
-    tracks,
+    album,
+    tracks: tracks.map((track) => ({
+      ...track,
+      year: track.year ?? album.year,
+      album: track.album
+        ? {
+            ...track.album,
+            artist: track.album.artist ?? album.artist,
+            year: track.album.year ?? album.year,
+          }
+        : album,
+    })),
   };
 };

@@ -14,15 +14,15 @@ import type { RecognitionConfig } from "@shared/types/recognition";
 /** 注册听歌识曲 IPC 处理 */
 export const registerRecognitionIpc = (): void => {
   ipcMain.handle("recognition:isSupported", () => isRecognitionSupported());
-  ipcMain.handle("recognition:start", (_event, config: RecognitionConfig) => {
-    startRecognition(config);
+  ipcMain.handle("recognition:start", async (_event, config: RecognitionConfig) => {
+    await startRecognition(config);
     return { success: true };
   });
   ipcMain.handle("recognition:cancel", () => {
     cancelRecognition();
     return { success: true };
   });
-  // 渲染进程麦克风（macOS/Linux）路径：结构化克隆传入 8 kHz 单声道 PCM
+  // 原生采集不可用时由渲染进程传入麦克风 PCM
   ipcMain.handle("recognition:submitPcm", (_event, pcm: Float32Array) => {
     submitPcm(pcm);
     return { success: true };

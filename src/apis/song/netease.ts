@@ -27,7 +27,8 @@ const NETEASE_LEVEL: Record<QualityLevel, string> = {
 };
 
 export type NeteasePlayUrlResult =
-  { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
+  | { available: true; url: string; isTrial: boolean; refreshAt?: number }
+  | { available: false; errorCode: ErrorCode };
 
 export interface NeteaseSessionRecovery {
   /** 发起请求前是否处于登录状态 */
@@ -39,15 +40,21 @@ export interface NeteaseSessionRecovery {
 /**
  * 分类官方播放地址响应
  * @param item - song/url 返回的单曲数据
+ * @param requestedAt - 取址请求开始的时间戳，单位为毫秒
  * @returns 可播放地址或明确的不可播放原因
  */
-export const classifyNeteasePlayUrl = (item: unknown): NeteasePlayUrlResult => {
+export const classifyNeteasePlayUrl = (
+  item: unknown,
+  requestedAt: number,
+): NeteasePlayUrlResult => {
   if (!item || typeof item !== "object") {
     return { available: false, errorCode: ErrorCode.NETEASE_UNAVAILABLE };
   }
-  const data = item as { url?: unknown; freeTrialInfo?: unknown; fee?: unknown };
+  const data = item as { url?: unknown; freeTrialInfo?: unknown; fee?: unknown; expi?: unknown };
   if (typeof data.url === "string" && data.url) {
-    return { available: true, url: data.url, isTrial: data.freeTrialInfo != null };
+    const ttlMs = typeof data.expi === "number" ? data.expi * 1000 : NaN;
+    const refreshAt = Number.isSafeInteger(ttlMs) && ttlMs > 0 ? requestedAt + ttlMs : undefined;
+    return { available: true, url: data.url, isTrial: data.freeTrialInfo != null, refreshAt };
   }
   const fee = Number(data.fee);
   if (fee === 1 || fee === 4) {
@@ -69,12 +76,13 @@ export const resolveNeteaseUrl = async (
   recovery?: NeteaseSessionRecovery,
 ): Promise<NeteasePlayUrlResult> => {
   const request = async (): Promise<NeteasePlayUrlResult> => {
+    const requestedAt = Date.now();
     const body = await neteaseCall<{ data?: unknown[] }>(
       "song_url",
       { id: track.id, level: NETEASE_LEVEL[songLevel] },
       { notifyAuthFailure: false },
     );
-    return classifyNeteasePlayUrl(body?.data?.[0]);
+    return classifyNeteasePlayUrl(body?.data?.[0], requestedAt);
   };
 
   let result: NeteasePlayUrlResult | null = null;

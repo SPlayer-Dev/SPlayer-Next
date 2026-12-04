@@ -8,7 +8,7 @@ fn decode_failure_mid_stream_emits_source_error() {
 
     assert!(matches!(
         playback_completion_event(&shared, 120.0, 30.0),
-        PlayerEvent::SourceError
+        PlayerEvent::SourceError { .. }
     ));
 }
 
@@ -30,7 +30,7 @@ fn unknown_duration_failure_emits_source_error() {
 
     assert!(matches!(
         playback_completion_event(&shared, 0.0, 30.0),
-        PlayerEvent::SourceError
+        PlayerEvent::SourceError { .. }
     ));
 }
 
@@ -39,7 +39,7 @@ fn stale_output_failure_callback_is_ignored() {
     let mut player = InnerPlayer::new().unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let calls_for_event = Arc::clone(&calls);
-    player.set_event_callback(Arc::new(move |event| {
+    player.set_event_callback(Arc::new(move |event, _| {
         if matches!(event, PlayerEvent::OutputFailed) {
             calls_for_event.fetch_add(1, Ordering::Relaxed);
         }

@@ -36,6 +36,7 @@ Client configuration fields vary. Keep SPlayer-Next running while the client is 
 | `get_queue`                     | `offset?`, `limit?`                    | Read the current playback queue; defaults to 50 tracks, up to 100 |
 | `play` / `pause` / `stop`       | —                                      | Playback control                                                  |
 | `next_track` / `previous_track` | —                                      | Change track                                                      |
+| `toggle_like`                   | —                                      | Toggle like state of the current track                            |
 | `seek`                          | `positionMs`                           | Seek to a millisecond position                                    |
 | `set_volume`                    | `volume`                               | Set volume from `0` to `1`                                        |
 | `set_play_mode`                 | `repeat?`, `shuffle?`                  | Configure repeat and shuffle                                      |

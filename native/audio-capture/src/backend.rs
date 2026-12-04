@@ -37,7 +37,7 @@ pub enum BackendError {
     Unsupported,
     /// 未找到可用设备 / 设备失效
     NoDevice,
-    /// 缺少权限（仅 Windows WASAPI 使用，其他平台编译时允许未使用）
+    /// 缺少音频采集权限
     #[allow(dead_code)]
     PermissionDenied,
     /// 采集失败（具体原因）
@@ -74,8 +74,6 @@ const LEVEL_INTERVAL_MS: u32 = 100;
 
 /// 平台采集后端
 pub trait CaptureBackend: Send + Sync {
-    /// 设备采样率（用于降采样与音量间隔计算）
-    fn sample_rate(&self) -> u32;
     /// 阻塞运行采集循环，直到采集完成或被取消
     fn run(&self, sink: &mut CaptureSink) -> Result<(), BackendError>;
     /// 原子取消标记 + 唤醒等待线程
@@ -147,6 +145,7 @@ impl CaptureSink {
     }
 
     /// 静音帧：保持计数前进，音量归零
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn push_silence(&mut self, frames: usize) {
         for _ in 0..frames {
             self.level_pending += 1;
@@ -163,6 +162,7 @@ impl CaptureSink {
     }
 
     /// 墙钟时长到达但设备没有补足 packet 时，用静音补齐目标长度
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn pad_to_target(&mut self) {
         let remaining = self.target_samples.saturating_sub(self.mono.len());
         if remaining > 0 {

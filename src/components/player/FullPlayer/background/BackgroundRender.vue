@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import {
-  type AbstractBaseRenderer,
   type BaseRenderer,
+  type TitaniumRendererOptions,
   BackgroundRender as CoreBackgroundRender,
   MeshGradientRenderer,
   IsolationRenderer,
-  PixiRenderer,
+  TitaniumRenderer,
 } from "@applemusic-like-lyrics/core";
 import type { PlayerBgRenderer } from "@/types/settings";
 import { getFftFrame } from "@/services/playback";
@@ -15,7 +15,7 @@ import { getBassPulse, toAmllLowFreqVolume } from "@/services/audioFeatures";
 const RENDERER_MAP: Record<PlayerBgRenderer, new (canvas: HTMLCanvasElement) => BaseRenderer> = {
   mesh: MeshGradientRenderer,
   isolation: IsolationRenderer,
-  pixi: PixiRenderer,
+  titanium: TitaniumRenderer,
 };
 
 export interface BackgroundRenderProps {
@@ -37,6 +37,8 @@ export interface BackgroundRenderProps {
   renderEngine?: PlayerBgRenderer;
   /** 自定义渲染器类（若指定则优先于 renderEngine） */
   renderer?: new (...args: ConstructorParameters<typeof BaseRenderer>) => BaseRenderer;
+  /** Titanium 渲染器选项，仅在 titanium 引擎下生效 */
+  titaniumOptions?: Partial<TitaniumRendererOptions>;
 }
 
 const props = withDefaults(defineProps<BackgroundRenderProps>(), {
@@ -52,9 +54,20 @@ const props = withDefaults(defineProps<BackgroundRenderProps>(), {
 const emit = defineEmits<{ ready: [] }>();
 
 const wrapperRef = ref<HTMLDivElement | null>(null);
+const visibility = useDocumentVisibility();
 
 // 外部渲染器实例引用
-const bgRenderRef = shallowRef<AbstractBaseRenderer>();
+const bgRenderRef = shallowRef<CoreBackgroundRender<BaseRenderer>>();
+
+/**
+ * 将 Titanium 专属选项同步到底层渲染器
+ */
+const applyRendererOptions = () => {
+  const inner = bgRenderRef.value?.getRenderer();
+  if (inner instanceof TitaniumRenderer && props.titaniumOptions) {
+    inner.setOptions(props.titaniumOptions);
+  }
+};
 
 /**
  * 统一同步更新属性状态到底层渲染器
@@ -66,6 +79,8 @@ const updateRendererState = () => {
   if (props.album) {
     renderer.setAlbum(props.album, false).then(
       async () => {
+        if (bgRenderRef.value !== renderer) return;
+        syncRendererMotion();
         // 缓存纹理也要留出首帧，保证淡入起始状态已经绘制
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -78,6 +93,7 @@ const updateRendererState = () => {
   renderer.setFPS(props.fps);
   renderer.setRenderScale(props.renderScale);
   renderer.setHasLyric(props.hasLyric);
+  applyRendererOptions();
   syncRendererMotion();
 };
 
@@ -88,8 +104,13 @@ const syncRendererMotion = () => {
   const renderer = bgRenderRef.value;
   if (!renderer) return;
 
+  if (visibility.value !== "visible") {
+    renderer.pause();
+    return;
+  }
+
+  renderer.setStaticMode(!props.playing);
   if (props.playing) {
-    renderer.setStaticMode(false);
     renderer.setFlowSpeed(props.flowSpeed);
     renderer.resume();
   } else {
@@ -154,7 +175,7 @@ const stopFftCapture = () => {
  * 按播放状态与跳动开关同步 FFT 采集
  */
 const syncFftCapture = () => {
-  if (props.playing && props.enableBeat) {
+  if (visibility.value === "visible" && props.playing && props.enableBeat) {
     startFftCapture();
   } else {
     stopFftCapture();
@@ -166,6 +187,7 @@ const syncFftCapture = () => {
   }
 };
 
+/** 获取当前设置对应的背景渲染器类 */
 const getRendererClass = () => {
   if (props.renderer) return props.renderer;
   return RENDERER_MAP[props.renderEngine ?? "mesh"] ?? MeshGradientRenderer;
@@ -227,19 +249,22 @@ watch(
 watch(
   () => props.album,
   (val) => {
-    if (val && bgRenderRef.value) {
-      bgRenderRef.value.setAlbum(val, false);
+    const renderer = bgRenderRef.value;
+    if (val && renderer) {
+      renderer.setAlbum(val, false).then(
+        () => {
+          if (bgRenderRef.value === renderer) syncRendererMotion();
+        },
+        (error) => console.warn("[background] 背景封面加载失败", error),
+      );
     }
   },
 );
 
-watch(
-  () => props.playing,
-  () => {
-    syncRendererMotion();
-    syncFftCapture();
-  },
-);
+watch([() => props.playing, visibility], () => {
+  syncRendererMotion();
+  syncFftCapture();
+});
 
 watch(
   () => props.enableBeat,
@@ -272,6 +297,11 @@ watch(
   (val) => {
     bgRenderRef.value?.setHasLyric(val);
   },
+);
+
+watch(
+  () => props.titaniumOptions,
+  () => applyRendererOptions(),
 );
 
 defineExpose({

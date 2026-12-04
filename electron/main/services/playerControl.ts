@@ -2,18 +2,22 @@
  * 播放控制聚合入口
  *
  * 把"外部来源"（系统媒体、HTTP/WS 外部 API、插件）发起的播放控制
- * 收敛到一处：引擎直控 + 必要时通知渲染层补记账。
+ * 播放、暂停和定位交由主窗口执行，状态和音量直接读写引擎
  */
 
 import { randomUUID } from "node:crypto";
 import { getMainWindow } from "@main/window";
 import { queueQuerySchema } from "@main/services/music";
 import { getPlayer } from "@main/services/engine";
-import * as neteaseScrobble from "@main/services/neteaseScrobble";
-import * as lastfm from "@main/services/lastfm";
 import { sendToMain } from "@main/utils/broadcast";
 import { toMs } from "@main/utils/time";
-import type { ShuffleMode, RepeatMode, Track, PlayerState } from "@shared/types/player";
+import type {
+  ShuffleMode,
+  RepeatMode,
+  Track,
+  PlayerState,
+  PlayerEvent,
+} from "@shared/types/player";
 import type {
   PlaybackStatusSnapshot,
   PlaybackQueueOptions,
@@ -24,47 +28,64 @@ import { getTrayPlayMode } from "@main/services/tray";
 let currentIndex = -1;
 
 /**
- * 跳转（毫秒）
- *
- * 返回的 Promise 透传引擎结果：WS/REST 等外部入口据此反馈失败；插件侧即发即忘，自行忽略即可。
- * @param positionMs - 目标位置（毫秒）
+ * 等待主窗口完成队列查询或定位，超时后释放本次监听器
+ * @param event - 含有唯一请求标识的播放操作
+ * @param channel - 本次操作的响应通道
+ * @param timeout - 最长等待时间（毫秒）
+ * @returns 渲染层操作结果
  */
-const seek = (positionMs: number): Promise<void> => {
-  sendToMain("player:event", { type: "seek", data: { position: positionMs } });
-  return getPlayer().seek(positionMs / 1000);
-};
-
-/**
- * 向主窗口按需读取队列，超时自动移除响应监听
- * @param options - 队列偏移与返回条数
- * @returns 当前播放顺序的队列分页及播放索引
- */
-const getQueue = async (options: PlaybackQueueOptions = {}): Promise<PlaybackQueueSnapshot> => {
-  const query = queueQuerySchema.parse(options);
+const requestPlayback = <T>(event: PlayerEvent, channel: string, timeout: number): Promise<T> => {
   const window = getMainWindow();
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
-    throw new Error("Playback window is unavailable");
+    return Promise.reject(new Error("Playback window is unavailable"));
   }
-  const requestId = randomUUID();
-  const channel = `player:queue-response:${requestId}`;
   const ipc = window.webContents.ipc;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       ipc.removeListener(channel, receive);
-      reject(new Error("Reading the playback queue timed out"));
-    }, 5000);
+      reject(new Error("Playback request timed out"));
+    }, timeout);
     /**
-     * 完成当前查询并释放超时任务
-     * @param _event - 主窗口的进程通信事件
-     * @param snapshot - 渲染进程读取的队列快照
+     * 释放计时器并返回本次请求的结果
+     * @param _event - 主窗口的 IPC 事件
+     * @param result - 播放操作结果
      */
-    const receive = (_event: Electron.IpcMainEvent, snapshot: PlaybackQueueSnapshot): void => {
+    const receive = (_event: Electron.IpcMainEvent, result: T): void => {
       clearTimeout(timer);
-      resolve(snapshot);
+      resolve(result);
     };
     ipc.once(channel, receive);
-    window.webContents.send("player:event", { type: "getQueue", data: { requestId, ...query } });
+    window.webContents.send("player:event", event);
   });
+};
+
+/**
+ * 读取主窗口的队列分页
+ * @param options - 队列偏移与返回条数
+ * @returns 当前队列快照
+ */
+const getQueue = async (options: PlaybackQueueOptions = {}): Promise<PlaybackQueueSnapshot> => {
+  const query = queueQuerySchema.parse(options);
+  const requestId = randomUUID();
+  return requestPlayback(
+    { type: "getQueue", data: { requestId, ...query } },
+    `player:queue-response:${requestId}`,
+    5000,
+  );
+};
+
+/**
+ * 外部定位与进度条共用换源流程，完成后回传实际结果
+ * @param positionMs - 目标位置（毫秒）
+ */
+const seek = async (positionMs: number): Promise<void> => {
+  const requestId = randomUUID();
+  const success = await requestPlayback<boolean>(
+    { type: "seekTo", data: { position: positionMs, requestId } },
+    `player:seek-response:${requestId}`,
+    60000,
+  );
+  if (!success) throw new Error("Playback seek failed");
 };
 
 export const playerControl = {
@@ -92,18 +113,15 @@ export const playerControl = {
       ...getTrayPlayMode(),
     };
   },
-  play: (): void =>
-    void getPlayer()
-      .play()
-      .catch(() => {}),
-  pause: (): void => getPlayer().pause(),
-  stop: (): void => {
-    neteaseScrobble.onStopped();
-    lastfm.onStopped();
-    getPlayer().stop();
-  },
+  /** 保持外部播放请求与界面播放请求使用相同的恢复流程 */
+  play: (): void => sendToMain("player:event", { type: "play" }),
+  /** 在恢复期间记录外部暂停意图 */
+  pause: (): void => sendToMain("player:event", { type: "pause" }),
+  /** 作废恢复中或正在加载的播放操作 */
+  stop: (): void => sendToMain("player:event", { type: "stop" }),
   next: (): void => sendToMain("player:event", { type: "next" }),
   prev: (): void => sendToMain("player:event", { type: "prev" }),
+  toggleLike: (): void => sendToMain("player:event", { type: "toggleLike" }),
   setShuffle: (mode: ShuffleMode): void =>
     sendToMain("player:event", { type: "setShuffle", data: { mode } }),
   setRepeat: (mode: RepeatMode): void =>

@@ -41,6 +41,7 @@ MCP 服务默认关闭。先在 **设置 → AI 集成 → MCP** 中启用，再
 | `stop`                | —                                      | 停止播放                                           |
 | `next_track`          | —                                      | 下一曲                                             |
 | `previous_track`      | —                                      | 上一曲                                             |
+| `toggle_like`         | —                                      | 切换当前曲目喜欢状态                               |
 | `seek`                | `positionMs`                           | 跳转到指定毫秒位置                                 |
 | `set_volume`          | `volume`                               | 设置音量，范围 `0` 到 `1`                          |
 | `set_play_mode`       | `repeat?`, `shuffle?`                  | 设置循环和随机播放模式                             |

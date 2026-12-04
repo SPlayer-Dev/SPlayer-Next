@@ -141,11 +141,19 @@ export const useSettingsStore = defineStore(
       playerBgRenderScale: 0.5,
       playerBgFreezeOnPause: false,
       playerBgBeat: false,
-      coverLayout: "default",
+      playerBgTitaniumPaletteAlgorithm: "auto",
+      playerBgTitaniumGrain: 0.7,
+      playerBgTitaniumSparkle: 0.75,
+      playerBgTitaniumSheen: 0.5,
+      playerBgTitaniumMetalness: 0.35,
+      playerBgTitaniumCrestShiftMs: 2000,
+      playerBgTitaniumDithering: true,
+      layout: "classic",
       coverLyricRatio: 0.45,
       autoCenterCover: true,
       showPlaybackSource: false,
       followCoverColor: true,
+      motionCoverSource: "off",
       autoImmersive: true,
       outputDevice: null,
       pauseOnDeviceSwitch: false,
@@ -160,6 +168,7 @@ export const useSettingsStore = defineStore(
       showProgressLyric: false,
       snapToLyric: false,
       showLyricInBar: true,
+      barLyricMode: "translation",
       preloadNextTrack: false,
       transitionMode: "none",
       transitionPreference: "standard",
@@ -174,6 +183,7 @@ export const useSettingsStore = defineStore(
       skipTrackKeywords: [...DEFAULT_SKIP_TRACK_KEYWORDS],
       hideVipTag: false,
       hideQualityTag: false,
+      hideExplicitTag: false,
       showSubtitle: true,
     });
 
@@ -182,9 +192,10 @@ export const useSettingsStore = defineStore(
       lyricSourcePreference: "auto",
       lyricSourceOrder: [...DEFAULT_LYRIC_SOURCE_ORDER],
       lyricFormatOrder: [...DEFAULT_LYRIC_FORMAT_ORDER],
-      smartPreferOnline: false,
+      smartPreferOnline: true,
       preferPluginLyric: false,
       detectBackgroundLyrics: true,
+      autoGenerateWordByWord: false,
       cjkTransform: "none",
       adaptiveFontSize: true,
       fontSize: 48,
@@ -203,6 +214,7 @@ export const useSettingsStore = defineStore(
       showWordRomanization: true,
       enableScale: true,
       bgAlwaysBelow: false,
+      enableBalancedWrap: true,
       enableWordHighlight: true,
       enableFloatAnimation: false,
       enableEmphasizeEffect: false,
@@ -379,33 +391,19 @@ export const useSettingsStore = defineStore(
       storage: localStorage,
       omit: ["system"],
       afterHydrate: ({ store }) => {
-        const { lyric, appearance, preset, player } = store as unknown as {
+        const { lyric, appearance, player } = store as unknown as {
           lyric: LyricSettings;
           appearance: AppearanceSettings;
-          preset: PresetSettings;
           player: PlayerSettings;
         };
-        if (player.transitionMode !== "crossfade" && player.transitionMode !== "automix")
-          player.transitionMode = "none";
-        if (
-          player.transitionPreference !== "conservative" &&
-          player.transitionPreference !== "eager"
-        ) {
-          player.transitionPreference = "standard";
-        }
-        if (typeof player.automixCrossfadeFallback !== "boolean")
-          player.automixCrossfadeFallback = true;
-        if (typeof lyric.detectBackgroundLyrics !== "boolean") {
-          lyric.detectBackgroundLyrics = true;
-        }
-        if (!Array.isArray(preset.skipTrackKeywords)) {
-          preset.skipTrackKeywords = [...DEFAULT_SKIP_TRACK_KEYWORDS];
-        }
         lyric.lyricSourceOrder = reconcileOrder(lyric.lyricSourceOrder, ALL_PLATFORMS);
         lyric.lyricFormatOrder = reconcileOrder(lyric.lyricFormatOrder, DEFAULT_LYRIC_FORMAT_ORDER);
         appearance.sidebarNavGroups = reconcileNavGroups(appearance.sidebarNavGroups ?? []);
         appearance.sidebarHiddenKeys = reconcileHiddenKeys(appearance.sidebarHiddenKeys ?? []);
         appearance.sidebarPlaylistOrder = reconcilePlaylistOrder(appearance.sidebarPlaylistOrder);
+        if (!["mesh", "isolation", "titanium"].includes(player.playerBgRenderer)) {
+          player.playerBgRenderer = "mesh";
+        }
       },
     },
   },

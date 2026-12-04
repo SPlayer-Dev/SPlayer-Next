@@ -208,12 +208,20 @@
     "devtools": "Developer Tools",
     "globalSettings": "Global Settings",
     "searchPlaceholder": "Search songs, artists or albums",
-    "searchEmpty": "Start typing to search",
     "searchGoto": "Search for \"{keyword}\"",
+    "searchCommandHint": "Search songs, or type / for commands",
+    "searchCommandTip": "Type to jump to a setting or page, or run a common action",
     "searchSection": {
       "quick": "Quick",
       "history": "Recent searches",
-      "hot": "Trending"
+      "pages": "Pages",
+      "actions": "Actions"
+    },
+    "searchHistoryClearConfirm": "Clear all search history?",
+    "searchFooter": {
+      "select": "Select",
+      "run": "Run",
+      "command": "Commands"
     },
     "searchMenu": {
       "copy": "Copy",
@@ -259,9 +267,10 @@
     "error": {
       "unsupported": "System audio capture is not supported on this platform",
       "no-device": "No audio input device found",
-      "permission-denied": "Microphone permission denied, please grant access in system settings",
+      "permission-denied": "Allow SPlayer to record {source} in system settings",
       "capture-failed": "Audio capture failed",
       "silent-input": "No sound detected, please check audio output",
+      "silent-system-mac": "No system audio detected. Play audio in another app and allow SPlayer to record system audio in System Settings under Privacy & Security",
       "network": "Matching service unavailable, please try again later",
       "afp-unavailable": "Audio fingerprint library unavailable",
       "unknown": "Recognition failed, please try again"
@@ -493,7 +502,27 @@
       "title": "Lyric Offset",
       "hint": "Positive values advance lyrics, in milliseconds"
     },
+    "lyricMatch": {
+      "title": "Match Lyrics",
+      "searchPlaceholder": "Enter a song or artist name",
+      "search": "Search",
+      "searchFailed": "Search failed. Please try again later",
+      "saveFailed": "Could not save. Please try again later",
+      "noResults": "No candidates found",
+      "noLyric": "This song has no available lyrics",
+      "previewHint": "Select a candidate to preview its lyrics",
+      "current": "Current",
+      "tagBest": "Best match",
+      "tagName": "Title match",
+      "tagArtist": "Artist match",
+      "tagDuration": "Similar length",
+      "currentPick": "Manually selected: {name} ({platform})",
+      "restoreAuto": "Restore auto match",
+      "preferenceIgnored": "Lyrics manually selected",
+      "apply": "Use these lyrics"
+    },
     "lyricCredit": "Lyrics by",
+    "collapse": "Collapse Player",
     "copyLyric": {
       "title": "Copy Lyrics",
       "contentLabel": "Content to copy",
@@ -509,7 +538,8 @@
       "copy": "Copy",
       "copyRaw": "Copy original",
       "exportImage": "Export image",
-      "saved": "Saved to Downloads",
+      "saveDialogTitle": "Save lyrics image",
+      "saved": "Saved to the selected location",
       "fileSuffix": "Lyrics",
       "exportFailed": "Failed to export image",
       "empty": "Nothing to copy"
@@ -530,6 +560,7 @@
     "size": "Size",
     "duration": "Duration",
     "noResults": "No matching songs",
+    "explicitTagLabel": "Explicit content",
     "sort": {
       "mode": "Sort Mode",
       "order": "Sort Order",
@@ -636,6 +667,26 @@
     "removeTitle": "Remove from Cloud",
     "removeConfirmOne": "Remove \"{title}\" from your cloud? This cannot be undone.",
     "removeConfirm": "Remove {count} songs from your cloud? This cannot be undone.",
+    "match": {
+      "action": "Match song info",
+      "title": "Match Cloud Song Info",
+      "sourceId": "Source Song ID",
+      "targetId": "Target Song ID",
+      "targetIdPlaceholder": "Enter the song ID to match",
+      "verify": "Verify",
+      "verified": "Verified",
+      "confirm": "Confirm Match",
+      "inputRequired": "Please enter a song ID to match",
+      "invalidId": "Please enter a valid numeric song ID",
+      "notFound": "Song not found, please try again",
+      "verifySuccess": "Verification succeeded",
+      "verifyFailed": "Verification failed, please try again",
+      "needLogin": "Please sign in to your NetEase account first",
+      "sameId": "Target ID is the same as the source song ID",
+      "needVerify": "Please verify the target song ID first",
+      "success": "Cloud song info matched successfully",
+      "failed": "Match failed, please try again"
+    },
     "upload": {
       "button": "Upload",
       "title": "Upload to Cloud",
@@ -767,7 +818,7 @@
       "audioSource": "Audio Source",
       "scrobble": "Scrobble",
       "lyricContent": "Lyric Content",
-      "lyricTTML": "TTML Lyrics",
+      "lyricExtensions": "Lyric Extensions",
       "lyricExclude": "Metadata Stripping",
       "lyricGeneral": "Content & Style",
       "lyricDisplay": "Display Effects",
@@ -783,7 +834,8 @@
       "softwareAnimations": "Transitions & Animations",
       "font": "Fonts",
       "playerBar": "Player Bar",
-      "nowPlaying": "Now Playing",
+      "fullPlayer": "Player",
+      "playerBackground": "Player Background",
       "media": "Media Controls",
       "device": "Output Device",
       "hotkeys": "Hotkeys",
@@ -859,6 +911,10 @@
       "label": "Hide Quality Tag",
       "description": "Don't show quality tags in song list"
     },
+    "hideExplicitTag": {
+      "label": "Hide Explicit Tag",
+      "description": "Don't show Explicit tags"
+    },
     "showSubtitle": {
       "label": "Show Subtitle",
       "description": "Show alias and other subtitle info in song list"
@@ -878,6 +934,13 @@
       "description": "Configure the play button at the start of each song row",
       "current": "Play Current Track Only",
       "all": "Play Whole List"
+    },
+    "barLyricMode": {
+      "label": "Player Bar Lyric Mode",
+      "description": "Choose lyric content and highlighting; long lines scroll with playback progress",
+      "lyric": "Lyrics",
+      "translation": "Lyrics + Translation",
+      "word": "Word by Word"
     },
     "showLyricInBar": {
       "label": "Show Lyric While Playing",
@@ -1014,7 +1077,7 @@
     "lyricSourceOrder": {
       "label": "Source Order",
       "description": "Customize source priority",
-      "hint": "When using auto mode, sources are tried top-down; falls through to the next on miss"
+      "hint": "The track's own platform goes first. With auto mode and auto-upgrade off, the rest are tried top-down; with auto-upgrade on, they are requested together and picked by format priority"
     },
     "lyricFormatOrder": {
       "label": "Lyric Format Priority",
@@ -1023,7 +1086,7 @@
     },
     "smartPreferOnline": {
       "label": "Auto-Upgrade Lyric Format",
-      "description": "Fetch a higher-ranked format from other platforms when the current one is low"
+      "description": "Fetch a higher-ranked format from other platforms, replacing only when the content matches the current lyrics"
     },
     "preferPluginLyric": {
       "label": "Prefer Plugin Lyrics",
@@ -1059,12 +1122,12 @@
     "amllDbServer": {
       "label": "AMLL TTML DB Server",
       "description": "Make sure the URL is correct, otherwise lyric fetch will fail",
-      "placeholder": "Enter AMLL TTML DB URL",
+      "placeholder": "Leave empty to use the official API",
       "warning": "If you do not know what this does, please leave it as default",
-      "hint": "URL must be valid and contain the required placeholders",
-      "placeholders": "%p is the platform path, %s is the song ID",
+      "hint": "Leave empty to use the official AMLL API; a mirror URL must contain %s",
+      "placeholders": "%s is the song ID (required), %p is the platform path (optional)",
       "docsHint": "More info at",
-      "invalid": "Invalid URL — required placeholders missing"
+      "invalid": "Invalid URL — %s placeholder missing"
     },
     "enableExcludeLyrics": {
       "label": "Enable Lyric Exclusion",
@@ -1151,7 +1214,7 @@
       "restartRequiredTitle": "Restart Required",
       "restartRequiredContent": "This setting requires an app restart. Save and relaunch now?",
       "testChannelTitle": "Switch to a Test Channel",
-      "testChannelContent": "Beta and Alpha channels receive test releases early. Alpha releases may be highly unstable. Switch anyway?",
+      "testChannelContent": "Beta and Nightly channels receive test releases early. Nightly releases may be highly unstable. Switch anyway?",
       "kugouLoginVersionTitle": "Switch KG Login Version",
       "kugouLoginVersionContent": "After switching, the current credentials will not match the new version. You must log out and scan the QR code again, or VIP privileges and high-quality playback will stop working. Switch anyway?",
       "exclusiveModeTitle": "Switch to Exclusive Mode",
@@ -1252,6 +1315,14 @@
       "label": "Follow Cover Color",
       "description": "Lyric color follows the current cover art"
     },
+    "motionCover": {
+      "label": "Animated Cover",
+      "description": "Play the album's animated cover in the full player",
+      "off": "Off",
+      "ncm": "NCM Only",
+      "am": "AM Only",
+      "amFirst": "Prefer AM"
+    },
     "autoImmersive": {
       "label": "Auto Immersive Mode",
       "description": "Hide top/bottom bars and the cursor when the mouse is idle or leaves the window"
@@ -1280,6 +1351,10 @@
       "label": "Lyric Scale",
       "description": "Scale down inactive lines slightly to highlight current line"
     },
+    "enableBalancedWrap": {
+      "label": "Balanced Line Wrap",
+      "description": "Wrap long lines into lines of similar length, breaking at punctuation and spaces first"
+    },
     "lyricAlignment": {
       "label": "Lyric Alignment",
       "description": "Automatically place singers on opposite sides, or align all lines left, center, or right",
@@ -1291,6 +1366,10 @@
     "bgAlwaysBelow": {
       "label": "Background Lyrics Always Below",
       "description": "Always place background vocal lines below the main lyric line"
+    },
+    "autoGenerateWordByWord": {
+      "label": "Auto-generate Word Effect",
+      "description": "Generate word-by-word effects for line-timed lyrics"
     },
     "enableWordHighlight": {
       "label": "Word Highlight",
@@ -1367,6 +1446,12 @@
       "label": "Double Line",
       "description": "Show current and next line together"
     },
+    "desktopLyricOrientation": {
+      "label": "Orientation",
+      "description": "Switch desktop lyric between horizontal and vertical layout",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
     "desktopLyricAlign": {
       "label": "Alignment",
       "description": "Horizontal alignment of lyric text",
@@ -1378,10 +1463,6 @@
     "desktopLyricWordByWord": {
       "label": "Word by Word",
       "description": "Render highlight progress per word"
-    },
-    "desktopLyricAutoGenerateWordByWord": {
-      "label": "Auto-generate Word Effect",
-      "description": "When off, only real per-word lyrics apply"
     },
     "desktopLyricPlayedColor": {
       "label": "Played Color",
@@ -1557,7 +1638,7 @@
       "description": "Render highlight progress per word"
     },
     "playerBgType": {
-      "label": "Player Background",
+      "label": "Background Style",
       "description": "Background type of the full-screen player",
       "blur": "Blur",
       "solid": "Solid",
@@ -1568,7 +1649,7 @@
       "description": "Select the rendering engine for fluid animation background",
       "mesh": "Mesh Gradient Renderer",
       "isolation": "Isolation Renderer",
-      "pixi": "PixiJS Renderer"
+      "titanium": "Titanium Renderer"
     },
     "playerBgFlowSpeed": {
       "label": "Flow Speed",
@@ -1590,15 +1671,43 @@
       "label": "Beat Pulse",
       "description": "Make the fluid background pulse with the low-frequency beat of the music"
     },
-    "coverLayout": {
-      "label": "Cover Layout",
-      "description": "Cover presentation in the full-screen player",
-      "default": "Default",
-      "fullscreen": "Fullscreen"
+    "playerBgTitaniumPaletteAlgorithm": {
+      "label": "Palette Algorithm",
+      "auto": "Auto (K-Means / Octree)",
+      "kmeans": "K-Means",
+      "octtree": "Octree"
+    },
+    "playerBgTitaniumGrain": {
+      "label": "Grain Strength"
+    },
+    "playerBgTitaniumSparkle": {
+      "label": "Sparkle Strength"
+    },
+    "playerBgTitaniumSheen": {
+      "label": "Metallic Sheen"
+    },
+    "playerBgTitaniumMetalness": {
+      "label": "Metalness"
+    },
+    "playerBgTitaniumCrestShiftMs": {
+      "label": "Crest Shift Duration",
+      "description": "Duration of the crest shift when the cover changes (ms)"
+    },
+    "playerBgTitaniumDithering": {
+      "label": "Dithering",
+      "description": "Add very faint noise to remove banding caused by grain"
+    },
+    "playerLayout": {
+      "label": "Player Layout",
+      "description": "Overall layout of the full-screen player",
+      "classic": "Classic",
+      "fullCover": "Fullscreen Cover",
+      "fullLyric": "Fullscreen Lyrics",
+      "apple": "AM Style"
     },
     "coverLyricRatio": {
       "label": "Cover/Lyrics Ratio",
-      "description": "Width ratio between cover and lyric areas in Now Playing"
+      "description": "Width ratio between cover and lyric areas in the classic layout"
     },
     "themeMode": {
       "label": "Theme Mode",
@@ -1837,7 +1946,6 @@
       "description": "Choose which releases to receive. Switching channels never automatically downgrades the app.",
       "stable": "Stable",
       "beta": "Beta Preview",
-      "alpha": "Alpha Experimental",
       "nightly": "Nightly Build"
     },
     "showPerformanceMonitor": {
@@ -2140,16 +2248,16 @@
       "label": "Plugin Manager",
       "description": "Import, enable, or uninstall extension scripts"
     },
-    "enableLocalTTMLOverride": {
-      "label": "Enable Local TTML Library",
-      "description": "Match .ttml in a chosen folder by song metadata; takes priority over online lyrics when found"
+    "enableLocalLyricOverride": {
+      "label": "Enable Local Lyrics Library",
+      "description": "Match lyric files in the chosen folders by song metadata or the song ID in the file name; takes priority over online lyrics when found"
     },
-    "localLyricRepoDir": {
-      "label": "Library Folder",
-      "description": "Choose a folder containing TTML lyrics; the app searches it by metadata",
-      "choose": "Choose",
-      "clear": "Clear",
-      "unset": "Not set"
+    "localLyricRepoDirs": {
+      "label": "Library Folders",
+      "description": "Choose folders containing lyric files (.ttml / .lrc / .lys / .ass / .srt); scans recursively by metadata, or by \"songID.ext\" / \"prefix.songID.ext\" to match online music platform song IDs",
+      "choose": "Add Folder",
+      "clear": "Remove",
+      "unset": "No folder added"
     },
     "fileCacheManager": {
       "label": "Cache Manager",
@@ -2183,6 +2291,7 @@
       "artists": "Artist Avatars",
       "backgrounds": "Backgrounds",
       "songs": "Song Files",
+      "motionCovers": "Animated Covers",
       "lyric": "Lyric Content Cache",
       "lyricTTML": "TTML Lyric Cache",
       "lyricMatch": "Lyric Match Cache"
@@ -2194,6 +2303,10 @@
     "cacheStreaming": {
       "label": "Cache Streaming Tracks",
       "description": "Cache tracks from personal media servers locally during playback"
+    },
+    "motionCoverSizeLimit": {
+      "label": "Animated Cover Cache Limit",
+      "description": "Least recently played covers are removed when the limit is exceeded"
     },
     "songCacheSizeLimit": {
       "label": "Size Limit",
@@ -2241,7 +2354,7 @@
     },
     "downloadEmbedMeta": {
       "label": "Embed Metadata",
-      "description": "Write title, artist, and album into file tags"
+      "description": "Write title, artist, album, track/disc number, year, genre, etc. into file tags"
     },
     "downloadEmbedLyric": {
       "label": "Embed Lyrics",
@@ -2404,6 +2517,7 @@
     "FILE_NOT_SELECTED": "No file selected",
     "NETWORK_ERROR": "Failed to reach audio source, check network or try another",
     "NETWORK_TIMEOUT": "Audio source timed out, check network or try another",
+    "PLAYBACK_FAILED": "Playback couldn't continue",
     "URL_RESOLVE_FAILED": "Failed to get playback URL",
     "NO_PLUGIN_AVAILABLE": "No music source plugin available",
     "NETEASE_LOGIN_EXPIRED": "Login expired; switched to guest mode",
