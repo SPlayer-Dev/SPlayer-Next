@@ -252,7 +252,7 @@ export type PlayerEvent =
   | { type: "status"; data: PlayerStatus; terminal?: boolean }
   | { type: "position"; data: { position: number; duration: number } }
   | { type: "transitionReady"; data: { id: string; position: number; endPosition?: number } }
-  | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" } }
+  | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" | "gapless" } }
   | { type: "seekTo"; data: { position: number; requestId?: string } }
   | { type: "ended"; generation?: number }
   | { type: "sourceError"; data: PlaybackFailure }

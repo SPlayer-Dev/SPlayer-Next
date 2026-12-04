@@ -1,5 +1,5 @@
 /** 用户选择的歌曲过渡模式 */
-export type TransitionMode = "none" | "crossfade" | "automix";
+export type TransitionMode = "none" | "crossfade" | "automix" | "gapless";
 
 /** 用户分别管理的分析模型和运行时 */
 export type AutoMixComponentId = "beat" | "demucs" | "runtime";

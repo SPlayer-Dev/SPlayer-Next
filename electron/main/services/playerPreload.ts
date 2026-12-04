@@ -221,7 +221,8 @@ export const prepareNextTrack = async (
       return false;
     }
     task.ready = true;
-    if (!task.automix && preference && range && !range.analyzed) {
+    // 无缝播放要保留曲目真实的尾部，曲尾静音裁剪会把交接点推前
+    if (!task.automix && options?.mode !== "gapless" && preference && range && !range.analyzed) {
       range.analyzed = true;
       const began = performance.now();
       void player

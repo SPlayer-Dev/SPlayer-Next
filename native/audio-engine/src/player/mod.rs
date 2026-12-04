@@ -249,12 +249,11 @@ impl InnerPlayer {
     ) {
         self.emit(PlayerEvent::TransitionChanged {
             active,
-            mode: if self.transition_dsp.as_ref().is_some_and(|dsp| dsp.automix) {
-                "automix"
-            } else {
-                "crossfade"
-            }
-            .to_string(),
+            mode: self
+                .transition_dsp
+                .as_ref()
+                .map_or("crossfade", |dsp| dsp.kind.label())
+                .to_string(),
             reason: reason.map(str::to_owned),
             fade_seconds,
         });

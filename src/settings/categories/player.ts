@@ -142,6 +142,7 @@ const playerCategory: SettingCategory = {
               value: "automix",
               labelKey: "settings.transitionMode.automix",
             },
+            { value: "gapless", labelKey: "settings.transitionMode.gapless" },
           ],
           defaultValue: "none",
           confirm: {
@@ -151,7 +152,7 @@ const playerCategory: SettingCategory = {
             type: "warning",
           },
           action: async (mode) => {
-            if (mode !== "crossfade" && mode !== "automix") return;
+            if (mode === "none") return;
             const settings = useSettingsStore();
             settings.player.preloadNextTrack = true;
             if (!settings.system.cache.songCache.enabled) {
@@ -185,6 +186,7 @@ const playerCategory: SettingCategory = {
                 { value: "eager", labelKey: "settings.transitionPreference.eager" },
               ],
               defaultValue: "standard",
+              visible: () => useSettingsStore().player.transitionMode !== "gapless",
             },
           ],
           childrenCondition: () => useSettingsStore().player.transitionMode !== "none",
