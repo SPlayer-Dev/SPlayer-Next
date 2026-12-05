@@ -267,16 +267,21 @@ onBeforeUnmount(() => {
             class="rounded-xl shrink-0 transition-[width,height] duration-300"
             :class="collapsed ? 'size-20' : 'size-40'"
           />
-          <!-- 播放次数徽标 -->
+          <!-- 播放次数：顶部渐变压暗封面，白色图标与数字，折叠时淡出 -->
           <div
             v-show="header.playCount && header.playCount > 0"
-            class="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-lg bg-black/60 px-1.5 py-1 pointer-events-none transition-opacity duration-200"
+            class="absolute inset-0 z-10 pointer-events-none transition-opacity duration-200"
             :class="collapsed ? 'opacity-0' : 'opacity-100'"
           >
-            <IconLucidePlay class="size-3 fill-current text-white" />
-            <span class="text-xs font-medium text-white tabular-nums">
-              {{ formatPlayCount(header.playCount ?? 0, locale) }}
-            </span>
+            <div
+              class="absolute inset-x-0 top-0 h-[30%] rounded-t-xl bg-gradient-to-b from-black/30 to-transparent"
+            />
+            <div class="absolute right-3 top-2.5 flex items-center gap-1 font-bold text-white">
+              <IconLucidePlay class="size-4 fill-current" />
+              <span class="text-sm tabular-nums">
+                {{ formatPlayCount(header.playCount ?? 0, locale) }}
+              </span>
+            </div>
           </div>
         </div>
         <!-- 信息 -->

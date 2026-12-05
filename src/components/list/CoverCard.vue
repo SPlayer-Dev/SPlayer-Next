@@ -46,16 +46,6 @@ const displayPlayCount = computed(() =>
     :class="type !== 'artist' ? 'hover:bg-primary/10' : ''"
     @click="handleClick"
   >
-    <!-- 播放次数徽标（放在 SImg 外面，避免 overflow-hidden 裁剪） -->
-    <div
-      v-if="showPlayBadge"
-      class="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-lg bg-black/60 px-1.5 py-1 pointer-events-none"
-    >
-      <IconLucidePlay class="size-3 fill-current text-white" />
-      <span class="text-xs font-medium text-white tabular-nums">
-        {{ displayPlayCount }}
-      </span>
-    </div>
     <!-- 封面 -->
     <div class="relative overflow-hidden group-hover:will-change-transform" :class="coverRounded">
       <SImg
@@ -78,6 +68,16 @@ const displayPlayCount = computed(() =>
       >
         <IconLucidePlay v-if="type !== 'artist'" class="size-4.5 text-white" />
         <IconLucideUser v-else class="size-8 text-white" />
+      </div>
+      <!-- 播放次数：顶部渐变压暗封面，白色图标与数字，随封面圆角裁剪 -->
+      <div v-if="showPlayBadge" class="absolute inset-0 z-[2] pointer-events-none">
+        <div
+          class="absolute inset-x-0 top-0 h-[30%] bg-gradient-to-b from-black/30 to-transparent"
+        />
+        <div class="absolute right-3 top-2.5 flex items-center gap-1 font-bold text-white">
+          <IconLucidePlay class="size-4 fill-current" />
+          <span class="text-sm tabular-nums">{{ displayPlayCount }}</span>
+        </div>
       </div>
     </div>
     <!-- 信息 -->
