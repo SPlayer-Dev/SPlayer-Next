@@ -964,11 +964,10 @@
     },
     "transitionMode": {
       "label": "Transition mode",
-      "description": "Adjust how songs sound when they change",
-      "none": "No transition",
+      "description": "Adjust playback effects between tracks",
+      "none": "Normal playback",
       "crossfade": "Crossfade",
-      "automix": "AutoMix",
-      "gapless": "Gapless"
+      "automix": "AutoMix"
     },
     "automixCrossfadeFallback": {
       "label": "Crossfade when mixing fails",

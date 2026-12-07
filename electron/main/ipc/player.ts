@@ -60,7 +60,7 @@ import type {
 import type { MediaEvent } from "@splayer/media-ctrl";
 import { JsPlayerEvent } from "@splayer/audio-engine";
 import type { JsMusicMetadata } from "@splayer/audio-engine";
-import type { AutoMixPrepareOptions, TransitionMode } from "@shared/types/automix";
+import type { AutoMixPrepareOptions, PlaybackTransitionMode } from "@shared/types/automix";
 import { canAutoMix } from "@main/services/automix/planner";
 
 type AudioEngineModule = typeof import("@splayer/audio-engine");
@@ -480,7 +480,7 @@ export const registerPlayerIpc = (): void => {
       remainingMs: number,
       preference: TransitionPreference,
       options: LoadOptions = {},
-      mode: TransitionMode = "crossfade",
+      mode: PlaybackTransitionMode = "crossfade",
     ) => {
       const seq = loadSeq;
       const current = getPlayer();

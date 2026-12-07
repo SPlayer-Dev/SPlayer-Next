@@ -576,6 +576,32 @@ fn gapless_concatenates_at_source_end_without_gain_change() {
     assert_eq!(signals.decision.load(Ordering::Acquire), 3);
 }
 
+/// 元数据高估剩余时间时，接续仍以实际 PCM 终点为准
+#[test]
+fn gapless_handoff_precedes_an_overestimated_start() {
+    let first = buffered(vec![0.6; 400]);
+    let second = buffered(vec![0.5; 400]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    let signals = source
+        .control()
+        .queue(
+            second,
+            TransitionPlan {
+                earliest_sample: 800,
+                latest_sample: 800,
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    source.begin_callback();
+    for _ in 0..400 {
+        assert_eq!(source.next(), Some(0.6));
+    }
+    assert_eq!(source.next(), Some(0.5));
+    assert!(signals.completed.load(Ordering::Acquire));
+}
+
 /// 曲尾静音段不触发无缝切换，仍等到源音频真正结束
 #[test]
 fn gapless_waits_for_source_end_through_digital_silence() {
@@ -637,4 +663,29 @@ fn gapless_ignores_the_planned_deadline() {
     }
     assert!(signals.completed.load(Ordering::Acquire));
     assert!((source.next().unwrap() - 0.5).abs() < 1e-5);
+}
+
+/// 运行中在右声道前收到无缝命令时，曲尾仍保持完整帧和左右声道顺序
+#[test]
+fn gapless_queued_midframe_preserves_stereo_sample_continuity() {
+    let first = stereo_buffered(vec![0.1, 0.2, 0.3, 0.4]);
+    let second = stereo_buffered(vec![0.5, 0.6, 0.7, 0.8]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    source.begin_callback();
+    assert_eq!(source.next(), Some(0.1));
+    let signals = source
+        .control()
+        .queue(
+            second,
+            TransitionPlan {
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for expected in [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8] {
+        assert_eq!(source.next(), Some(expected));
+    }
+    assert!(signals.completed.load(Ordering::Acquire));
+    assert_eq!(source.next(), None);
 }

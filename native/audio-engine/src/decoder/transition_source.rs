@@ -367,7 +367,8 @@ impl TransitionSource {
                 }
             }
         }
-        if transition.command.auto_start_sample.is_none()
+        if !transition.command.gapless
+            && transition.command.auto_start_sample.is_none()
             && transition.timeline_elapsed < transition.command.earliest_sample as f64
         {
             return a;
@@ -405,7 +406,7 @@ impl TransitionSource {
                 || transition.timeline_elapsed >= transition.command.latest_sample as f64
                 || a.is_none()
         };
-        let start = transition.faded > 0 || (frame_start && due);
+        let start = transition.faded > 0 || (due && (gapless || frame_start));
         if !start || !transition.intro_done {
             return a;
         }

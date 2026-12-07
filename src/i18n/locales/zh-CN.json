@@ -965,10 +965,9 @@
     "transitionMode": {
       "label": "过渡方式",
       "description": "调整歌曲在交替时的播放效果",
-      "none": "无过渡",
+      "none": "普通播放",
       "crossfade": "交叉过渡",
-      "automix": "AutoMix 智能混音",
-      "gapless": "无缝播放"
+      "automix": "AutoMix 智能混音"
     },
     "automixCrossfadeFallback": {
       "label": "无法混音时交叉过渡",

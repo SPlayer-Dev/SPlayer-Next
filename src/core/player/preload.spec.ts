@@ -378,13 +378,78 @@ describe("交叉过渡的队列交接", () => {
     expect(mocks.onTrackEnded).toHaveBeenCalledWith(false);
   });
 
-  it("无缝播放把交接模式交给主进程，原生侧等到曲目真实结束", async () => {
-    mocks.transitionMode = "gapless";
+  it.each([
+    [10000, 5000],
+    [10000, 9500],
+    [900, 0],
+  ])("普通播放在时长 %s、位置 %s 时提交原生无缝交接", async (duration, position) => {
+    mocks.transitionMode = "none";
+    mocks.status.duration = duration;
     const { trySmartTransition } = await import("./index");
-    await trySmartTransition(5000);
-    expect(mocks.transition.mock.calls[0][5]).toBe("gapless");
+    await trySmartTransition(position);
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "next-slot",
+      "C:/cache/next.bin",
+      duration - position,
+      "standard",
+      expect.objectContaining({ meta: mocks.track }),
+      "gapless",
+    );
     expect(mocks.status.playIndex).toBe(1);
     expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.stop).not.toHaveBeenCalled();
+  });
+
+  it("普通播放保留完整曲尾，等待原生交接成功后更新队列", async () => {
+    mocks.transitionMode = "none";
+    let complete!: (value: unknown) => void;
+    mocks.transition.mockImplementationOnce(() => new Promise((resolve) => (complete = resolve)));
+    const { trySmartTransition } = await import("./index");
+    const pending = trySmartTransition(5000, "next-slot", 6500);
+    expect(mocks.transition.mock.calls[0][2]).toBe(5000);
+    expect(mocks.status.playIndex).toBe(0);
+    expect(mocks.media.track.id).toBe("old");
+    expect(mocks.onTrackEnded).not.toHaveBeenCalled();
+    complete({ success: true, data: { detail: {}, mediaInfo: { duration: 1000 } } });
+    await pending;
+    expect(mocks.status.playIndex).toBe(1);
+    expect(mocks.media.track.id).toBe("next");
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "普通播放拒绝无效剩余时间 %s",
+    async (remaining) => {
+      mocks.transitionMode = "none";
+      const { trySmartTransition } = await import("./index");
+      await trySmartTransition(mocks.status.duration - remaining);
+      expect(mocks.transition).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["conservative", "eager"] as const)(
+    "普通播放不受隐藏的 %s 混音倾向影响",
+    async (preference) => {
+      mocks.transitionMode = "none";
+      mocks.transitionPreference = preference;
+      const { trySmartTransition } = await import("./index");
+      await trySmartTransition(4500);
+      expect(mocks.transition.mock.calls[0][5]).toBe("gapless");
+    },
+  );
+
+  it("交叉过渡仍要求至少一秒的剩余时间", async () => {
+    const { trySmartTransition } = await import("./index");
+    await trySmartTransition(9500);
+    expect(mocks.transition).not.toHaveBeenCalled();
+  });
+
+  it("普通播放没有就绪槽位时等待曲尾正常切歌", async () => {
+    mocks.transitionMode = "none";
+    mocks.peek.mockReturnValue(null);
+    const { trySmartTransition } = await import("./index");
+    await trySmartTransition(5000);
+    expect(mocks.transition).not.toHaveBeenCalled();
+    expect(mocks.status.playIndex).toBe(0);
   });
 
   it.each([true, false])(

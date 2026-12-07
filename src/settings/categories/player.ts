@@ -142,7 +142,6 @@ const playerCategory: SettingCategory = {
               value: "automix",
               labelKey: "settings.transitionMode.automix",
             },
-            { value: "gapless", labelKey: "settings.transitionMode.gapless" },
           ],
           defaultValue: "none",
           confirm: {
@@ -186,7 +185,6 @@ const playerCategory: SettingCategory = {
                 { value: "eager", labelKey: "settings.transitionPreference.eager" },
               ],
               defaultValue: "standard",
-              visible: () => useSettingsStore().player.transitionMode !== "gapless",
             },
           ],
           childrenCondition: () => useSettingsStore().player.transitionMode !== "none",

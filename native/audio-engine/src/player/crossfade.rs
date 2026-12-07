@@ -1,7 +1,7 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::{ensure, Result};
 
 use super::preload::PreparedPlayback;
 use super::{InnerPlayer, PlayerState};
@@ -82,7 +82,7 @@ impl InnerPlayer {
         }
         Ok(false)
     }
-    /// 沿用现有绑定参数安排帧级过渡，自动混音与无缝播放作为可选扩展
+    /// 在同一输出流中安排曲尾接续、交叉过渡或自动混音
     /// @param id - 预载槽位标识
     /// @param source - 本地预载音源
     /// @param remaining_secs - 当前曲目剩余墙钟秒数
@@ -104,7 +104,10 @@ impl InnerPlayer {
         current_end_seconds: Option<f64>,
         automix: Option<AutoMixSettings>,
     ) -> Result<Option<ArmedTransition>> {
-        if self.state != PlayerState::Playing || self.transitioning.load(Ordering::Acquire) {
+        if self.state != PlayerState::Playing
+            || self.is_finished()
+            || self.transitioning.load(Ordering::Acquire)
+        {
             return Ok(None);
         }
         if automix.is_some() && ((self.speed() - 1.0).abs() >= 0.0001 || self.pitch() != 0) {
@@ -119,7 +122,10 @@ impl InnerPlayer {
         let Some(playback) = self.playback.as_ref().map(Arc::clone) else {
             return Ok(None);
         };
-        if !remaining_secs.is_finite() || remaining_secs < 1.0 {
+        if !remaining_secs.is_finite()
+            || remaining_secs <= 0.0
+            || (!gapless && remaining_secs < 1.0)
+        {
             return Ok(None);
         }
         let Some(ready) = self.take_prepared(Some(id), source) else {
@@ -130,13 +136,16 @@ impl InnerPlayer {
             .unwrap_or(ready.metadata.duration_secs)
             .min(ready.metadata.duration_secs);
         let next_remaining = next_end - ready.start_position;
-        if !next_remaining.is_finite() || next_remaining < 2.0 {
+        if !next_remaining.is_finite()
+            || next_remaining <= 0.0
+            || (!gapless && next_remaining < 2.0)
+        {
             return Ok(None);
         }
         let current_end = current_end_seconds.unwrap_or(self.duration());
         let remaining_secs =
             remaining_secs.min((current_end - self.position()).max(0.0) / f64::from(self.speed()));
-        if remaining_secs < 1.0 {
+        if remaining_secs <= 0.0 || (!gapless && remaining_secs < 1.0) {
             return Ok(None);
         }
         if current_end_seconds.is_some() {

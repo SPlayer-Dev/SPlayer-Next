@@ -45,7 +45,7 @@ import type {
   AutoMixComponentStatus,
   AutoMixComponentId,
   AutoMixPrepareOptions,
-  TransitionMode,
+  PlaybackTransitionMode,
 } from "@shared/types/automix";
 
 /** 订阅主进程推送的事件 */
@@ -147,7 +147,7 @@ const api = {
       remainingMs: number,
       preference: TransitionPreference,
       options: LoadOptions,
-      mode?: TransitionMode,
+      mode?: PlaybackTransitionMode,
     ) =>
       ipcRenderer.invoke(
         "player:transitionPrepared",

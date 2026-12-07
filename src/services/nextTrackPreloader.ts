@@ -305,7 +305,7 @@ export const scheduleNextTrackPreload = (): void => {
             : undefined,
           settings.player.transitionMode === "automix"
             ? { mode: "automix", endMs: candidateTrack.cueEndMs }
-            : settings.player.transitionMode === "gapless"
+            : settings.player.transitionMode === "none"
               ? { mode: "gapless" }
               : undefined,
         );

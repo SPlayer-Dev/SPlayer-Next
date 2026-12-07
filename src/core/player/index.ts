@@ -8,7 +8,7 @@ import type {
   Track,
 } from "@shared/types/player";
 import { AUTOMIX_LOOKAHEAD_MS, TRANSITION_LOOKAHEAD_MS } from "@shared/constants/playback";
-import type { TransitionMode } from "@shared/types/automix";
+import type { PlaybackTransitionMode } from "@shared/types/automix";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import { handleEvent } from "./events";
@@ -1075,11 +1075,11 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
   await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay);
 };
 
-/** 当前曲目是否已提交原生交叉过渡 */
+/** 当前曲目是否已提交原生曲目交接 */
 export const isSmartTransitionActive = (): boolean => transitionInFlight;
 
 /**
- * 以可靠对拍计划或现有交叉过渡交接备用槽位
+ * 按普通播放、交叉过渡或对拍计划交接备用槽位
  * @param positionMs - 当前曲目的展示位置
  * @param preparedId - 后台通知对应的槽位，用于拒绝迟到通知
  * @param endPositionMs - 后台确认的当前曲目有效终点
@@ -1093,7 +1093,6 @@ export const trySmartTransition = async (
   const status = useStatusStore();
   if (
     transitionInFlight ||
-    settings.player.transitionMode === "none" ||
     !status.isPlaying ||
     status.trackLoading ||
     status.fmMode ||
@@ -1103,15 +1102,17 @@ export const trySmartTransition = async (
   ) {
     return;
   }
-  const remainingMs = (endPositionMs ?? status.duration) - positionMs;
+  const gapless = settings.player.transitionMode === "none";
+  const remainingMs = (gapless ? status.duration : (endPositionMs ?? status.duration)) - positionMs;
   const remainingWallMs = remainingMs / Math.max(status.speed, 0.1);
   if (
     !Number.isFinite(remainingWallMs) ||
     remainingWallMs >
       (settings.player.transitionMode === "automix"
         ? AUTOMIX_LOOKAHEAD_MS
-        : TRANSITION_LOOKAHEAD_MS[settings.player.transitionPreference]) ||
-    remainingWallMs < 1000
+        : TRANSITION_LOOKAHEAD_MS[gapless ? "standard" : settings.player.transitionPreference]) ||
+    remainingWallMs <= 0 ||
+    (!gapless && remainingWallMs < 1000)
   )
     return;
   const candidate = getNextTrackCandidate({
@@ -1125,9 +1126,9 @@ export const trySmartTransition = async (
   if (!candidate) return;
   const slot = peekPreparedTrack(candidate.track);
   const autoMix = settings.player.transitionMode === "automix" && slot?.autoMixStartMs != null;
-  const transitionModeArg: TransitionMode | undefined = autoMix
+  const transitionModeArg: PlaybackTransitionMode | undefined = autoMix
     ? "automix"
-    : settings.player.transitionMode === "gapless"
+    : gapless
       ? "gapless"
       : undefined;
   // 不适合 AutoMix 的曲目对按设置改用交叉过渡，关闭时交给曲尾正常切歌
@@ -1136,7 +1137,9 @@ export const trySmartTransition = async (
       settings.player.transitionMode === "automix" &&
       !settings.player.automixCrossfadeFallback) ||
     (autoMix && (Math.abs(status.speed - 1) >= 0.0001 || status.pitch !== 0)) ||
-    (!autoMix && remainingWallMs > TRANSITION_LOOKAHEAD_MS[settings.player.transitionPreference])
+    (!autoMix &&
+      !gapless &&
+      remainingWallMs > TRANSITION_LOOKAHEAD_MS[settings.player.transitionPreference])
   )
     return;
   const prepared = beginPreparedTransition(candidate.track, preparedId, positionMs);

@@ -129,6 +129,26 @@ describe("播放过渡设置", () => {
     });
   }
 
+  it("设置提供普通播放、交叉过渡与 AutoMix", () => {
+    expect(transitionItem.options?.map((option) => option.value)).toEqual([
+      "none",
+      "crossfade",
+      "automix",
+    ]);
+    expect(transitionItem.defaultValue).toBe("none");
+  });
+
+  it.each([false, true])("普通播放保留用户的预载与缓存选择：%s", async (enabled) => {
+    mocks.player.preloadNextTrack = enabled;
+    mocks.cache = { enabled, cacheStreaming: enabled };
+    await transitionItem.action!("none");
+    expect(mocks.player.preloadNextTrack).toBe(enabled);
+    expect(mocks.cache).toEqual({ enabled, cacheStreaming: enabled });
+    expect(mocks.setSystem).not.toHaveBeenCalled();
+    expect(transitionItem.confirm!.when!("none")).toBe(false);
+    expect(transitionItem.childrenCondition!()).toBe(false);
+  });
+
   it("缓存已开启时切换到过渡仍提示高占用", () => {
     mocks.cache = { enabled: true, cacheStreaming: true };
     expect(transitionItem.confirm!.when!("crossfade")).toBe(true);
