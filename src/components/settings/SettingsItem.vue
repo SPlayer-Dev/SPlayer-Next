@@ -14,6 +14,7 @@ const { model, setValue } = useSettingModel(props.item.binding);
 const usesSystemConfig =
   props.item.binding?.store === "settings" && props.item.binding.path.startsWith("system.");
 const inputVersion = ref(0);
+const pendingPreview = shallowRef<{ value: number | string }>();
 let submission = 0;
 
 /**
@@ -44,6 +45,20 @@ const applyChange = async (next: unknown): Promise<void> => {
     await props.item.action?.(next);
   } else if (request === submission) {
     inputVersion.value++;
+  }
+};
+
+/**
+ * 保留交互控件的最新预览，直到对应的保存结束
+ * @param value - 控件确认提交的值
+ */
+const commitPreview = async (value: number | string): Promise<void> => {
+  const pending = { value };
+  pendingPreview.value = pending;
+  try {
+    await applyChange(value);
+  } finally {
+    if (pendingPreview.value === pending) pendingPreview.value = undefined;
   }
 };
 
@@ -109,7 +124,7 @@ const descriptionText = computed(() =>
         />
         <SSlider
           v-else-if="item.type === 'slider'"
-          :model-value="model"
+          :model-value="pendingPreview?.value ?? model"
           :min="item.min ?? 0"
           :max="item.max ?? 100"
           :step="item.step ?? 1"
@@ -121,17 +136,18 @@ const descriptionText = computed(() =>
           always-show-thumb
           show-popover
           @change="!usesSystemConfig && applyChange($event)"
-          @update:model-value="usesSystemConfig && applyChange($event)"
+          @update:model-value="usesSystemConfig && commitPreview($event)"
         >
           <template #popover="{ value }">{{ value }}</template>
         </SSlider>
         <SColor
           v-else-if="item.type === 'color'"
-          :model-value="model"
+          :model-value="pendingPreview?.value ?? model"
           :disabled="isDisabled"
           :show-alpha="item.showAlpha"
           :format="item.colorFormat"
-          @update:model-value="applyChange($event)"
+          @change="!usesSystemConfig && applyChange($event)"
+          @update:model-value="usesSystemConfig ? commitPreview($event) : applyChange($event)"
         />
         <SButton
           v-else-if="item.type === 'button'"

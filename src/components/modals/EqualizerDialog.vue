@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EqualizerPreset } from "@shared/types/settings";
+import type { EqualizerPreset, EqualizerSettings } from "@shared/types/settings";
 import { useSettingsStore } from "@/stores/settings";
 
 const EQ_PRESETS: Record<Exclude<EqualizerPreset, "custom">, number[]> = {
@@ -58,62 +58,75 @@ const BAND_MAX = 15;
 const PREAMP_MIN = -12;
 const PREAMP_MAX = 12;
 
-const localBands = ref<number[]>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-const localPreamp = ref(0);
-
-watchEffect(() => {
-  const eq = settings.system.player.equalizer;
-  if (!eq) return;
-  localBands.value = [...eq.bands];
-  localPreamp.value = eq.preamp ?? 0;
-});
+const pendingEqualizer = shallowRef<EqualizerSettings>();
+const equalizer = computed(() => pendingEqualizer.value ?? settings.system.player.equalizer);
+const bandPreview = reactive<Partial<Record<number, number>>>({});
+const preampPreview = ref<number>();
+const localBands = computed(() =>
+  equalizer.value.bands.map((gain, index) => bandPreview[index] ?? gain),
+);
+const localPreamp = computed(() => preampPreview.value ?? equalizer.value.preamp);
 
 const enabled = computed({
-  get: () => settings.system.player.equalizer?.enabled ?? false,
-  set: (value: boolean) => settings.setSystem("player.equalizer.enabled", value),
+  get: () => equalizer.value.enabled,
+  set: (value: boolean) => void saveEqualizer({ enabled: value }),
 });
 
-const currentPreset = computed(
-  () => (settings.system.player.equalizer?.preset ?? "flat") as EqualizerPreset,
-);
+const currentPreset = computed(() => equalizer.value.preset);
 
+/**
+ * 将频段、预设和前级作为一份配置保存，等待期间保留最新选择
+ * @param changes - 此次编辑的均衡器字段
+ */
+const saveEqualizer = async (changes: Partial<EqualizerSettings>): Promise<void> => {
+  const next = {
+    ...equalizer.value,
+    ...changes,
+    bands: [...(changes.bands ?? equalizer.value.bands)],
+  };
+  pendingEqualizer.value = next;
+  try {
+    await settings.setSystem("player.equalizer", next);
+  } finally {
+    if (pendingEqualizer.value === next) pendingEqualizer.value = undefined;
+  }
+};
+
+/**
+ * 切换预设并同时应用它的频段
+ * @param key - 选择的预设
+ */
 const applyPreset = (key: EqualizerPreset): void => {
   if (!enabled.value) return;
-  if (key === "custom") {
-    settings.setSystem("player.equalizer.preset", "custom");
-    return;
-  }
-  const bands = [...EQ_PRESETS[key]];
-  localBands.value = bands;
-  settings.setSystem("player.equalizer.bands", bands);
-  settings.setSystem("player.equalizer.preset", key);
+  void saveEqualizer(key === "custom" ? { preset: key } : { preset: key, bands: EQ_PRESETS[key] });
 };
 
-const onBandChange = (index: number, value: number): void => {
-  localBands.value[index] = value;
+/**
+ * 保存松手时的频段值，其他仍在拖动的频段留作预览
+ * @param index - 频段索引
+ * @param value - 松手时的增益
+ */
+const onBandCommit = (index: number, value: number): void => {
+  const bands = [...equalizer.value.bands];
+  bands[index] = value;
+  void saveEqualizer({ bands, preset: matchPreset(bands) });
+  delete bandPreview[index];
 };
 
-const onBandCommit = (): void => {
-  const bands = [...localBands.value];
-  const matched = matchPreset(bands);
-  settings.setSystem("player.equalizer.bands", bands);
-  settings.setSystem("player.equalizer.preset", matched);
-};
-
-const onPreampChange = (value: number): void => {
-  localPreamp.value = value;
-};
-
-const onPreampCommit = (): void => {
-  settings.setSystem("player.equalizer.preamp", localPreamp.value);
+/**
+ * 保存松手时的前级增益
+ * @param value - 松手时的前级增益
+ */
+const onPreampCommit = (value: number): void => {
+  void saveEqualizer({ preamp: value });
+  preampPreview.value = undefined;
 };
 
 const formatDb = (value: number): string => `${value > 0 ? "+" : ""}${value}dB`;
 
+/** 同时恢复频段和前级的默认值 */
 const handleReset = (): void => {
-  applyPreset("flat");
-  localPreamp.value = 0;
-  settings.setSystem("player.equalizer.preamp", 0);
+  if (enabled.value) void saveEqualizer({ preset: "flat", bands: EQ_PRESETS.flat, preamp: 0 });
 };
 </script>
 
@@ -159,8 +172,8 @@ const handleReset = (): void => {
               center-fill
               :thumb-size="16"
               :track-height="5"
-              @change="onPreampChange"
-              @drag-end="onPreampCommit"
+              @change="preampPreview = $event"
+              @update:model-value="onPreampCommit"
             >
               <template #popover="{ value }">{{ formatDb(value) }}</template>
             </SSlider>
@@ -189,8 +202,8 @@ const handleReset = (): void => {
               center-fill
               :thumb-size="16"
               :track-height="5"
-              @change="onBandChange(index, $event)"
-              @drag-end="onBandCommit"
+              @change="bandPreview[index] = $event"
+              @update:model-value="onBandCommit(index, $event)"
             >
               <template #popover="{ value }">{{ formatDb(value) }}</template>
             </SSlider>

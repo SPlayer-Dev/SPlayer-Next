@@ -39,14 +39,20 @@ import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
+import type { EqualizerSettings } from "@shared/types/settings";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
 
 /**
  * 应用配置写入后的副作用
  * @param keyPath - 配置路径
  * @param value - 新值
+ * @param previousEqualizer - 整组均衡器保存前的配置
  */
-const applyConfigChange = (keyPath: string, value: unknown): void => {
+const applyConfigChange = (
+  keyPath: string,
+  value: unknown,
+  previousEqualizer?: EqualizerSettings,
+): void => {
   switch (keyPath) {
     case "localLyric":
     case "localLyric.repoDirs":
@@ -82,6 +88,15 @@ const applyConfigChange = (keyPath: string, value: unknown): void => {
     case "player.loudnessNormalization":
       setNormalizationEnabled(value as boolean);
       break;
+    case "player.equalizer": {
+      const { enabled, bands, preamp } = store.get("player.equalizer");
+      if (bands.some((gain, index) => gain !== previousEqualizer?.bands[index])) {
+        setEqualizerBands(bands);
+      }
+      if (preamp !== previousEqualizer?.preamp) setPreampGain(preamp);
+      if (enabled !== previousEqualizer?.enabled) setEqualizerEnabled(enabled);
+      break;
+    }
     case "player.equalizer.enabled":
       setEqualizerEnabled(value as boolean);
       break;
@@ -171,9 +186,11 @@ export const registerConfigIpc = (): void => {
     if (keyPath === "update.channel" && !UPDATE_CHANNELS.some((channel) => channel === value)) {
       throw new Error(`无效的更新通道: ${String(value)}`);
     }
+    const previousEqualizer =
+      keyPath === "player.equalizer" ? store.get("player.equalizer") : undefined;
     store.setAndFlush(keyPath, value);
     try {
-      applyConfigChange(keyPath, value);
+      applyConfigChange(keyPath, value, previousEqualizer);
     } catch (error) {
       systemLog.error(`[config] 应用已保存的配置失败: ${keyPath}`, error);
     }
