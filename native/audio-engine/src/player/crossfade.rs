@@ -87,7 +87,7 @@ impl InnerPlayer {
     /// @param source - 本地预载音源
     /// @param remaining_secs - 当前曲目剩余墙钟秒数
     /// @param preference - 交叉过渡偏好
-    /// @param gapless - 是否只在当前曲真实播完时接续下一曲
+    /// @param gapless - 是否在源音频结束时直接接续
     /// @param next_end_seconds - 下一曲 CUE 结束位置
     /// @param current_end_seconds - 当前曲 CUE 结束位置
     /// @param automix - 已分析的自动混音参数
@@ -257,7 +257,7 @@ impl InnerPlayer {
         }))
     }
 
-    /// 用户改变速度或音调时撤回自动混音，交叉过渡与无缝播放维持原有行为
+    /// 用户改变速度或音调时撤回自动混音
     pub(super) fn cancel_automix(&self) {
         self.tempo.lock().set_automix_rate(1.0);
         if let Some(dsp) = &self.transition_dsp {

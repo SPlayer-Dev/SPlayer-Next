@@ -93,7 +93,7 @@ pub struct TransitionPlan {
     pub auto_start_sample: Option<u64>,
     pub level_ratio: Option<f32>,
     pub envelopes: Option<[MixEnvelope; 8]>,
-    /// 只在当前曲真实播完时接续下一曲，不计能量、不提前并与
+    /// 接续点为源音频终点
     pub gapless: bool,
 }
 
@@ -291,7 +291,6 @@ impl TransitionSource {
         if self.transition.is_none() {
             if let Some(command) = self.control.commands.pop() {
                 let automix = command.auto_start_sample.is_some();
-                // 对拍与无缝都直接从下一曲起点播放，不扫描也不丢弃前导静音
                 let passthrough = automix || command.gapless;
                 let head_index = if passthrough {
                     command.intro_frame.len()
@@ -396,7 +395,6 @@ impl TransitionSource {
             }
         }
         let quiet_found = transition.quiet_windows >= transition.command.quiet_windows_required;
-        // 无缝播放只认源音频真实结束，不被低能量检测或时间点提前打断
         let due = if gapless {
             a.is_none()
         } else if let Some(target) = transition.command.auto_start_sample {

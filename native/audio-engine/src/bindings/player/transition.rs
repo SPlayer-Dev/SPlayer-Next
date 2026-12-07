@@ -46,7 +46,7 @@ impl AudioPlayer {
     /// @param nextEndSeconds - 下一曲的 CUE 结束位置
     /// @param currentEndSeconds - 当前曲目的 CUE 结束位置
     /// @param automix - 已验证的对拍交接计划，省略时使用交叉过渡
-    /// @param gapless - 为真时只在当前曲真实播完时接续，不做淡化
+    /// @param gapless - 是否在源音频结束时直接接续
     /// @returns 成功交接时返回下一曲元信息，槽位失效时返回空值
     #[napi]
     #[allow(clippy::too_many_arguments)]

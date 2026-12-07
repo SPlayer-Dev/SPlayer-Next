@@ -547,7 +547,7 @@ fn changing_speed_preserves_gain_and_scales_remaining_fade() {
     assert!(signals.completed.load(Ordering::Acquire));
 }
 
-/// 无缝播放只在当前曲最后一个样本之后接续，原增益不变
+/// 接续保持样本增益与前导静音
 #[test]
 fn gapless_concatenates_at_source_end_without_gain_change() {
     let first = buffered(vec![0.6; 500]);
@@ -602,7 +602,7 @@ fn gapless_handoff_precedes_an_overestimated_start() {
     assert!(signals.completed.load(Ordering::Acquire));
 }
 
-/// 曲尾静音段不触发无缝切换，仍等到源音频真正结束
+/// 曲尾静音属于源音频的有效样本
 #[test]
 fn gapless_waits_for_source_end_through_digital_silence() {
     let mut first_samples = vec![0.6; 30];
@@ -634,7 +634,7 @@ fn gapless_waits_for_source_end_through_digital_silence() {
     assert!((source.next().unwrap() - 0.5).abs() < 1e-5);
 }
 
-/// 交接受时限与能量阈值同时存在时，无缝播放也不提前切换
+/// 直接接续以源音频终点为准
 #[test]
 fn gapless_ignores_the_planned_deadline() {
     let first = buffered(vec![0.6; 400]);
@@ -665,7 +665,7 @@ fn gapless_ignores_the_planned_deadline() {
     assert!((source.next().unwrap() - 0.5).abs() < 1e-5);
 }
 
-/// 运行中在右声道前收到无缝命令时，曲尾仍保持完整帧和左右声道顺序
+/// 命令可在帧内入队，接续须保持声道顺序
 #[test]
 fn gapless_queued_midframe_preserves_stereo_sample_continuity() {
     let first = stereo_buffered(vec![0.1, 0.2, 0.3, 0.4]);

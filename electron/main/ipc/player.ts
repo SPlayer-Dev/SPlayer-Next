@@ -507,7 +507,6 @@ export const registerPlayerIpc = (): void => {
         const fallbackEndMs = activeCueRange
           ? activeCueRange.startMs + activeCueRange.durationMs
           : toMs(current.getDuration());
-        // 无缝播放要听到曲目真实的最后一个采样，曲尾静音分析得出的终点会让切换提前
         const endMs =
           mode === "gapless"
             ? fallbackEndMs
