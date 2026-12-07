@@ -277,7 +277,11 @@ export const useSettingsStore = defineStore(
           !Array.isArray(cur)
         ) {
           deepAssign(cur as Record<string, unknown>, next as Record<string, unknown>);
-        } else if (cur !== next) {
+        } else if (
+          Array.isArray(next) && Array.isArray(cur)
+            ? JSON.stringify(cur) !== JSON.stringify(next)
+            : cur !== next
+        ) {
           target[key] = next;
         }
       }
