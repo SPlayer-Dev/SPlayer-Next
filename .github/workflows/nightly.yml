@@ -3,8 +3,8 @@ name: Nightly Build
 
 on:
   schedule:
-    # 每天 UTC 18:00 触发
-    - cron: "0 18 * * *"
+    # 每天 UTC 18:23，避开 Actions 的整点调度高峰
+    - cron: "23 18 * * *"
   workflow_dispatch:
 
 permissions:
@@ -178,6 +178,8 @@ jobs:
         with:
           name: SPlayer-Next-${{ matrix.target }}
           path: dist/*.*
+          compression-level: 0
+          if-no-files-found: error
 
   # 合并多架构更新清单并滚动覆盖发布至单一固定 Tag
   release:

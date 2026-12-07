@@ -158,6 +158,8 @@ jobs:
         with:
           name: SPlayer-Next-${{ matrix.name }}
           path: dist/*.*
+          compression-level: 0
+          if-no-files-found: error
 
   # 合并多架构更新清单并创建 GitHub 草稿 Release
   release:

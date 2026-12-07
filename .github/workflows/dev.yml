@@ -134,4 +134,5 @@ jobs:
             dist/*.rpm
             dist/*.tar.gz
             dist/*.pacman
-          if-no-files-found: ignore
+          compression-level: 0
+          if-no-files-found: error
