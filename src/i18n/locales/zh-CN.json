@@ -2110,6 +2110,7 @@
       "quit": "退出应用",
       "hide": "最小化到托盘"
     },
+    "saveFailed": "设置未能保存，请重试",
     "storageManager": {
       "label": "数据管理",
       "description": "备份、恢复、重置设置或清除全部数据"
@@ -2134,17 +2135,15 @@
       "label": "重置设置",
       "description": "将全部设置项还原为默认值，不影响歌单与本地音乐库",
       "button": "重置",
-      "confirmTitle": "重置设置？",
-      "confirmDesc": "全部设置项将还原为默认值，操作不可恢复",
-      "done": "设置已重置"
+      "confirmTitle": "重置设置并重启？",
+      "confirmDesc": "系统设置、界面偏好和主题将恢复为默认值，应用将重启"
     },
     "resetAll": {
       "label": "清除全部数据",
       "description": "清空全部歌单、登录状态、缓存并重置设置",
       "button": "清除",
-      "confirmTitle": "清除全部数据？",
-      "confirmDesc": "将清空全部歌单、登录状态、缓存并重置设置，操作不可恢复",
-      "done": "全部数据已清除"
+      "confirmTitle": "清除全部数据并重启？",
+      "confirmDesc": "将清空全部歌单、登录状态、缓存并重置设置，应用将重启，操作不可恢复"
     },
     "pluginImport": {
       "label": "导入插件"

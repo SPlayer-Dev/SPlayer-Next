@@ -521,20 +521,20 @@ const refreshPreference = async (): Promise<void> => {
   });
 };
 
-/** 监听歌词偏好变化 */
+/** 仅在影响歌词解析的配置内容变化时重新加载 */
 export const watchLyricPreference = (): void => {
   const settings = useSettingsStore();
   watch(
-    () => [
-      settings.lyric.lyricSourcePreference,
-      settings.lyric.lyricSourceOrder.join(","),
-      settings.lyric.lyricFormatOrder.join(","),
-      settings.lyric.smartPreferOnline,
-      settings.lyric.preferPluginLyric,
-      settings.lyric.detectBackgroundLyrics,
-      settings.system.lyric.enableOnlineTTMLLyric,
-      settings.system.localLyric.enableLocalLyricOverride,
-      settings.system.localLyric.repoDirs,
+    [
+      () => settings.lyric.lyricSourcePreference,
+      () => settings.lyric.lyricSourceOrder.join(","),
+      () => settings.lyric.lyricFormatOrder.join(","),
+      () => settings.lyric.smartPreferOnline,
+      () => settings.lyric.preferPluginLyric,
+      () => settings.lyric.detectBackgroundLyrics,
+      () => settings.system.lyric.enableOnlineTTMLLyric,
+      () => settings.system.localLyric.enableLocalLyricOverride,
+      () => JSON.stringify(settings.system.localLyric.repoDirs),
     ],
     () => {
       refreshPreference();

@@ -580,8 +580,10 @@ export const registerPlayerIpc = (): void => {
   // 注册实例创建/重建时的回调
   onPlayerCreated(registerNativeEvents);
   onPlayerCreated(startDeviceMonitoring);
-  // 启动时同步独占模式开关到引擎（默认共享，无需处理）
+  // 创建或重建实例时同步由主进程维护的输出模式和渐变时长
   onPlayerCreated((inst) => {
+    const { fadeEnabled, fadeDuration } = store.get("player");
+    inst.setFadeDuration(fadeEnabled ? fadeDuration : 0);
     if (store.get("player.audioOutputMode") === "exclusive") {
       inst.setExclusiveMode(true).catch((error) => {
         playerLog.warn("应用独占模式配置失败:", error);

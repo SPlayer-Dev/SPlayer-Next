@@ -122,7 +122,7 @@ const currentDeviceName = computed(() => {
   if (streamInfo.value?.deviceName) {
     return streamInfo.value.deviceName;
   }
-  const selectedDeviceId = settings.system.player.outputDevice;
+  const selectedDeviceId = settings.player.outputDevice;
   if (!selectedDeviceId) {
     const defaultDevice = status.outputDevices.find((device) => device.isDefault);
     return defaultDevice?.name

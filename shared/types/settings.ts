@@ -517,14 +517,14 @@ export interface SystemConfig {
 export interface ConfigApi {
   /** 获取单个配置项（点号路径，如 "player.fadeDuration"） */
   get: (keyPath: string) => Promise<unknown>;
-  /** 写入单个配置项 */
+  /** 单项配置完成原子写盘后返回 */
   set: (keyPath: string, value: unknown) => Promise<void>;
   /** 获取全部配置 */
   getAll: () => Promise<SystemConfig>;
-  /** 重置为默认值 */
-  reset: () => Promise<void>;
-  /** 整盘替换主进程配置 */
-  replaceAll: (config: unknown) => Promise<void>;
+  /** 重置配置并返回已落盘的快照 */
+  reset: () => Promise<SystemConfig>;
+  /** 恢复备份并返回补全、迁移后已落盘的快照 */
+  replaceAll: (config: unknown) => Promise<SystemConfig>;
   /** 写入用户选择的备份文件 */
   exportToFile: (payload: unknown) => Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }>;
   /** 读取用户选择的备份文件 */

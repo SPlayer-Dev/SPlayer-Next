@@ -46,12 +46,14 @@ const goBack = (): void => {
 
 const completing = ref(false);
 
+/** 保存协议版本和引导状态后进入主页 */
 const complete = async (): Promise<void> => {
   if (completing.value) return;
   completing.value = true;
   try {
-    await settings.setSystem("system.onboardingCompleted", true);
-    await settings.setSystem("system.agreedAgreementVersion", CURRENT_AGREEMENT_VERSION);
+    if (!(await settings.setSystem("system.agreedAgreementVersion", CURRENT_AGREEMENT_VERSION)))
+      return;
+    if (!(await settings.setSystem("system.onboardingCompleted", true))) return;
     await router.replace("/");
   } finally {
     completing.value = false;

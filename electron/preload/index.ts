@@ -3,7 +3,14 @@ import type { LyricFormat } from "lyric-kit";
 import type { PlaybackQueueSnapshot } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
-import type { ExternalApiStatus, McpStatus, TaskbarLyricSettings } from "@shared/types/settings";
+import type {
+  ConfigApi,
+  DesktopLyricSettings,
+  DynamicIslandSettings,
+  ExternalApiStatus,
+  McpStatus,
+  TaskbarLyricSettings,
+} from "@shared/types/settings";
 import type {
   PluginInfo,
   PluginGrant,
@@ -100,14 +107,9 @@ const api = {
     getAll: () => ipcRenderer.invoke("config:getAll"),
     reset: () => ipcRenderer.invoke("config:reset"),
     replaceAll: (config: unknown) => ipcRenderer.invoke("config:replaceAll", config),
-    exportToFile: (
-      payload: unknown,
-    ): Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }> =>
-      ipcRenderer.invoke("config:exportToFile", payload),
-    importFromFile: (): Promise<
-      { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
-    > => ipcRenderer.invoke("config:importFromFile"),
-  },
+    exportToFile: (payload: unknown) => ipcRenderer.invoke("config:exportToFile", payload),
+    importFromFile: () => ipcRenderer.invoke("config:importFromFile"),
+  } satisfies ConfigApi,
   player: {
     /**
      * 请求主进程准备下一曲的原生槽位
@@ -429,7 +431,7 @@ const api = {
   },
   desktopLyric: {
     // 订阅桌面歌词配置变化
-    onConfigChange: (callback: (config: unknown) => void) =>
+    onConfigChange: (callback: (config: DesktopLyricSettings) => void) =>
       subscribe("desktopLyric:configChange", callback),
     // 将窗口高度锁定到指定像素
     setHeight: (height: number) => ipcRenderer.invoke("desktopLyric:setHeight", height),
@@ -449,7 +451,7 @@ const api = {
   },
   dynamicIsland: {
     // 订阅灵动岛配置变化
-    onConfigChange: (callback: (config: unknown) => void) =>
+    onConfigChange: (callback: (config: DynamicIslandSettings) => void) =>
       subscribe("dynamicIsland:configChange", callback),
     // 拖拽移动；只传位置，尺寸由主进程权威写回
     move: (x: number, y: number) => ipcRenderer.send("dynamicIsland:move", x, y),

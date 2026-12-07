@@ -11,6 +11,7 @@ import {
 } from "@main/services/media";
 import { reloadConfig as reloadLastfmConfig } from "@main/services/lastfm";
 import {
+  setFadeDuration,
   setNormalizationEnabled,
   setEqualizerEnabled,
   setEqualizerBands,
@@ -72,6 +73,12 @@ const applyConfigChange = (keyPath: string, value: unknown): void => {
     case "lastfm.loveSync":
       reloadLastfmConfig();
       break;
+    case "player.fadeEnabled":
+    case "player.fadeDuration": {
+      const { fadeEnabled, fadeDuration } = store.get("player");
+      setFadeDuration(fadeEnabled ? fadeDuration : 0);
+      break;
+    }
     case "player.loudnessNormalization":
       setNormalizationEnabled(value as boolean);
       break;
@@ -164,8 +171,12 @@ export const registerConfigIpc = (): void => {
     if (keyPath === "update.channel" && !UPDATE_CHANNELS.some((channel) => channel === value)) {
       throw new Error(`无效的更新通道: ${String(value)}`);
     }
-    store.set(keyPath, value);
-    applyConfigChange(keyPath, value);
+    store.setAndFlush(keyPath, value);
+    try {
+      applyConfigChange(keyPath, value);
+    } catch (error) {
+      systemLog.error(`[config] 应用已保存的配置失败: ${keyPath}`, error);
+    }
   });
   ipcMain.handle("config:getAll", () => store.store);
   ipcMain.handle("config:reset", () => {
@@ -174,6 +185,7 @@ export const registerConfigIpc = (): void => {
     pruneLocalLyricRepos();
     syncUpdateChannel();
     refreshPowerBlocker();
+    return store.store;
   });
 
   /** 替换整盘配置 */
@@ -183,6 +195,7 @@ export const registerConfigIpc = (): void => {
     pruneLocalLyricRepos();
     syncUpdateChannel();
     refreshPowerBlocker();
+    return store.store;
   });
 
   /** 备份 */

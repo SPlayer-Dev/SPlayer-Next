@@ -6,11 +6,12 @@ import SettingsItem from "@/components/settings/SettingsItem.vue";
 import playerCategory from "./player";
 
 const mocks = vi.hoisted(() => ({
-  enabled: false as boolean | string,
+  enabled: false as boolean | string | number,
   cache: { enabled: false, cacheStreaming: false },
   player: { preloadNextTrack: false, transitionMode: "none" },
   confirm: vi.fn(),
   setSystem: vi.fn(),
+  writeModel: vi.fn(),
 }));
 vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({
@@ -21,13 +22,14 @@ vi.mock("@/stores/settings", () => ({
 }));
 vi.mock("@/composables/useDialog", () => ({ dialog: { confirm: mocks.confirm } }));
 vi.mock("@/settings/useSettingModel", () => ({
-  useSettingModel: () =>
-    computed({
-      get: () => mocks.enabled,
-      set: (value: boolean | string) => {
-        mocks.enabled = value;
-      },
-    }),
+  useSettingModel: () => ({
+    model: computed(() => mocks.enabled),
+    setValue: (value: boolean | string | number) => {
+      mocks.writeModel(value);
+      mocks.enabled = value;
+      return true;
+    },
+  }),
 }));
 vi.mock("@/components/settings/custom/DeviceSelector.vue", () => ({ default: {} }));
 vi.mock("~icons/lucide/play", () => ({ default: {} }));
@@ -42,6 +44,34 @@ const item = playerCategory
 const transitionItem = playerCategory
   .sections!.flatMap((section) => section.items)
   .find((item) => item.key === "transitionMode")!;
+const fadeDurationItem = playerCategory
+  .sections!.flatMap((section) => section.items)
+  .find((item) => item.key === "fadeEnabled")!
+  .children!.find((item) => item.key === "fadeDuration")!;
+
+it("系统设置滑块在拖动期间只预览，松手只保存一次", async () => {
+  const slider = defineComponent({
+    emits: ["change", "update:modelValue"],
+    render: () => h("div"),
+  });
+  const wrapper = mount(SettingsItem, {
+    props: { item: fadeDurationItem },
+    global: {
+      plugins: [
+        createI18n({ legacy: false, locale: "zh-CN", missingWarn: false, fallbackWarn: false }),
+      ],
+      stubs: { SSlider: slider },
+    },
+  });
+  const control = wrapper.getComponent(slider);
+  control.vm.$emit("change", 300);
+  control.vm.$emit("change", 350);
+  expect(mocks.writeModel).not.toHaveBeenCalled();
+  control.vm.$emit("update:modelValue", 350);
+  await flushPromises();
+  expect(mocks.writeModel).toHaveBeenCalledExactlyOnceWith(350);
+  wrapper.unmount();
+});
 /** 创建点击后回传指定值的按钮桩组件 */
 const createButtonStub = (value: boolean | string) =>
   defineComponent({

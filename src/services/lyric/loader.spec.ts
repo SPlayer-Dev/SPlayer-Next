@@ -47,6 +47,7 @@ const createTrack = (id: string, source: TrackSource = "netease"): Track => ({
 });
 
 const mockWindowApi = {
+  config: { getAll: vi.fn() },
   player: {
     readLyricFile: vi.fn().mockResolvedValue({ success: false, data: null }),
   },
@@ -95,6 +96,28 @@ describe("lyric loader", () => {
 
     // @ts-expect-error test mock
     window.api = mockWindowApi;
+  });
+
+  it("相同快照与无关设置不会重载歌词，目录增删和重排各刷新一次", async () => {
+    const settings = useSettingsStore();
+    settings.system.localLyric.repoDirs = ["D:/lyrics"];
+    useMediaStore().track = createTrack("song_settings");
+    mockWindowApi.config.getAll.mockImplementation(async () =>
+      structuredClone(toRaw(settings.system)),
+    );
+
+    await settings.syncSystem();
+    settings.system.player.fadeDuration = 300;
+    settings.system.localLyric.repoDirs = ["D:/lyrics"];
+    await nextTick();
+    expect(mockResolveUserLyric).not.toHaveBeenCalled();
+
+    const directories = [["D:/lyrics", "E:/lyrics"], ["E:/lyrics", "D:/lyrics"], ["D:/lyrics"]];
+    for (const [index, dirs] of directories.entries()) {
+      settings.system.localLyric.repoDirs = dirs;
+      await nextTick();
+      expect(mockResolveUserLyric).toHaveBeenCalledTimes(index + 1);
+    }
   });
 
   it("预载命中手动选择的歌词时不触发 TTML 升级", async () => {
