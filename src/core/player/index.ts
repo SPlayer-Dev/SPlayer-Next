@@ -1079,7 +1079,7 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
 export const isSmartTransitionActive = (): boolean => transitionInFlight;
 
 /**
- * 按普通播放、交叉过渡或对拍计划交接备用槽位
+ * 按过渡设置交接备用槽位
  * @param positionMs - 当前曲目的展示位置
  * @param preparedId - 后台通知对应的槽位，用于拒绝迟到通知
  * @param endPositionMs - 后台确认的当前曲目有效终点

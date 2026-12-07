@@ -129,7 +129,7 @@ describe("播放过渡设置", () => {
     });
   }
 
-  it("设置提供普通播放、交叉过渡与 AutoMix", () => {
+  it("设置提供无过渡、交叉过渡与 AutoMix", () => {
     expect(transitionItem.options?.map((option) => option.value)).toEqual([
       "none",
       "crossfade",
@@ -138,7 +138,7 @@ describe("播放过渡设置", () => {
     expect(transitionItem.defaultValue).toBe("none");
   });
 
-  it.each([false, true])("普通播放保留用户的预载与缓存选择：%s", async (enabled) => {
+  it.each([false, true])("无过渡保留用户的预载与缓存选择：%s", async (enabled) => {
     mocks.player.preloadNextTrack = enabled;
     mocks.cache = { enabled, cacheStreaming: enabled };
     await transitionItem.action!("none");

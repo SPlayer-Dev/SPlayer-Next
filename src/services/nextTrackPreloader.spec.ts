@@ -109,7 +109,7 @@ describe("下一曲真实预载", () => {
     );
   });
 
-  it("普通播放要求原生预载保留曲尾，不裁剪交接点", async () => {
+  it("无过渡模式要求原生预载保留曲尾，不裁剪交接点", async () => {
     mocks.settings.player.transitionMode = "none";
     mocks.resolve.mockResolvedValueOnce({
       source: "C:/cache/next.bin",
@@ -516,7 +516,7 @@ describe("下一曲真实预载", () => {
     expect(preloader.consumePreloadedTrack(mocks.candidate.track as Track)).toBeNull();
   });
 
-  it("普通播放尊重关闭预载的选择", async () => {
+  it("无过渡模式尊重关闭预载的选择", async () => {
     mocks.settings.player.transitionMode = "none";
     mocks.settings.player.preloadNextTrack = false;
     const preloader = await import("./nextTrackPreloader");
@@ -531,7 +531,7 @@ describe("下一曲真实预载", () => {
     { enabled: false, cacheStreaming: false },
     { enabled: true, cacheStreaming: false },
     { enabled: false, cacheStreaming: true },
-  ])("普通播放保留网络缓存开关：%j", async (cache) => {
+  ])("无过渡模式保留网络缓存开关：%j", async (cache) => {
     mocks.settings.player.transitionMode = "none";
     mocks.settings.system.cache.songCache = { ...cache };
     const preloader = await import("./nextTrackPreloader");
@@ -542,7 +542,7 @@ describe("下一曲真实预载", () => {
     expect(mocks.settings.system.cache.songCache).toEqual(cache);
   });
 
-  it("普通播放的本地预载与网络缓存开关独立", async () => {
+  it("无过渡模式的本地预载与网络缓存开关独立", async () => {
     mocks.settings.player.transitionMode = "none";
     mocks.settings.system.cache.songCache = { enabled: false, cacheStreaming: false };
     mocks.candidate.track.source = "local";

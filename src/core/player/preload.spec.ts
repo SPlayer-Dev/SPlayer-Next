@@ -382,7 +382,7 @@ describe("交叉过渡的队列交接", () => {
     [10000, 5000],
     [10000, 9500],
     [900, 0],
-  ])("普通播放在时长 %s、位置 %s 时提交原生无缝交接", async (duration, position) => {
+  ])("无过渡模式在时长 %s、位置 %s 时提交原生无缝交接", async (duration, position) => {
     mocks.transitionMode = "none";
     mocks.status.duration = duration;
     const { trySmartTransition } = await import("./index");
@@ -400,7 +400,7 @@ describe("交叉过渡的队列交接", () => {
     expect(mocks.stop).not.toHaveBeenCalled();
   });
 
-  it("普通播放保留完整曲尾，等待原生交接成功后更新队列", async () => {
+  it("无过渡模式保留完整曲尾，等待原生交接成功后更新队列", async () => {
     mocks.transitionMode = "none";
     let complete!: (value: unknown) => void;
     mocks.transition.mockImplementationOnce(() => new Promise((resolve) => (complete = resolve)));
@@ -417,7 +417,7 @@ describe("交叉过渡的队列交接", () => {
   });
 
   it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
-    "普通播放拒绝无效剩余时间 %s",
+    "无过渡模式拒绝无效剩余时间 %s",
     async (remaining) => {
       mocks.transitionMode = "none";
       const { trySmartTransition } = await import("./index");
@@ -427,7 +427,7 @@ describe("交叉过渡的队列交接", () => {
   );
 
   it.each(["conservative", "eager"] as const)(
-    "普通播放不受隐藏的 %s 混音倾向影响",
+    "无过渡模式不受隐藏的 %s 混音倾向影响",
     async (preference) => {
       mocks.transitionMode = "none";
       mocks.transitionPreference = preference;
@@ -443,7 +443,7 @@ describe("交叉过渡的队列交接", () => {
     expect(mocks.transition).not.toHaveBeenCalled();
   });
 
-  it("普通播放没有就绪槽位时等待曲尾正常切歌", async () => {
+  it("无过渡模式没有就绪槽位时等待曲尾正常切歌", async () => {
     mocks.transitionMode = "none";
     mocks.peek.mockReturnValue(null);
     const { trySmartTransition } = await import("./index");

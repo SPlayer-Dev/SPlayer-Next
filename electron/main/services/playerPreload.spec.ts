@@ -101,7 +101,7 @@ describe("后台曲尾交接通知", () => {
     expect(service.getTransitionEndMs(40000, 30000, 0.5)).toBe(31500);
   });
 
-  it("普通播放准备完整曲尾且不启动尾部分析", async () => {
+  it("直接接续准备完整曲尾且不启动尾部分析", async () => {
     const service = await import("./playerPreload");
     service.setCurrentTransitionRange(0, 40000);
     await service.prepareNextTrack("next", "next.wav", 0, undefined, { mode: "gapless" });
@@ -109,7 +109,7 @@ describe("后台曲尾交接通知", () => {
     expect(service.getTransitionEndMs(40000)).toBe(40000);
   });
 
-  it.each([false, true])("普通播放使用原始终点，曲尾分析已完成=%s", async (completed) => {
+  it.each([false, true])("直接接续使用原始终点，曲尾分析已完成=%s", async (completed) => {
     let finish!: (end: number) => void;
     mocks.analyze.mockImplementationOnce(
       () => new Promise<number>((resolve) => (finish = resolve)),
@@ -135,7 +135,7 @@ describe("后台曲尾交接通知", () => {
     [900, 1],
     [900, 2],
     [1, 1],
-  ])("普通播放剩余 %s 毫秒、倍速 %s 时仍可通知就绪槽位", async (remaining, speed) => {
+  ])("直接接续剩余 %s 毫秒、倍速 %s 时仍可通知就绪槽位", async (remaining, speed) => {
     const service = await import("./playerPreload");
     await service.prepareNextTrack("next", "next.wav", 0, undefined, { mode: "gapless" });
     expect(service.takeTransitionReady(remaining, speed)).toBe("next");
@@ -143,7 +143,7 @@ describe("后台曲尾交接通知", () => {
   });
 
   it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
-    "普通播放拒绝无效剩余时间 %s",
+    "直接接续拒绝无效剩余时间 %s",
     async (remaining) => {
       const service = await import("./playerPreload");
       await service.prepareNextTrack("next", "next.wav", 0, undefined, { mode: "gapless" });
