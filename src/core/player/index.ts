@@ -95,6 +95,7 @@ let stoppedByUser = false;
 let pendingLoad: { failure?: PlaybackFailure; ended?: number } | undefined;
 let activeSourceProvider: ResolvedTrackSource["provider"] | undefined;
 let transitionInFlight = false;
+let activeTransitionId: string | null = null;
 let lastLoggedTransitionId: string | null = null;
 /** 连续播放失败计数，实际播放推进后重置 */
 let consecutiveFailures = 0;
@@ -1149,6 +1150,7 @@ export const trySmartTransition = async (
   const oldIndex = status.playIndex;
   const oldTrackId = status.currentTrack?.id;
   const token = trackToken;
+  activeTransitionId = prepared.preparedId;
   transitionInFlight = true;
   let completed = false;
   try {
@@ -1195,6 +1197,7 @@ export const trySmartTransition = async (
     if (stopAfterTrack) await pause();
   } finally {
     transitionInFlight = false;
+    if (activeTransitionId === prepared.preparedId) activeTransitionId = null;
     if (completed || token !== trackToken) finishPreparedTransition(prepared.preparedId);
     else finishPreparedTransition(prepared.preparedId, prepared);
   }
@@ -1256,7 +1259,7 @@ const syncPlayMode = (): void => {
 };
 
 /**
- * 设置循环模式
+ * 设置循环模式，开启单曲循环时撤回在途交接
  * @param mode - list（列表循环）、one（单曲循环）
  */
 export const setRepeatMode = (mode: RepeatMode): void => {
@@ -1268,6 +1271,10 @@ export const setRepeatMode = (mode: RepeatMode): void => {
   }
   const changed = status.repeatMode !== mode;
   status.repeatMode = mode;
+  if (changed && mode === "one" && activeTransitionId) {
+    invalidatePlaybackOperation();
+    void window.api.player.cancelPrepared(activeTransitionId).catch(console.warn);
+  }
   // 无变化时也回推：系统媒体控件可能请求了应用不支持的模式，需要把真实模式纠正回去
   syncPlayMode();
   if (changed) toast.info(i18n.global.t(`player.repeatMode.${mode}`), { icon: false });

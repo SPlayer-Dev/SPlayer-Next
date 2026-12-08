@@ -665,6 +665,32 @@ fn gapless_ignores_the_planned_deadline() {
     assert!((source.next().unwrap() - 0.5).abs() < 1e-5);
 }
 
+/// 尚未到源音频终点时取消接续，当前曲继续播放且下一曲不进入输出
+#[test]
+fn cancelling_queued_gapless_preserves_the_current_track() {
+    let first = buffered(vec![0.6; 500]);
+    let second = buffered(vec![0.5; 500]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    let control = source.control();
+    let signals = control
+        .queue(
+            second,
+            TransitionPlan {
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    control.cancel();
+    source.begin_callback();
+    for _ in 0..500 {
+        assert_eq!(source.next(), Some(0.6));
+    }
+    assert_eq!(source.next(), None);
+    assert!(signals.cancelled.load(Ordering::Acquire));
+    assert!(!signals.completed.load(Ordering::Acquire));
+}
+
 /// 命令可在帧内入队，接续须保持声道顺序
 #[test]
 fn gapless_queued_midframe_preserves_stereo_sample_continuity() {

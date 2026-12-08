@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
     consume: vi.fn(),
     peek: vi.fn(),
     transition: vi.fn(),
+    cancel: vi.fn(),
     finishTransition: vi.fn(),
     onTrackEnded: vi.fn(),
     resolve: vi.fn(),
@@ -356,8 +357,17 @@ describe("交叉过渡的队列交接", () => {
       success: true,
       data: { detail: {}, mediaInfo: { duration: 1000 } },
     });
+    mocks.cancel.mockResolvedValue(undefined);
     Object.assign(window, {
-      api: { player: { load: mocks.load, stop: mocks.stop, transitionPrepared: mocks.transition } },
+      api: {
+        player: {
+          load: mocks.load,
+          stop: mocks.stop,
+          transitionPrepared: mocks.transition,
+          cancelPrepared: mocks.cancel,
+          syncPlayMode: vi.fn(),
+        },
+      },
     });
   });
 
@@ -623,6 +633,27 @@ describe("交叉过渡的队列交接", () => {
     const { trySmartTransition } = await import("./index");
     await trySmartTransition(5000);
     expect(mocks.transition).not.toHaveBeenCalled();
+  });
+
+  it("交接等待期间开启单曲循环会取消原生交接并保留当前曲", async () => {
+    let finish!: (value: unknown) => void;
+    mocks.transition.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const player = await import("./index");
+    const pending = player.trySmartTransition(5000);
+    player.setRepeatMode("one");
+    const cancelledBeforeResponse = mocks.cancel.mock.calls.length === 1;
+    finish({ success: true, data: { detail: {}, mediaInfo: { duration: 1000 } } });
+    await pending;
+    expect(cancelledBeforeResponse).toBe(true);
+    expect(mocks.cancel).toHaveBeenCalledWith("next-slot");
+    expect(mocks.status.playIndex).toBe(0);
+    expect(mocks.media.track.id).toBe("old");
+    expect(mocks.onTrackEnded).not.toHaveBeenCalled();
   });
 
   it("停止后迟到的交接成功响应不能推进队列或恢复播放", async () => {

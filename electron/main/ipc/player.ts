@@ -513,13 +513,14 @@ export const registerPlayerIpc = (): void => {
             : getTransitionEndMs(fallbackEndMs, toMs(current.getPosition()), current.getSpeed());
         const remainingSeconds =
           Math.max(0, endMs - toMs(current.getPosition())) / 1000 / current.getSpeed();
+        const currentEndSeconds = mode === "gapless" && !activeCueRange ? undefined : endMs / 1000;
         const meta = await current.transitionToPrepared(
           id,
           source,
           remainingSeconds,
           preference,
           options.meta?.cueEndMs == null ? undefined : options.meta.cueEndMs / 1000,
-          endMs / 1000,
+          currentEndSeconds,
           automix
             ? {
                 outStartSeconds: automix.outStartMs / 1000,

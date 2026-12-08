@@ -212,6 +212,62 @@ describe("交接响应的主进程竞态保护", () => {
     expect(mocks.prepareTransition).toHaveBeenCalledOnce();
   });
 
+  it("Gapless 普通音频不把元数据时长写成解码终点", async () => {
+    mocks.transition.mockResolvedValueOnce(meta);
+    await invoke(
+      "player:transitionPrepared",
+      "slot",
+      "next.wav",
+      5000,
+      "standard",
+      options,
+      "gapless",
+    );
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "slot",
+      "next.wav",
+      5,
+      "standard",
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  });
+
+  it("Gapless CUE 分轨保留显式解码终点", async () => {
+    await invoke("player:load", "current.wav", {
+      meta: {
+        id: "current",
+        title: "Current",
+        source: "local",
+        artists: [],
+        cueStartMs: 0,
+        cueEndMs: 8000,
+      },
+    });
+    mocks.transition.mockResolvedValueOnce(meta);
+    await invoke(
+      "player:transitionPrepared",
+      "slot",
+      "next.wav",
+      3000,
+      "standard",
+      options,
+      "gapless",
+    );
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "slot",
+      "next.wav",
+      3,
+      "standard",
+      undefined,
+      8,
+      undefined,
+      true,
+    );
+  });
+
   it("流媒体加载由主进程解析地址，解码成功后才绑定播放会话", async () => {
     mocks.streamingPrepare.mockResolvedValueOnce({
       url: "https://server/audio",
