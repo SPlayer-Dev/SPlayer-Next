@@ -311,4 +311,41 @@ describe.each(["win32", "linux"])("统一更新任务（%s）", (platform) => {
     expect(updater.listenerCount("error")).toBe(0);
     expect(mocks.check).toHaveBeenCalledOnce();
   });
+
+  it("环境变量 SPLAYER_DISABLE_UPDATE=1 时禁用全部更新能力", async () => {
+    const prev = process.env.SPLAYER_DISABLE_UPDATE;
+    process.env.SPLAYER_DISABLE_UPDATE = "1";
+    try {
+      const service = await import("./updater");
+      service.initUpdater();
+      service.checkForUpdates(true);
+      service.downloadUpdate();
+      service.quitAndInstall();
+      service.openDownloadPage();
+      expect(service.getUpdateState().mode).toBe("disabled");
+      expect(mocks.check).not.toHaveBeenCalled();
+      expect(mocks.download).not.toHaveBeenCalled();
+      expect(mocks.install).not.toHaveBeenCalled();
+      expect(mocks.open).not.toHaveBeenCalled();
+    } finally {
+      if (prev === undefined) delete process.env.SPLAYER_DISABLE_UPDATE;
+      else process.env.SPLAYER_DISABLE_UPDATE = prev;
+    }
+  });
+
+  it("启动参数 --disable-update 时禁用全部更新能力", async () => {
+    const prevArgv = process.argv;
+    process.argv = [...prevArgv, "--disable-update"];
+    try {
+      const service = await import("./updater");
+      service.initUpdater();
+      service.checkForUpdates(true);
+      service.openDownloadPage();
+      expect(service.getUpdateState().mode).toBe("disabled");
+      expect(mocks.check).not.toHaveBeenCalled();
+      expect(mocks.open).not.toHaveBeenCalled();
+    } finally {
+      process.argv = prevArgv;
+    }
+  });
 });

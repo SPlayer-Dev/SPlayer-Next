@@ -47,13 +47,14 @@ export const useUpdateStore = defineStore("update", () => {
     .getState()
     .then(async (state) => {
       applyState(state);
-      if (phase.value === "idle" && mode.value !== "store")
+      if (phase.value === "idle" && mode.value !== "store" && mode.value !== "disabled")
         applyState(await window.api.update.check(false));
     })
     .catch(console.warn);
 
   /** 检查入口统一处理已有更新和商店安装形式。 */
   const checkManually = (): void => {
+    if (mode.value === "disabled") return;
     if (mode.value === "store") {
       void window.api.update.openDownloadPage();
     } else if (hasUpdate.value && errorSource.value !== "download") {
