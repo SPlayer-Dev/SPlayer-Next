@@ -72,7 +72,7 @@ it("TTML 解码标题并保留多个平台 ID，文件名不能把它分配给�
   expect(await matchLocalLyric({ ...song, source: "kugou", extId: "77" })).toBeNull();
 });
 
-it("QQ 的数字 songId 可匹配文件名，songmid 可匹配 TTML 或缓存记录", async () => {
+it("QM 的数字 songId 可匹配文件名，songmid 可匹配 TTML 或缓存记录", async () => {
   const qq = { ...song, source: "qqmusic", id: "abcMID" } as const;
   await writeFile(join(root, "abcMID.lys"), "仅文件名");
   await writeFile(join(root, "收藏.987.srt"), "数字 ID");

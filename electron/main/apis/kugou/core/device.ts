@@ -11,6 +11,10 @@ import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
 
 let registering: Promise<string> | null = null;
 
+/**
+ * 向上游注册本机，保存设备标识供后续播放与会话续期使用
+ * @returns 上游分配的设备标识
+ */
 const registerDevice = async (): Promise<string> => {
   const session = getSessionCookies("kugou");
   const guid = session.guid || randomUUID();
@@ -89,7 +93,9 @@ const registerDevice = async (): Promise<string> => {
   };
   const dfid = result.data?.dfid;
   if (result.status !== 1 || !dfid) throw new Error("KG register device failed");
-  saveSessionCookies("kugou", { ...session, guid, dfid });
+  const latest = getSessionCookies("kugou");
+  if (latest.dfid) return latest.dfid;
+  saveSessionCookies("kugou", { ...latest, guid, dfid });
   return dfid;
 };
 

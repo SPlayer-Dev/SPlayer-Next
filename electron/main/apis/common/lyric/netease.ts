@@ -1,8 +1,8 @@
 /**
- * Netease 歌词匹配
+ * NCM 歌词匹配
  *
  * 两个入口：
- *  - getByPlatformId(id)    按 Netease song id 直取
+ *  - getByPlatformId(id)    按 NCM 歌曲 ID 直取
  *  - getByQuery(track)      search → pickBestCandidate → 单次请求拿歌词
  *
  * 返回只带原生格式文本（yrc / lrc + 翻译 / 罗马音），不做解析，交给渲染端。

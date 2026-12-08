@@ -681,7 +681,7 @@
       "notFound": "未找到该歌曲，请重试",
       "verifySuccess": "验证成功",
       "verifyFailed": "验证失败，请重试",
-      "needLogin": "请先登录网易云账号",
+      "needLogin": "请先登录 NCM 账号",
       "sameId": "与原歌曲 ID 一致，无需纠正",
       "needVerify": "歌曲未通过验证，请先点击验证",
       "success": "歌曲信息纠正成功",
@@ -872,7 +872,7 @@
       "commit": "提交",
       "date": "日期",
       "dependencies": {
-        "lyrics": "类 Apple Music 歌词显示组件库",
+        "lyrics": "AM 风格歌词显示组件库",
         "neteaseApi": "NCM API 备份 + 增强"
       }
     },
@@ -1902,10 +1902,10 @@
       }
     },
     "qmAccount": {
-      "label": "QQ 音乐账号"
+      "label": "QM 账号"
     },
     "kgAccount": {
-      "label": "酷狗音乐账号"
+      "label": "KG 账号"
     },
     "platformLogin": {
       "title": "登录 {name} 账号",

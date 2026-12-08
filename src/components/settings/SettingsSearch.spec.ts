@@ -112,7 +112,7 @@ describe("设置搜索文案", () => {
 
   it("切换语言后更新已有搜索结果", async () => {
     const i18n = mountSearch();
-    await search("QQ");
+    await search("QM");
     expect(wrapper.text()).toContain(zhCN.settings.qmAccount.label);
     i18n.global.locale.value = "en-US";
     await nextTick();
@@ -149,7 +149,7 @@ describe("设置搜索文案", () => {
       children: [{ key: "qmAccount", type: "custom" }],
     });
     mountSearch();
-    await search("QQ");
+    await search("QM");
     expect(wrapper.findAll(".font-medium")).toHaveLength(0);
   });
 

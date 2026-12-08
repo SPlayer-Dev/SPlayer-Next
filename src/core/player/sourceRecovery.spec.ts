@@ -298,7 +298,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
-  it("没有有效期的 QQ 音乐地址遭拒时只刷新一次", async () => {
+  it("没有有效期的 QM 地址遭拒时只刷新一次", async () => {
     const qq = vi.mocked((await import("@/apis/song/qqmusic")).resolveQQMusicUrl);
     qq.mockResolvedValue({ available: true, url: newUrl, isTrial: false });
     media.setTrack({ ...tracks[0]!, source: "qqmusic" });

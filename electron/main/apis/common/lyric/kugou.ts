@@ -1,5 +1,5 @@
 /**
- * Kugou 歌词匹配
+ * KG 歌词匹配
  *
  * 两个入口：
  *  - getByPlatformId(hash) 按 hash 直取（kugou 的主键是 hash，不是数字 id；
@@ -46,7 +46,7 @@ const pickFormatted = (
 };
 
 /**
- * Kugou lyric 接口强依赖 hash + name + duration 三者：
+ * KG 歌词接口需要同时提供 hash、name 和 duration：
  * 只有 hash 时服务端 candidates 基本为空，必须把 name/duration 一并传过去。
  */
 const fetchLyric = async (args: {
@@ -91,7 +91,7 @@ const fetchLyric = async (args: {
   });
 };
 
-/** 按 Kugou hash 直取，没有 track 时精度受限 */
+/** 按 KG 的 hash 直取，没有 track 时精度受限 */
 export const getByPlatformId = (hash: string, track?: Track): Promise<LyricMatchResult | null> =>
   fetchLyric({ hash, name: track?.title, durationMs: track?.duration });
 

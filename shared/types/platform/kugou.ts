@@ -69,3 +69,9 @@ export interface KGPlaylistItem {
   trackCount: number;
   playCount: number;
 }
+/** KG 播放接口返回的直链及试听状态 */
+export interface KGSongUrlResponse {
+  code: number;
+  message?: string;
+  data?: { url: string; isTrial: boolean };
+}

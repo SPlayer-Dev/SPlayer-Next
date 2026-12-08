@@ -681,7 +681,7 @@
       "notFound": "Song not found, please try again",
       "verifySuccess": "Verification succeeded",
       "verifyFailed": "Verification failed, please try again",
-      "needLogin": "Please sign in to your NetEase account first",
+      "needLogin": "Please sign in to your NCM account first",
       "sameId": "Target ID is the same as the source song ID",
       "needVerify": "Please verify the target song ID first",
       "success": "Cloud song info matched successfully",
@@ -872,7 +872,7 @@
       "commit": "Commit",
       "date": "Date",
       "dependencies": {
-        "lyrics": "Apple Music-style lyrics display library",
+        "lyrics": "AM-style lyrics display library",
         "neteaseApi": "NCM API backup and enhancements"
       }
     },
@@ -1902,10 +1902,10 @@
       }
     },
     "qmAccount": {
-      "label": "QQ Music Account"
+      "label": "QM Account"
     },
     "kgAccount": {
-      "label": "Kugou Music Account"
+      "label": "KG Account"
     },
     "platformLogin": {
       "title": "Log in to {name} Account",

@@ -1,5 +1,5 @@
 /**
- * Netease API 模块函数签名
+ * NCM API 模块函数签名
  * 每个 module 都是 `(query, request) => Promise<RequestResponse>`
  */
 

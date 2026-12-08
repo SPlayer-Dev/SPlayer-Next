@@ -8,12 +8,11 @@ import { createHash } from "node:crypto";
 import { modules } from "./modules";
 import type { KGParams } from "./core/types";
 import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
+import { saveKugouLogin } from "./core/session";
 
 export const getKugouSession = (): Record<string, string> => getSessionCookies("kugou");
 
-export const mergeKugouSession = (values: Record<string, string>): void => {
-  saveSessionCookies("kugou", { ...getKugouSession(), ...values });
-};
+export { saveKugouLogin };
 
 export const clearKugouSession = (): void => {
   const session = getKugouSession();

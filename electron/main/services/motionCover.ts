@@ -384,7 +384,7 @@ const resolveAm = (track: Track, fingerprint: string): Promise<string | null> =>
 };
 
 /**
- * 获取 NCM 动态封面，仅限已登录时的网易云曲目
+ * 获取当前登录账号可用的 NCM 动态封面
  * @param track - 曲目
  * @returns 在线 mp4 地址
  */

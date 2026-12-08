@@ -1,7 +1,7 @@
-import { getKgAppid, getKgClientver } from "../core/config";
+import { getKgAppid, getKgClientver, isKugouConceptMode } from "../core/config";
 import { getDeviceMid, signatureWebParams } from "../core/crypto";
 import type { KGModule, KGParams } from "../core/types";
-import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
+import { saveKugouLogin } from "../core/session";
 
 const BASE_URL = "https://login-user.kugou.com";
 const SRC_APPID = 2919;
@@ -44,9 +44,15 @@ export const loginQrKey: KGModule = async () => {
   };
 };
 
+/**
+ * 检查扫码状态，确认后保存当前 KG 版本的账号凭据
+ * @param params - 二维码标识
+ * @returns 扫码状态及可展示的账号信息
+ */
 export const loginQrCheck: KGModule = async (params: KGParams) => {
   const key = String(params.key ?? "");
   if (!key) throw new Error("KG QR key missing");
+  const concept = isKugouConceptMode();
   const body = await request("/v2/get_userinfo_qrcode", {
     plat: 4,
     appid: getKgAppid(),
@@ -54,14 +60,15 @@ export const loginQrCheck: KGModule = async (params: KGParams) => {
     qrcode: key,
   });
   const data = body?.data ?? {};
+  if (concept !== isKugouConceptMode()) return { code: 200, status: 0 };
   const nickname = data.username ?? data.nickname ?? data.nick_name ?? data.user_name;
   const avatarUrl =
     data.userpic ?? data.user_pic ?? data.avatar ?? data.avatar_url ?? data.pic ?? data.user_img;
   if (Number(data.status) === 4) {
-    saveSessionCookies("kugou", {
-      ...getSessionCookies("kugou"),
+    saveKugouLogin({
       token: String(data.token ?? ""),
       userid: String(data.userid ?? ""),
+      t1: String(data.t1 ?? ""),
       vip_token: String(data.vip_token ?? ""),
       vip_type: String(data.vip_type ?? 0),
       nickname: String(nickname ?? `KG ${data.userid ?? ""}`),
