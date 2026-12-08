@@ -186,6 +186,9 @@ const config: Configuration = {
       "libpipewire-0.3-0t64 | libpipewire-0.3-0",
     ],
   },
+  rpm: {
+    fpm: ["--depends", "libpipewire-0.3.so.0()(64bit)"],
+  },
   pacman: {
     artifactName: "${name}-${version}-${arch}.${ext}",
     depends: [

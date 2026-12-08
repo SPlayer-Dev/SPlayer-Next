@@ -5,9 +5,9 @@ SPlayer-Next is a desktop music player built with Electron, Vue 3, TypeScript, a
 ## Development
 
 - Use Git Bash syntax on Windows and Windows-format paths for native tools.
-- Use the Node.js and pnpm requirements in [package.json](package.json). Follow the [contributing guide](docs/contributing.md) for setup and packaging.
+- Use pnpm for installs and scripts. Run `pnpm install` from the repository root. Use the pnpm version in `packageManager` and the Node.js requirement in [package.json](package.json). See the [contributing guide](docs/contributing.md) for setup and packaging.
 - `pnpm dev` builds debug native addons and starts Electron. Use `SKIP_NATIVE_BUILD=true pnpm dev` for work that can use existing addons or does not need them.
-- Use the [native module guide](docs/native.md) for platform dependencies and [audio-engine/README.md](native/audio-engine/README.md) for audio engine tests.
+- See [scripts/build-native.ts](scripts/build-native.ts) for the native build, [test.yml](.github/workflows/test.yml) for Linux build dependencies, and [audio-engine/README.md](native/audio-engine/README.md) for audio engine tests.
 
 ## Verification
 
@@ -18,21 +18,27 @@ SPlayer-Next is a desktop music player built with Electron, Vue 3, TypeScript, a
 | VitePress docs    | Run `pnpm docs:build`.                                                                                                                     |
 
 - Run Prettier on every file included in a commit and check the resulting diff. Keep formatting changes within the scope of the commit.
-- For changes to rendering, caching, or IPC, compare the app's before-and-after `app.getAppMetrics()` samples. The main process logs them 60 seconds after startup and every 10 minutes thereafter.
 - Report which checks and platforms were exercised and note any gaps.
 
 ## Project boundaries
 
-- `electron/main` owns native addons, services, data storage, and IPC. `electron/preload` exposes `window.api`. Keep shared types in `shared/types` and align them with actual IPC payloads and return values.
+- `electron/main/` owns services, data storage, and IPC. `electron/preload/` exposes `window.api`. `src/` is the Vue renderer.
+- `windows/` contains the standalone desktop lyric, Dynamic Island, and taskbar lyric windows. `native/` contains the Rust modules. `shared/` contains cross-process types and defaults.
+- Use `@/` for `src/`, `@main/` for `electron/main/`, `@shared/` for `shared/`, and `@windows/` for `windows/`. Keep shared types in `shared/types` aligned with IPC payloads and return values.
 - Use milliseconds throughout TypeScript. The Rust audio engine uses seconds internally. Convert at the IPC boundary in `electron/main/ipc/player.ts`.
 - Use the preload `subscribe` helper for push events. Each unsubscribe removes its own handler. Reserve channel-wide cleanup for explicitly single-consumer channels. Components and composables unsubscribe on disposal. Application-wide singletons subscribe once.
 - Use Pinia status for low-frequency playback UI updates and `src/services/playback.ts` for frame-by-frame time reads. Lyric windows use the shared synchronization and line-selection logic in `windows/shared`.
-- Send high-frequency playback IPC only to visible windows and stop hidden surfaces' RAF and canvas work. Low-frequency state and track events still reach hidden windows.
-- Use the 300 px `cover` thumbnail for lists, blur, and color sampling. Use `coverOriginal` for visible large covers and poster export. Decode large images asynchronously before fading them in. Limit compositing layers to elements near the viewport and justify new full-screen blur layers.
-- Keep caches bounded. Use `shallowRef` for track collections and pass raw values to IndexedDB. Keep `TrackDetail` in memory only for the current track and persist only `track` and `activeLyric` in the media store.
 - Keep main-process data paths in `electron/main/utils/paths.ts`. Local playlists use main-process SQLite. The old renderer playlist store is migration-only.
 - Define settings in `src/settings/schema.ts`. Route `system.*` bindings through main-process configuration. Update both renderer locales for new UI copy.
 - For changes to streaming services, see [the streaming rules](electron/main/services/streaming/AGENTS.md).
+
+## Memory discipline
+
+- For rendering, caching, or IPC changes, compare before-and-after `app.getAppMetrics()` samples under the same conditions. The main process logs them 60 seconds after startup and every 10 minutes thereafter.
+- Gate high-frequency `position`, `fftData`, and `position-sync` updates with `broadcast(channel, data, true)` or an `isVisible()` check. Stop RAF and canvas work while hidden. Deliver low-frequency state and track events to hidden windows.
+- Use the 300 px `cover` thumbnail for small images, blur, and color sampling. Reserve `coverOriginal` for visible large covers and poster export. Set `decoding="async"` on large images and wait for `img.decode()` before fading them in.
+- Apply `will-change` dynamically near the viewport. Justify new full-screen `filter: blur` or `backdrop-filter` layers.
+- Keep caches bounded with an eviction rule for each module-level cache. Use `shallowRef` for track collections and `toRaw` before persisting reactive values in IndexedDB. Keep `TrackDetail` in memory only for the current track and persist only `track` and `activeLyric` from the media store.
 
 ## Conventions
 
