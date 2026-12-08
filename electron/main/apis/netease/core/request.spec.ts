@@ -39,6 +39,16 @@ describe("平台请求协议与解析", () => {
     });
   });
 
+  it("歌单收藏请求超时后不重发写入", async () => {
+    api.fetch.mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+
+    await expect(
+      createRequest("/api/playlist/subscribe", { id: 1 }, { crypto: "eapi", retry: false }),
+    ).rejects.toMatchObject({ response: { status: 502 } });
+
+    expect(api.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("v3 接口仍然使用 v3 凭据", async () => {
     await createRequest("/api/radio/like", { id: 1 }, { crypto: "eapi", checkToken: "v3" });
     expect(api.v3).toHaveBeenCalledTimes(1);

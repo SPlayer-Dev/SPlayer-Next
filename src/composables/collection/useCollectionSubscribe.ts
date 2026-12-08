@@ -46,7 +46,17 @@ export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
     try {
       const next = !isSubscribed.value;
       if (current.type === "playlist") {
-        await userStore.togglePlaylistSubscribe(current.id, next);
+        await userStore.togglePlaylistSubscribe(
+          {
+            id: current.id,
+            name: current.title,
+            cover: current.cover,
+            description: current.description,
+            owner: current.creator,
+            trackCount: current.trackCount,
+          },
+          next,
+        );
       } else if (current.type === "album") {
         await userStore.toggleAlbumSubscribe(current.id, next);
       }
