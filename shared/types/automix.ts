@@ -1,6 +1,9 @@
 /** 用户选择的歌曲过渡模式 */
 export type TransitionMode = "none" | "crossfade" | "automix";
 
+/** 原生输出流实际执行的接续方式 */
+export type PlaybackTransitionMode = "gapless" | "crossfade" | "automix";
+
 /** 用户分别管理的分析模型和运行时 */
 export type AutoMixComponentId = "beat" | "demucs" | "runtime";
 
@@ -75,7 +78,7 @@ export type AutoMixArrangement = Omit<AutoMixPlan, "stems">;
 
 /** 随预载提交的 AutoMix 范围，不包含服务器凭据 */
 export interface AutoMixPrepareOptions {
-  mode: TransitionMode;
+  mode: PlaybackTransitionMode;
   endMs?: number;
 }
 

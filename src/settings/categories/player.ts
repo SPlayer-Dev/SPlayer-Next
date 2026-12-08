@@ -151,7 +151,7 @@ const playerCategory: SettingCategory = {
             type: "warning",
           },
           action: async (mode) => {
-            if (mode !== "crossfade" && mode !== "automix") return;
+            if (mode === "none") return;
             const settings = useSettingsStore();
             settings.player.preloadNextTrack = true;
             if (!settings.system.cache.songCache.enabled) {

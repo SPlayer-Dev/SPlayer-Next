@@ -155,7 +155,7 @@ export declare class AudioPlayer {
    */
   analyzeTail(startSeconds: number, endSeconds: number): Promise<number | null>
   /**
-   * 在当前输出流中交叉切换到已准备的下一曲
+   * 在当前输出流中切换到已准备的下一曲
    * @param id - 预载槽位标识
    * @param source - 预载音源路径
    * @param remainingSeconds - 当前曲目距离有效结束的墙钟秒数
@@ -163,9 +163,10 @@ export declare class AudioPlayer {
    * @param nextEndSeconds - 下一曲的 CUE 结束位置
    * @param currentEndSeconds - 当前曲目的 CUE 结束位置
    * @param automix - 已验证的对拍交接计划，省略时使用交叉过渡
+   * @param gapless - 是否在源音频结束时直接接续
    * @returns 成功交接时返回下一曲元信息，槽位失效时返回空值
    */
-  transitionToPrepared(id: string, source: string, remainingSeconds: number, preference: string, nextEndSeconds?: number | undefined | null, currentEndSeconds?: number | undefined | null, automix?: JsAutoMixPlan | undefined | null): Promise<JsMusicMetadata | null>
+  transitionToPrepared(id: string, source: string, remainingSeconds: number, preference: string, nextEndSeconds?: number | undefined | null, currentEndSeconds?: number | undefined | null, automix?: JsAutoMixPlan | undefined | null, gapless?: boolean | undefined | null): Promise<JsMusicMetadata | null>
   /** 创建新的播放器实例 */
   constructor()
 }

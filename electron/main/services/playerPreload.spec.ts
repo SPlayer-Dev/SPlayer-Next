@@ -101,6 +101,63 @@ describe("后台曲尾交接通知", () => {
     expect(service.getTransitionEndMs(40000, 30000, 0.5)).toBe(31500);
   });
 
+  it("直接接续准备完整曲尾且不启动尾部分析", async () => {
+    const service = await import("./playerPreload");
+    service.setCurrentTransitionRange(0, 40000);
+    await service.prepareNextTrack("next", "next.wav", 0, undefined, { mode: "gapless" });
+    expect(mocks.analyze).not.toHaveBeenCalled();
+    expect(service.getTransitionEndMs(40000)).toBe(40000);
+  });
+
+  it.each([false, true])("直接接续使用原始终点，曲尾分析已完成=%s", async (completed) => {
+    let finish!: (end: number) => void;
+    mocks.analyze.mockImplementationOnce(
+      () => new Promise<number>((resolve) => (finish = resolve)),
+    );
+    const service = await import("./playerPreload");
+    service.setCurrentTransitionRange(0, 40000);
+    await service.prepareNextTrack("crossfade", "next.wav", 0, "standard");
+    if (completed) {
+      finish(25.25);
+      await flushPromises();
+      expect(service.getTransitionEndMs(40000)).toBe(25250);
+    }
+    await service.prepareNextTrack("normal", "next.wav", 0, undefined, { mode: "gapless" });
+    if (!completed) {
+      finish(25.25);
+      await flushPromises();
+    }
+    expect(service.getTransitionEndMs(40000)).toBe(40000);
+    expect(mocks.analyze).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [900, 1],
+    [900, 2],
+    [1, 1],
+  ])("直接接续剩余 %s 毫秒、倍速 %s 时仍可通知就绪槽位", async (remaining, speed) => {
+    const service = await import("./playerPreload");
+    await service.prepareNextTrack("next", "next.wav", 0, undefined, { mode: "gapless" });
+    expect(service.takeTransitionReady(remaining, speed)).toBe("next");
+    expect(service.takeTransitionReady(remaining, speed)).toBeNull();
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "直接接续拒绝无效剩余时间 %s",
+    async (remaining) => {
+      const service = await import("./playerPreload");
+      await service.prepareNextTrack("next", "next.wav", 0, undefined, { mode: "gapless" });
+      expect(service.takeTransitionReady(remaining)).toBeNull();
+    },
+  );
+
+  it("交叉过渡保留一秒余量限制", async () => {
+    const service = await import("./playerPreload");
+    await service.prepareNextTrack("next", "next.wav", 0, "standard");
+    expect(service.takeTransitionReady(900)).toBeNull();
+    expect(service.takeTransitionReady(1000)).toBe("next");
+  });
+
   it("切歌后丢弃尚未完成的尾部判定", async () => {
     let finish!: (end: number) => void;
     mocks.analyze.mockImplementation(

@@ -37,8 +37,8 @@ const tick = (): void => {
   if (remainMs <= 0) {
     stopTick();
     if (autoClose.waitSongEnd) {
-      // 等本曲播完再停；标记一下，由 onTrackEnded 钩子处理
       pendingPauseOnEnd = true;
+      player.cancelPendingTransition();
     } else {
       player.pause().catch(() => {});
       cancel();

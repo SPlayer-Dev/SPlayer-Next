@@ -546,3 +546,172 @@ fn changing_speed_preserves_gain_and_scales_remaining_fade() {
     }
     assert!(signals.completed.load(Ordering::Acquire));
 }
+
+/// 接续保持样本增益与前导静音
+#[test]
+fn gapless_concatenates_at_source_end_without_gain_change() {
+    let first = buffered(vec![0.6; 500]);
+    let mut next_samples = vec![0.0; 40];
+    next_samples.extend(vec![0.5; 500]);
+    let second = buffered(next_samples);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    let signals = source
+        .control()
+        .queue(
+            second,
+            TransitionPlan {
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    source.begin_callback();
+    let output: Vec<f32> = (0..560).map(|_| source.next().unwrap()).collect();
+    assert!(output[..500]
+        .iter()
+        .all(|sample| (*sample - 0.6).abs() < 1e-5));
+    assert!(output[500..540].iter().all(|sample| sample.abs() < 1e-5));
+    assert!((output[540] - 0.5).abs() < 1e-5);
+    assert!(signals.completed.load(Ordering::Acquire));
+    assert_eq!(signals.decision.load(Ordering::Acquire), 3);
+}
+
+/// 元数据高估剩余时间时，接续仍以实际 PCM 终点为准
+#[test]
+fn gapless_handoff_precedes_an_overestimated_start() {
+    let first = buffered(vec![0.6; 400]);
+    let second = buffered(vec![0.5; 400]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    let signals = source
+        .control()
+        .queue(
+            second,
+            TransitionPlan {
+                earliest_sample: 800,
+                latest_sample: 800,
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    source.begin_callback();
+    for _ in 0..400 {
+        assert_eq!(source.next(), Some(0.6));
+    }
+    assert_eq!(source.next(), Some(0.5));
+    assert!(signals.completed.load(Ordering::Acquire));
+}
+
+/// 曲尾静音属于源音频的有效样本
+#[test]
+fn gapless_waits_for_source_end_through_digital_silence() {
+    let mut first_samples = vec![0.6; 30];
+    first_samples.extend(vec![0.0; 470]);
+    let first = buffered(first_samples);
+    let second = buffered(vec![0.5; 500]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    let signals = source
+        .control()
+        .queue(
+            second,
+            TransitionPlan {
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    source.begin_callback();
+    let output: Vec<f32> = (0..200).map(|_| source.next().unwrap()).collect();
+    assert!(output[..30]
+        .iter()
+        .all(|sample| (*sample - 0.6).abs() < 1e-5));
+    assert!(output[30..].iter().all(|sample| sample.abs() < 1e-5));
+    assert!(!signals.completed.load(Ordering::Acquire));
+    for _ in 0..310 {
+        source.next();
+    }
+    assert!(signals.completed.load(Ordering::Acquire));
+    assert!((source.next().unwrap() - 0.5).abs() < 1e-5);
+}
+
+/// 直接接续以源音频终点为准
+#[test]
+fn gapless_ignores_the_planned_deadline() {
+    let first = buffered(vec![0.6; 400]);
+    let second = buffered(vec![0.5; 400]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    let signals = source
+        .control()
+        .queue(
+            second,
+            TransitionPlan {
+                latest_sample: 100,
+                fade_samples: 100,
+                quiet_threshold: 0.06,
+                quiet_windows_required: 1,
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    source.begin_callback();
+    let output: Vec<f32> = (0..350).map(|_| source.next().unwrap()).collect();
+    assert!(output.iter().all(|sample| (*sample - 0.6).abs() < 1e-5));
+    assert!(!signals.completed.load(Ordering::Acquire));
+    for _ in 0..60 {
+        source.next();
+    }
+    assert!(signals.completed.load(Ordering::Acquire));
+    assert!((source.next().unwrap() - 0.5).abs() < 1e-5);
+}
+
+/// 尚未到源音频终点时取消接续，当前曲继续播放且下一曲不进入输出
+#[test]
+fn cancelling_queued_gapless_preserves_the_current_track() {
+    let first = buffered(vec![0.6; 500]);
+    let second = buffered(vec![0.5; 500]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    let control = source.control();
+    let signals = control
+        .queue(
+            second,
+            TransitionPlan {
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    control.cancel();
+    source.begin_callback();
+    for _ in 0..500 {
+        assert_eq!(source.next(), Some(0.6));
+    }
+    assert_eq!(source.next(), None);
+    assert!(signals.cancelled.load(Ordering::Acquire));
+    assert!(!signals.completed.load(Ordering::Acquire));
+}
+
+/// 命令可在帧内入队，接续须保持声道顺序
+#[test]
+fn gapless_queued_midframe_preserves_stereo_sample_continuity() {
+    let first = stereo_buffered(vec![0.1, 0.2, 0.3, 0.4]);
+    let second = stereo_buffered(vec![0.5, 0.6, 0.7, 0.8]);
+    let mut source = TransitionSource::new(first, Arc::new(FftAnalyzer::new()));
+    source.begin_callback();
+    assert_eq!(source.next(), Some(0.1));
+    let signals = source
+        .control()
+        .queue(
+            second,
+            TransitionPlan {
+                gapless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for expected in [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8] {
+        assert_eq!(source.next(), Some(expected));
+    }
+    assert!(signals.completed.load(Ordering::Acquire));
+    assert_eq!(source.next(), None);
+}

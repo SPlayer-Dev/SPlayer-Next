@@ -17,6 +17,7 @@ let prepared: {
   player: ReturnType<typeof getPlayer>;
   ready: boolean;
   preference?: TransitionPreference;
+  gapless: boolean;
   automix?: AutoMixPlan;
   /** 槽位取消、曲目范围变化和播放器重建都会终止该信号 */
   analysis: AbortController;
@@ -81,7 +82,7 @@ export const installPreparedAutoMixStems = async (id: string): Promise<boolean> 
  * @returns 包含交接余量的源时间终点
  */
 export const getTransitionEndMs = (fallbackMs: number, positionMs = 0, speed = 1): number => {
-  if (currentRange?.tailEndMs == null) return fallbackMs;
+  if (prepared?.gapless || currentRange?.tailEndMs == null) return fallbackMs;
   // 分析完成时可能已经进入静音，仍留出短暂交接时间，避免错过提前切换
   return Math.min(
     Math.max(currentRange.tailEndMs, positionMs + 1500 * Math.max(1, speed)),
@@ -106,7 +107,14 @@ export const takeTransitionReady = (remainingMs: number, speed = 1, pitch = 0): 
       )
     : TRANSITION_LOOKAHEAD_MS[prepared?.preference ?? "standard"];
   if (remainingWallMs > lookahead) notifiedId = null;
-  if (remainingWallMs < 1000 || remainingWallMs > lookahead || !prepared?.ready) return null;
+  if (
+    !Number.isFinite(remainingWallMs) ||
+    remainingWallMs <= 0 ||
+    (!prepared?.gapless && remainingWallMs < 1000) ||
+    remainingWallMs > lookahead ||
+    !prepared?.ready
+  )
+    return null;
   if (notifiedId === prepared.id) return null;
   notifiedId = prepared.id;
   return prepared.id;
@@ -153,6 +161,7 @@ export const prepareNextTrack = async (
     player,
     ready: false,
     preference,
+    gapless: options?.mode === "gapless",
     analysis: new AbortController(),
     automix: undefined as AutoMixPlan | undefined,
   };
@@ -221,7 +230,7 @@ export const prepareNextTrack = async (
       return false;
     }
     task.ready = true;
-    if (!task.automix && preference && range && !range.analyzed) {
+    if (!task.automix && options?.mode !== "gapless" && preference && range && !range.analyzed) {
       range.analyzed = true;
       const began = performance.now();
       void player

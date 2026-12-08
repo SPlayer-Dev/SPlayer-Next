@@ -7,7 +7,8 @@ fn transition_updates_both_dsp_slots_and_releases_them_on_stop() {
     let equalizer = Arc::new(Mutex::new(Equalizer::new(48000, 2)));
     let tempo = Arc::new(Mutex::new(StretchProcessor::new(2, 48000)));
     player.transition_dsp = Some(crossfade::TransitionDsp {
-        automix: false,
+        id: "next".into(),
+        kind: crossfade::TransitionKind::Crossfade,
         initial_speed: 1.0,
         shared: Arc::clone(&shared),
         equalizer: Arc::clone(&equalizer),
@@ -85,4 +86,34 @@ fn cancelling_prepared_releases_installed_stems_for_that_generation() {
     player.cancel_prepared("current");
     assert!(weak.upgrade().is_none());
     assert!(cancelled.load(Ordering::Acquire));
+}
+
+/// 在途交接只接受所属代次的取消，并释放当前曲的有限声部
+#[test]
+fn cancelling_armed_transition_releases_installed_stems_for_that_generation() {
+    let mut player = InnerPlayer::new().unwrap();
+    let shared = Shared::new(44_100, 2);
+    let path = std::env::temp_dir().join(format!(
+        "splayer-cancel-armed-stems-{}.bin",
+        std::process::id()
+    ));
+    std::fs::write(&path, vec![0_u8; 88_200 * 24]).unwrap();
+    let result = crate::decoder::stems::StemWindow::load(&path.to_string_lossy(), 0.0, 88_200);
+    std::fs::remove_file(path).unwrap();
+    let window = result.unwrap();
+    let weak = Arc::downgrade(&window);
+    shared.set_stems(Some(window));
+    player.shared = Some(shared);
+    player.transition_dsp = Some(crossfade::TransitionDsp {
+        id: "current".into(),
+        kind: crossfade::TransitionKind::Gapless,
+        initial_speed: 1.0,
+        shared: Shared::new(44_100, 2),
+        equalizer: Arc::new(Mutex::new(Equalizer::new(44_100, 2))),
+        tempo: Arc::new(Mutex::new(StretchProcessor::new(2, 44_100))),
+    });
+    player.cancel_prepared("old");
+    assert!(weak.upgrade().is_some());
+    player.cancel_prepared("current");
+    assert!(weak.upgrade().is_none());
 }

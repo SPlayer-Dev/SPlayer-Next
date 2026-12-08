@@ -305,7 +305,9 @@ export const scheduleNextTrackPreload = (): void => {
             : undefined,
           settings.player.transitionMode === "automix"
             ? { mode: "automix", endMs: candidateTrack.cueEndMs }
-            : undefined,
+            : settings.player.transitionMode === "none"
+              ? { mode: "gapless" }
+              : undefined,
         );
         if (token !== currentToken) return;
         if (result.ready) preparedId = id;
