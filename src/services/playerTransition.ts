@@ -8,6 +8,20 @@ export const playerTransitionActive = computed(() => playerTransition.value !== 
 let covers: HTMLElement[] = [];
 let layoutTransition: ViewTransition | null = null;
 
+/**
+ * 判断封面是否已经有可以快照的画面
+ * @param cover - 底栏或全屏封面容器
+ * @returns 当前显示层有可用图片或已解码的视频帧
+ */
+const hasReadyCover = (cover: HTMLElement): boolean => {
+  const layer = cover.querySelector("[data-player-cover-current]") ?? cover;
+  const video = layer.querySelector("video");
+  if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return true;
+  return Array.from(layer.querySelectorAll("img")).some(
+    (image) => image.complete && image.naturalWidth > 0,
+  );
+};
+
 /** 跳过进行中的布局过渡，避免与展开过渡的共享元素命名冲突 */
 const skipLayoutTransition = (): void => {
   const active = layoutTransition;
@@ -38,16 +52,11 @@ export const switchPlayerLayout = (update: () => void): void => {
     return;
   }
   const root = document.documentElement;
-  const coverSelector = '[data-player-cover="full"] img[data-cover-image]';
-  const previousCover = document.querySelector<HTMLImageElement>(coverSelector)?.src;
   root.setAttribute("data-player-layout-transition", "");
   // 快照过渡只在合成层插值，歌词区域仅在切换瞬间重排一次
   const active = document.startViewTransition(async () => {
     update();
     await nextTick();
-    // 新布局重建了封面节点；仅等待同地址原图的内存缓存解码，避免网络请求卡住过渡回调
-    const image = document.querySelector<HTMLImageElement>(coverSelector);
-    if (image && image.src === previousCover) await image.decode().catch(() => {});
   });
   layoutTransition = active;
   void active.ready.catch(() => {});
@@ -100,8 +109,7 @@ export const setPlayerExpanded = (expanded: boolean): void => {
   const source = document.querySelector<HTMLElement>(
     `[data-player-cover="${expanded ? "bar" : "full"}"]`,
   );
-  const image = source?.querySelector<HTMLImageElement>(expanded ? "img[data-cover-image]" : "img");
-  if (!source || !image?.complete || !image.naturalWidth || !source.checkVisibility()) {
+  if (!source || !hasReadyCover(source) || !source.checkVisibility()) {
     status.isPlayerExpanded = expanded;
     return;
   }
@@ -124,12 +132,7 @@ export const setPlayerExpanded = (expanded: boolean): void => {
     const target = document.querySelector<HTMLElement>(
       `[data-player-cover="${expanded ? "full" : "bar"}"]`,
     );
-    const targetImage = target?.querySelector<HTMLImageElement>("img");
-    // 仅解码已加载图片或相同地址的缩略图，避免等待高清图片的网络请求
-    if (targetImage && (targetImage.complete || targetImage.src === image.src)) {
-      await targetImage.decode().catch(() => {});
-    }
-    if (playerTransition.value !== active || !target) return;
+    if (!target) return;
     covers.push(target);
     target.setAttribute("data-player-shared", "");
     root.style.setProperty("--player-cover-to-radius", getComputedStyle(target).borderRadius);

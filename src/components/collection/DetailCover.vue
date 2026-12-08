@@ -6,6 +6,7 @@ const props = withDefaults(defineProps<SImgProps>(), {
   fallback: defaultFallback,
   alt: "",
 });
+const emit = defineEmits<{ ready: [image: HTMLImageElement] }>();
 
 const loaded = ref(false);
 /** 缩略图本身失效时退回内置占位图，避免播放器持续显示破图 */
@@ -26,17 +27,22 @@ watch(
 );
 
 /**
- * 新封面解码完成后移除缩略图，忽略已被下一地址替换的加载结果
+ * 仅通知已经解码且仍对应当前地址的图片
  * @param event - 原生图片加载事件
+ * @param fallback - 事件是否来自缩略图或占位图
  */
-const handleLoad = async (event: Event): Promise<void> => {
-  const image = event.target as HTMLImageElement;
+const handleLoad = async (event: Event, fallback = false): Promise<void> => {
+  const image = event.currentTarget as HTMLImageElement;
+  const src = image.getAttribute("src");
   try {
     await image.decode();
   } catch {
     return;
   }
-  if (image.getAttribute("src") === props.src) loaded.value = true;
+  if (!image.isConnected || src !== (fallback ? fallbackSrc.value : props.src)) return;
+  if (fallback && loaded.value) return;
+  if (!fallback) loaded.value = true;
+  emit("ready", image);
 };
 
 /** 兜底图加载失败时改用内置占位图 */
@@ -53,6 +59,7 @@ const handleFallbackError = (): void => {
       :alt="alt"
       class="absolute inset-0 size-full object-cover"
       decoding="async"
+      @load="handleLoad($event, true)"
       @error="handleFallbackError"
     />
     <img

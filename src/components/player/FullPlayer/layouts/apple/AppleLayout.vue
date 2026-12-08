@@ -33,7 +33,11 @@ const toggleLyric = (): void => {
 <template>
   <PlayerTopBar />
   <!-- 收起把手 -->
-  <div class="app-no-drag absolute top-4 left-1/2 -translate-x-1/2 z-20">
+  <div
+    class="app-no-drag absolute top-4 left-1/2 -translate-x-1/2 z-20"
+    @mouseenter="onBarEnter"
+    @mouseleave="onBarLeave"
+  >
     <SButton
       type="cover"
       variant="ghost"
@@ -51,7 +55,11 @@ const toggleLyric = (): void => {
       class="absolute inset-y-0 left-0 w-[45%] flex items-center justify-center transition-transform duration-500 ease-[cubic-bezier(0.5,0,0.5,1)]"
       :style="{ transform: infoCentered ? 'translateX(calc(50vw - 50%))' : undefined }"
     >
-      <div class="w-[min(50vh,38vw)] flex flex-col gap-[4vh]">
+      <div
+        class="w-[min(50vh,38vw)] flex flex-col gap-[4vh]"
+        @mouseenter="onBarEnter"
+        @mouseleave="onBarLeave"
+      >
         <PlayerCover
           class="w-full aspect-square rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.3)] transition-shadow duration-500 ease-out"
         />
