@@ -2474,7 +2474,8 @@
   },
   "folder": {
     "label": "文件夹",
-    "totalFolders": "共 {count} 个"
+    "totalFolders": "共 {count} 个",
+    "resizeTree": "调整文件夹树宽度"
   },
   "stats": {
     "label": "统计",

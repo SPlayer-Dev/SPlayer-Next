@@ -2474,7 +2474,8 @@
   },
   "folder": {
     "label": "Folders",
-    "totalFolders": "{count} folders"
+    "totalFolders": "{count} folders",
+    "resizeTree": "Resize folder tree"
   },
   "stats": {
     "label": "Stats",

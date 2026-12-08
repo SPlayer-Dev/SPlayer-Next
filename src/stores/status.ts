@@ -90,6 +90,8 @@ export const useStatusStore = defineStore(
     const likedPageTab = ref<ContentScope>("local");
     /** 设置弹窗上次手动选择的大分类 */
     const settingsCategory = ref("");
+    /** 文件树宽度（px） */
+    const folderTreeWidth = ref<number | null>(256);
     /** 各列表作用域的排序偏好，仅保存非默认项 */
     const sortPreferences = ref<Partial<Record<SongListSortKey, SongListSortPreference>>>({});
 
@@ -178,6 +180,7 @@ export const useStatusStore = defineStore(
       myPlaylistSource,
       likedPageTab,
       settingsCategory,
+      folderTreeWidth,
       sortPreferences,
       getSortPreference,
       setSortPreference,
@@ -202,6 +205,7 @@ export const useStatusStore = defineStore(
         "myPlaylistSource",
         "likedPageTab",
         "settingsCategory",
+        "folderTreeWidth",
         "sortPreferences",
       ],
     },

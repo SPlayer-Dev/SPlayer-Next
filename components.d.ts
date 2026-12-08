@@ -323,6 +323,7 @@ declare module 'vue' {
     SRadioGroup: typeof import('./src/components/ui/SRadioGroup.vue')['default']
     SSelect: typeof import('./src/components/ui/SSelect.vue')['default']
     SSlider: typeof import('./src/components/ui/SSlider.vue')['default']
+    SSplitter: typeof import('./src/components/ui/SSplitter.vue')['default']
     SSwitch: typeof import('./src/components/ui/SSwitch.vue')['default']
     STabs: typeof import('./src/components/ui/STabs.vue')['default']
     STag: typeof import('./src/components/ui/STag.vue')['default']
