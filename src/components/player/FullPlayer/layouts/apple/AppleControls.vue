@@ -95,7 +95,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         </SMarquee>
         <div class="truncate tracking-[0.4px] text-cover/45">
           <template v-if="artists.length">
-            <template v-for="(artist, index) in artists" :key="artist.id ?? index">
+            <template v-for="(artist, index) in artists" :key="`${artist.id ?? ''}-${index}`">
               <span
                 :class="
                   canNavigateToResource(artistTarget(artist))
