@@ -1,5 +1,5 @@
 import type { PluginsConfig, PluginQuality } from "./plugin";
-import type { HotkeyConfig } from "./hotkey";
+import type { HotkeyBindingsMap } from "./hotkey";
 import type { DownloadLyricFormat, DownloadFolderScheme } from "./download";
 
 /** 支持的语言代码 */
@@ -510,7 +510,10 @@ export interface SystemConfig {
   /** 插件系统配置 */
   plugins: PluginsConfig;
   /** 快捷键配置（独立于其他配置，由 hotkey 模块独占） */
-  hotkeys: HotkeyConfig;
+  hotkeys: {
+    globalEnabled: boolean;
+    bindings: Partial<HotkeyBindingsMap>;
+  };
 }
 
 /** 配置 API */

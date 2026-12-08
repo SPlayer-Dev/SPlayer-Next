@@ -197,5 +197,9 @@ export const defaultSystemConfig: SystemConfig = {
     },
   },
   plugins: defaultPluginsConfig,
-  hotkeys: defaultHotkeyConfig,
+  // 仅保存用户覆盖项
+  hotkeys: {
+    globalEnabled: defaultHotkeyConfig.globalEnabled,
+    bindings: {},
+  },
 };

@@ -16,6 +16,7 @@ import { coreLog } from "@main/utils/logger";
 import type {
   HotkeyActionId,
   HotkeyBinding,
+  HotkeyBindingsMap,
   HotkeyConfig,
   HotkeyConflict,
   HotkeyProbeResult,
@@ -27,21 +28,31 @@ let conflicts: HotkeyConflict[] = [];
 /** 录入期间暂停注册，避免已被占用的组合被系统吞掉 */
 let suspended = false;
 
-/** 取当前完整配置（store 兜底默认） */
+/** 取当前完整配置（按动作表补齐默认值，显式 null 保留为未绑定） */
 const readConfig = (): HotkeyConfig => {
-  const stored = store.get("hotkeys") as Partial<HotkeyConfig> | undefined;
-  if (!stored || typeof stored !== "object") {
-    return { ...defaultHotkeyConfig, bindings: { ...defaultHotkeyConfig.bindings } };
+  const stored = store.get("hotkeys");
+  const storedBindings = stored?.bindings ?? {};
+  const bindings = {} as HotkeyBindingsMap;
+  for (const { id, defaultBinding, allowGlobal } of HOTKEY_ACTIONS) {
+    const entry = storedBindings[id];
+    bindings[id] = {
+      inApp: entry?.inApp === undefined ? defaultBinding.inApp : entry.inApp,
+      global: !allowGlobal
+        ? null
+        : entry?.global === undefined
+          ? defaultBinding.global
+          : entry.global,
+    };
   }
   return {
-    globalEnabled: stored.globalEnabled ?? defaultHotkeyConfig.globalEnabled,
-    bindings: { ...defaultHotkeyConfig.bindings, ...(stored.bindings ?? {}) },
+    globalEnabled: stored?.globalEnabled ?? defaultHotkeyConfig.globalEnabled,
+    bindings,
   };
 };
 
 /** 写入完整配置并重注册 */
 const writeConfig = (next: HotkeyConfig): HotkeyConfig => {
-  store.set("hotkeys", next);
+  store.setAndFlush("hotkeys", next);
   applyAll();
   return readConfig();
 };
