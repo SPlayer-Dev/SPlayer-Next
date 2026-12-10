@@ -792,6 +792,7 @@
       "player": "Player",
       "lyric": "Lyrics",
       "externalLyric": "External Lyrics",
+      "platformConfig": "Platform Config",
       "appearance": "Appearance",
       "hotkeys": "Hotkey Settings",
       "services": "Services",
@@ -804,8 +805,9 @@
       "about": "About"
     },
     "section": {
-      "platformLogin": "Platform Login",
-      "platformConfig": "Platform Config",
+      "ncmPlatform": "NCM Platform",
+      "qmPlatform": "QM Platform",
+      "kgPlatform": "KG Platform",
       "network": "Network & Proxy",
       "aboutApp": "About",
       "specialThanks": "Special Thanks",
@@ -817,7 +819,6 @@
       "playBehavior": "Playback Behavior",
       "playbackTransition": "Playback Transition",
       "audioSource": "Audio Source",
-      "scrobble": "Scrobble",
       "lyricContent": "Lyric Content",
       "lyricExtensions": "Lyric Extensions",
       "lyricExclude": "Metadata Stripping",
@@ -1902,6 +1903,9 @@
         "disconnected": "Disconnected from Last.fm"
       }
     },
+    "ncmAccount": {
+      "label": "NCM Account"
+    },
     "qmAccount": {
       "label": "QM Account"
     },
@@ -1910,8 +1914,7 @@
     },
     "platformLogin": {
       "title": "Log in to {name} Account",
-      "desc": "Log in to retrieve playback streams directly from the platform",
-      "loginWeb": "Web Login",
+      "desc": "Log in to use this platform’s music features",
       "loginQr": "QR Login",
       "loginQrQQ": "QQ QR Login",
       "loginQrWX": "WeChat QR Login",

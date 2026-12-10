@@ -7,12 +7,12 @@ import { neteaseQrLoginAdapter, syncNeteaseDeviceName } from "@/apis/login/netea
 
 defineProps<{ open: boolean }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
+const cookieDialogOpen = defineModel<boolean>("cookieOpen", { default: false });
 const { t } = useI18n();
 const user = useUserStore();
 const adapter = neteaseQrLoginAdapter;
 const qrDialogRef = useTemplateRef("qrDialogRef");
 const loading = ref(false);
-const cookieDialogOpen = ref(false);
 
 const finishLogin = async (): Promise<boolean> => {
   const ok = await user.fetchStatus();

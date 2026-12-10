@@ -44,12 +44,18 @@ const search = async (query: string) => {
 
 beforeEach(() => {
   fixtures.schema.splice(0, fixtures.schema.length, {
-    id: "other",
+    id: "platformConfig",
     icon: {},
     sections: [
       {
-        id: "platformLogin",
+        id: "ncmPlatform",
         items: [
+          {
+            key: "ncmAccount",
+            type: "custom",
+            descriptionKey: "settings.platformLogin.desc",
+            keywords: ["settings.platformLogin.title"],
+          },
           {
             key: "qmAccount",
             type: "custom",
@@ -81,8 +87,10 @@ describe("设置搜索文案", () => {
     mountSearch(locale);
     await search(locale === "zh-CN" ? "登录" : "account");
     const messages = locale === "zh-CN" ? zhCN : enUS;
+    expect(wrapper.text()).toContain(messages.settings.ncmAccount.label);
     expect(wrapper.text()).toContain(messages.settings.qmAccount.label);
     expect(wrapper.text()).toContain(messages.settings.kgAccount.label);
+    expect(wrapper.text()).toContain(messages.settings.group.platformConfig);
     expect(wrapper.text()).toContain(messages.settings.platformLogin.desc);
     expect(wrapper.text()).not.toContain("settings.");
   });
@@ -104,7 +112,7 @@ describe("设置搜索文案", () => {
     );
     mountSearch();
     await search("登录");
-    expect(wrapper.findAll(".font-medium")).toHaveLength(2);
+    expect(wrapper.findAll(".font-medium")).toHaveLength(3);
     await search("settings");
     expect(wrapper.findAll(".font-medium")).toHaveLength(0);
     expect(wrapper.text()).toContain(zhCN.common.noData);
@@ -131,12 +139,15 @@ describe("设置搜索文案", () => {
     mountSearch();
     await search(zhCN.settings.backgroundBlur.label);
     await wrapper.get(".top-full .cursor-pointer").trigger("mousedown");
-    expect(wrapper.emitted("select")).toEqual([["other", "backgroundBlur", ["appearanceStyle"]]]);
+    expect(wrapper.emitted("select")).toEqual([
+      ["platformConfig", "backgroundBlur", ["appearanceStyle"]],
+    ]);
     expect((wrapper.get("input").element as HTMLInputElement).value).toBe("");
   });
 
   it("隐藏的分区和设置项连同子项不参与搜索", async () => {
-    fixtures.schema[0].sections![0].items[0].visible = () => false;
+    fixtures.schema[0].sections![0].items.find((item) => item.key === "qmAccount")!.visible = () =>
+      false;
     fixtures.schema[0].sections!.push({
       id: "appearanceStyle",
       visible: () => false,

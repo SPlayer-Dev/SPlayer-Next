@@ -792,6 +792,7 @@
       "player": "播放设置",
       "lyric": "歌词设置",
       "externalLyric": "外部歌词",
+      "platformConfig": "平台配置",
       "appearance": "外观设置",
       "hotkeys": "快捷键配置",
       "services": "网络与服务",
@@ -804,8 +805,9 @@
       "about": "关于软件"
     },
     "section": {
-      "platformLogin": "平台登录",
-      "platformConfig": "平台配置",
+      "ncmPlatform": "NCM 平台",
+      "qmPlatform": "QM 平台",
+      "kgPlatform": "KG 平台",
       "network": "网络代理",
       "aboutApp": "关于软件",
       "specialThanks": "特别致谢",
@@ -817,7 +819,6 @@
       "playBehavior": "播放行为",
       "playbackTransition": "播放过渡",
       "audioSource": "播放音源",
-      "scrobble": "听歌打卡",
       "lyricContent": "歌词内容",
       "lyricExtensions": "歌词扩展",
       "lyricExclude": "歌词排除",
@@ -1902,6 +1903,9 @@
         "disconnected": "已断开 Last.fm 连接"
       }
     },
+    "ncmAccount": {
+      "label": "NCM 账号"
+    },
     "qmAccount": {
       "label": "QM 账号"
     },
@@ -1910,8 +1914,7 @@
     },
     "platformLogin": {
       "title": "登录 {name} 账号",
-      "desc": "登录后可获取对应平台播放地址",
-      "loginWeb": "网页登录",
+      "desc": "登录后可使用对应平台音乐能力",
       "loginQr": "扫码登录",
       "loginQrQQ": "QQ 扫码登录",
       "loginQrWX": "微信扫码登录",

@@ -4,6 +4,7 @@ import appearanceCategory from "./categories/appearance";
 import playerCategory from "./categories/player";
 import lyricCategory from "./categories/lyric";
 import externalLyricCategory from "./categories/externalLyric";
+import platformCategory from "./categories/platform";
 import hotkeysCategory from "./categories/hotkeys";
 import servicesCategory from "./categories/services";
 import aiIntegrationCategory from "./categories/aiIntegration";
@@ -22,6 +23,7 @@ export const settingsSchema: SettingCategory[] = [
   playerCategory,
   lyricCategory,
   externalLyricCategory,
+  platformCategory,
   hotkeysCategory,
   servicesCategory,
   aiIntegrationCategory,
