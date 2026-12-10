@@ -377,7 +377,9 @@
     }
   },
   "login": {
-    "qrTipWaiting": "请打开 APP 扫码登录",
+    "platformTitle": "登录 {name} 平台",
+    "qrTipWaiting": "请使用手机客户端扫码登录",
+    "qrScanned": "已扫码",
     "qrTipScanned": "扫描成功，请在 APP 中确认登录",
     "qrTipExpired": "二维码已过期，正在重试",
     "qrTipDone": "登录成功",
@@ -387,7 +389,6 @@
     "autoFetchTitle": "使用前告知",
     "autoFetchTip": "该功能无法保证账号绝对安全，请自行判断是否使用。打开窗口后如出现白屏或无法点击，请关闭并重试",
     "autoFetchConfirm": "我已了解",
-    "manualCookie": "手动输入",
     "cookieHint": "只需 Cookie 中的 MUSIC_U 字段，例如：MUSIC_U=xxxx;",
     "cookiePlaceholder": "粘贴 Cookie，至少需要 MUSIC_U=xxx;",
     "cookieInvalid": "Cookie 无效，必须包含 MUSIC_U",
@@ -1919,7 +1920,7 @@
       "logout": "退出登录",
       "logoutTitle": "退出 {name} 登录",
       "logoutConfirm": "确定要退出当前 {name} 账号（{user}）吗？",
-      "cookieTitle": "设置 {name} Cookie",
+      "cookieTitle": "{name} Cookie 登录",
       "cookiePlaceholder": "请输入 Cookie",
       "toast": {
         "loginSuccess": "{name} 登录成功：{user}",

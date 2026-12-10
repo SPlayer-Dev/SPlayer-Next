@@ -377,7 +377,9 @@
     }
   },
   "login": {
-    "qrTipWaiting": "Open the app and scan the QR code",
+    "platformTitle": "Log in to {name}",
+    "qrTipWaiting": "Scan the QR code with the mobile app",
+    "qrScanned": "QR code scanned",
     "qrTipScanned": "Scanned, please confirm in the app",
     "qrTipExpired": "QR code expired, refreshing",
     "qrTipDone": "Signed in",
@@ -387,7 +389,6 @@
     "autoFetchTitle": "Before you continue",
     "autoFetchTip": "This feature can't guarantee account safety — use it at your own discretion. If the official page goes blank or unresponsive, close it and try again.",
     "autoFetchConfirm": "I understand",
-    "manualCookie": "Manual cookie",
     "cookieHint": "Only the MUSIC_U field from your cookie is needed. e.g. MUSIC_U=xxxx;",
     "cookiePlaceholder": "Paste cookie, must contain MUSIC_U=xxx;",
     "cookieInvalid": "Invalid cookie. MUSIC_U is required.",
@@ -1919,7 +1920,7 @@
       "logout": "Log Out",
       "logoutTitle": "Log Out from {name}",
       "logoutConfirm": "Are you sure you want to log out of current {name} account ({user})?",
-      "cookieTitle": "Set {name} Cookie",
+      "cookieTitle": "{name} Cookie Login",
       "cookiePlaceholder": "Please enter Cookie",
       "toast": {
         "loginSuccess": "{name} login successful: {user}",

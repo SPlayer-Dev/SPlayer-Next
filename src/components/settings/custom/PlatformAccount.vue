@@ -2,7 +2,6 @@
 import { useDataStore } from "@/stores/data";
 import { toast } from "@/composables/useToast";
 import { getPlatformAccountAdapter } from "@/apis/login/platform";
-import { REPO_NAME } from "@/utils/config";
 import type { Platform } from "@shared/types/platform";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 
@@ -20,8 +19,6 @@ const loggingIn = ref(false);
 const confirmOpen = ref(false);
 const cookieModalOpen = ref(false);
 const qrModalOpen = ref(false);
-const cookieSubmitting = ref(false);
-const manualCookie = ref("");
 const selectedQrKey = ref<string>("");
 
 const qrDropdownItems = computed<DropdownMenuItem[]>(() => {
@@ -60,12 +57,10 @@ const openSingleQrModal = (): void => {
   qrModalOpen.value = true;
 };
 
-watch(cookieModalOpen, (val) => {
-  if (!val) {
-    manualCookie.value = "";
-    cookieSubmitting.value = false;
-  }
-});
+/** 打开当前平台的 Cookie 登录弹窗 */
+const openCookieModal = (): void => {
+  cookieModalOpen.value = true;
+};
 
 /** 刷新登录状态并同步 Store */
 const refresh = async (): Promise<void> => {
@@ -109,36 +104,33 @@ const handleDisconnect = async (): Promise<void> => {
   toast.success(t("settings.platformLogin.toast.logoutDone", { name: platformName.value }));
 };
 
-/** 手动输入 Cookie 提交 */
-const handleManualCookieSubmit = async (): Promise<void> => {
-  const cookieStr = manualCookie.value.trim();
-  if (!cookieStr || cookieSubmitting.value) return;
-
-  cookieSubmitting.value = true;
+/**
+ * 保存平台 Cookie 并验证账号资料
+ * @param value - 用户输入的 Cookie
+ * @returns 是否登录成功
+ */
+const submitCookie = async (value: string): Promise<boolean> => {
   try {
-    const ok = await adapter.value.setCookie?.(cookieStr);
+    const ok = await adapter.value.setCookie?.(value);
     if (!ok) {
       toast.error(t("settings.platformLogin.toast.cookieInvalid"));
-      return;
+      return false;
     }
 
     const latest = await adapter.value.fetchProfile();
     if (latest) {
       dataStore.setPlatformProfile(props.platform, latest);
-      cookieModalOpen.value = false;
-      manualCookie.value = "";
+      qrModalOpen.value = false;
       toast.success(t("settings.platformLogin.toast.cookieSuccess", { name: platformName.value }));
-    } else {
-      await adapter.value.logout();
-      dataStore.clearPlatformProfile(props.platform);
-      toast.error(t("settings.platformLogin.toast.cookieInvalid"));
+      return true;
     }
+    await adapter.value.logout();
+    dataStore.clearPlatformProfile(props.platform);
   } catch (err) {
-    toast.error(t("settings.platformLogin.toast.cookieInvalid"));
     console.error(err);
-  } finally {
-    cookieSubmitting.value = false;
   }
+  toast.error(t("settings.platformLogin.toast.cookieInvalid"));
+  return false;
 };
 
 /**
@@ -219,7 +211,7 @@ const handleQrSuccess = async (): Promise<void> => {
             v-if="adapter.setCookie"
             variant="secondary"
             size="small"
-            @click="cookieModalOpen = true"
+            @click="openCookieModal"
           >
             <template #icon>
               <IconLucideKey class="size-3.5" />
@@ -296,55 +288,22 @@ const handleQrSuccess = async (): Promise<void> => {
     </SDialog>
 
     <!-- 二维码登录弹窗 -->
-    <SDialog v-if="activeQrAdapter" v-model:open="qrModalOpen" :closable="false" width="380px">
-      <div class="flex flex-col items-center gap-4 py-3">
-        <div class="flex flex-col items-center gap-2">
-          <SLogo :size="48" />
-          <div class="text-xl font-semibold text-on-surface">{{ REPO_NAME }}</div>
-          <div v-if="currentQrTitle" class="text-xs text-on-surface-variant font-medium">
-            {{ currentQrTitle }}
-          </div>
-        </div>
-        <QrLoginPanel
-          :key="selectedQrKey"
-          class="mt-2"
-          :active="qrModalOpen"
-          :adapter="activeQrAdapter"
-          @success="handleQrSuccess"
-        />
-      </div>
-      <template #footer="{ close }">
-        <SButton variant="tertiary" class="mx-auto" @click="close">
-          <template #icon><IconLucideX /></template>
-          {{ t("common.cancel") }}
-        </SButton>
-      </template>
-    </SDialog>
+    <QrLoginDialog
+      v-if="activeQrAdapter"
+      :key="selectedQrKey"
+      v-model:open="qrModalOpen"
+      :paused="cookieModalOpen"
+      :title="t('login.platformTitle', { name: platformName })"
+      :method="currentQrTitle"
+      :adapter="activeQrAdapter"
+      :cookie-login="adapter.setCookie ? openCookieModal : undefined"
+      @success="handleQrSuccess"
+    />
 
-    <!-- 手动输入 Cookie -->
-    <SDialog
+    <LoginCookieDialog
       v-model:open="cookieModalOpen"
-      :title="t('settings.platformLogin.cookieTitle', { name: platformName })"
-      width="450px"
-    >
-      <div class="flex flex-col gap-3 py-1">
-        <SInput
-          v-model="manualCookie"
-          type="textarea"
-          :rows="4"
-          clearable
-          :disabled="cookieSubmitting"
-          :placeholder="t('settings.platformLogin.cookiePlaceholder')"
-        />
-      </div>
-      <template #footer="{ close }">
-        <SButton variant="tertiary" :disabled="cookieSubmitting" @click="close">
-          {{ t("common.cancel") }}
-        </SButton>
-        <SButton type="primary" :loading="cookieSubmitting" @click="handleManualCookieSubmit">
-          {{ t("common.confirm") }}
-        </SButton>
-      </template>
-    </SDialog>
+      :platform="platform"
+      :submit-cookie="submitCookie"
+    />
   </div>
 </template>

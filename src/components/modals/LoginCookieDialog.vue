@@ -1,69 +1,57 @@
 <script setup lang="ts">
-import { toast } from "@/composables/useToast";
-import { useUserStore } from "@/stores/user";
+import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 
-const props = defineProps<{ open: boolean }>();
+const props = defineProps<{
+  open: boolean;
+  platform: Platform;
+  submitCookie: (value: string) => Promise<boolean>;
+}>();
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  /** 登录成功 */
-  success: [];
 }>();
 
 const { t } = useI18n();
-const user = useUserStore();
-
+const isNcm = computed(() => props.platform === "netease");
 const raw = ref("");
 const loading = ref(false);
 
 watch(
   () => props.open,
   (open) => {
-    if (!open) {
-      raw.value = "";
-      loading.value = false;
-    }
+    if (!open) raw.value = "";
   },
 );
 
+/** 提交当前平台的 Cookie，登录成功后关闭弹窗 */
 const submit = async (): Promise<void> => {
   const value = raw.value.trim();
-  if (!value || !/MUSIC_U\s*=/i.test(value)) {
-    toast.error(t("login.cookieInvalid"));
-    return;
-  }
+  if (loading.value || (!value && !isNcm.value)) return;
   loading.value = true;
   try {
-    const res = await window.api.apis.setCookie("netease", value);
-    if (!res.ok) {
-      toast.error(t("login.cookieInvalid"));
-      return;
-    }
-    const ok = await user.fetchStatus();
-    if (!ok) {
-      toast.error(t("login.failed"));
-      return;
-    }
-    toast.success(t("login.success"));
-    emit("success");
-    emit("update:open", false);
+    if (await props.submitCookie(value)) emit("update:open", false);
   } finally {
     loading.value = false;
   }
 };
-
-const onOpenUpdate = (value: boolean): void => emit("update:open", value);
 </script>
 
 <template>
-  <SDialog :open="open" :title="t('login.manualCookie')" width="420px" @update:open="onOpenUpdate">
+  <SDialog
+    :open="open"
+    :title="t('settings.platformLogin.cookieTitle', { name: PLATFORM_SHORT_NAME[platform] })"
+    width="420px"
+    @update:open="emit('update:open', $event)"
+  >
     <div class="flex flex-col gap-3">
-      <SAlert>{{ t("login.cookieHint") }}</SAlert>
+      <SAlert v-if="isNcm">{{ t("login.cookieHint") }}</SAlert>
       <SInput
         v-model="raw"
         type="textarea"
         :rows="4"
         clearable
-        :placeholder="t('login.cookiePlaceholder')"
+        :placeholder="
+          t(isNcm ? 'login.cookiePlaceholder' : 'settings.platformLogin.cookiePlaceholder')
+        "
         :disabled="loading"
       />
     </div>
