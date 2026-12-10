@@ -167,6 +167,9 @@ const renderFrame = (): void => {
   }
   const currentMs = getNowPlayingCurrentMs();
 
+  // 窗口尺寸经 IPC 异步生效，逐帧重测可避免横竖排切换时沿用旧尺寸计算偏移
+  if (props.scrollEnabled) measure();
+
   if (props.scrollEnabled && contentRef.value && overflowPx.value > 0) {
     const transform = getScrollTransform(currentMs);
     if (transform !== lastTransform) {
