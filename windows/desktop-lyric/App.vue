@@ -255,7 +255,12 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="root"
-    :class="{ hovered: isHovered, locked: config.locked, vertical: isVertical }"
+    :class="{
+      hovered: isHovered,
+      locked: config.locked,
+      vertical: isVertical,
+      justify: config.align === 'justify',
+    }"
     :style="rootStyle"
     @pointerdown="onRootPointerDown"
   >
@@ -608,6 +613,17 @@ onBeforeUnmount(() => {
   .dl-line-leave-to {
     opacity: 0;
     transform: translate3d(var(--dl-x, 0px), 0, 0) translateX(-100%) scale(var(--dl-scale, 1));
+  }
+
+  /* 非两端对齐时下一行位于左侧，进入与离开方向需反向，才能与主行同向滚动 */
+  &:not(.justify) {
+    .dl-line-enter-from {
+      transform: translate3d(var(--dl-x, 0px), 0, 0) translateX(-100%) scale(var(--dl-scale, 1));
+    }
+
+    .dl-line-leave-to {
+      transform: translate3d(var(--dl-x, 0px), 0, 0) translateX(100%) scale(var(--dl-scale, 1));
+    }
   }
 }
 </style>
