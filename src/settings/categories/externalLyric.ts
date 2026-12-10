@@ -24,6 +24,19 @@ const desktopLyricSection: SettingSection = {
       defaultValue: "horizontal",
     },
     {
+      key: "desktopLyricAlign",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopLyric.align" },
+      visible: () => useSettingsStore().system.desktopLyric.orientation !== "vertical",
+      options: [
+        { value: "left", labelKey: "settings.desktopLyricAlign.left" },
+        { value: "center", labelKey: "settings.desktopLyricAlign.center" },
+        { value: "right", labelKey: "settings.desktopLyricAlign.right" },
+        { value: "justify", labelKey: "settings.desktopLyricAlign.justify" },
+      ],
+      defaultValue: "center",
+    },
+    {
       key: "desktopLyricFontSize",
       type: "select",
       binding: { store: "settings", path: "system.desktopLyric.fontSize" },
@@ -48,18 +61,6 @@ const desktopLyricSection: SettingSection = {
       type: "switch",
       binding: { store: "settings", path: "system.desktopLyric.doubleLine" },
       defaultValue: true,
-    },
-    {
-      key: "desktopLyricAlign",
-      type: "select",
-      binding: { store: "settings", path: "system.desktopLyric.align" },
-      options: [
-        { value: "left", labelKey: "settings.desktopLyricAlign.left" },
-        { value: "center", labelKey: "settings.desktopLyricAlign.center" },
-        { value: "right", labelKey: "settings.desktopLyricAlign.right" },
-        { value: "justify", labelKey: "settings.desktopLyricAlign.justify" },
-      ],
-      defaultValue: "center",
     },
     {
       key: "desktopLyricWordByWord",
