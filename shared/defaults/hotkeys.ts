@@ -145,6 +145,12 @@ export const HOTKEY_ACTIONS: HotkeyActionMeta[] = [
     defaultBinding: { inApp: "CommandOrControl+,", global: null },
     allowGlobal: false,
   },
+  {
+    id: "view.togglePlayer",
+    labelKey: "settings.hotkeys.actions.togglePlayer",
+    defaultBinding: { inApp: "CommandOrControl+Shift+P", global: null },
+    allowGlobal: false,
+  },
 ];
 
 /** 默认绑定表（HotkeyBindingsMap） */

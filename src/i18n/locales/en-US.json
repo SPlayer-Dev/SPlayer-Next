@@ -1193,6 +1193,7 @@
         "toggleTaskbarLyric": "Toggle taskbar lyric",
         "openPlayer": "Open player view",
         "closePlayer": "Close player view",
+        "togglePlayer": "Expand / collapse player view",
         "togglePlaylist": "Show / hide playlist",
         "openSearch": "Open search",
         "searchInPage": "Search in page",
