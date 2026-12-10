@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
   padding: 0 var(--dl-pad);
   box-sizing: border-box;
   transform: translate3d(0, var(--dl-y, 0px), 0) scale(var(--dl-scale, 1));
-  transform-origin: var(--dl-origin, 50%) center;
+  transform-origin: var(--dl-origin, 50% 50%);
   transition:
     transform var(--dl-anim, 0.4s) cubic-bezier(0.55, 0, 0.1, 1),
     opacity var(--dl-anim, 0.4s) cubic-bezier(0.55, 0, 0.1, 1);
