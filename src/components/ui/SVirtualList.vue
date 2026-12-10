@@ -8,6 +8,7 @@ export interface SVirtualListExposed {
   scrollTo: (top: number, behavior?: ScrollBehavior) => void;
   scrollToIndex: (index: number, behavior?: ScrollBehavior) => void;
   getScrollTop: () => number;
+  restoreScrollTop: (top: number, complete: boolean) => Promise<boolean>;
   getItemTop: (index: number) => number;
   getDropInfoByOffset: (offsetY: number) => { index: number; position: "top" | "bottom" };
 }
@@ -287,7 +288,31 @@ const scrollToIndex = (index: number, behavior: ScrollBehavior = "auto"): void =
 };
 
 /** 获取当前滚动位置 */
-const getScrollTop = (): number => scrollTop.value;
+const getScrollTop = (): number => scrollRef.value?.scrollTop ?? scrollTop.value;
+
+/**
+ * 在已加载内容可滚到目标位置时恢复，加载结束后按实际高度限位
+ * @param top - 保存的滚动位置
+ * @param complete - 是否已完成加载
+ * @returns 是否已处理本次恢复
+ */
+const restoreScrollTop = async (top: number, complete: boolean): Promise<boolean> => {
+  const scroll = scrollRef.value;
+  if (!scroll) return false;
+  if (scroll.scrollTop > 0) return true;
+  if (scroll.scrollHeight - scroll.clientHeight < top) {
+    if (!complete) return false;
+    const transitions = contentRef.value?.parentElement?.getAnimations() ?? [];
+    await Promise.allSettled(transitions.map((animation) => animation.finished));
+  }
+  if (scrollRef.value !== scroll) return false;
+  if (scroll.scrollTop === 0) {
+    scrollToPosition(top);
+    scrollTop.value = scroll.scrollTop;
+    calculateVisibleRange(scrollTop.value);
+  }
+  return true;
+};
 
 watch([() => props.items, () => props.exactItemHeights], () => {
   initializeHeights();
@@ -362,6 +387,7 @@ defineExpose({
   scrollTo: scrollToPosition,
   scrollToIndex,
   getScrollTop,
+  restoreScrollTop,
   getItemTop,
   getDropInfoByOffset,
 });

@@ -1,7 +1,11 @@
 <script setup lang="ts">
+defineOptions({ name: "Artist" });
+
 import type { PlaybackContext, TrackSource } from "@shared/types/player";
 import type { ArtistProfile, CoverItem } from "@/types/artist";
+import { useLibraryStore } from "@/stores/library";
 import { useSettingsStore } from "@/stores/settings";
+import { useStreamingStore } from "@/stores/streaming";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
 import { loadArtist as loadArtistService } from "@/services/artistLoader";
@@ -29,6 +33,16 @@ const tabTransitionName = computed(() => {
 
 const source = route.params.source as TrackSource;
 const id = route.params.id as string;
+const artistPath = route.path;
+
+const routeServerId = computed(() =>
+  typeof route.query.serverId === "string" ? route.query.serverId : undefined,
+);
+const serverId = routeServerId.value;
+const fallbackName = typeof route.query.name === "string" ? route.query.name : undefined;
+const isCurrentArtist = computed(
+  () => route.path === artistPath && routeServerId.value === serverId,
+);
 
 const artist = shallowRef<ArtistProfile | null>(null);
 /** 正在加载 */
@@ -37,6 +51,7 @@ const loading = ref(false);
 const error = ref("");
 /** 取消当次加载 */
 let loadAbort: AbortController | null = null;
+let needsReload = false;
 /** 是否还有更多 */
 const hasMoreSongs = ref(false);
 const loadingMore = ref(false);
@@ -63,8 +78,9 @@ const handleListScroll = (event: Event) => {
   }
 };
 
-/** 加载当前服务器的歌手详情，并作废上一轮请求 */
+/** 加载当前歌手的详情并取消上一轮请求 */
 const loadArtist = async (): Promise<void> => {
+  needsReload = false;
   collapsed.value = false;
   loadAbort?.abort();
   const myAbort = new AbortController();
@@ -76,8 +92,8 @@ const loadArtist = async (): Promise<void> => {
 
   try {
     await loadArtistService(source, id, {
-      serverId: typeof route.query.serverId === "string" ? route.query.serverId : undefined,
-      fallbackName: typeof route.query.name === "string" ? route.query.name : undefined,
+      serverId,
+      fallbackName,
       signal: myAbort.signal,
       onUpdate: (next) => {
         if (myAbort.signal.aborted) return;
@@ -131,7 +147,27 @@ const onReachBottom = async (): Promise<void> => {
   }
 };
 
-watch(() => route.query.serverId, loadArtist, { immediate: true });
+const library = source === "local" ? useLibraryStore() : undefined;
+const streaming = source === "streaming" ? useStreamingStore() : undefined;
+if (library || streaming) {
+  watch(
+    () => {
+      if (library) return library.tracks;
+      const server = streaming?.servers.find(
+        (item) => item.id === (serverId ?? streaming.activeServerId),
+      );
+      return server ? `${server.id}:${server.mediaRevision ?? 0}` : undefined;
+    },
+    () => {
+      needsReload = true;
+    },
+  );
+}
+
+/** 首次进入时加载详情，返回时重取失效或未加载成功的数据 */
+onActivated(() => {
+  if (needsReload || (!artist.value && !loading.value)) void loadArtist();
+});
 
 onBeforeUnmount(() => {
   loadAbort?.abort();
@@ -198,18 +234,16 @@ const handleMoreMenu = (key: string) => {
 
 type ArtistTab = "songs" | "albums";
 
-const ARTIST_TAB_KEYS: readonly ArtistTab[] = ["songs", "albums"];
-
-/** 当前 tab */
-const activeTab = computed<ArtistTab>(() => {
-  const tab = route.query.tab;
-  return typeof tab === "string" && (ARTIST_TAB_KEYS as readonly string[]).includes(tab)
-    ? (tab as ArtistTab)
-    : "songs";
+/** 离开时保留标签，避免卸载待恢复滚动的列表 */
+const activeTab = computed<ArtistTab>((previous) => {
+  if (!isCurrentArtist.value) return previous ?? "songs";
+  return route.query.tab === "albums" ? "albums" : "songs";
 });
 
-const onTabSwitch = (key: string): void => {
-  router.replace({ query: { ...route.query, tab: key } });
+/** 切换标签时仅更新当前歌手的路由 */
+const onTabSwitch = (tab: string): void => {
+  if (!isCurrentArtist.value) return;
+  router.replace({ query: { ...route.query, tab } });
 };
 
 watch(activeTab, (tab) => {
@@ -392,8 +426,7 @@ const albumItems = computed<CoverItem[]>(() => {
                   navigateToAlbum(item.title, {
                     source,
                     albumId: item.id,
-                    serverId:
-                      typeof route.query.serverId === 'string' ? route.query.serverId : undefined,
+                    serverId,
                   })
               "
             />

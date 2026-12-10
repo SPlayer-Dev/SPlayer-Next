@@ -5,6 +5,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useOrpheusProtocol } from "@/composables/useOrpheusProtocol";
 import { useExternalFileHandler } from "@/composables/useExternalFileHandler";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
+import { useRouteScrollMemory } from "@/composables/useRouteScrollMemory";
 import { coverTransitionActive, installCoverTransitions } from "@/services/coverTransition";
 import {
   fullPlayerReady,
@@ -67,31 +68,28 @@ const cachedViews = [
   "LocalList",
   "Folders",
   "SearchPage",
+  "Artist",
   "Stats",
   "StreamingIndex",
 ];
 
 const mainContainerRef = shallowRef<HTMLElement | null>(null);
-const mainScrollMap = new Map<string, number>();
+const { getSavedScrollTop, saveScrollTop } = useRouteScrollMemory("layout");
 
 // 路由离开前记录滚动位置
 watch(
   () => route.fullPath,
   (_newPath, oldPath) => {
     if (oldPath && mainContainerRef.value) {
-      mainScrollMap.set(oldPath, mainContainerRef.value.scrollTop);
-      if (mainScrollMap.size > 10) {
-        mainScrollMap.delete(mainScrollMap.keys().next().value!);
-      }
+      saveScrollTop(oldPath, mainContainerRef.value.scrollTop);
     }
   },
 );
 
-/** 路由切换完成后恢复主内容区滚动位置 */
-const handleAfterEnter = (): void => {
+/** 在页面入场前恢复主内容区滚动位置 */
+const restoreMainScroll = (): void => {
   if (!mainContainerRef.value) return;
-  const saved = mainScrollMap.get(route.fullPath) ?? 0;
-  mainContainerRef.value.scrollTop = saved;
+  mainContainerRef.value.scrollTop = getSavedScrollTop(route.fullPath);
 };
 
 let disposeCoverTransitions: (() => void) | undefined;
@@ -101,7 +99,7 @@ watch(
     if (!enabled) cancelPlayerTransition();
     disposeCoverTransitions?.();
     disposeCoverTransitions = enabled
-      ? installCoverTransitions(router, () => mainContainerRef.value, handleAfterEnter)
+      ? installCoverTransitions(router, () => mainContainerRef.value, restoreMainScroll)
       : undefined;
   },
   { immediate: true },
@@ -180,13 +178,17 @@ const playerBarInnerClass = computed(() => {
       </header>
 
       <!-- 主内容区 -->
-      <main ref="mainContainerRef" class="flex-1 overflow-y-auto overflow-x-hidden">
+      <main
+        ref="mainContainerRef"
+        class="flex-1 overflow-y-auto overflow-x-hidden"
+        :class="{ '[scrollbar-gutter:stable]': route.name === 'home' || route.name === 'stats' }"
+      >
         <RouterView v-slot="{ Component }">
           <Transition
             :name="routeTransitionName"
             :css="!coverTransitionActive"
             :mode="coverTransitionActive ? undefined : 'out-in'"
-            @after-enter="handleAfterEnter"
+            @enter="restoreMainScroll"
           >
             <KeepAlive :max="10" :include="cachedViews">
               <component :is="Component" :key="routeKey" />
