@@ -43,19 +43,23 @@ const settings = computed(() =>
   props.info.status.state === "ready" ? (props.info.status.settings ?? []) : [],
 );
 
+const canCheckUpdate = computed(
+  () => props.info.manifest.installSource !== "manual" || !!props.info.manifest.updateUrl,
+);
+
 const menuItems = computed<DropdownMenuItem[]>(() => [
   {
     key: "check",
     label: t("settings.plugins.checkUpdate"),
     icon: markRaw(IconRefreshCw),
-    show: !!props.info.manifest.updateUrl,
+    show: canCheckUpdate.value,
     disabled: props.checking,
   },
   {
     key: "uninstall",
     label: t("settings.plugins.uninstall"),
     icon: markRaw(IconTrash2),
-    separator: !!props.info.manifest.updateUrl,
+    separator: canCheckUpdate.value,
   },
 ]);
 

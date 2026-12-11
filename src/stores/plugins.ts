@@ -76,9 +76,13 @@ export const usePluginsStore = defineStore("plugins", () => {
   };
 
   /** 从市场安装 / 更新 */
-  const installFromMarket = (
+  const installFromMarket = async (
     plugin: MarketPlugin,
-  ): Promise<{ ok: boolean; id?: string; error?: string }> => installFromUrl(plugin.updateUrl);
+  ): Promise<{ ok: boolean; id?: string; error?: string }> => {
+    const res = await window.api.plugins.installFromMarket(plugin.id, plugin.version);
+    if (res.ok) await load();
+    return res;
+  };
 
   const uninstall = async (id: string): Promise<{ ok: boolean; error?: string }> => {
     const res = await window.api.plugins.uninstall(id);
