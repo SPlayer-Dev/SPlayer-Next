@@ -65,7 +65,7 @@ export const fetchMarket = async (): Promise<MarketPlugin[]> => {
   const data = JSON.parse(await resp.text()) as { plugins?: MarketPlugin[] };
   return Array.isArray(data.plugins)
     ? data.plugins
-        .filter((item) => item?.id && item?.updateUrl)
+        .filter((item) => typeof item?.id === "string" && item.id && item.updateUrl)
         .map((item) => ({
           id: item.id,
           name: item.name,

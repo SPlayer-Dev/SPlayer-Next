@@ -52,13 +52,14 @@ vi.mock("@main/plugins/router", () => ({ resolveUrl: vi.fn(), invokeMenu: vi.fn(
 vi.mock("@main/plugins/metadata", () => ({ matchLyric: vi.fn(), matchCover: vi.fn() }));
 vi.mock("@main/plugins/search", () => ({ searchPluginTracks: vi.fn() }));
 
-const id = "test.example";
-const url = `https://raw.githubusercontent.com/SPlayer-Dev/plugins/main/plugins/${id}.js`;
+const marketId = "test.Example";
+const id = marketId.toLowerCase();
+const url = `https://raw.githubusercontent.com/SPlayer-Dev/plugins/main/plugins/${marketId}.js`;
 const manual = "https://example.test/manual.js";
-const entry = (version: string) => ({ id, version, updateUrl: url });
+const entry = (version: string) => ({ id: marketId, version, updateUrl: url });
 /** 只有头部和注释的测试夹具，宿主完全替换为 mock */
 const script = (version: string, marker = "") =>
-  `/**\n * @name Example\n * @id ${id}\n * @version ${version}\n * @updateUrl ${manual}\n */\n// ${marker}`;
+  `/**\n * @name Example\n * @id ${marketId}\n * @version ${version}\n * @updateUrl ${manual}\n */\n// ${marker}`;
 /** 通过预加载接口对应的已注册 IPC 进行操作 */
 const invoke = (channel: string, ...args: string[]) =>
   mocks.handlers.get(`plugin:${channel}`)!(null, ...args);
@@ -83,23 +84,28 @@ describe("插件安装来源与更新", () => {
   });
   afterEach(() => fs.rmSync(mocks.dir, { recursive: true, force: true }));
 
-  it("市场安装与重启均保留来源，只应用检查时确认的市场内容", async () => {
-    expect(await invoke("installFromMarket", id, "1")).toMatchObject({ ok: true });
+  it("市场保留原始路径，使用规范 ID 识别已安装插件和校验更新", async () => {
+    expect(await invoke("installFromMarket", marketId, "1")).toMatchObject({ ok: true, id });
     await boot();
-    mocks.fetchMarket.mockResolvedValue([entry("2")]);
+    const version2 = entry("2");
+    mocks.fetchMarket.mockResolvedValue([version2]);
     mocks.fetchScript.mockResolvedValue(script("2", "a"));
     expect(await invoke("checkUpdate", id)).toMatchObject({
       hasUpdate: true,
-      plugin: { manifest: { installSource: "market" }, updateInfo: { updateUrl: url } },
+      plugin: { manifest: { id, installSource: "market" }, updateInfo: { updateUrl: url } },
     });
-    mocks.fetchScript.mockResolvedValue(script("2", "b"));
+    mocks.load.mock.calls.at(-1)![1].onUpdateAvailable({ updateUrl: manual, updatedAt: 0 });
+    expect(await invoke("list")).toMatchObject([{ updateInfo: { updateUrl: url } }]);
+    mocks.fetchMarket.mockResolvedValueOnce([]);
+    expect(await invoke("applyUpdate", id)).toMatchObject({ ok: false });
+    mocks.fetchScript.mockResolvedValueOnce(script("2", "b"));
     expect(await invoke("applyUpdate", id)).toMatchObject({ ok: false });
     expect(fs.readFileSync(path.join(mocks.dir, "scripts", id + ".js"), "utf8")).toBe(script("1"));
-    mocks.fetchScript.mockResolvedValue(script("2", "a"));
     expect(await invoke("applyUpdate", id)).toMatchObject({
       ok: true,
-      plugin: { manifest: { installSource: "market", version: "2" } },
+      plugin: { manifest: { id, installSource: "market", version: "2" } },
     });
+    expect(await invoke("installFromMarket", marketId, "2")).toMatchObject({ ok: false });
     expect(
       mocks.fetchScript.mock.calls.every(
         ([address, redirect]) => address === url && redirect === "error",
@@ -107,18 +113,7 @@ describe("插件安装来源与更新", () => {
     ).toBe(true);
   });
 
-  it("撤下市场条目后不能应用旧提示，脚本上报不能替换市场渠道", async () => {
-    await invoke("installFromMarket", id, "1");
-    mocks.fetchMarket.mockResolvedValue([entry("2")]);
-    mocks.fetchScript.mockResolvedValue(script("2"));
-    await invoke("checkUpdate", id);
-    mocks.load.mock.calls.at(-1)![1].onUpdateAvailable({ updateUrl: manual, updatedAt: 0 });
-    expect(await invoke("list")).toMatchObject([{ updateInfo: { updateUrl: url } }]);
-    mocks.fetchMarket.mockResolvedValue([]);
-    expect(await invoke("applyUpdate", id)).toMatchObject({ ok: false });
-  });
-
-  it("未知来源不会按脚本声明检查更新或仅凭 ID 认定现有文件来自市场", async () => {
+  it("来源未知的旧插件不沿用作者渠道，手动重新导入后恢复", async () => {
     await invoke("installFromUrl", manual);
     const file = path.join(mocks.dir, "manifest.json");
     const stored = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -126,22 +121,17 @@ describe("插件安装来源与更新", () => {
     fs.writeFileSync(file, JSON.stringify(stored));
     await boot();
     mocks.fetchScript.mockClear();
-    expect(await invoke("checkUpdate", id)).toMatchObject({ hasUpdate: false });
-    expect(mocks.fetchScript).not.toHaveBeenCalled();
-    mocks.fetchMarket.mockResolvedValue([]);
-    expect(await invoke("checkUpdate", id)).toMatchObject({ hasUpdate: false });
-    mocks.fetchMarket.mockRejectedValue(new Error("offline"));
+    expect(await invoke("checkUpdate", id)).toMatchObject({
+      hasUpdate: false,
+      plugin: { manifest: { installSource: undefined } },
+    });
+    mocks.fetchMarket.mockRejectedValueOnce(new Error("offline"));
     expect(await invoke("checkUpdate", id)).toMatchObject({ ok: false });
-    expect(
-      ((await invoke("list")) as { manifest: { installSource?: string } }[])[0].manifest
-        .installSource,
-    ).toBeUndefined();
     expect(mocks.fetchScript).not.toHaveBeenCalled();
-  });
 
-  it("同 ID 手动导入仍使用手动渠道", async () => {
-    await invoke("installFromUrl", manual);
+    expect(await invoke("installFromUrl", manual)).toMatchObject({ ok: true, id });
     await boot();
+    mocks.fetchMarket.mockClear();
     mocks.fetchScript.mockResolvedValue(script("2"));
     expect(await invoke("checkUpdate", id)).toMatchObject({
       hasUpdate: true,
@@ -152,13 +142,15 @@ describe("插件安装来源与更新", () => {
     expect(mocks.fetchScript).toHaveBeenLastCalledWith(manual);
   });
 
-  it("市场安装拒绝错误版本、脚本 ID 与非市场地址", async () => {
-    expect(await invoke("installFromMarket", id, "2")).toMatchObject({ ok: false });
-    mocks.fetchScript.mockResolvedValue(script("1").replace(id, "test.other"));
-    expect(await invoke("installFromMarket", id, "1")).toMatchObject({ ok: false });
+  it("拒绝对应多条市场记录、版本或脚本 ID 不匹配以及非官方地址", async () => {
+    expect(await invoke("installFromMarket", marketId, "2")).toMatchObject({ ok: false });
+    mocks.fetchScript.mockResolvedValueOnce(script("1").replace(marketId, "test.other"));
+    expect(await invoke("installFromMarket", marketId, "1")).toMatchObject({ ok: false });
     mocks.fetchScript.mockClear();
-    mocks.fetchMarket.mockResolvedValue([{ ...entry("1"), updateUrl: manual }]);
-    expect(await invoke("installFromMarket", id, "1")).toMatchObject({ ok: false });
+    mocks.fetchMarket.mockResolvedValueOnce([entry("1"), { ...entry("1"), id }]);
+    expect(await invoke("installFromMarket", marketId, "1")).toMatchObject({ ok: false });
+    mocks.fetchMarket.mockResolvedValueOnce([{ ...entry("1"), updateUrl: manual }]);
+    expect(await invoke("installFromMarket", marketId, "1")).toMatchObject({ ok: false });
     expect(mocks.fetchScript).not.toHaveBeenCalled();
     expect(mocks.load).not.toHaveBeenCalled();
   });

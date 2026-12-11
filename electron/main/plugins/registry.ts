@@ -340,7 +340,7 @@ class PluginRegistry extends EventEmitter {
     const entry = await findMarketEntry(id);
     if (!entry || entry.version !== version) throw new Error("Marketplace selection changed");
     const { loaded } = await readMarketScript(entry);
-    const existing = this.runtimes.get(id);
+    const existing = this.runtimes.get(loaded.manifest.id);
     if (!existing) return this.installLoaded(loaded, "market");
     if (!isNewerVersion(version, existing.manifest.version))
       throw new Error("Plugin is already up to date");
