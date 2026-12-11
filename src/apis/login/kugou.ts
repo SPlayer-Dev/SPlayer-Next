@@ -20,9 +20,15 @@ interface KugouQrCheckResponse {
 }
 
 export const kugouQrLoginAdapter: QrLoginAdapter = {
-  create: async () => {
-    const result = await kugouCall<KugouQrKeyResponse>("login_qr_key", {});
-    return { key: result.key, content: result.content };
+  /** 取码时登记取消操作，使主进程也能终止这次扫码 */
+  create: (signal) => {
+    const key = crypto.randomUUID();
+    signal.addEventListener(
+      "abort",
+      () => void kugouCall("login_qr_cancel", { key }).catch(() => {}),
+      { once: true },
+    );
+    return kugouCall<KugouQrKeyResponse>("login_qr_key", { key });
   },
   check: async (key) => {
     const result = await kugouCall<KugouQrCheckResponse>("login_qr_check", { key });
@@ -36,6 +42,8 @@ export const kugouQrLoginAdapter: QrLoginAdapter = {
             : "waiting";
     return { state, nickname: result.nickname, avatarUrl: result.avatarUrl };
   },
+  /** 当前弹窗收到确认结果后才提交凭据 */
+  commit: (key) => kugouCall<PlatformProfile>("login_qr_commit", { key }),
 };
 
 export const fetchKugouLoginStatus = async (): Promise<PlatformProfile | null> => {

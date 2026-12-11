@@ -11,12 +11,13 @@ import { fetchKugouLoginStatus, kugouQrLoginAdapter, logoutKugou, setKugouCookie
 export type QrLoginState = "expired" | "waiting" | "scanned" | "success";
 
 export interface QrLoginAdapter {
-  create: () => Promise<{ key: string; content: string }>;
+  create: (signal: AbortSignal) => Promise<{ key: string; content: string }>;
   check: (key: string) => Promise<{
     state: QrLoginState;
     nickname?: string;
     avatarUrl?: string;
   }>;
+  commit?: (key: string) => Promise<PlatformProfile>;
 }
 
 export interface QrLoginOption {

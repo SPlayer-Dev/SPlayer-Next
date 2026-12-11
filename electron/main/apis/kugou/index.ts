@@ -8,13 +8,23 @@ import { createHash } from "node:crypto";
 import { modules } from "./modules";
 import type { KGParams } from "./core/types";
 import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
-import { saveKugouLogin } from "./core/session";
+import { saveKugouLogin as saveLogin } from "./core/session";
+import { cancelKugouQrLogin } from "./modules/login_qr";
 
 export const getKugouSession = (): Record<string, string> => getSessionCookies("kugou");
 
-export { saveKugouLogin };
+/**
+ * 使用手动输入的凭据登录，并作废先前的扫码请求
+ * @param credentials - 手动登录凭据
+ */
+export const saveKugouLogin = (credentials: Record<string, string>): void => {
+  cancelKugouQrLogin();
+  saveLogin(credentials);
+};
 
+/** 退出 KG 登录，同时作废仍在进行的扫码请求 */
 export const clearKugouSession = (): void => {
+  cancelKugouQrLogin();
   const session = getKugouSession();
   const device = {
     ...(session.guid ? { guid: session.guid } : {}),
@@ -29,6 +39,8 @@ const MAX_ENTRIES = 200;
 const NON_CACHEABLE = new Set([
   "login_qr_key",
   "login_qr_check",
+  "login_qr_commit",
+  "login_qr_cancel",
   "user_detail",
   "song_url",
   "comment",

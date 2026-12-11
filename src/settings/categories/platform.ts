@@ -1,4 +1,5 @@
 import type { SettingCategory, SettingItem } from "@/types/settings-schema";
+import { defaultSystemConfig } from "@shared/defaults/settings";
 import type { Platform } from "@shared/types/platform";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
 import IconLucideUserRoundCog from "~icons/lucide/user-round-cog";
@@ -76,7 +77,7 @@ const platformCategory: SettingCategory = {
             { value: "standard", labelKey: "settings.kugouLoginVersion.standard" },
             { value: "concept", labelKey: "settings.kugouLoginVersion.concept" },
           ],
-          defaultValue: "standard",
+          defaultValue: defaultSystemConfig.system.kugouLoginVersion,
           tag: { text: "Beta" },
           confirm: {
             titleKey: "settings.confirm.kugouLoginVersionTitle",

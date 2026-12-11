@@ -384,6 +384,8 @@
     "qrTipExpired": "QR code expired, refreshing",
     "qrTipDone": "Signed in",
     "qrTipUnknown": "Unknown state, please retry",
+    "qrLoadFailed": "Couldn't load the QR code",
+    "qrCheckFailed": "Couldn't check the sign-in status",
     "qrRefresh": "Refresh QR code",
     "autoFetch": "Auto fetch",
     "autoFetchTitle": "Before you continue",

@@ -3,7 +3,7 @@ import { useDataStore } from "@/stores/data";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
 import { getPlatformAccountAdapter } from "@/apis/login/platform";
-import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import { PLATFORM_SHORT_NAME, type Platform, type PlatformProfile } from "@shared/types/platform";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 
 defineOptions({ inheritAttrs: false });
@@ -72,14 +72,22 @@ const openCookieModal = (): void => {
   cookieModalOpen.value = true;
 };
 
-/** 刷新 QM 或 KG 登录状态，NCM 由用户 Store 同步 */
-const refresh = async (): Promise<void> => {
+/**
+ * 刷新 QM 或 KG 登录状态，忽略旧账号的查询结果
+ * @param keepProfileOnFailure - 查询失败时保留扫码已确认的资料
+ */
+const refresh = async (keepProfileOnFailure = false): Promise<void> => {
   const { platform } = props;
   const account = adapter.value;
-  if (account) dataStore.setPlatformProfile(platform, await account.fetchProfile());
+  if (!account) return;
+  const current = dataStore.getPlatformProfile(platform);
+  const latest = await account.fetchProfile();
+  if ((latest || !keepProfileOnFailure) && current === dataStore.getPlatformProfile(platform)) {
+    dataStore.setPlatformProfile(platform, latest);
+  }
 };
 
-onMounted(refresh);
+onMounted(() => void refresh());
 
 /** 退出当前平台账号并同步共享登录状态 */
 const handleDisconnect = async (): Promise<void> => {
@@ -128,10 +136,16 @@ const submitCookie = async (value: string): Promise<boolean> => {
 };
 
 /**
- * 二维码登录成功回调
+ * 使用扫码确认的资料完成登录，再补齐账号详情
+ * @param qrProfile - KG 已提交凭据对应的基础资料
  */
-const handleQrSuccess = async (): Promise<void> => {
-  await refresh();
+const handleQrSuccess = async (qrProfile?: PlatformProfile): Promise<void> => {
+  if (qrProfile) {
+    dataStore.setPlatformProfile(props.platform, qrProfile);
+    void refresh(true);
+  } else {
+    await refresh();
+  }
   if (!profile.value) {
     toast.error(t("settings.platformLogin.toast.loginFailed", { name: platformName.value }));
     return;

@@ -384,6 +384,8 @@
     "qrTipExpired": "二维码已过期，正在重试",
     "qrTipDone": "登录成功",
     "qrTipUnknown": "状态异常，请重试",
+    "qrLoadFailed": "二维码加载失败",
+    "qrCheckFailed": "扫码状态查询失败",
     "qrRefresh": "刷新二维码",
     "autoFetch": "自动获取",
     "autoFetchTitle": "使用前告知",

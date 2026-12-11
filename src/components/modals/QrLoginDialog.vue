@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { renderSVG } from "uqr";
 import type { QrLoginAdapter, QrLoginState } from "@/apis/login/platform";
+import type { PlatformProfile } from "@shared/types/platform";
 
 const props = defineProps<{
   open: boolean;
@@ -11,38 +12,62 @@ const props = defineProps<{
   autoFetch?: () => Promise<void>;
   cookieLogin?: () => void;
 }>();
-const emit = defineEmits<{ "update:open": [value: boolean]; success: [] }>();
+const emit = defineEmits<{
+  "update:open": [value: boolean];
+  success: [profile?: PlatformProfile];
+}>();
 const { t } = useI18n();
 
 const qrUrl = ref("");
 const key = ref("");
-const state = ref<QrLoginState>("waiting");
+const state = ref<QrLoginState | "loading" | "load-error" | "poll-error">("loading");
 const nickname = ref("");
 const avatarUrl = ref("");
-const refreshing = ref(false);
-let disposed = false;
+let attempt: AbortController | undefined;
+let checking = false;
 
+const hasError = computed(() => state.value === "load-error" || state.value === "poll-error");
 const tip = computed(() => {
   if (state.value === "scanned") return t("login.qrTipScanned");
   if (state.value === "success") return t("login.qrTipDone");
   return "";
 });
 
-/** 仅在扫码弹窗仍可用且没有切换登录方式时轮询 */
-const canPoll = (): boolean => !disposed && props.open && !props.paused;
+/** 停止当前扫码，通知需要回收主进程凭据的适配器 */
+const stopAttempt = (): void => {
+  stopPolling();
+  attempt?.abort();
+  attempt = undefined;
+  key.value = "";
+};
+
+/** 只有上一轮结束后才安排下一次状态查询 */
+const schedulePoll = (): void => {
+  if (
+    props.open &&
+    !props.paused &&
+    !checking &&
+    key.value &&
+    (state.value === "waiting" || state.value === "scanned")
+  ) {
+    startPolling();
+  }
+};
 
 /** 生成新的二维码并启动轮询 */
 const refresh = async (): Promise<void> => {
-  if (!props.open || refreshing.value) return;
-  refreshing.value = true;
-  pause();
-  key.value = "";
+  if (!props.open || (attempt && state.value === "loading")) return;
+  stopAttempt();
   if (state.value !== "expired") qrUrl.value = "";
+  if (!qrUrl.value) state.value = "loading";
   nickname.value = "";
   avatarUrl.value = "";
+  const current = new AbortController();
+  attempt = current;
   try {
-    const result = await props.adapter.create();
-    if (disposed || !props.open) return;
+    const result = await props.adapter.create(current.signal);
+    if (attempt !== current || !props.open) return;
+    if (!result.key || !result.content) throw new Error("QR code unavailable");
     key.value = result.key;
     if (result.content.startsWith("data:image/") || result.content.startsWith("blob:")) {
       qrUrl.value = result.content;
@@ -57,63 +82,97 @@ const refresh = async (): Promise<void> => {
       qrUrl.value = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
     }
     state.value = "waiting";
-    if (canPoll()) resume();
-  } finally {
-    refreshing.value = false;
+    schedulePoll();
+  } catch {
+    if (attempt !== current) return;
+    stopAttempt();
+    qrUrl.value = "";
+    state.value = "load-error";
   }
 };
 
 /** 查询当前二维码的状态，忽略关闭弹窗或切换方式后的结果 */
 const poll = async (): Promise<void> => {
-  const currentKey = key.value;
-  if (!currentKey || !canPoll()) return;
-  const result = await props.adapter.check(currentKey);
-  if (!canPoll() || key.value !== currentKey) return;
-  state.value = result.state;
-  nickname.value = result.nickname ?? nickname.value;
-  avatarUrl.value = result.avatarUrl ?? avatarUrl.value;
-  if (result.state === "expired") {
-    pause();
-    await refresh();
-    return;
-  }
-  if (result.state === "success") {
-    pause();
-    emit("success");
+  const current = attempt;
+  const qrKey = key.value;
+  const adapter = props.adapter;
+  if (!current || !qrKey || !props.open || props.paused || checking) return;
+  checking = true;
+  try {
+    const result = await adapter.check(qrKey);
+    if (attempt !== current || !props.open || props.paused) return;
+    if (result.state === "success") {
+      const profile = await adapter.commit?.(qrKey);
+      if (attempt !== current || !props.open || props.paused) return;
+      state.value = "success";
+      emit("success", profile);
+      return;
+    }
+    state.value = result.state;
+    nickname.value = result.nickname ?? nickname.value;
+    avatarUrl.value = result.avatarUrl ?? avatarUrl.value;
+    if (result.state === "expired") void refresh();
+  } catch {
+    if (attempt !== current || !props.open || props.paused) return;
+    stopAttempt();
+    qrUrl.value = "";
+    state.value = "poll-error";
+  } finally {
+    checking = false;
+    schedulePoll();
   }
 };
 
-const { pause, resume } = useIntervalFn(poll, 1500, { immediate: false });
+const { start: startPolling, stop: stopPolling } = useTimeoutFn(poll, 1500, {
+  immediate: false,
+});
+
+/** 关闭扫码弹窗时立即取消当前操作 */
+const updateOpen = (open: boolean): void => {
+  if (!open) stopAttempt();
+  emit("update:open", open);
+};
+
+/** 切到 Cookie 登录前，作废需要二次提交的扫码 */
+const openCookieLogin = (): void => {
+  if (props.adapter.commit) stopAttempt();
+  props.cookieLogin?.();
+};
 
 watch(
-  [() => props.open, () => props.paused],
-  ([open, paused]) => {
-    if (!open) {
-      pause();
-      key.value = "";
+  [() => props.open, () => props.paused, () => props.adapter],
+  ([open, paused, adapter], [, , previousAdapter]) => {
+    if (!open || (previousAdapter && previousAdapter !== adapter)) {
+      stopAttempt();
       qrUrl.value = "";
-      state.value = "waiting";
-    } else if (paused) {
-      pause();
-    } else if (!key.value && !refreshing.value) {
+      state.value = "loading";
+    }
+    if (!open) return;
+    if (paused) {
+      stopPolling();
+      if (adapter.commit && state.value !== "success") {
+        stopAttempt();
+        if (!hasError.value) {
+          qrUrl.value = "";
+          state.value = "loading";
+        }
+      }
+    } else if (!attempt && !hasError.value && state.value !== "success") {
       void refresh();
-    } else if (!refreshing.value && state.value !== "success") {
-      resume();
+    } else {
+      schedulePoll();
     }
   },
   { immediate: true },
 );
 
-onBeforeUnmount(() => {
-  disposed = true;
-  pause();
-});
+onBeforeUnmount(stopAttempt);
 
 defineExpose({ refresh });
 </script>
 
 <template>
-  <SDialog :open="open" width="380px" @update:open="emit('update:open', $event)">
+  <SDialog :open="open" width="380px" @update:open="updateOpen">
     <div class="flex flex-col gap-6 py-3">
       <div class="flex flex-col gap-8">
         <header class="flex flex-col gap-4 text-on-surface">
@@ -122,7 +181,7 @@ defineExpose({ refresh });
               :size="24"
               class="shrink-0 [&>path]:fill-current [&>path:first-child]:opacity-30"
             />
-            <span class="font-logo text-base">SPlayer Next</span>
+            <span class="font-logo text-lg">SPlayer Next</span>
           </div>
           <div class="flex flex-col gap-1.5">
             <h2 class="text-2xl font-semibold leading-tight">{{ title }}</h2>
@@ -135,9 +194,37 @@ defineExpose({ refresh });
               aria-hidden="true"
               class="pointer-events-none absolute inset-0 size-full scale-[1.3] text-on-surface-variant/60 [&>path]:[stroke-width:0.25]"
             />
-            <div class="relative size-46 overflow-hidden rounded-2xl bg-white p-3">
+            <div
+              class="relative size-46 overflow-hidden rounded-2xl p-3"
+              :class="hasError ? 'border border-outline-variant/25 bg-surface-panel' : 'bg-white'"
+            >
               <Transition name="fade" mode="out-in" type="transition">
-                <div v-if="qrUrl" class="size-full">
+                <div
+                  v-if="hasError"
+                  key="error"
+                  class="flex size-full flex-col items-center justify-center gap-3 text-center"
+                >
+                  <span
+                    class="grid size-11 place-items-center rounded-full bg-error/10 text-error"
+                    aria-hidden="true"
+                  >
+                    <IconLucideTriangleAlert class="size-9" />
+                  </span>
+                  <p role="alert" class="text-xs font-medium leading-snug text-on-surface">
+                    {{ t(state === "load-error" ? "login.qrLoadFailed" : "login.qrCheckFailed") }}
+                  </p>
+                  <SButton
+                    variant="secondary"
+                    type="primary"
+                    size="small"
+                    :disabled="paused"
+                    @click="refresh"
+                  >
+                    <template #icon><IconLucideRefreshCw /></template>
+                    {{ t("login.qrRefresh") }}
+                  </SButton>
+                </div>
+                <div v-else-if="qrUrl" class="size-full">
                   <img
                     :src="qrUrl"
                     alt="QR"
@@ -202,7 +289,7 @@ defineExpose({ refresh });
           size="small"
           block
           :disabled="paused"
-          @click="cookieLogin"
+          @click="openCookieLogin"
         >
           <template #icon><IconLucideKeyRound /></template>
           {{ t("settings.platformLogin.manualCookie") }}
