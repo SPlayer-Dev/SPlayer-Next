@@ -87,7 +87,7 @@ const handleMoreMenu = (key: string): void => {
   }
 };
 
-onMounted(libraryStore.loadAndScan);
+onActivated(libraryStore.loadAndScan);
 </script>
 
 <template>

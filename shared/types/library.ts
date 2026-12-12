@@ -33,6 +33,8 @@ export interface ScanProgress {
   scanned: number;
   /** 当前正在处理的文件名 */
   current?: string;
+  /** 本轮扫描是否写入或删除了曲目（结束时提供） */
+  hasChanges?: boolean;
   /** 错误信息（仅 error 阶段） */
   error?: string;
 }

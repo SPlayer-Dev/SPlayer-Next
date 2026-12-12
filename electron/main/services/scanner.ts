@@ -54,13 +54,13 @@ export const scannedToUpsert = (track: JsScannedTrack): UpsertTrack => {
   };
 };
 
-/** 同步 CUE 虚拟曲目到曲库 */
+/** 同步 CUE 虚拟曲目并返回本轮变更 */
 const syncCueTracks = async (
   cueFiles: string[],
   dirs: string[],
   unavailableDirs: string[] = [],
-): Promise<number> => {
-  const allTracks = getAllTracks();
+): Promise<{ count: number; hasChanges: boolean }> => {
+  const allTracks = cueFiles.length > 0 ? getAllTracks() : [];
   // 真实音频文件
   const audioByPath = new Map(
     allTracks.flatMap((track) =>
@@ -141,23 +141,29 @@ const syncCueTracks = async (
     return !unavailableDirs.some((dir) => realCuePath.startsWith(dir));
   });
   if (stalePaths.length > 0) deleteTracksByPaths(stalePaths);
-  return nextPaths.size;
+  return { count: nextPaths.size, hasChanges: upserts.length > 0 || stalePaths.length > 0 };
 };
 
-/** 完成 Rust 扫描后的收尾同步 */
-const finishScan = async (dirs: string[], event: JsScanEvent): Promise<void> => {
-  if (event.removedPaths && event.removedPaths.length > 0) {
-    deleteTracksByPaths(event.removedPaths);
-    libraryLog.info(`清理 ${event.removedPaths.length} 个已删除文件`);
+/** 同步扫描收尾结果并通知渲染进程是否需要重载列表 */
+const finishScan = async (
+  dirs: string[],
+  event: JsScanEvent,
+  hasAudioUpdates: boolean,
+): Promise<void> => {
+  const removedPaths = event.removedPaths ?? [];
+  if (removedPaths.length > 0) {
+    deleteTracksByPaths(removedPaths);
+    libraryLog.info(`清理 ${removedPaths.length} 个已删除文件`);
   }
-  const cueCount = await syncCueTracks(event.cueFiles ?? [], dirs, event.unavailableDirs ?? []);
+  const cue = await syncCueTracks(event.cueFiles ?? [], dirs, event.unavailableDirs);
   scanning = false;
   broadcast("library:scanProgress", {
     phase: "done",
     total: event.total,
     scanned: event.scanned,
+    hasChanges: hasAudioUpdates || removedPaths.length > 0 || cue.hasChanges,
   });
-  libraryLog.info(`扫描完成: ${event.scanned}/${event.total} 个文件，CUE 分轨 ${cueCount} 首`);
+  libraryLog.info(`扫描完成: ${event.scanned}/${event.total} 个文件，CUE 分轨 ${cue.count} 首`);
 };
 
 /** 是否正在扫描 */
@@ -185,6 +191,7 @@ export const startScan = (dirs: string[], incremental = true): void => {
   const incrementalData = incremental ? getFileRecords() : undefined;
 
   const engine = getEngine();
+  let hasAudioUpdates = false;
   engine.scanDirs(
     dirs,
     (event: JsScanEvent) => {
@@ -195,6 +202,7 @@ export const startScan = (dirs: string[], incremental = true): void => {
           // 批量写入数据库
           if (event.tracks && event.tracks.length > 0) {
             upsertTracks(event.tracks.map(scannedToUpsert));
+            hasAudioUpdates = true;
           }
           broadcast("library:scanProgress", {
             phase: "scanning",
@@ -205,7 +213,7 @@ export const startScan = (dirs: string[], incremental = true): void => {
           break;
         }
         case "done": {
-          void finishScan(dirs, event).catch((error) => {
+          void finishScan(dirs, event, hasAudioUpdates).catch((error) => {
             scanning = false;
             libraryLog.error("扫描收尾失败:", error);
             broadcast("library:scanProgress", {

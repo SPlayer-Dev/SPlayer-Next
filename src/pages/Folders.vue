@@ -108,7 +108,7 @@ const getKey = (node: FolderNode): string => node.path;
 const getChildren = (node: FolderNode): FolderNode[] | undefined =>
   node.children.length > 0 ? node.children : undefined;
 
-onMounted(libraryStore.loadAndScan);
+onActivated(libraryStore.loadAndScan);
 </script>
 
 <template>
