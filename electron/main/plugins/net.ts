@@ -21,9 +21,13 @@ import {
  *
  * 供在线导入、一键更新、更新检查复用；仅允许 https（loopback 放行 http 便于本地调试）。
  * @param url - 脚本地址（应指向 raw .js）
+ * @param redirect - 市场脚本不允许跳转到其他地址
  * @returns 脚本源码文本
  */
-export const fetchScript = async (url: string): Promise<string> => {
+export const fetchScript = async (
+  url: string,
+  redirect: RequestRedirect = "follow",
+): Promise<string> => {
   const parsed = new URL(url);
   const isLoopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
@@ -31,7 +35,7 @@ export const fetchScript = async (url: string): Promise<string> => {
   }
   const resp = await net.fetch(url, {
     method: "GET",
-    redirect: "follow",
+    redirect,
     signal: AbortSignal.timeout(INSTALL_URL_TIMEOUT),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -54,14 +58,14 @@ export const fetchScript = async (url: string): Promise<string> => {
 export const fetchMarket = async (): Promise<MarketPlugin[]> => {
   const resp = await net.fetch(PLUGIN_REGISTRY_URL, {
     method: "GET",
-    redirect: "follow",
+    redirect: "error",
     signal: AbortSignal.timeout(INSTALL_URL_TIMEOUT),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const data = JSON.parse(await resp.text()) as { plugins?: MarketPlugin[] };
   return Array.isArray(data.plugins)
     ? data.plugins
-        .filter((item) => item?.id && item?.updateUrl)
+        .filter((item) => typeof item?.id === "string" && item.id && item.updateUrl)
         .map((item) => ({
           id: item.id,
           name: item.name,
