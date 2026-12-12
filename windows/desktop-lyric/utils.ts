@@ -5,12 +5,15 @@ import type { DesktopLyricAlign } from "@shared/types/settings";
 /** 超长文本的滚动方式 */
 export type LyricScrollMode = "lyric" | "marquee";
 
+/** 沿文字排版方向的对齐方式 */
+export type LyricTextAlign = "start" | "center" | "end";
+
 /** 待渲染行的数据载体 */
 export interface DisplayItem {
   key: string;
   index: number;
   line: LyricLine;
-  align: DesktopLyricAlign;
+  align: LyricTextAlign;
   scrollMode?: LyricScrollMode;
   isPlaceholder?: boolean;
   isNext?: boolean;
@@ -65,11 +68,19 @@ export const computeWindowHeight = (fontSize: number): number => {
 };
 
 /**
- * 解析行对齐方式，justify 时按 index 奇偶切左右
- * @param index 行索引
- * @param baseAlign 配置的基础对齐
+ * 沿文字排版方向对齐，两端对齐时按歌词行交替
+ * @param index - 歌词行索引，歌曲信息和占位文本传 null
+ * @param baseAlign - 已保存的对齐设置
+ * @returns 该行的文字对齐方式
  */
-export const resolveAlign = (index: number, baseAlign: DesktopLyricAlign): DesktopLyricAlign => {
-  if (baseAlign !== "justify") return baseAlign;
-  return index % 2 === 0 ? "left" : "right";
+export const resolveAlign = (
+  index: number | null,
+  baseAlign: DesktopLyricAlign,
+): LyricTextAlign => {
+  if (baseAlign === "justify") {
+    if (index === null) return "center";
+    return index % 2 === 0 ? "start" : "end";
+  }
+  if (baseAlign === "center") return "center";
+  return baseAlign === "left" ? "start" : "end";
 };

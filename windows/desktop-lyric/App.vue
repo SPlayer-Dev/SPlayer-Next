@@ -47,10 +47,8 @@ const { onRootPointerDown } = useDragWindow(() => config.locked || cssDragEnable
 const { isHovered } = useHoverState();
 const lockButton = ref<HTMLButtonElement | null>(null);
 const isVertical = computed(() => config.orientation === "vertical");
-/** 竖排统一居中，横排使用已保存的对齐方式 */
-const lyricAlign = computed(() => (isVertical.value ? "center" : config.align));
 /** 歌曲信息和占位文本的对齐方式 */
-const infoAlign = computed(() => (lyricAlign.value === "justify" ? "center" : lyricAlign.value));
+const infoAlign = computed(() => resolveAlign(null, config.align));
 
 /**
  * 占位行
@@ -103,7 +101,7 @@ const displayItems = computed<DisplayItem[]>(() => {
   if (!current) {
     return placeholder(`ph-title-${cur.id ?? ""}-${cur.title}`, cur.title, artistsText.value, true);
   }
-  const lineAlign = resolveAlign(primary, lyricAlign.value);
+  const lineAlign = resolveAlign(primary, config.align);
 
   // 显示主行
   const items: DisplayItem[] = [
@@ -141,7 +139,7 @@ const displayItems = computed<DisplayItem[]>(() => {
         key: `m-${nextIdx}`,
         index: nextIdx,
         line: lines[nextIdx],
-        align: resolveAlign(nextIdx, lyricAlign.value),
+        align: resolveAlign(nextIdx, config.align),
         scrollMode: "lyric",
         isNext: true,
       });
@@ -343,7 +341,6 @@ onBeforeUnmount(() => {
             config.fontSize,
             isVertical && displayItems.length > 1,
           ),
-          '--dl-scale': item.isNext ? 0.8 : 1,
         }"
       />
     </component>
@@ -530,7 +527,7 @@ onBeforeUnmount(() => {
 }
 .song-artist {
   font-size: 11px;
-  margin-top: 2px;
+  margin-block-start: 2px;
   color: rgba(255, 255, 255, 0.7);
   white-space: nowrap;
   overflow: hidden;
@@ -560,9 +557,8 @@ onBeforeUnmount(() => {
     flex: 0 0 48px;
     width: 48px;
     height: 100%;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
+    grid-template: minmax(0, 1fr) auto minmax(0, 1fr) / 1fr;
+    align-items: stretch;
     padding: 12px 0;
   }
 
@@ -570,8 +566,13 @@ onBeforeUnmount(() => {
     flex-direction: column;
   }
 
+  .header-btn {
+    flex-shrink: 0;
+  }
+
   .song-info {
-    display: none;
+    min-height: 0;
+    writing-mode: vertical-rl;
   }
 
   .persistent-info {

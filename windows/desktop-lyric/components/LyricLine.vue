@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { LyricLine } from "lyric-kit";
-
-import type { DesktopLyricAlign } from "@shared/types/settings";
 import { getWordSweepProgress } from "lyric-kit";
 import { getNowPlayingCurrentMs } from "@windows/shared/composables/useNowPlayingSync";
 import {
@@ -9,13 +7,13 @@ import {
   measureHorizontalScrollRange,
   measureVerticalScrollRange,
 } from "@windows/shared/lyricScroll";
-import type { LyricScrollMode } from "../utils";
+import type { LyricScrollMode, LyricTextAlign } from "../utils";
 
 const props = defineProps<{
   line: LyricLine;
   fontSize: number;
   fontWeight: number;
-  align: DesktopLyricAlign;
+  align: LyricTextAlign;
   wordByWord: boolean;
   scrollMode?: LyricScrollMode;
   /** 静态模式下作为“下一行”渲染 */
@@ -55,16 +53,12 @@ const getWordProgress = (
   return `calc(${pct}% ${signed})`;
 };
 
+/** 主副行共用文字边距，字号变化时仍以同一条边对齐 */
 const lineStyle = computed(() => ({
-  fontSize: `${props.fontSize}px`,
+  fontSize: `${props.fontSize * (props.isNext ? 0.8 : 1)}px`,
   fontWeight: props.fontWeight,
   textAlign: props.align,
-  "--dl-origin-x":
-    props.align === "left"
-      ? "var(--dl-pad)"
-      : props.align === "right"
-        ? "calc(100% - var(--dl-pad))"
-        : "center",
+  "--dl-text-pad": `${props.fontSize * 0.2}px`,
 }));
 
 /** 构造当前方向对应的平移动画属性 */
@@ -90,7 +84,7 @@ const getScrollTransform = (currentMs: number): string => {
 
 /**
  * 测量内容溢出量
- * 使用布局尺寸避免下一行的 0.8 缩放影响测量结果。
+ * 使用布局尺寸，避免过渡动画影响测量结果
  */
 const measure = (): void => {
   const outer = containerRef.value;
@@ -260,20 +254,12 @@ watch(
   },
 );
 
-/** 字号 CSS transition 结束后重测 */
-const onTransitionEnd = (event: TransitionEvent): void => {
-  if (event.propertyName === "font-size") measure();
-};
-
 onMounted(() => {
   measure();
   scrollActivatedAtMs = getScrollActivationTime();
   resetScrollPosition();
   resizeObs = new ResizeObserver(measure);
-  if (containerRef.value) {
-    resizeObs.observe(containerRef.value);
-    containerRef.value.addEventListener("transitionend", onTransitionEnd);
-  }
+  if (containerRef.value) resizeObs.observe(containerRef.value);
   if (contentRef.value) resizeObs.observe(contentRef.value);
   startRenderLoop();
 });
@@ -287,7 +273,6 @@ onBeforeUnmount(() => {
   stopRenderLoop();
   resizeObs?.disconnect();
   resizeObs = null;
-  containerRef.value?.removeEventListener("transitionend", onTransitionEnd);
 });
 </script>
 
@@ -334,9 +319,9 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 0 var(--dl-pad);
   box-sizing: border-box;
-  transform: translate3d(0, var(--dl-offset), 0) scale(var(--dl-scale, 1));
-  transform-origin: var(--dl-origin-x) center;
+  transform: translate3d(0, var(--dl-offset), 0);
   transition:
+    font-size var(--dl-anim) var(--dl-ease),
     transform var(--dl-anim) var(--dl-ease),
     translate var(--dl-anim) var(--dl-ease),
     opacity var(--dl-anim) var(--dl-ease);
@@ -372,13 +357,15 @@ onBeforeUnmount(() => {
 }
 .dl-line-inner.has-mask {
   line-height: 1;
-  padding: 0.25em var(--dl-mask-pad-x, 0.4em);
+  padding-block: 0.25em;
+  padding-inline: var(--dl-mask-pad-x, 0.4em);
   border-radius: 6px;
   background-color: var(--dl-mask, transparent);
 }
 .dl-text {
   display: inline-block;
-  padding: 2px 0.2em;
+  padding-block: 2px;
+  padding-inline: var(--dl-text-pad);
   box-sizing: border-box;
   filter: drop-shadow(0 0 1px var(--dl-stroke, transparent))
     drop-shadow(0 0 2px var(--dl-stroke, transparent));
@@ -415,22 +402,13 @@ onBeforeUnmount(() => {
   width: max-content;
   height: 100%;
   padding: var(--dl-pad) 0;
-  transform: translate3d(calc(-50% + var(--dl-offset)), 0, 0) scale(var(--dl-scale, 1));
-  transform-origin: center;
+  transform: translate3d(calc(-50% + var(--dl-offset)), 0, 0);
 
   .dl-line {
     width: auto;
     height: 100%;
     padding: 0 4px;
     writing-mode: vertical-rl;
-  }
-
-  .dl-line-inner.has-mask {
-    padding: var(--dl-mask-pad-x, 0.4em) 0.25em;
-  }
-
-  .dl-text {
-    padding: 0.2em 2px;
   }
 
   .dl-word {

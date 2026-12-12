@@ -27,13 +27,18 @@ const desktopLyricSection: SettingSection = {
       key: "desktopLyricAlign",
       type: "select",
       binding: { store: "settings", path: "system.desktopLyric.align" },
-      visible: () => useSettingsStore().system.desktopLyric.orientation !== "vertical",
-      options: [
-        { value: "left", labelKey: "settings.desktopLyricAlign.left" },
-        { value: "center", labelKey: "settings.desktopLyricAlign.center" },
-        { value: "right", labelKey: "settings.desktopLyricAlign.right" },
-        { value: "justify", labelKey: "settings.desktopLyricAlign.justify" },
-      ],
+      get options() {
+        const vertical = useSettingsStore().system.desktopLyric.orientation === "vertical";
+        return [
+          { value: "left", labelKey: `settings.desktopLyricAlign.${vertical ? "top" : "left"}` },
+          { value: "center", labelKey: "settings.desktopLyricAlign.center" },
+          {
+            value: "right",
+            labelKey: `settings.desktopLyricAlign.${vertical ? "bottom" : "right"}`,
+          },
+          { value: "justify", labelKey: "settings.desktopLyricAlign.justify" },
+        ];
+      },
       defaultValue: "center",
     },
     {

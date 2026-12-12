@@ -1463,6 +1463,8 @@
       "left": "居左",
       "center": "居中",
       "right": "居右",
+      "top": "靠上",
+      "bottom": "靠下",
       "justify": "两端对齐"
     },
     "desktopLyricWordByWord": {
