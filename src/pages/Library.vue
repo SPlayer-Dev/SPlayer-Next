@@ -13,7 +13,7 @@ import * as player from "@/core/player";
 
 const { t } = useI18n();
 const libraryStore = useLibraryStore();
-const { tracks, scanDirs, scanning, scanProgress, initialized } = storeToRefs(libraryStore);
+const { tracks, scanDirs, scanning, scanProgress } = storeToRefs(libraryStore);
 
 const playbackContext = computed<PlaybackContext>(() => ({
   originId: "library",
@@ -87,21 +87,7 @@ const handleMoreMenu = (key: string): void => {
   }
 };
 
-// 进入页面时初始化
-onMounted(async () => {
-  libraryStore.subscribeScanProgress();
-  if (!initialized.value) {
-    await libraryStore.load();
-  }
-  // 有目录即扫描：尚无曲目时全量，已有曲目时增量
-  if (scanDirs.value.length > 0) {
-    libraryStore.startScan(tracks.value.length > 0);
-  }
-});
-
-onUnmounted(() => {
-  libraryStore.unsubscribeScanProgress();
-});
+onMounted(libraryStore.loadAndScan);
 </script>
 
 <template>
