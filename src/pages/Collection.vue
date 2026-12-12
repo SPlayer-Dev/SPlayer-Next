@@ -11,6 +11,7 @@ import { useCollectionSubscribe } from "@/composables/collection/useCollectionSu
 import { usePlaylistManage } from "@/composables/collection/usePlaylistManage";
 import SongList from "@/components/list/SongList.vue";
 import { formatTime } from "@/utils/time";
+import { formatPlayCount } from "@/utils/format/playCount";
 import { coverTransitionActive, getCoverPreview } from "@/services/coverTransition";
 import * as player from "@/core/player";
 import IconLucidePencil from "~icons/lucide/pencil";
@@ -19,7 +20,7 @@ import IconLucideListChecks from "~icons/lucide/list-checks";
 import IconMoreHorizontal from "~icons/lucide/more-horizontal";
 import IconCopy from "~icons/lucide/copy";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const { copy } = useCopyText();
@@ -278,14 +279,32 @@ onBeforeUnmount(() => {
         :class="collapsed ? 'gap-3' : 'gap-5'"
       >
         <!-- 封面 -->
-        <DetailCover
-          :src="coverSource"
-          :fallback="preview?.cover"
-          :alt="header.title"
-          data-cover-hero
-          class="rounded-xl shrink-0 transition-[width,height] duration-300"
-          :class="collapsed ? 'size-20' : 'size-40'"
-        />
+        <div class="relative shrink-0 overflow-visible">
+          <DetailCover
+            :src="coverSource"
+            :fallback="preview?.cover"
+            :alt="header.title"
+            data-cover-hero
+            class="rounded-xl shrink-0 transition-[width,height] duration-300"
+            :class="collapsed ? 'size-20' : 'size-40'"
+          />
+          <!-- 播放次数：顶部渐变压暗封面，白色图标与数字，折叠时淡出 -->
+          <div
+            v-show="header.playCount && header.playCount > 0"
+            class="absolute inset-0 z-10 pointer-events-none transition-opacity duration-200"
+            :class="collapsed ? 'opacity-0' : 'opacity-100'"
+          >
+            <div
+              class="absolute inset-x-0 top-0 h-[30%] rounded-t-xl bg-gradient-to-b from-black/30 to-transparent"
+            />
+            <div class="absolute right-3 top-2.5 flex items-center gap-1 font-bold text-white">
+              <IconLucidePlay class="size-4 fill-current" />
+              <span class="text-sm tabular-nums">
+                {{ formatPlayCount(header.playCount ?? 0, locale) }}
+              </span>
+            </div>
+          </div>
+        </div>
         <!-- 信息 -->
         <div class="flex-1 flex flex-col min-w-0">
           <div
