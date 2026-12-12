@@ -16,9 +16,8 @@ const settings = useSettingsStore();
 const { playerVisible } = useFullPlayer();
 const visibility = useDocumentVisibility();
 const focused = useWindowFocus();
-const active = computed(
-  () => status.isPlayerExpanded && visibility.value === "visible" && focused.value,
-);
+const active = computed(() => status.isPlayerExpanded && visibility.value === "visible");
+const videoActive = computed(() => active.value && focused.value);
 const keepCover = computed(
   () => status.isPlayerExpanded || (playerVisible.value && visibility.value === "visible"),
 );
@@ -136,7 +135,7 @@ watch(
 );
 
 watch(
-  [active, () => status.isPlaying, layers, video],
+  [videoActive, () => status.isPlaying, layers, video],
   ([visible, playing, , current]) => {
     for (const element of videos.value ?? []) {
       if (visible && playing && current && element.dataset.motionKey === current.key) {
