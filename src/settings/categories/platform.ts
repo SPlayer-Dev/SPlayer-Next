@@ -1,6 +1,6 @@
 import type { SettingCategory, SettingItem } from "@/types/settings-schema";
 import { defaultSystemConfig } from "@shared/defaults/settings";
-import type { Platform } from "@shared/types/platform";
+import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
 import IconLucideUserRoundCog from "~icons/lucide/user-round-cog";
 
@@ -25,6 +25,17 @@ const platformCategory: SettingCategory = {
   id: "platformConfig",
   icon: IconLucideUserRoundCog,
   sections: [
+    {
+      id: "onlinePlatform",
+      items: [
+        {
+          key: "activeProviderId",
+          type: "select",
+          binding: { store: "settings", path: "activeProviderId" },
+          options: ALL_PLATFORMS.map((value) => ({ value, label: PLATFORM_SHORT_NAME[value] })),
+        },
+      ],
+    },
     {
       id: "ncmPlatform",
       items: [

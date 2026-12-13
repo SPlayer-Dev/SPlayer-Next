@@ -1,3 +1,4 @@
+import { useAccountStore } from "@/stores/account";
 import { useSettingsStore } from "@/stores/settings";
 
 /**
@@ -12,6 +13,15 @@ export interface VirtualBinding {
 
 /** 虚拟绑定 */
 export const virtualBindings: Record<string, VirtualBinding> = {
+  /** 当前平台由账号中心持久化，设置页只负责切换 */
+  activeProviderId: {
+    /** 读取当前在线平台 */
+    get: () => useAccountStore().activeProviderId,
+    /** 通过账号中心校验平台并切换 */
+    set: (value) => {
+      if (typeof value === "string") useAccountStore().selectPlatform(value);
+    },
+  },
   /** 桌面歌词窗口 */
   isDesktopLyricOpen: {
     get: () => useSettingsStore().isDesktopLyricOpen,

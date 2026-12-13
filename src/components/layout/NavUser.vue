@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { getPlatformAdapter } from "@/services/platform";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
+import {
+  ALL_PLATFORMS,
+  isPlatform,
+  PLATFORM_SHORT_NAME,
+  type Platform,
+} from "@shared/types/platform";
 import { useAccountStore } from "@/stores/account";
 import { dialog } from "@/composables/useDialog";
 import { toast } from "@/composables/useToast";
@@ -17,11 +23,8 @@ const loginOpen = ref(false);
 const popoverOpen = ref(false);
 
 const { activeProviderId, activeProfile: profile, activeLibrary } = storeToRefs(accounts);
-const platformName = computed(() => PLATFORM_SHORT_NAME[activeProviderId.value]);
 const level = computed(() => accounts.snapshots[activeProviderId.value]?.level);
 const loginTarget = ref<Platform>(activeProviderId.value);
-const qrKey = ref<string>();
-const qrOptions = computed(() => getPlatformAdapter(activeProviderId.value).auth.qrLoginOptions);
 
 /** 收藏计数 */
 const stats = computed(() => {
@@ -56,12 +59,38 @@ const stats = computed(() => {
   );
 });
 
-/** 打开当前平台的登录方式，弹窗期间固定目标平台 */
-const openLogin = (method?: string): void => {
-  loginTarget.value = activeProviderId.value;
-  qrKey.value = method;
+const qrKey = ref<string>();
+const loginItems = computed<DropdownMenuItem[]>(() =>
+  ALL_PLATFORMS.map((platform) => {
+    const item: DropdownMenuItem = { key: platform, label: PLATFORM_SHORT_NAME[platform] };
+    if (accounts.getProfile(platform)) return item;
+
+    item.children = getPlatformAdapter(platform).auth.qrLoginOptions?.map((option) => ({
+      key: platform + ":" + option.key,
+      label: t(option.labelKey),
+    }));
+    return item;
+  }),
+);
+
+/** 已登录的平台直接使用，其他平台按所选方式打开登录弹窗 */
+const selectLogin = (key: string): void => {
+  const [platform, method] = key.split(":");
+  if (!isPlatform(platform)) return;
   popoverOpen.value = false;
+  if (accounts.getProfile(platform)) {
+    accounts.selectPlatform(platform);
+    return;
+  }
+  loginTarget.value = platform;
+  qrKey.value = method;
   loginOpen.value = true;
+};
+
+/** 取消登录时保留原平台 */
+const updateLoginOpen = (open: boolean): void => {
+  loginOpen.value = open;
+  if (!open && accounts.getProfile(loginTarget.value)) accounts.selectPlatform(loginTarget.value);
 };
 
 /** 按当前浏览平台进入收藏分类 */
@@ -94,11 +123,15 @@ const handleLogout = async (): Promise<void> => {
 </script>
 
 <template>
-  <SPopover v-model:open="popoverOpen" trigger="click" align="end" content-class="w-60">
+  <SPopover
+    v-if="profile"
+    v-model:open="popoverOpen"
+    trigger="click"
+    align="end"
+    content-class="w-40"
+  >
     <template #trigger>
-      <button
-        type="button"
-        :aria-label="platformName"
+      <div
         class="app-no-drag inline-flex items-center gap-2 h-10 pl-1 pr-3 lt-sidebar:pr-1 rounded-full bg-on-surface/6 hover:bg-on-surface/10 transition-colors cursor-pointer select-none"
       >
         <span
@@ -114,52 +147,19 @@ const handleLogout = async (): Promise<void> => {
           <IconLucideUserRound v-else class="size-4 text-on-surface-variant" />
         </span>
         <span class="text-sm text-on-surface max-w-[7rem] truncate lt-sidebar:hidden">
-          {{ profile?.nickname || platformName }}
+          {{ profile?.nickname || t("login.unknownUser") }}
         </span>
-        <img v-if="profile?.isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0 lt-sidebar:hidden" />
+        <img v-if="profile.isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0 lt-sidebar:hidden" />
         <IconLucideChevronDown
           :class="[
             'size-3 text-on-surface-variant transition-transform duration-200 lt-sidebar:hidden',
             popoverOpen && 'rotate-180',
           ]"
         />
-      </button>
+      </div>
     </template>
 
-    <div class="flex flex-col gap-1">
-      <button
-        v-for="source in ALL_PLATFORMS"
-        :key="source"
-        type="button"
-        :aria-pressed="source === activeProviderId"
-        class="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm text-on-surface hover:bg-on-surface/8 transition-colors"
-        :class="{ 'bg-primary/10 text-primary': source === activeProviderId }"
-        @click="accounts.selectPlatform(source)"
-      >
-        <span
-          class="size-7 shrink-0 rounded-full overflow-hidden bg-on-surface/8 flex items-center justify-center"
-        >
-          <img
-            v-if="accounts.getProfile(source)?.avatarUrl"
-            :src="accounts.getProfile(source)?.avatarUrl"
-            alt=""
-            referrerpolicy="no-referrer"
-            class="size-full object-cover"
-          />
-          <IconLucideUserRound v-else class="size-4" />
-        </span>
-        <span class="font-medium">{{ PLATFORM_SHORT_NAME[source] }}</span>
-        <span class="flex-1 truncate text-left text-xs text-on-surface-variant">
-          {{
-            accounts.getProfile(source)?.nickname ||
-            (accounts.getProfile(source) ? t("login.unknownUser") : t("login.signedOut"))
-          }}
-        </span>
-        <IconLucideCheck v-if="activeProviderId === source" class="size-4 shrink-0 text-primary" />
-      </button>
-    </div>
-    <SDivider class="w-full my-2" />
-    <div v-if="profile" class="flex flex-col items-center gap-2">
+    <div class="flex flex-col items-center gap-2">
       <span
         class="size-12 rounded-full overflow-hidden bg-on-surface/10 flex items-center justify-center"
       >
@@ -175,14 +175,14 @@ const handleLogout = async (): Promise<void> => {
       <span class="w-full text-sm font-semibold text-on-surface text-center truncate">
         {{ profile?.nickname || t("login.unknownUser") }}
       </span>
-      <div v-if="level !== undefined || profile?.isVip" class="flex items-center gap-1.5">
+      <div v-if="level !== undefined || profile.isVip" class="flex items-center gap-1.5">
         <span
           v-if="level !== undefined"
           class="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none bg-amber-500/15 text-amber-600 dark:text-amber-400 tabular-nums"
         >
           Lv.{{ level }}
         </span>
-        <img v-if="profile?.isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0" />
+        <img v-if="profile.isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0" />
       </div>
       <span
         v-if="profile?.signature"
@@ -212,31 +212,43 @@ const handleLogout = async (): Promise<void> => {
         </div>
       </div>
       <SDivider class="w-full" />
+      <div class="w-full [&>div]:w-full">
+        <SDropdownMenu
+          :items="loginItems"
+          :selected-key="activeProviderId"
+          side="left"
+          align="end"
+          :side-offset="16"
+          @select="selectLogin"
+        >
+          <template #trigger>
+            <SButton variant="secondary" size="small" block>
+              <template #icon><IconLucideArrowLeftRight /></template>
+              {{ t("login.switchPlatform") }}
+            </SButton>
+          </template>
+        </SDropdownMenu>
+      </div>
       <SButton variant="secondary" size="small" block @click="handleLogout">
         <template #icon><IconLucideLogOut /></template>
         {{ t("login.logout") }}
       </SButton>
     </div>
-    <div v-else-if="qrOptions?.length" class="flex flex-col gap-1">
-      <SButton
-        v-for="option in qrOptions"
-        :key="option.key"
-        variant="secondary"
-        size="small"
-        block
-        @click="openLogin(option.key)"
-      >
-        {{ t(option.labelKey) }}
-      </SButton>
-    </div>
-    <SButton v-else variant="secondary" size="small" block @click="openLogin()">
-      {{ t("login.platformTitle", { name: platformName }) }}
-    </SButton>
   </SPopover>
+
+  <SDropdownMenu v-else :items="loginItems" align="end" @select="selectLogin">
+    <template #trigger>
+      <SButton class="app-no-drag" variant="tertiary" :size="40" circle>
+        <template #icon><IconLucideUserRound /></template>
+      </SButton>
+    </template>
+  </SDropdownMenu>
+
   <LoginDialog
     :key="loginTarget"
-    v-model:open="loginOpen"
+    :open="loginOpen"
     :platform="loginTarget"
     :qr-key="qrKey"
+    @update:open="updateLoginOpen"
   />
 </template>

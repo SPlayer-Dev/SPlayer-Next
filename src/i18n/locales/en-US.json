@@ -378,7 +378,6 @@
   },
   "login": {
     "unavailable": "This feature is not available on {name} yet",
-    "signedOut": "Signed out",
     "platformTitle": "Log in to {name}",
     "qrTipWaiting": "Scan the QR code with the mobile app",
     "qrScanned": "QR code scanned",
@@ -400,6 +399,7 @@
     "success": "Signed in",
     "failed": "Sign-in failed, please try again",
     "unknownUser": "Unknown user",
+    "switchPlatform": "Switch platform",
     "logout": "Sign out",
     "logoutConfirmTitle": "Sign out",
     "logoutConfirmDesc": "Sign out of the current account?",
@@ -811,6 +811,7 @@
       "about": "About"
     },
     "section": {
+      "onlinePlatform": "Online platform",
       "ncmPlatform": "NCM Platform",
       "qmPlatform": "QM Platform",
       "kgPlatform": "KG Platform",
@@ -1911,6 +1912,10 @@
         "failed": "Connection failed, please retry",
         "disconnected": "Disconnected from Last.fm"
       }
+    },
+    "activeProviderId": {
+      "label": "Current platform",
+      "description": "Switch the account in the top bar and your music library."
     },
     "ncmAccount": {
       "label": "NCM Account"

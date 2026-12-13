@@ -378,7 +378,6 @@
   },
   "login": {
     "unavailable": "{name} 暂未接入此功能",
-    "signedOut": "未登录",
     "platformTitle": "登录 {name} 平台",
     "qrTipWaiting": "请使用手机客户端扫码登录",
     "qrScanned": "已扫码",
@@ -400,6 +399,7 @@
     "success": "登录成功",
     "failed": "登录失败，请重试",
     "unknownUser": "未知用户",
+    "switchPlatform": "切换平台",
     "logout": "退出登录",
     "logoutConfirmTitle": "退出登录",
     "logoutConfirmDesc": "确认退出当前账号？",
@@ -811,6 +811,7 @@
       "about": "关于软件"
     },
     "section": {
+      "onlinePlatform": "在线平台",
       "ncmPlatform": "NCM 平台",
       "qmPlatform": "QM 平台",
       "kgPlatform": "KG 平台",
@@ -1911,6 +1912,10 @@
         "failed": "连接失败，请重试",
         "disconnected": "已断开 Last.fm 连接"
       }
+    },
+    "activeProviderId": {
+      "label": "当前平台",
+      "description": "切换顶栏账号和个人曲库"
     },
     "ncmAccount": {
       "label": "NCM 账号"

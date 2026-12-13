@@ -148,7 +148,7 @@ const goAlbum = (item: Track): void => {
 /** 未指定作用域时的组件内排序偏好 */
 const localSortPreference = ref<SongListSortPreference>({ field: "none", order: "asc" });
 
-/** 资源来源由列表指定，切换顶栏平台不会更改正在浏览的列表排序 */
+/** 资源来源由列表指定，切换账号平台不会更改正在浏览的列表排序 */
 const preferenceKey = computed<SongListSortKey | undefined>(() =>
   props.sortKey &&
   props.source &&
