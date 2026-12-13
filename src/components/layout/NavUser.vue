@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import { useUserStore } from "@/stores/user";
 import { dialog } from "@/composables/useDialog";
 import { toast } from "@/composables/useToast";
@@ -73,7 +74,14 @@ const handleLogout = async (): Promise<void> => {
     type: "warning",
   });
   if (!ok) return;
-  await user.logout();
+  try {
+    await user.logout();
+  } catch {
+    toast.error(
+      t("settings.platformLogin.toast.logoutFailed", { name: PLATFORM_SHORT_NAME.netease }),
+    );
+    return;
+  }
   toast.success(t("login.logoutDone"));
 };
 </script>

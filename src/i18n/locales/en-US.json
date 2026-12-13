@@ -1221,7 +1221,7 @@
       "testChannelTitle": "Switch to a Test Channel",
       "testChannelContent": "Beta and Nightly channels receive test releases early. Nightly releases may be highly unstable. Switch anyway?",
       "kugouLoginVersionTitle": "Switch KG Login Version",
-      "kugouLoginVersionContent": "After switching, the current credentials will not match the new version. You must log out and scan the QR code again, or VIP privileges and high-quality playback will stop working. Switch anyway?",
+      "kugouLoginVersionContent": "You will need to sign in again after switching. Until you sign in, you can switch back to restore your previous session. Continue?",
       "exclusiveModeTitle": "Switch to Exclusive Mode",
       "exclusiveModeContent": "Exclusive mode bypasses the system mixer and prefers the source sample rate and bit depth, making it suitable for external DACs / Hi-Fi gear. Player volume, EQ and other processing still apply, so bit-perfect output is not guaranteed. Other apps may be unable to play audio while exclusive. If exclusive mode is unavailable, shared mode will be attempted; it may also fail if another app holds the device exclusively. Switch anyway?",
       "preloadCacheTitle": "Enable the caches required for preloading?",
@@ -1933,8 +1933,13 @@
       "toast": {
         "loginSuccess": "{name} login successful: {user}",
         "loginFailed": "{name} login failed, please try again",
+        "logoutFailed": "Could not confirm sign-out from {name}. Check your account status.",
         "logoutDone": "Logged out from {name}",
         "cookieSuccess": "{name} Cookie set successfully",
+        "locked": "Could not read the saved {name} session. It has been preserved. Unlock your system key store and restart the app.",
+        "temporary": "System encryption is unavailable. New {name} sign-ins will only last until the app closes.",
+        "writeFailed": "Could not save the {name} session. Its previous state may return on restart. Check disk space and your system key store.",
+        "expired": "Your {name} session has expired. Please sign in again.",
         "cookieInvalid": "Invalid Cookie, please check and retry"
       }
     },

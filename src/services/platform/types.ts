@@ -89,6 +89,8 @@ export interface PlatformAuth {
    * @returns 本次校验结果，暂时无法校验时保留已有资料
    */
   checkStatus: (confirmed?: PlatformProfile) => Promise<AccountStatus>;
+  /** 主进程已作废会话时清除本地资料和在途校验 */
+  onInvalidated?: () => void;
   /** 退出当前平台并清除对应的账号资料 */
   logout: () => Promise<void>;
   /**

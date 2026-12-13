@@ -12,7 +12,7 @@ const loginQrCheck: NeteaseModule = async (query, request) => {
     const result = await request("/api/login/qrcode/client/login", data, createOption(query));
     return {
       status: 200,
-      body: { ...result.body, cookie: result.cookie.join(";") },
+      body: result.body,
       cookie: result.cookie,
     };
   } catch (err) {

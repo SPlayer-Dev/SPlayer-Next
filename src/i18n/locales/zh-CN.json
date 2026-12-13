@@ -1221,7 +1221,7 @@
       "testChannelTitle": "切换到测试通道",
       "testChannelContent": "Beta 与 Nightly 通道会提前收到测试版本，其中 Nightly 版本可能非常不稳定。确定切换吗？",
       "kugouLoginVersionTitle": "切换 KG 登录版本",
-      "kugouLoginVersionContent": "切换后当前登录凭据与新版本不匹配，需退出登录并重新扫码，否则会员权益与高音质解析会失效。确定切换吗？",
+      "kugouLoginVersionContent": "切换版本后需要重新登录。新登录会替换原版本的凭据，在此之前可切回原版本恢复会话。确定切换吗？",
       "exclusiveModeTitle": "切换到独占模式",
       "exclusiveModeContent": "独占模式绕过系统混音器，优先使用音源采样率与位深，适合外接 DAC / Hi-Fi 设备。播放器的音量、均衡器等处理仍然生效，不保证逐位无损输出。独占期间其他应用可能无法播放声音；独占不可用时会尝试共享模式，若设备被其他应用独占，共享模式也可能无法播放。确定切换吗？",
       "preloadCacheTitle": "开启预载所需的缓存？",
@@ -1933,8 +1933,13 @@
       "toast": {
         "loginSuccess": "{name} 登录成功：{user}",
         "loginFailed": "{name} 登录失败，请重试",
+        "logoutFailed": "未能确认 {name} 退出结果，请检查登录状态",
         "logoutDone": "已退出 {name} 登录",
         "cookieSuccess": "{name} Cookie 设置成功",
+        "locked": "无法读取 {name} 的登录信息，已保留原记录。请解锁系统密钥库后重启应用",
+        "temporary": "系统加密不可用，{name} 的新登录仅本次运行有效",
+        "writeFailed": "{name} 登录状态未能保存，重启后可能恢复原状态。请检查磁盘空间和系统密钥库",
+        "expired": "{name} 登录已过期，请重新登录",
         "cookieInvalid": "Cookie 无效，请检查后重试"
       }
     },

@@ -61,6 +61,7 @@ export const initDatabase = (): void => {
     CREATE TABLE IF NOT EXISTS account_sessions (
       platform TEXT PRIMARY KEY,
       cookies TEXT NOT NULL DEFAULT '{}',
+      encrypted_cookies BLOB,
       updated_at INTEGER NOT NULL
     );
 

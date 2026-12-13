@@ -12,12 +12,22 @@ const api = vi.hoisted(() => ({
   album_sub: vi.fn(),
   playlist_subscribe: vi.fn(),
   playlist_tracks: vi.fn(),
-  getSessionCookies: vi.fn(() => ({ MUSIC_U: "test-session" })),
+  getSessionCookies: vi.fn<() => Record<string, string>>(),
   saveSessionCookies: vi.fn(),
   clearSessionCookies: vi.fn(),
 }));
 
-vi.mock("@main/database/sessions", () => api);
+vi.mock("@main/services/platformSessions", () => {
+  let cookies: Record<string, string> = {};
+  api.getSessionCookies.mockImplementation(() => cookies);
+  api.saveSessionCookies.mockImplementation((_, next) => {
+    cookies = next;
+  });
+  api.clearSessionCookies.mockImplementation(() => {
+    cookies = {};
+  });
+  return api;
+});
 vi.mock("@main/store", () => ({ store: { get: () => false } }));
 vi.mock("@main/utils/logger", () => ({ neteaseLog: { info: vi.fn() } }));
 vi.mock("./core/request", () => ({ createRequest: vi.fn() }));

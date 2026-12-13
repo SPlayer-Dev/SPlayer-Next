@@ -43,8 +43,20 @@ export type ApiCallResponse =
       body?: unknown;
     };
 
+/** 会话通知只携带来源和状态，凭据保留在主进程 */
+export interface SessionNotice {
+  /** 发生变更的在线平台 */
+  platform: ApiPlatform;
+  /** 无法解密、仅内存可用、写入失败、凭据失效或平台登录环境变更 */
+  reason: "locked" | "temporary" | "writeFailed" | "expired" | "changed";
+}
+
 /** 渲染端统一入口 */
 export interface ApisApi {
+  /** 取得启动时尚未恢复的会话存储问题 */
+  getSessionNotices: () => Promise<SessionNotice[]>;
+  /** 监听会话失效与存储问题，返回当前订阅的取消方法 */
+  onSessionNotice: (callback: (notice: SessionNotice) => void) => () => void;
   /**
    * 调用任意音源接口
    * @param platform - 音源平台

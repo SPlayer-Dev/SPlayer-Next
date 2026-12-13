@@ -242,13 +242,9 @@ export const useUserStore = defineStore(
       statusRequestId += 1;
       resetAccountState();
       if (invalidationPromise) return invalidationPromise;
-      invalidationPromise = clearNeteaseSession()
-        .catch((err) => {
-          console.warn("[user] clear expired netease session failed:", err);
-        })
-        .finally(() => {
-          invalidationPromise = null;
-        });
+      invalidationPromise = clearNeteaseSession().finally(() => {
+        invalidationPromise = null;
+      });
       return invalidationPromise;
     };
 
@@ -804,7 +800,7 @@ export const useUserStore = defineStore(
         const lastRefresh = Math.max(lastRefreshAt.value, lastRefreshAttemptAt);
         if (Date.now() - lastRefresh > REFRESH_INTERVAL_MS) void refresh();
       } else if (result.state !== "unavailable") {
-        await invalidateSession();
+        await invalidateSession().catch(() => console.warn("[user] 清理 NCM 会话失败"));
       }
       return result;
     };
@@ -820,10 +816,10 @@ export const useUserStore = defineStore(
     };
 
     onNeteaseAuthFailure(() => {
-      void invalidateSession();
+      void invalidateSession().catch(() => console.warn("[user] 清理 NCM 会话失败"));
     });
 
-    /** 登出 */
+    /** 远端退出失败时仍清理本地会话，等待凭据删除完成 */
     const logout = async (): Promise<void> => {
       try {
         await logoutNetease();

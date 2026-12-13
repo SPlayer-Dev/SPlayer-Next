@@ -1,46 +1,42 @@
-/**
- * 第三方音源账号会话（cookies）存储
- *
- * 表：account_sessions(platform PK, cookies JSON, updated_at)
- * - cookies 字段以 JSON 字符串存 Record<string, string>
- */
-
 import { getDb } from "./index";
 import type { Platform } from "@shared/types/platform";
 
+/** v5 兼容迁移前的单行数据 */
 interface SessionRow {
+  /** 内置在线平台标识 */
   platform: string;
+  /** 仅供升级旧库时读取的凭据 */
   cookies: string;
-  updated_at: number;
+  /** 由系统安全存储加密的会话 */
+  encrypted_cookies: Buffer | null;
 }
 
-/** 读取某平台的 cookies；未登录返回空对象 */
-export const getSessionCookies = (platform: Platform): Record<string, string> => {
-  const row = getDb()
-    .prepare("SELECT cookies FROM account_sessions WHERE platform = ?")
-    .get(platform) as Pick<SessionRow, "cookies"> | undefined;
-  if (!row) return {};
-  try {
-    const parsed = JSON.parse(row.cookies) as Record<string, string>;
-    return parsed ?? {};
-  } catch {
-    return {};
-  }
-};
-
-/** 整体替换某平台的 cookies（登出传 {} 即可） */
-export const saveSessionCookies = (platform: Platform, cookies: Record<string, string>): void => {
+/** 启动时一次读取各平台会话，解密和数据校验在事务外完成 */
+export const readSessionRows = (): SessionRow[] =>
   getDb()
-    .prepare(
-      `INSERT INTO account_sessions (platform, cookies, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(platform) DO UPDATE SET
-         cookies = excluded.cookies,
-         updated_at = excluded.updated_at`,
-    )
-    .run(platform, JSON.stringify(cookies), Date.now());
+    .prepare("SELECT platform, cookies, encrypted_cookies FROM account_sessions")
+    .all() as SessionRow[];
+
+/**
+ * 原子替换单个平台的密文，同时清空旧版明文
+ * @param platform - 会话所属平台
+ * @param encrypted - 已加密的凭据，无需保留任何设备数据时删除记录
+ */
+export const writeSessionRow = (platform: Platform, encrypted: Buffer | null): void => {
+  const db = getDb();
+  if (encrypted === null) {
+    db.prepare("DELETE FROM account_sessions WHERE platform = ?").run(platform);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO account_sessions (platform, cookies, encrypted_cookies, updated_at)
+     VALUES (?, '{}', ?, ?)
+     ON CONFLICT(platform) DO UPDATE SET
+       cookies = '{}', encrypted_cookies = excluded.encrypted_cookies, updated_at = excluded.updated_at`,
+  ).run(platform, encrypted, Date.now());
 };
 
-/** 清除某平台的 cookies（登出） */
-export const clearSessionCookies = (platform: Platform): void => {
-  saveSessionCookies(platform, {});
+/** 旧凭据替换完成后将 WAL 中的变更写回数据库，并截断历史日志 */
+export const checkpointSessions = (): void => {
+  getDb().exec("PRAGMA wal_checkpoint(TRUNCATE)");
 };

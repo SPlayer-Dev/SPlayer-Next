@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@main/database/sessions", () => ({
-  getSessionCookies: () => ({ uin: "123456", qm_keyst: "saved-key" }),
-  saveSessionCookies: vi.fn(),
-  clearSessionCookies: vi.fn(),
-}));
+vi.mock("@main/services/platformSessions", () => {
+  let cookies: Record<string, string> = {};
+  return {
+    getSessionVersion: () => 0,
+    getSessionCookies: () => cookies,
+    saveSessionCookies: (_: string, next: Record<string, string>) => {
+      cookies = next;
+    },
+    clearSessionCookies: () => {
+      cookies = {};
+    },
+  };
+});
 vi.mock("@main/utils/logger", () => ({ coreLog: { info: vi.fn(), warn: vi.fn() } }));
 
 import search from "../modules/search";

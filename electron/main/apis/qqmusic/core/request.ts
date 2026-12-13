@@ -8,8 +8,9 @@ import { QM_API_URL, QM_HEADERS, SESSION_TTL, getCommonParams } from "./config";
 import {
   clearSessionCookies,
   getSessionCookies,
+  getSessionVersion,
   saveSessionCookies,
-} from "@main/database/sessions";
+} from "@main/services/platformSessions";
 import { coreLog } from "@main/utils/logger";
 import { sessionToCookieHeader } from "./credential";
 import { createQrLogin } from "../../shared/qr";
@@ -26,7 +27,7 @@ interface SessionCache {
 
 let session: SessionCache = { expireAt: 0 };
 let initPromise: Promise<void> | null = null;
-let userCookies: Record<string, string> | null = null;
+
 let sessionGeneration = 0;
 
 /** 使当前客户端会话失效，避免账号变化后继续复用旧会话 */
@@ -35,12 +36,8 @@ const invalidateSession = (): void => {
   session = { expireAt: 0 };
 };
 
-/** 读取内存或数据库中的 QM cookies */
-export const getQQMusicCookies = (): Record<string, string> => {
-  if (userCookies !== null) return userCookies;
-  userCookies = getSessionCookies("qqmusic");
-  return userCookies;
-};
+/** 读取 QM 的当前会话快照 */
+export const getQQMusicCookies = (): Record<string, string> => getSessionCookies("qqmusic");
 
 /**
  * 更新 QM 凭据，显式登录时作废未提交的扫码
@@ -49,19 +46,18 @@ export const getQQMusicCookies = (): Record<string, string> => {
  */
 export const mergeQQMusicCookies = (cookies: Record<string, string>, renewing = false): void => {
   if (!renewing) qrLogin.cancel();
-  userCookies = renewing ? { ...getQQMusicCookies(), ...cookies } : { ...cookies };
-  saveSessionCookies("qqmusic", userCookies);
+  const userCookies = renewing ? { ...getQQMusicCookies(), ...cookies } : { ...cookies };
+  saveSessionCookies("qqmusic", userCookies, renewing ? undefined : "login");
   invalidateSession();
   coreLog.info(`[qm-cookie] 已保存 Cookie (${Object.keys(userCookies).length} 个字段)`);
 };
 
 /** 清空 QM cookies 登录态 */
-export const clearQQMusicCookies = (): void => {
+export const clearQQMusicCookies = (reason: "logout" | "expired" = "logout"): void => {
   qrLogin.cancel();
-  userCookies = {};
-  clearSessionCookies("qqmusic");
+  clearSessionCookies("qqmusic", {}, reason);
   invalidateSession();
-  coreLog.info("[qm-cookie] 已从数据库中清空 QM Session");
+  coreLog.info("[qm-cookie] 已清空 QM 会话");
 };
 
 /** 提取当前登录 uin（纯数字形式） */
@@ -194,6 +190,7 @@ export const qmRequest = async <T = unknown>(
   param: Record<string, unknown>,
   options: QMRequestOptions = {},
 ): Promise<T> => {
+  const version = getSessionVersion("qqmusic");
   const useSession = options.session !== false;
   if (useSession) await ensureSession();
 
@@ -225,10 +222,12 @@ export const qmRequest = async <T = unknown>(
 
   let lastErr: unknown;
   for (let attempt = 0; attempt <= MAX_RETRY; attempt++) {
+    if (version !== getSessionVersion("qqmusic")) throw new Error("QM 账号已切换");
     try {
       const comm = buildComm();
       const body = { comm, request: { module, method, param } };
       const data = await postRaw(body, undefined, useAuth, options.signed);
+      if (version !== getSessionVersion("qqmusic")) throw new Error("QM 账号已切换");
       const outerCode = data.code ?? 0;
       const innerCode = data.request?.code ?? 0;
 
@@ -261,6 +260,7 @@ export const qmRequest = async <T = unknown>(
       }
       return data.request?.data as T;
     } catch (err) {
+      if (version !== getSessionVersion("qqmusic")) throw new Error("QM 账号已切换");
       lastErr = err;
       if (attempt < MAX_RETRY) await delay(RETRY_BACKOFF);
     }
@@ -355,6 +355,7 @@ const performRefreshCredential = async (): Promise<boolean | undefined> => {
     };
     if (data.str_musicid || data.musicid) {
       const musicId = String(data.str_musicid || data.musicid).replace(/^o/, "");
+      if (musicId !== uin) return undefined;
       refreshed.qm_str_musicid = musicId;
       refreshed.uin = musicId;
       if (loginType === 1) refreshed.wxuin = musicId;
@@ -382,6 +383,7 @@ const performRefreshCredential = async (): Promise<boolean | undefined> => {
 };
 
 let refreshPromise: Promise<boolean | undefined> | null = null;
+let refreshVersion = -1;
 
 /**
  * 刷新 QM 凭据（内置并发安全互斥锁）
@@ -389,13 +391,12 @@ let refreshPromise: Promise<boolean | undefined> | null = null;
  * @returns 是否已更新凭据，临时无法判断时返回 undefined
  */
 export const refreshQMCredential = async (): Promise<boolean | undefined> => {
-  if (refreshPromise) return refreshPromise;
-  refreshPromise = (async () => {
-    try {
-      return await performRefreshCredential();
-    } finally {
-      refreshPromise = null;
-    }
-  })();
-  return refreshPromise;
+  const version = getSessionVersion("qqmusic");
+  if (refreshPromise && refreshVersion === version) return refreshPromise;
+  refreshVersion = version;
+  const task = performRefreshCredential().finally(() => {
+    if (refreshPromise === task) refreshPromise = null;
+  });
+  refreshPromise = task;
+  return task;
 };

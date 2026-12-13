@@ -36,12 +36,20 @@ export const createProfileSession = (
   return {
     profile: () => useDataStore().getPlatformProfile(platform),
     restore: checkStatus,
+    /** 主进程已清理凭据，无需重复退出 */
+    onInvalidated() {
+      version++;
+      useDataStore().clearPlatformProfile(platform);
+    },
     checkStatus,
     /** 退出时使在途资料查询失效 */
     async logout() {
       const request = ++version;
-      await window.api.apis.clearSession(platform);
-      if (request === version) useDataStore().clearPlatformProfile(platform);
+      try {
+        await window.api.apis.clearSession(platform);
+      } finally {
+        if (request === version) useDataStore().clearPlatformProfile(platform);
+      }
     },
     /** 切换到手动登录时作废先前的资料校验 */
     async setCookie(raw: string) {

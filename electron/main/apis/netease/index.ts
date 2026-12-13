@@ -3,8 +3,9 @@
 import {
   clearSessionCookies,
   getSessionCookies,
+  isSessionAvailable,
   saveSessionCookies,
-} from "@main/database/sessions";
+} from "@main/services/platformSessions";
 import { store } from "@main/store";
 import { buildCacheKey, cacheClear, cacheGet, cacheSet } from "./core/cache";
 import { cookieToJson } from "./core/cookie";
@@ -26,7 +27,6 @@ const SESSION_MUTATING: ReadonlySet<string> = new Set([
   "login",
   "login_cellphone",
   "login_refresh",
-  "logout",
   "register_anonimous",
   "scrobble",
   "song_like",
@@ -52,6 +52,9 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "register_anonimous",
   "deviceinfo_center_upload",
   "song_url",
+  "song_url_v1",
+  "recommend_resource",
+  "personal_fm_mode",
   "song_download_url",
   "scrobble",
   "scrobble_v1",
@@ -119,7 +122,7 @@ const sessionRealIp = (): string => {
 };
 
 /** 内存缓存 */
-let sessionCache: Record<string, string> | null = null;
+let deviceReady = false;
 let sessionVersion = 0;
 let accountController = new AbortController();
 let anonymousSessionPromise: Promise<void> | null = null;
@@ -129,12 +132,14 @@ const syncDeviceState = (session: Record<string, string>): void => {
   setAnonymousToken(session.MUSIC_A || "");
 };
 
+/** 首次使用时从已恢复的 NCM 会话同步匿名设备信息 */
 const loadSession = (): Record<string, string> => {
-  if (!sessionCache) {
-    sessionCache = getSessionCookies("netease");
-    syncDeviceState(sessionCache);
+  const cookies = getSessionCookies("netease");
+  if (!deviceReady) {
+    syncDeviceState(cookies);
+    deviceReady = true;
   }
-  return sessionCache;
+  return cookies;
 };
 
 /** 终止旧凭据的请求，网页会话也随账号切换 */
@@ -151,42 +156,44 @@ const resetAccountRequests = (): void => {
  * @param replaceAccount - 凭据来自显式登录或登出
  */
 const persistSession = (cookies: Record<string, string>, replaceAccount = true): void => {
-  if (loadSession().MUSIC_U !== cookies.MUSIC_U) {
-    if (replaceAccount) resetAccountRequests();
-    else resetWebClientSession();
-  }
+  if (replaceAccount) resetAccountRequests();
+  else if (loadSession().MUSIC_U !== cookies.MUSIC_U) resetWebClientSession();
   sessionVersion++;
-  sessionCache = cookies;
   syncDeviceState(cookies);
-  saveSessionCookies("netease", cookies);
+  if (replaceAccount) saveSessionCookies("netease", cookies, "login");
+  else saveSessionCookies("netease", cookies);
 };
 
-/** "k1=v1; k2=v2; ..." 形式序列化 */
-const serialize = (cookies: Record<string, string>): string =>
-  Object.entries(cookies)
-    .map(([k, v]) => `${k}=${v}`)
-    .join("; ");
+/** 播放上报和动态封面读取凭据副本，系统密钥不可用时跳过这些附加操作 */
+export const getNeteaseCookies = (): Record<string, string> =>
+  isSessionAvailable("netease") ? { ...loadSession() } : {};
 
-export const getNeteaseCookies = (): Record<string, string> => ({ ...loadSession() });
-
+/** 完整替换当前 NCM 登录并丢弃关联缓存 */
 export const setNeteaseCookies = (cookies: Record<string, string>): void => {
   persistSession(cookies);
   cacheClear();
 };
 
+/** 仅沿用当前设备的匿名字段，登录凭据由本次授权完整提供 */
 export const mergeNeteaseCookies = (patch: Record<string, string>): void => {
-  persistSession({ ...loadSession(), ...patch });
-  cacheClear();
+  const { MUSIC_A, deviceId } = loadSession();
+  setNeteaseCookies({
+    ...(MUSIC_A ? { MUSIC_A } : {}),
+    deviceId: deviceId || getDeviceId(),
+    ...patch,
+  });
 };
 
-/** 清空当前账号的本地会话 */
+/** 退出时保留匿名设备，避免反复注册游客 */
 export const clearNeteaseCookies = (): void => {
+  const { MUSIC_A, deviceId } = loadSession();
   resetAccountRequests();
   sessionVersion++;
-  sessionCache = {};
-  setAnonymousToken("");
   resetXeapiKey();
-  clearSessionCookies("netease");
+  const device = { ...(MUSIC_A ? { MUSIC_A } : {}), ...(deviceId ? { deviceId } : {}) };
+  syncDeviceState(device);
+  if (Object.keys(device).length) clearSessionCookies("netease", device);
+  else clearSessionCookies("netease");
   cacheClear();
 };
 
@@ -222,12 +229,15 @@ export const ensureNeteaseAnonymousSession = async (): Promise<void> => {
     const patch = parseSetCookie(result.cookie ?? []);
     const token = typeof body.token === "string" ? body.token : patch.MUSIC_A;
     if (!token) throw new Error("netease anonymous registration missing MUSIC_A");
-    persistSession({
-      ...loadSession(),
-      ...patch,
-      MUSIC_A: token,
-      deviceId: getDeviceId(),
-    });
+    persistSession(
+      {
+        ...loadSession(),
+        ...patch,
+        MUSIC_A: token,
+        deviceId: getDeviceId(),
+      },
+      false,
+    );
     cacheClear();
     neteaseLog.info("游客会话初始化成功");
   })().finally(() => {
@@ -292,7 +302,11 @@ export const callNetease = async (
   }
   const session = loadSession();
 
-  const cacheable = !rawPath && !NON_CACHEABLE.has(name);
+  const cacheable =
+    !rawPath &&
+    !name.startsWith("user_") &&
+    params.cookie === undefined &&
+    !NON_CACHEABLE.has(name);
   const cacheKey = cacheable ? buildCacheKey(name, params) : "";
   if (cacheable) {
     const hit = cacheGet(cacheKey);
@@ -323,7 +337,8 @@ export const callNetease = async (
   });
   signal.throwIfAborted();
   if (stageLogin) {
-    const { cookie: _cookie, ...body } = res.body;
+    const { code, nickname, avatarUrl } = res.body;
+    const body = { code, nickname, avatarUrl };
     if (Number(body.code) === 803) {
       const patch = parseSetCookie(res.cookie);
       if (!patch.MUSIC_U) throw new Error("NCM 扫码响应缺少登录凭据");
@@ -333,6 +348,7 @@ export const callNetease = async (
   }
   /** 旧会话的响应不能覆盖登出或切换账号后的凭据与缓存 */
   if (requestSessionVersion !== sessionVersion) {
+    if (name === "login_refresh") return { status: res.status, body: { renewed: false } };
     return { status: res.status, body: res.body };
   }
 
@@ -345,7 +361,7 @@ export const callNetease = async (
       patch.deviceId = getDeviceId();
     }
     if (Object.keys(patch).length) {
-      const replaceAccount = name === "logout" || (isSessionEndpoint && name !== "login_refresh");
+      const replaceAccount = name === "login" || name === "login_cellphone";
       persistSession({ ...loadSession(), ...patch }, replaceAccount);
       cacheClear();
     }
@@ -358,6 +374,3 @@ export const callNetease = async (
 
   return value;
 };
-
-/** 调试用：当前 cookie 序列化字符串 */
-export const currentCookieString = (): string => serialize(loadSession());

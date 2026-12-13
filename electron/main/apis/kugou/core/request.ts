@@ -8,7 +8,7 @@
 
 import { KG_GATEWAY_URL, getKgAppid, getKgClientver } from "./config";
 import { cleanKgResponse, getDeviceMid, signatureAndroidParams } from "./crypto";
-import { getSessionCookies } from "@main/database/sessions";
+import { getKugouSession } from "./credentials";
 
 interface FetchOptions {
   headers?: Record<string, string>;
@@ -103,7 +103,7 @@ export const kgGatewayRequest = async <T = KGRawBody>(
 
   const clienttime = Math.floor(Date.now() / 1000);
   const mid = getDeviceMid();
-  const session = getSessionCookies("kugou");
+  const session = getKugouSession();
   const dfid = session.dfid || "-";
   const uuid = "-";
 

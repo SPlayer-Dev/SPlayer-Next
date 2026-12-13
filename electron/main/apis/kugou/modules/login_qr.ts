@@ -1,7 +1,7 @@
 import type { PlatformProfile } from "@shared/types/platform";
 import { getKgAppid, getKgClientver, isKugouConceptMode } from "../core/config";
 import { getDeviceMid, signatureWebParams } from "../core/crypto";
-import { saveKugouLogin } from "../core/session";
+import { saveKugouLogin } from "../core/credentials";
 import type { KGParams } from "../core/types";
 
 const BASE_URL = "https://login-user.kugou.com";

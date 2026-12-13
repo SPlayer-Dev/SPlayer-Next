@@ -12,6 +12,7 @@ import {
   QQMusicAuthError,
 } from "../core/request";
 import { normalizeQQMusicVip, type QQMusicVipData } from "../core/vip";
+import { getSessionVersion } from "@main/services/platformSessions";
 import type { QMModule } from "../core/types";
 import type { QMUserDetail } from "@shared/types/platform/qqmusic";
 
@@ -42,6 +43,7 @@ const fetchCgiProfile = async (): Promise<ProfileCreator | null> => {
 
 /** 仅在资料与会员接口均明确拒绝原登录时清除凭据 */
 const userDetail: QMModule = async (): Promise<QMUserDetail> => {
+  const version = getSessionVersion("qqmusic");
   const uin = getQQMusicUin();
   const cookies = getQQMusicCookies();
 
@@ -65,7 +67,8 @@ const userDetail: QMModule = async (): Promise<QMUserDetail> => {
     fetchCgiProfile(),
     qmRequest<QQMusicVipData>("VipLogin.VipLoginInter", "vip_login_base", {}),
   ]);
-  if (uin !== getQQMusicUin()) throw new Error("QM 账号已切换");
+  if (version !== getSessionVersion("qqmusic") || uin !== getQQMusicUin())
+    throw new Error("QM 账号已切换");
   const creator = results[0].status === "fulfilled" ? results[0].value : null;
   const vipData = results[1].status === "fulfilled" ? results[1].value : null;
   if (!creator && !vipData) {
@@ -77,7 +80,7 @@ const userDetail: QMModule = async (): Promise<QMUserDetail> => {
     ) {
       throw new Error("暂时无法校验 QM 登录状态");
     }
-    clearQQMusicCookies();
+    clearQQMusicCookies("expired");
     return {
       code: 301,
       loggedIn: false,

@@ -49,7 +49,12 @@ onMounted(() => void adapter.value.restore?.());
 /** 退出当前平台账号并同步共享登录状态 */
 const handleDisconnect = async (): Promise<void> => {
   confirmOpen.value = false;
-  await adapter.value.logout();
+  try {
+    await adapter.value.logout();
+  } catch {
+    toast.error(t("settings.platformLogin.toast.logoutFailed", { name: platformName.value }));
+    return;
+  }
   toast.success(t("settings.platformLogin.toast.logoutDone", { name: platformName.value }));
 };
 </script>

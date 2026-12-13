@@ -2,7 +2,7 @@ import type { KGModule } from "../core/types";
 import { ensureKugouDfid } from "../core/device";
 import { getDeviceMid, signKey } from "../core/crypto";
 import { kgGatewayRequest, KugouGatewayError } from "../core/request";
-import { getSessionCookies } from "@main/database/sessions";
+import { getKugouSession } from "../core/credentials";
 import { isKugouConceptMode, getKgAppid, getKgClientver } from "../core/config";
 import { coreLog } from "@main/utils/logger";
 import type { KGSongUrlResponse } from "@shared/types/platform/kugou";
@@ -171,7 +171,7 @@ const requestUrl = async (
  */
 const resolveSongUrl = async (params: Parameters<KGModule>[0]): Promise<KGSongUrlResponse> => {
   const hash = String(params.hash ?? "").toLowerCase();
-  const session = getSessionCookies("kugou");
+  const session = getKugouSession();
   const userid = Number(session.userid || 0);
   const albumId = Number(params.albumId ?? 0);
   const audioId = Number(params.audioId ?? 0);
@@ -252,8 +252,8 @@ const songUrl: KGModule = async (params) => {
   if (!String(params.hash ?? "")) throw new Error("KG song hash missing");
   await ensureKugouDfid();
   const concept = isKugouConceptMode();
-  await refreshKugouSession(getSessionCookies("kugou"), concept, true);
-  const session = getSessionCookies("kugou");
+  await refreshKugouSession(getKugouSession(), concept, true);
+  const session = getKugouSession();
   try {
     return await resolveSongUrl(params);
   } catch (error) {

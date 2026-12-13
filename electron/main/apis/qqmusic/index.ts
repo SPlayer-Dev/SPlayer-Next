@@ -1,5 +1,6 @@
 /** QM 主进程服务与响应缓存 */
 
+import { getSessionVersion } from "@main/services/platformSessions";
 import { createHash } from "node:crypto";
 import { modules } from "./modules";
 import type { QMParams } from "./core/types";
@@ -70,11 +71,13 @@ export const callQQMusic = async (name: string, params: QMParams = {}): Promise<
 
   if (NON_CACHEABLE.has(name)) return fn(params);
 
-  const key = `${name}|${hashParams(params)}`;
+  const version = getSessionVersion("qqmusic");
+  const key = `${version}|${name}|${hashParams(params)}`;
   const hit = cacheGet(key);
   if (hit !== undefined) return hit;
 
   const value = await fn(params);
+  if (version !== getSessionVersion("qqmusic")) throw new Error("平台账号已切换");
   cacheSet(key, value);
   return value;
 };

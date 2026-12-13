@@ -60,12 +60,12 @@ export const fetchLoginStatus = async (): Promise<AccountStatus<UserProfile>> =>
 
 /**
  * 续期登录 cookie
- * set-cookie 由主进程 SESSION_MUTATING 自动写回 SQLite
+ * 凭据由主进程保存，应用只接收续期结果
  * @returns 服务端是否实际下发了新的登录 cookie
  */
 export const refreshLogin = async (): Promise<boolean> => {
-  const body = await neteaseApi.login_refresh<{ cookie?: unknown }>({ timestamp: Date.now() });
-  return typeof body?.cookie === "string" && /(?:^|;)\s*MUSIC_U=/.test(body.cookie);
+  const body = await neteaseApi.login_refresh<{ renewed?: boolean }>({ timestamp: Date.now() });
+  return body?.renewed === true;
 };
 
 /** 服务端登出（仅打断 server session，不清本地 cookie） */
