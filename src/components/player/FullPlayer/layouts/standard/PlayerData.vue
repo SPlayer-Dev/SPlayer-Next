@@ -21,10 +21,13 @@ const props = withDefaults(
     align?: "center" | "left" | "right";
     /** 简单模式 */
     simple?: boolean;
+    /** 窄窗顶部横排头栏的紧凑模式 */
+    compact?: boolean;
   }>(),
   {
     align: "center",
     simple: false,
+    compact: false,
   },
 );
 
@@ -164,12 +167,18 @@ const alignItems = computed(() => {
 <template>
   <div
     v-if="displayTrack"
-    class="w-full flex flex-col gap-[0.5em] overflow-x-clip overflow-y-visible px-2"
-    style="font-size: clamp(12px, calc(14 / 1080 * 100vh), 16px)"
-    :class="alignItems"
+    class="w-full flex flex-col overflow-x-clip overflow-y-visible"
+    :class="[alignItems, compact ? 'gap-1 px-0' : 'gap-[0.5em] px-2']"
+    :style="{
+      fontSize: compact ? '12px' : 'clamp(12px, calc(14 / 1080 * 100vh), 16px)',
+    }"
   >
     <!-- 标题 -->
-    <SMarquee fit class="max-w-full text-[2em] font-semibold leading-tight">
+    <SMarquee
+      fit
+      class="max-w-full font-semibold leading-tight"
+      :class="compact ? 'text-[1.4em]' : 'text-[2em]'"
+    >
       {{ displayTrack.title }}
       <IconSpExplicit
         v-if="displayTrack.explicit && !settings.preset.hideExplicitTag"
@@ -179,13 +188,16 @@ const alignItems = computed(() => {
     </SMarquee>
     <!-- 副标题/注释 -->
     <div
-      v-if="!simple && displayTrack.comment"
+      v-if="!simple && !compact && displayTrack.comment"
       class="max-w-full text-[1.4em] text-cover/40 truncate"
     >
       {{ displayTrack.comment }}
     </div>
     <!-- 元信息标签行 -->
-    <div class="flex items-center gap-1.5 text-[1em] my-1 text-cover/60">
+    <div
+      class="flex items-center gap-1.5 text-cover/60"
+      :class="compact ? 'text-[0.85em] my-0' : 'text-[1em] my-1'"
+    >
       <span
         class="inline-flex items-center justify-center leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30"
       >
@@ -249,7 +261,10 @@ const alignItems = computed(() => {
       </span>
     </div>
     <!-- 专辑 -->
-    <div v-if="albumText" class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60">
+    <div
+      v-if="!compact && albumText"
+      class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60"
+    >
       <IconLucideDisc3 class="shrink-0 translate-y-px text-cover/40" />
       <span
         class="truncate"
@@ -261,7 +276,7 @@ const alignItems = computed(() => {
     </div>
     <!-- 播放来源 -->
     <div
-      v-if="!simple && settings.player.showPlaybackSource && playbackSourceText"
+      v-if="!simple && !compact && settings.player.showPlaybackSource && playbackSourceText"
       class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60"
     >
       <IconLucideLink2 class="shrink-0 translate-y-px text-cover/40" />
