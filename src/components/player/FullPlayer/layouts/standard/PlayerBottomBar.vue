@@ -38,7 +38,7 @@ const canDownload = computed(
 );
 
 const downloadQualityItems = computed(() =>
-  buildDownloadQualityItems(t("download.qualityDefault")),
+  buildDownloadQualityItems(t("download.qualityDefault"), displayTrack.value?.source),
 );
 
 const onDownloadSelect = (key: string): void => {

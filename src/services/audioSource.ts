@@ -43,7 +43,7 @@ const isOnlinePlatform = (source: TrackSource): source is Platform =>
 
 /**
  * 派生缓存键
- * netease / qqmusic 把音质档位并入键，使不同音质的同一首歌互不覆盖
+ * 在线缓存按偏好档位隔离，KG 旧缓存可能在高音质键下保存基础文件
  * @param track - 要解析的 track
  * @param songLevel - 在线歌曲音质档位
  * @returns 派生缓存键，如果该 track 不参与歌曲缓存则返回 null
@@ -53,7 +53,7 @@ const cacheKeyForTrack = (track: Track, songLevel: QualityLevel): string | null 
     return `s:${track.serverId}:${track.originalId}:${track.serverRevision ? `r${track.serverRevision}` : ""}`;
   }
   if (track.source === "kugou" && track.id) {
-    return `o:kugou:${track.id}:${track.extId ?? ""}:${songLevel}`;
+    return `o:kugou:v2:${track.id}:${track.extId ?? ""}:${songLevel}`;
   }
   if (isOnlinePlatform(track.source) && track.id) {
     return `o:${track.source}:${track.id}:${songLevel}`;

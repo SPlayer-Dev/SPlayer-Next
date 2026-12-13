@@ -1,3 +1,5 @@
+import { isPlatform } from "@shared/types/platform";
+import type { QualityLevel } from "@/utils/quality";
 import type { Platform } from "@shared/types/platform";
 import type { PlatformAdapter } from "./types";
 import { netease } from "./adapters/netease";
@@ -16,3 +18,9 @@ const adapters: Record<Platform, PlatformAdapter> = {
  * @returns 平台提供的能力集合
  */
 export const getPlatformAdapter = (platform: Platform): PlatformAdapter => adapters[platform];
+
+const defaultLevels: readonly QualityLevel[] = ["lq", "sq", "hq", "lossless", "hi-res"];
+
+/** 按歌曲来源提供播放和下载共用的音质选项 */
+export const getQualityLevels = (source?: string): readonly QualityLevel[] =>
+  isPlatform(source) ? (adapters[source].qualityLevels ?? defaultLevels) : defaultLevels;

@@ -72,7 +72,7 @@ const kgTrackFee = (song: KGSong): TrackFee => {
 };
 
 /**
- * 根据 KG 搜索结果选择最高可用音质
+ * 按 KG 文件档位展示音质，未提供的采样率和位深留待播放时读取
  * @param song - KG 歌曲
  * @param durationMs - 歌曲毫秒时长
  * @returns 音质和对应文件大小
@@ -83,10 +83,10 @@ const kgTrackQuality = (
 ): { quality: AudioQuality; fileSize: number } | undefined => {
   const create = trackQuality(durationMs);
   const sizes = song.sizes;
-  if (sizes?.flac24bit) return create("flac", sizes.flac24bit, 0, 24, 96000);
-  if (sizes?.flac) return create("flac", sizes.flac, 0, 16);
-  if (sizes?.["320k"]) return create("mp3", sizes["320k"], 320000, 16);
-  if (sizes?.["128k"]) return create("mp3", sizes["128k"], 128000, 16);
+  if (sizes?.flac24bit) return create("flac", sizes.flac24bit, 0, 24, 0);
+  if (sizes?.flac) return create("flac", sizes.flac, 0, 0, 0);
+  if (sizes?.["320k"]) return create("mp3", sizes["320k"], 320000, 0, 0);
+  if (sizes?.["128k"]) return create("mp3", sizes["128k"], 128000, 0, 0);
   return undefined;
 };
 

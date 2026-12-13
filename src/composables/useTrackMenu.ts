@@ -135,7 +135,7 @@ export const useTrackMenu = (
           source !== "plugin" &&
           !!options.onDownload &&
           settings.system.download.enabled,
-        children: buildDownloadQualityItems(t("download.qualityDefault"), "download:"),
+        children: buildDownloadQualityItems(t("download.qualityDefault"), source, "download:"),
       },
       {
         key: "removeFromCollection",

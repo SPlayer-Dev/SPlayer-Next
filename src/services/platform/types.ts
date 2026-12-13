@@ -1,3 +1,4 @@
+import type { QualityLevel } from "@/utils/quality";
 import type {
   AlbumDetail,
   PlatformArtist,
@@ -157,18 +158,26 @@ export interface SubscriptionTarget {
 /** 平台已实现的个人资产读写能力 */
 export interface AccountLibrary {
   /** 统一同一平台不同接口的曲目标识 */
-  trackKey: (id: string) => string;
+  trackKeys: (id: string, extId?: string) => string[];
   /** 创建歌单并返回账号内编号 */
   createPersonalPlaylist: (userId: string, name: string, privateList: boolean) => Promise<string>;
   /** 删除本人歌单 */
   deletePersonalPlaylist: (playlist: AccountPlaylist) => Promise<void>;
-  /** 添加完整曲目或移除指定标识的曲目 */
+  /** 携带完整曲目标识添加或移除歌曲 */
   changeTracks: (
     playlist: AccountPlaylist,
-    changes: Track[] | string[],
+    changes: Track[],
     add: boolean,
     signal: AbortSignal,
-  ) => Promise<number>;
+    cachedTracks?: Track[],
+  ) => Promise<{
+    /** 实际变更数量 */
+    changed: number;
+    /** 已确认的新歌单版本 */
+    revision?: number;
+    /** 同版本的完整曲目，供喜欢列表复用 */
+    tracks?: Track[];
+  }>;
 
   /** 一次分页同步个人歌单和收藏专辑 */
   fetchCollections: (userId: string, signal: AbortSignal) => Promise<AccountCollections>;
@@ -212,6 +221,8 @@ export interface PlatformCheckIn {
 export interface PlatformAdapter {
   /** 在注册表中定位适配器的在线平台标识 */
   id: Platform;
+  /** 按从低到高排列的可选音质，省略时使用全部通用档位 */
+  qualityLevels?: readonly QualityLevel[];
   /** 当前平台的登录方式与会话操作 */
   auth: PlatformAuth;
   /** 未声明时不提供签到入口 */

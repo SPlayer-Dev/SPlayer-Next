@@ -1,20 +1,11 @@
 import type { Track } from "@shared/types/player";
 import type { KGSongUrlResponse } from "@shared/types/platform/kugou";
 import { ErrorCode } from "@shared/types/errors";
-import { getQualityLevel, type QualityLevel } from "@/utils/quality";
+import type { QualityLevel } from "@/utils/quality";
 import { kugouCall } from "@/services/platform/adapters/kugou/request";
 
 export type KugouPlayUrlResult =
   { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
-
-const QUALITY_ORDER: QualityLevel[] = ["lq", "sq", "hq", "lossless", "hi-res"];
-
-const clampQuality = (requested: QualityLevel, track: Track): QualityLevel => {
-  const available = getQualityLevel(track.quality);
-  return QUALITY_ORDER[
-    Math.min(QUALITY_ORDER.indexOf(requested), QUALITY_ORDER.indexOf(available))
-  ];
-};
 
 /**
  * 解析 KG 播放地址并传递试听状态
@@ -31,7 +22,8 @@ export const resolveKugouUrl = async (
       hash: track.id,
       audioId: track.extId,
       albumId: track.album?.id,
-      level: clampQuality(level, track),
+      // 列表可能只有基础文件，实际可播放档位由主进程查询
+      level,
       durationMs: track.duration,
     });
     if (result.code === 200 && result.data?.url) {

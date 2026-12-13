@@ -175,7 +175,7 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
             !accounts.canManagePlaylist(source, id, "removeTracksFromPlaylist")
           )
             return;
-          await library.removeTracksFromPlaylist(id, ids);
+          await library.removeTracksFromPlaylist(id, ids, tracks);
         }
       } else return;
       if (session?.aborted) return;

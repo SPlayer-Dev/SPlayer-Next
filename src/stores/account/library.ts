@@ -38,11 +38,11 @@ export interface AccountLibraryView {
   /** 当前账号喜欢的曲目标识 */
   readonly likedSongIds: ReadonlySet<string>;
   /** 按曲目标识查询红心 */
-  isLiked: (id: string) => boolean;
+  isLiked: (id: string, extId?: string) => boolean;
   /** 按需加载或强制刷新喜欢列表 */
   ensureLikedPlaylist: (force?: boolean) => Promise<void>;
   /** 检查是否已有红心写入在途 */
-  isLikePending?: (id: string) => boolean;
+  isLikePending?: (id: string, extId?: string) => boolean;
   /** 切换红心并返回写入结果 */
   toggleLike?: (id: string, track: Track) => Promise<boolean>;
   /** 新建歌单 */
@@ -54,7 +54,7 @@ export interface AccountLibraryView {
   /** 向歌单添加曲目并返回新增数量 */
   addTracksToPlaylist?: (id: string, trackIds: string[], tracks: Track[]) => Promise<number>;
   /** 从歌单移除曲目 */
-  removeTracksFromPlaylist?: (id: string, trackIds: string[]) => Promise<void>;
+  removeTracksFromPlaylist?: (id: string, trackIds: string[], tracks: Track[]) => Promise<void>;
   /** 收藏或取消收藏歌单 */
   togglePlaylistSubscribe?: (
     playlist: Playlist & { id: string },

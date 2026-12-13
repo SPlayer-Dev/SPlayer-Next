@@ -1,7 +1,7 @@
 import type { KGAlbumDetailResponse } from "./album";
 import type { KGPlaylistDetailResponse } from "./playlist";
-import type { KGUserPlaylistPage, KGFollowItem } from "@shared/types/platform/kugou";
-import { readPersonalTracks } from "./playlist";
+import type { KGUserPlaylistPage, KGTrackChange, KGFollowItem } from "@shared/types/platform/kugou";
+import { readPersonalTracks, personalTracks, type KGPlaylistTrack } from "./playlist";
 import type { Artist, Playlist, Track } from "@shared/types/player";
 import { decodeName, fillCover } from "@shared/utils/platform/kugou";
 import type { AccountCollections, AccountPlaylist, SubscriptionTarget } from "../../types";
@@ -172,8 +172,20 @@ export const setSubscription = async ({
   });
 };
 
-/** KG 不同接口返回的哈希大小写可能不同 */
-export const trackKey = (id: string) => id.toUpperCase();
+/** 同一首 KG 歌曲在不同接口的文件哈希可能不同，额外匹配专辑曲目编号 */
+export const trackKeys = (id: string, extId?: string) =>
+  Number(extId) > 0 ? [id.toUpperCase(), "mix:" + extId] : [id.toUpperCase()];
+
+/** 将哈希和专辑曲目编号映射到当前歌单的文件编号，重复标识不用于删除 */
+const indexEntries = (entries: KGPlaylistTrack[]) => {
+  const index = new Map<string, number | null>();
+  for (const { id, extId, fileid } of entries) {
+    for (const key of trackKeys(id, extId)) {
+      if (key) index.set(key, index.has(key) ? null : (fileid ?? null));
+    }
+  }
+  return index;
+};
 
 /** 创建歌单后按返回的编号定位，避免同名误选 */
 export const createPersonalPlaylist = async (
@@ -201,23 +213,35 @@ export const deletePersonalPlaylist = async (playlist: AccountPlaylist) => {
   await kugou.user_playlist_delete(target(playlist));
 };
 
-/** 按哈希去重，移除时只提交本歌单的文件编号，完成后核对实际成员 */
+/** 按曲目标识去重，移除时只提交本歌单的文件编号，完成后核对实际成员 */
 export const changeTracks = async (
   playlist: AccountPlaylist,
-  changes: Track[] | string[],
+  changes: Track[],
   add: boolean,
   signal: AbortSignal,
+  cachedTracks?: Track[],
 ) => {
   const params = target(playlist);
   const ref = playlist.accountRef!;
-  const { entries, version } = await readPersonalTracks(ref, signal);
-  if (version !== params.revision) throw new Error("KG 歌单已更新，请刷新");
-  const existing = new Map(entries.map((e) => [e.song.hash?.toUpperCase(), e.fileid]));
+  let entries: KGPlaylistTrack[] | undefined = cachedTracks;
+  if (!entries || entries.length !== playlist.trackCount) {
+    const snapshot = await readPersonalTracks(ref, signal);
+    if (snapshot.version !== params.revision) throw new Error("KG 歌单已更新，请刷新");
+    entries = personalTracks(snapshot.entries);
+  }
+  const existing = indexEntries(entries);
   const pending = new Map<string, object>();
+  const additions: string[][] = [];
+  const removals = new Set<number>();
   for (const change of changes) {
-    const hash = (typeof change === "string" ? change : change.id).toUpperCase();
-    if (existing.has(hash) === add) continue;
-    if (add && typeof change !== "string" && change.source === "kugou") {
+    if (change.source !== "kugou") throw new Error("KG 曲目来源不符");
+    const keys = trackKeys(change.id, change.extId);
+    const hash = keys[0];
+    const match = keys.find((key) => existing.has(key));
+    if (add) {
+      if (match) continue;
+      additions.push(keys);
+      for (const key of keys) existing.set(key, null);
       const artist = change.artists?.map((a) => a.name).join("、");
       pending.set(hash, {
         hash,
@@ -225,18 +249,63 @@ export const changeTracks = async (
         album_id: Number(change.album?.id) || 0,
         mixsongid: Number(change.extId) || 0,
       });
-    } else if (!add) pending.set(hash, { fileid: existing.get(hash) });
-    else throw new Error("KG 曲目来源不符");
+    } else if (match) {
+      const fileid = existing.get(match);
+      if (!fileid) throw new Error("KG 曲目编号不唯一，请刷新");
+      removals.add(fileid);
+      pending.set(String(fileid), { fileid });
+    }
   }
-  if (!pending.size) return 0;
+  if (!pending.size) return { changed: 0 };
   signal.throwIfAborted();
-  await kugou.user_playlist_change_tracks({ ...params, add, tracks: [...pending.values()] });
+  const receipt = await kugou.user_playlist_change_tracks<KGTrackChange | null>({
+    ...params,
+    add,
+    tracks: [...pending.values()],
+  });
+  signal.throwIfAborted();
+  // 单曲回执可直接更新红心，版本或数量不符时再回读
+  if (
+    receipt &&
+    changes.length === 1 &&
+    receipt.pre_list_ver === params.revision &&
+    Number.isSafeInteger(receipt.list_ver) &&
+    receipt.list_ver !== params.revision &&
+    receipt.count === entries.length + (add ? 1 : -1)
+  ) {
+    const revision = receipt.list_ver;
+    if (!add)
+      return { changed: 1, revision, tracks: entries.filter((t) => !removals.has(t.fileid ?? 0)) };
+    const row = receipt.info?.[0];
+    if (
+      row?.code === 1 &&
+      row.sort === 0 &&
+      Number.isSafeInteger(row.fileid) &&
+      row.fileid > 0 &&
+      row.hash?.toUpperCase() === changes[0].id.toUpperCase()
+    ) {
+      const added: KGPlaylistTrack = {
+        ...changes[0],
+        id: row.hash,
+        fileid: row.fileid,
+        quality: undefined,
+      };
+      return { changed: 1, revision, tracks: [added, ...entries] };
+    }
+  }
   for (const delay of [0, 500, 1500]) {
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     signal.throwIfAborted();
-    const snapshot = await readPersonalTracks(ref, signal);
-    const hashes = new Set(snapshot.entries.map((e) => e.song.hash?.toUpperCase()));
-    if ([...pending.keys()].every((hash) => hashes.has(hash) === add)) return pending.size;
+    // 写入后各页可能短暂处于不同版本，只重试回读
+    const snapshot = await readPersonalTracks(ref, signal).catch(() => undefined);
+    signal.throwIfAborted();
+    if (!snapshot) continue;
+    const tracks = personalTracks(snapshot.entries);
+    const current = indexEntries(tracks);
+    const confirmed = add
+      ? additions.every((keys) => keys.some((key) => current.has(key)))
+      : !snapshot.entries.some((item) => removals.has(item.fileid));
+    if (confirmed) return { changed: pending.size, revision: snapshot.version, tracks };
   }
   throw new Error("KG 曲目更新未确认，请刷新");
 };

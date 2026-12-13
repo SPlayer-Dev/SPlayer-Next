@@ -176,3 +176,24 @@ export interface KGSongUrlResponse {
   message?: string;
   data?: { url: string; isTrial: boolean };
 }
+
+/** KG 歌单写入后用于增量同步的回执 */
+export interface KGTrackChange {
+  /** 写入前版本 */
+  pre_list_ver: number;
+  /** 写入后版本 */
+  list_ver: number;
+  /** 写入后曲目数量 */
+  count: number;
+  /** 新增条目，删除时无此字段 */
+  info?: Array<{
+    /** 入库结果 */
+    code: number;
+    /** 歌单内编号 */
+    fileid: number;
+    /** 入库哈希 */
+    hash: string;
+    /** 排序位置 */
+    sort: number;
+  }>;
+}

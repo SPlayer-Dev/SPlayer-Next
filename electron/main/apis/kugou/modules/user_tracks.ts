@@ -1,3 +1,4 @@
+import type { KGTrackChange } from "@shared/types/platform/kugou";
 import { getSessionVersion } from "@main/services/platformSessions";
 import { requireKugouSession } from "../core/credentials";
 import { kgGatewayRequest } from "../core/request";
@@ -28,24 +29,33 @@ export const userPlaylistChangeTracks: KGModule = async (params) => {
   const { item, version } = await writableEntry(params, true);
   if (version !== getSessionVersion("kugou")) throw new Error("KG 账号已切换");
   const { userid, token } = requireKugouSession(params.userId);
-  const { status } = await kgGatewayRequest(
-    add ? "/cloudlist.service/v6/add_song" : "/v4/delete_songs",
-    {
-      method: "POST",
-      ...(add
-        ? { params: { last_time: Math.floor(Date.now() / 1000), last_area: "gztx" } }
-        : { headers: { "x-router": "cloudlist.service.kugou.com" } }),
-      data: {
-        userid: Number(userid),
-        token,
-        listid: item.listid,
-        type: 0,
-        list_ver: 0,
-        data,
-        ...(add ? { slow_upload: 1, scene: "false;null" } : {}),
-      },
+  const { status, data: receipt } = await kgGatewayRequest<{
+    status: number;
+    data?: KGTrackChange & { userid: number; listid: number; status: number };
+  }>(add ? "/cloudlist.service/v6/add_song" : "/v4/delete_songs", {
+    method: "POST",
+    ...(add
+      ? { params: { last_time: Math.floor(Date.now() / 1000), last_area: "gztx" } }
+      : { headers: { "x-router": "cloudlist.service.kugou.com" } }),
+    data: {
+      userid: Number(userid),
+      token,
+      listid: item.listid,
+      type: 0,
+      list_ver: 0,
+      data,
+      ...(add ? { slow_upload: 1, scene: "false;null" } : {}),
     },
-  );
+  });
   if (status !== 1) throw new Error("KG 歌单曲目修改未确认");
-  return { status };
+  if (version !== getSessionVersion("kugou")) throw new Error("KG 账号已切换");
+  if (receipt?.status !== 1 || String(receipt.userid) !== userid || receipt.listid !== item.listid)
+    return null;
+  const { pre_list_ver, list_ver, count, info } = receipt;
+  return {
+    pre_list_ver,
+    list_ver,
+    count,
+    info: info?.map(({ fileid, hash, sort, code }) => ({ fileid, hash, sort, code })),
+  } satisfies KGTrackChange;
 };

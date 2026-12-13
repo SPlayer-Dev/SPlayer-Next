@@ -48,7 +48,7 @@ export const useFavorite = () => {
     if (!track) return false;
     if (track.source === "local") return library.isLiked(track.id);
     const online = accounts.getLibrary(track.source);
-    if (online) return online.isLiked(track.id);
+    if (online) return online.isLiked(track.id, track.extId);
     if (track.source === "streaming") return streaming.isFavorite(track);
     return false;
   };
@@ -100,7 +100,7 @@ export const useFavorite = () => {
     }
     const user = accounts.getLibrary(track.source);
     if (user?.toggleLike) {
-      if (user.isLikePending?.(track.id)) return;
+      if (user.isLikePending?.(track.id, track.extId)) return;
       if (!user.isLoggedIn) {
         toast.warning(
           i18n.global.t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[user.provider] }),
@@ -108,7 +108,7 @@ export const useFavorite = () => {
         return;
       }
       const session = user.session;
-      const wasLiked = user.isLiked(track.id);
+      const wasLiked = user.isLiked(track.id, track.extId);
       const ok = await user.toggleLike(track.id, track);
       if (session.aborted) return;
       if (!ok) {

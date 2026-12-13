@@ -189,12 +189,11 @@ const resolveSongUrl = async (params: Parameters<KGModule>[0]): Promise<KGSongUr
     }
   }
 
+  // 原始哈希即使指定高档也可能返回 128 kbps，优先尝试各档对应的文件
   const candidates = fallbackChain.flatMap((quality) => {
     const variant = variants.get(quality);
-    return [...new Set([variant || hash, hash])].map((candidateHash) => ({
-      hash: candidateHash,
-      quality,
-    }));
+    if (variant) return [{ quality, hash: variant }];
+    return variants.size && quality !== "128" ? [] : [{ quality, hash }];
   });
   let trial: KGSongUrlResponse["data"];
   let lastResponse: PlaybackResponse = {};

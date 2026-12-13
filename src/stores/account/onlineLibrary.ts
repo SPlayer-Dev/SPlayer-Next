@@ -34,10 +34,16 @@ export const createOnlineLibrary = (
   const likedPlaylist = computed(() => playlists.value.find((item) => item.liked));
   const likedPlaylistId = computed(() => likedPlaylist.value?.id ?? null);
   const likedPlaylistTracks = shallowRef<Track[]>([]);
-  const trackKey = adapter.trackKey ?? ((id: string) => id);
+  const trackKeys = adapter.trackKeys ?? ((id: string) => [id]);
   const likedSongIds = computed(
-    () => new Set(likedPlaylistTracks.value.map((track) => trackKey(track.id))),
+    () => new Set(likedPlaylistTracks.value.map((track) => trackKeys(track.id)[0])),
   );
+  const likedKeys = computed(
+    () => new Set(likedPlaylistTracks.value.flatMap((t) => trackKeys(t.id, t.extId))),
+  );
+  /** 各平台自行决定同一首歌的可用标识 */
+  const isLiked = (id: string, extId?: string) =>
+    trackKeys(id, extId).some((key) => likedKeys.value.has(key));
   const likedPlaylistLoading = ref(false);
   const likedPlaylistFailed = ref(false);
   let pending: Promise<void> | undefined;
@@ -246,19 +252,51 @@ export const createOnlineLibrary = (
   /** 同一歌单串行修改，每次从最新版本开始 */
   let queue = Promise.resolve();
   const hearts = reactive(new Set<string>());
-  /** 曲目操作后重新同步列表和红心 */
-  const changeTracks = (id: string, changes: Track[] | string[], add: boolean) => {
+  /** 复用同版本的喜欢曲目，写入回执不完整时重新同步 */
+  const changeTracks = (id: string, changes: Track[], add: boolean) => {
     const signal = session.value;
     const task = queue.then(async () => {
       await pending;
       signal.throwIfAborted();
       const item = playlists.value.find((p) => p.id === id && (p.editable || p.liked));
       if (!item) throw new Error("歌单不可修改");
+      const cached = item.liked && loaded ? likedPlaylistTracks.value : undefined;
       try {
-        return await adapter.changeTracks!(item, changes, add, signal);
-      } finally {
+        const { changed, tracks, revision } = await adapter.changeTracks!(
+          item,
+          changes,
+          add,
+          signal,
+          cached,
+        );
+        await pending;
+        signal.throwIfAborted();
+        if (!changed) return 0;
+        if (
+          item.liked &&
+          item.accountRef &&
+          tracks &&
+          revision !== undefined &&
+          likedPlaylist.value === item
+        ) {
+          likedPlaylistTracks.value = tracks;
+          playlists.value = playlists.value.map((p) =>
+            p === item
+              ? {
+                  ...item,
+                  trackCount: tracks.length,
+                  accountRef: { ...item.accountRef!, revision },
+                }
+              : p,
+          );
+          loaded = true;
+          likedPlaylistFailed.value = false;
+        } else await syncPlaylists();
+        return changed;
+      } catch (error) {
         await pending;
         if (!signal.aborted) await syncPlaylists(!!item.liked);
+        throw error;
       }
     });
     queue = task.then(
@@ -267,31 +305,33 @@ export const createOnlineLibrary = (
     );
     return task;
   };
-  /** 红心复用喜欢歌单写入，回读成功后再通知界面 */
+  /** 同一歌曲的不同文件共用操作状态 */
+  const isLikePending = (id: string, extId?: string) =>
+    trackKeys(id, extId).some((key) => hearts.has(key));
+  /** 红心复用喜欢歌单写入，服务端确认后再通知界面 */
   const toggleLike = async (id: string, track: Track) => {
     const listId = likedPlaylistId.value;
     if (
       !listId ||
       likedPlaylistLoading.value ||
       likedPlaylistFailed.value ||
-      hearts.has(trackKey(id)) ||
+      isLikePending(id, track.extId) ||
       id !== track.id
     )
       return false;
     const signal = session.value;
-    const add = !likedSongIds.value.has(trackKey(id));
-    hearts.add(trackKey(id));
+    const add = !isLiked(id, track.extId);
+    const keys = trackKeys(id, track.extId);
+    for (const key of keys) hearts.add(key);
     try {
-      await changeTracks(listId, add ? [track] : [id], add);
-      return (
-        !signal.aborted &&
-        !likedPlaylistFailed.value &&
-        likedSongIds.value.has(trackKey(id)) === add
-      );
+      await changeTracks(listId, [track], add);
+      return !signal.aborted && !likedPlaylistFailed.value && isLiked(id, track.extId) === add;
     } catch {
       return false;
     } finally {
-      if (!signal.aborted) hearts.delete(trackKey(id));
+      if (!signal.aborted) {
+        for (const key of keys) hearts.delete(key);
+      }
     }
   };
   /** 退出和换号同步撤销旧任务及其已发布的数据 */
@@ -336,15 +376,15 @@ export const createOnlineLibrary = (
     deletePlaylist: adapter.deletePersonalPlaylist ? deletePlaylist : undefined,
     toggleLike: adapter.changeTracks ? toggleLike : undefined,
     /** 阻止同一首歌曲重复切换 */
-    isLikePending: (id: string) => hearts.has(trackKey(id)),
+    isLikePending,
     /** 添加时保留曲目资料 */
     addTracksToPlaylist: adapter.changeTracks
       ? (id: string, _ids: string[], tracks: Track[]) => changeTracks(id, tracks, true)
       : undefined,
     /** 仅移除指定曲目 */
     removeTracksFromPlaylist: adapter.changeTracks
-      ? async (id: string, ids: string[]) => {
-          await changeTracks(id, ids, false);
+      ? async (id: string, _ids: string[], tracks: Track[]) => {
+          await changeTracks(id, tracks, false);
         }
       : undefined,
     updatePlaylist: editPlaylist ? updatePlaylist : undefined,
@@ -374,7 +414,7 @@ export const createOnlineLibrary = (
     likedPlaylistLoading,
     likedPlaylistFailed,
     /** 在当前账号内查询对应的曲目标识 */
-    isLiked: (id: string) => likedSongIds.value.has(trackKey(id)),
+    isLiked,
     /** 首次查看时复用登录同步，手动刷新重新获取曲目 */
     ensureLikedPlaylist: (force = false): Promise<void> =>
       pending ?? (loaded && !force ? Promise.resolve() : syncPlaylists(force)),

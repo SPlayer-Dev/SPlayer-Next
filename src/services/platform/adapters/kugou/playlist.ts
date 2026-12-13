@@ -1,8 +1,10 @@
 import type { KGUserPlaylistTracks, KGSong } from "@shared/types/platform/kugou";
 import { publishPlaylist } from "../../shared/playlist";
+import type { AccountPlaylist } from "../../types";
 import type { TrackListOptions } from "../../resources";
 import { kugou as kgApi } from "./request";
-import { kgSongsToTracks } from "@shared/utils/platform/kugou";
+import type { Track } from "@shared/types/player";
+import { kgSongToTrack, kgSongsToTracks } from "@shared/utils/platform/kugou";
 
 export interface KGPlaylistDetailResponse {
   /** 原歌单编号 */
@@ -43,12 +45,7 @@ export const fetchKugouPlaylist = async (id: string, options: TrackListOptions):
   const playlist = options.accountPlaylist;
   if (playlist?.id === id && playlist.accountRef) {
     const { entries } = await readPersonalTracks(playlist.accountRef, options.signal);
-    // 服务端按入库时间分页，自定义位置需要在全部分页到齐后排序
-    if (entries.every((item) => Number.isFinite(item.sort)))
-      entries.sort((a, b) => a.sort - b.sort || b.collecttime - a.collecttime);
-    const tracks = kgSongsToTracks(
-      entries.map((item) => item.song).filter((song) => song.hash && song.name),
-    );
+    const tracks = personalTracks(entries);
     publishPlaylist(
       { ...playlist, trackCount: entries.length, cover: playlist.cover || tracks[0]?.cover },
       tracks,
@@ -77,9 +74,24 @@ export const fetchKugouPlaylist = async (id: string, options: TrackListOptions):
   );
 };
 
+/** 歌单内编号仅用于当前 KG 歌单的增删校验 */
+export interface KGPlaylistTrack extends Track {
+  /** 当前歌单中的文件编号 */
+  fileid?: number;
+}
+
+/** 按用户排序还原个人歌单，保留服务端分配的文件编号 */
+export const personalTracks = (entries: KGUserPlaylistTracks["info"]): KGPlaylistTrack[] => {
+  if (entries.every((item) => Number.isFinite(item.sort)))
+    entries.sort((a, b) => a.sort - b.sort || b.collecttime - a.collecttime);
+  return entries
+    .filter(({ song }) => song.hash && song.name)
+    .map(({ song, fileid }) => ({ ...kgSongToTrack(song), fileid }));
+};
+
 /** 分页读取一致的个人歌单快照，供详情和曲目操作共用 */
 export const readPersonalTracks = async (
-  ref: NonNullable<import("../../types").AccountPlaylist["accountRef"]>,
+  ref: NonNullable<AccountPlaylist["accountRef"]>,
   signal?: AbortSignal,
 ) => {
   const { userId, id: listId } = ref;

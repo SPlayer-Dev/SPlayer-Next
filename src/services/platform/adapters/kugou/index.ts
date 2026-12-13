@@ -10,6 +10,8 @@ import { auth } from "./auth";
 export const kugou = {
   id: "kugou",
   auth,
+  // KG 没有独立的 192 kbps 档位
+  qualityLevels: ["lq", "hq", "lossless", "hi-res"],
   checkIn,
   library,
   search,

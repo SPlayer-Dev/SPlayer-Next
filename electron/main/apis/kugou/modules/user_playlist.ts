@@ -148,11 +148,16 @@ export const userPlaylistTracks: KGModule = async ({ userId, listid, page }) => 
     (!Array.isArray(data.info) && !(data.info === null && data.count === 0))
   )
     throw new Error("KG 个人歌单曲目响应无效");
+  // 入库文件的大小无法代表最高可用音质，保留文件哈希供播放查询
   return {
     count: data.count,
     list_ver: data.list_ver,
     info: (data.info ?? []).map((raw) => ({
-      song: normalizePlaylistSong(raw),
+      song: normalizePlaylistSong({
+        ...raw,
+        name: raw.name?.replace(/[.](?:mp3|flac|ogg|m4a|wav|ape|aac)$/i, ""),
+        size: undefined,
+      }),
       fileid: raw.fileid,
       sort: raw.sort,
       collecttime: raw.collecttime,
