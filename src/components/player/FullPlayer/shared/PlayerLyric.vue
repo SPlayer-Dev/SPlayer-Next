@@ -96,14 +96,14 @@ const handleLyricSeek = async (timeMs: number): Promise<void> => {
 
 const lyricFontSize = computed(() =>
   settings.lyric.adaptiveFontSize
-    ? `calc(${settings.lyric.fontSize} / 1080 * 100vh)`
+    ? `max(18px, calc(${settings.lyric.fontSize} / 1080 * min(100vh, 85vw)))`
     : `${settings.lyric.fontSize}px`,
 );
 
 const lyricSubFontSize = computed(() => {
   if (settings.lyric.translationFontSizeFollowMain) return "max(0.5em, 12px)";
   return settings.lyric.adaptiveFontSize
-    ? `max(12px, calc(${settings.lyric.translationFontSize} / 1080 * 100vh))`
+    ? `max(12px, calc(${settings.lyric.translationFontSize} / 1080 * min(100vh, 85vw)))`
     : `${settings.lyric.translationFontSize}px`;
 });
 </script>
