@@ -20,6 +20,19 @@ import {
 } from "@/utils/navigate";
 import { setPlayerExpanded } from "@/services/playerTransition";
 
+const props = withDefaults(
+  defineProps<{
+    /** 渲染区域：完整、仅头部信息或仅播放控制 */
+    section?: "all" | "header" | "controls";
+    /** 竖屏/窄窗下的紧凑控制样式 */
+    compact?: boolean;
+  }>(),
+  { section: "all", compact: false },
+);
+
+const showHeader = computed(() => props.section === "all" || props.section === "header");
+const showControls = computed(() => props.section === "all" || props.section === "controls");
+
 const { t } = useI18n();
 const status = useStatusStore();
 const media = useMediaStore();
@@ -81,9 +94,16 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
 </script>
 
 <template>
-  <div class="w-full flex flex-col gap-[1.6vh] text-[max(2vh,14px)]">
+  <div
+    class="w-full flex flex-col"
+    :class="
+      compact
+        ? 'gap-[clamp(8px,1.2vh,14px)] text-[clamp(13px,1.7vh,16px)]'
+        : 'gap-[clamp(10px,1.6vh,20px)] text-[clamp(14px,min(2vh,2.2vw),20px)]'
+    "
+  >
     <!-- 标题与歌手 -->
-    <div class="flex items-center gap-3 leading-[1.25em]">
+    <div v-if="showHeader" class="flex items-center gap-3 leading-[1.25em]">
       <div class="flex-1 min-w-0">
         <SMarquee fit class="max-w-full font-medium tracking-[0.4px] text-cover/90">
           {{ displayTrack?.title }}
@@ -144,29 +164,33 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
       </SDropdownMenu>
     </div>
     <!-- 进度与音质 -->
-    <div>
+    <div v-if="showControls">
       <SSlider
         :model-value="position"
         :glow="status.transitioning"
         :min="0"
         :max="duration"
         :step="100"
-        :track-height="8"
-        :hover-track-height="20"
+        :track-height="compact ? 6 : 8"
+        :hover-track-height="compact ? 14 : 20"
         hide-thumb
         cover
         @drag-end="onSeekDragEnd"
       />
       <div
-        class="mt-1.5 h-[1.5em] grid grid-cols-[1fr_auto_1fr] items-center text-[max(1.5vh,13px)] font-medium tabular-nums"
+        class="mt-1.5 h-[1.5em] grid grid-cols-[1fr_auto_1fr] items-center font-medium tabular-nums"
+        :class="compact ? 'text-xs' : 'text-[clamp(12px,1.5vh,14px)]'"
       >
         <span class="text-cover/50 cursor-pointer select-none" @click="toggleTimeFormat">
           {{ timeDisplay[0] }}
         </span>
         <span
           v-if="quality || status.transitioning"
-          class="inline-grid place-items-center overflow-hidden px-1.5 py-0.5 rounded-[4px] text-[max(1.5vh,13px)] leading-none text-cover/80 transition-colors duration-200"
-          :class="status.transitioning ? 'cursor-default' : 'cursor-pointer bg-cover/15'"
+          class="inline-grid place-items-center overflow-hidden px-1.5 py-0.5 rounded-[4px] leading-none text-cover/80 transition-colors duration-200"
+          :class="[
+            compact ? 'text-xs' : 'text-[clamp(12px,1.5vh,14px)]',
+            status.transitioning ? 'cursor-default' : 'cursor-pointer bg-cover/15',
+          ]"
           @click="!status.transitioning && (status.audioInfoOpen = true)"
         >
           <span
@@ -205,13 +229,13 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
       </div>
     </div>
     <!-- 播放控制 -->
-    <div class="flex items-center justify-between text-cover">
+    <div v-if="showControls" class="flex items-center justify-between text-cover">
       <SButton
         type="cover"
         variant="ghost"
         circle
         size="auto"
-        class="w-[18%] aspect-square"
+        :class="compact ? 'size-10' : 'w-[18%] aspect-square'"
         @click="
           fmMode
             ? player.dislikeFmTrack()
@@ -220,36 +244,52 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
               : player.toggleShuffleMode()
         "
       >
-        <IconLucideHeartOff v-if="fmMode" class="size-[clamp(18px,2.4vh,30px)]" />
-        <IconSpHeartMode v-else-if="heartMode" class="size-[clamp(18px,2.4vh,30px)]" />
+        <IconLucideHeartOff
+          v-if="fmMode"
+          :class="compact ? 'size-5' : 'size-[clamp(18px,min(2.4vh,2.2vw),30px)]'"
+        />
+        <IconSpHeartMode
+          v-else-if="heartMode"
+          :class="compact ? 'size-5' : 'size-[clamp(18px,min(2.4vh,2.2vw),30px)]'"
+        />
         <IconSpAmShuffleActive
           v-else-if="shuffleMode === 'on'"
-          class="size-[clamp(26px,4vh,48px)]"
+          :class="compact ? 'size-7' : 'size-[clamp(24px,min(4vh,3.4vw),48px)]'"
         />
-        <IconSpAmShuffle v-else class="size-[clamp(26px,4vh,48px)]" />
+        <IconSpAmShuffle
+          v-else
+          :class="compact ? 'size-7' : 'size-[clamp(24px,min(4vh,3.4vw),48px)]'"
+        />
       </SButton>
       <SButton
         type="cover"
         variant="ghost"
         circle
         size="auto"
-        class="w-[18%] aspect-square"
+        :class="compact ? 'size-11' : 'w-[18%] aspect-square'"
         :disabled="!hasTrack || fmMode"
         @click="player.prevTrack()"
       >
-        <IconSpAmRewind class="size-[clamp(40px,6.4vh,80px)]" />
+        <IconSpAmRewind :class="compact ? 'size-10' : 'size-[clamp(34px,min(6.4vh,5.2vw),80px)]'" />
       </SButton>
       <SButton
         type="cover"
         variant="ghost"
         circle
         size="auto"
-        class="w-[18%] aspect-square"
+        :class="compact ? 'size-12' : 'w-[18%] aspect-square'"
         :disabled="!hasTrack && !isLoading"
         @click="player.togglePlay()"
       >
-        <SLoading v-if="isLoading" class="size-[clamp(28px,4.4vh,56px)]" />
-        <SIconSwap v-else :active="isPlaying" class="size-[clamp(28px,4.4vh,56px)]">
+        <SLoading
+          v-if="isLoading"
+          :class="compact ? 'size-7' : 'size-[clamp(26px,min(4.4vh,3.8vw),56px)]'"
+        />
+        <SIconSwap
+          v-else
+          :active="isPlaying"
+          :class="compact ? 'size-7' : 'size-[clamp(26px,min(4.4vh,3.8vw),56px)]'"
+        >
           <template #on><IconSpAmPause /></template>
           <template #off><IconSpAmPlay /></template>
         </SIconSwap>
@@ -259,42 +299,53 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         variant="ghost"
         circle
         size="auto"
-        class="w-[18%] aspect-square"
+        :class="compact ? 'size-11' : 'w-[18%] aspect-square'"
         :disabled="!hasTrack"
         @click="player.nextTrack()"
       >
-        <IconSpAmForward class="size-[clamp(40px,6.4vh,80px)]" />
+        <IconSpAmForward
+          :class="compact ? 'size-10' : 'size-[clamp(34px,min(6.4vh,5.2vw),80px)]'"
+        />
       </SButton>
       <SButton
         type="cover"
         variant="ghost"
         circle
         size="auto"
-        class="w-[18%] aspect-square"
+        :class="compact ? 'size-10' : 'w-[18%] aspect-square'"
         :disabled="fmMode"
         @click="player.cycleRepeatMode()"
       >
-        <IconLucideInfinity v-if="fmMode" class="size-[clamp(18px,2.4vh,30px)]" />
-        <IconSpAmRepeatOne v-else-if="repeatMode === 'one'" class="size-[clamp(26px,4vh,48px)]" />
-        <IconSpAmRepeatActive v-else class="size-[clamp(26px,4vh,48px)]" />
+        <IconLucideInfinity
+          v-if="fmMode"
+          :class="compact ? 'size-5' : 'size-[clamp(18px,min(2.4vh,2.2vw),30px)]'"
+        />
+        <IconSpAmRepeatOne
+          v-else-if="repeatMode === 'one'"
+          :class="compact ? 'size-7' : 'size-[clamp(24px,min(4vh,3.4vw),48px)]'"
+        />
+        <IconSpAmRepeatActive
+          v-else
+          :class="compact ? 'size-7' : 'size-[clamp(24px,min(4vh,3.4vw),48px)]'"
+        />
       </SButton>
     </div>
     <!-- 音量 -->
-    <div class="flex items-center gap-1 text-cover/50">
-      <IconSpAmSpeaker class="shrink-0 w-8 h-10" />
+    <div v-if="showControls" class="flex items-center gap-1 text-cover/50">
+      <IconSpAmSpeaker class="shrink-0" :class="compact ? 'w-6 h-7' : 'w-8 h-10'" />
       <SSlider
         :model-value="volumePosition"
         :min="0"
         :max="1"
         :step="0.01"
-        :track-height="8"
-        :hover-track-height="20"
+        :track-height="compact ? 6 : 8"
+        :hover-track-height="compact ? 14 : 20"
         hide-thumb
         cover
         class="flex-1"
         @change="player.setVolume(volumePositionToGain($event))"
       />
-      <IconSpAmSpeakerMax class="shrink-0 w-[43px] h-10" />
+      <IconSpAmSpeakerMax class="shrink-0" :class="compact ? 'w-8 h-7' : 'w-[43px] h-10'" />
     </div>
   </div>
   <PlaylistPickerDialog v-model:open="pickerOpen" :mode="pickerMode" :tracks="pickerTracks" />
