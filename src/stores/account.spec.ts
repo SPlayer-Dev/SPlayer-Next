@@ -68,10 +68,12 @@ describe("平台用户会话与喜欢列表", () => {
       accounts.selectPlatform(source);
       expect(accounts.activeProviderId).toBe(source);
       expect(accounts.activeProfile).toBeNull();
-      expect(accounts.activeLibrary).toBeUndefined();
+      expect(accounts.activeLibrary?.provider).toBe(source === "kugou" ? source : undefined);
+      expect(accounts.activeLibrary?.isLoggedIn).toBeFalsy();
+      expect(accounts.hasFavorites).toBe(source === "kugou");
       expect(accounts.activeCloud).toBeUndefined();
       expect(accounts.activeRecommendations).toBeUndefined();
-      expect(accounts.supportsPlaylistAdd(source)).toBe(false);
+      expect(accounts.supportsPlaylistAdd(source)).toBe(source === "kugou");
     }
     accounts.selectPlatform("local");
     expect(accounts.activeProviderId).toBe("kugou");
@@ -107,12 +109,14 @@ describe("平台用户会话与喜欢列表", () => {
     const accounts = useAccountStore();
     const original = call.getMockImplementation()!;
     call.mockImplementation((platform, name, params) =>
-      platform === "netease"
-        ? original(platform, name, params)
-        : {
-            ok: true,
-            data: { code: 200, loggedIn: true, profile: { userId: "1", nickname: platform } },
-          },
+      name === "user_playlist"
+        ? { ok: true, data: { userid: "1", info: [] } }
+        : platform === "netease"
+          ? original(platform, name, params)
+          : {
+              ok: true,
+              data: { code: 200, loggedIn: true, profile: { userId: "1", nickname: platform } },
+            },
     );
     await Promise.all([
       accounts.checkStatus("netease", false),
@@ -120,13 +124,147 @@ describe("平台用户会话与喜欢列表", () => {
       accounts.checkStatus("qqmusic"),
       accounts.checkStatus("kugou"),
     ]);
-    expect(call).toHaveBeenCalledTimes(3);
+    expect(
+      call.mock.calls.filter(([, name]) => name === "user_detail" || name === "login_status"),
+    ).toHaveLength(3);
     expect(accounts.getProfile("qqmusic")?.nickname).toBe("qqmusic");
     await accounts.logout("qqmusic");
     expect(accounts.getProfile("qqmusic")).toBeNull();
     expect(accounts.getProfile("kugou")?.nickname).toBe("kugou");
     expect(user.profile?.userId).toBe(1);
     expect(clearSession).toHaveBeenCalledWith("qqmusic");
+  });
+
+  it("KG 按系统标记和账号内编号读取喜欢列表，换号后忽略旧分页", async () => {
+    const accounts = useAccountStore();
+    accounts.selectPlatform("kugou");
+    let finish!: (value: unknown) => void;
+    let uid = "9";
+    let removed = false;
+    const entries = [
+      { global_collection_id: "regular", listid: 1, is_def: 1, name: "默认收藏" },
+      { global_collection_id: "liked", listid: 2, is_def: 2, name: "我喜欢" },
+    ];
+    call.mockImplementation(async (_, name, params) => {
+      if (name === "user_detail")
+        return {
+          ok: true,
+          data: { code: 200, loggedIn: true, profile: { userId: uid, nickname: "KG" } },
+        };
+      if (name === "user_playlist")
+        return {
+          ok: true,
+          data: {
+            userid: uid,
+            info: entries.map((item) => ({
+              ...item,
+              list_create_userid: uid,
+              source: 1,
+              list_ver: 1,
+              type: 0,
+            })),
+          },
+        };
+      if (name === "user_follow") return { ok: true, data: [] };
+      if (name === "user_playlist_change_tracks") {
+        removed = params.add === false && params.listid === 2 && params.tracks[0]?.fileid === 17;
+        return { ok: true, data: { status: 1 } };
+      }
+      if (name === "user_playlist_tracks") {
+        if (params.userId === "9")
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        return {
+          ok: true,
+          data: {
+            count: removed ? 1 : 2,
+            list_ver: 1,
+            info: [
+              ...(removed ? [] : [{ fileid: 17, song: { hash: "A", name: "A" }, sort: 1 }]),
+              { song: { hash: "B", name: "B" }, sort: 0 },
+            ],
+          },
+        };
+      }
+      throw new Error(name);
+    });
+    await accounts.checkStatus("kugou");
+    const library = accounts.activeLibrary!;
+    const old = library.ensureLikedPlaylist();
+    expect(call).toHaveBeenCalledWith("kugou", "user_playlist_tracks", {
+      userId: "9",
+      listid: 2,
+      page: 1,
+    });
+    uid = "10";
+    await accounts.checkStatus("kugou");
+    await library.ensureLikedPlaylist();
+    finish({ ok: true, data: { count: 1, info: [{ song: { hash: "C", name: "C" } }] } });
+    await old;
+    expect(library.likedPlaylistId).toBe("liked");
+    expect(library.likedPlaylistTracks.map((t) => t.id)).toEqual(["B", "A"]);
+    expect(library.isLiked("B")).toBe(true);
+    expect(library.isLiked("C")).toBe(false);
+    expect(library.isLiked("a")).toBe(true);
+    expect(accounts.canManagePlaylist("kugou", "regular", "deletePlaylist")).toBe(false);
+    expect(await library.toggleLike!("A", library.likedPlaylistTracks[1])).toBe(true);
+    expect(library.isLiked("A")).toBe(false);
+    expect(library.isLiked("B")).toBe(true);
+    expect(library.createPlaylist).toBeTypeOf("function");
+    accounts.reset("kugou");
+    expect(library.playlists).toEqual([]);
+    expect(library.isLiked("B")).toBe(false);
+  });
+
+  it("KG 收藏跳转用原始标识，撤销只操作当前账号的收藏编号", async () => {
+    const accounts = useAccountStore();
+    const list = {
+      type: 1,
+      source: 3,
+      listid: 23,
+      global_collection_id: "copy",
+      list_create_gid: "original",
+      name: "收藏歌单",
+    };
+    const album = { type: 1, source: 2, listid: 24, list_create_listid: 48, name: "收藏专辑" };
+    let info = [list, album];
+    call.mockImplementation(async (_, name, params) => {
+      if (name === "user_detail")
+        return {
+          ok: true,
+          data: { code: 200, loggedIn: true, profile: { userId: "9", nickname: "KG" } },
+        };
+      if (name === "user_follow")
+        return {
+          ok: true,
+          data: [
+            { source: 7, singerid: 15, nickname: "歌手" },
+            { source: 1, nickname: "普通用户" },
+          ],
+        };
+      if (name === "user_playlist_cancel")
+        info = info.filter((item) => item.listid !== params.listid);
+      return { ok: true, data: { userid: 9, info } };
+    });
+    await accounts.checkStatus("kugou");
+    const library = accounts.getLibrary("kugou")!;
+    await library.ensureLikedPlaylist();
+    expect(library.subscribedPlaylists?.map((item) => item.id)).toEqual(["original"]);
+    expect(library.playlists[0].accountRef).toBeUndefined();
+    expect(library.albums?.map((item) => item.id)).toEqual(["48"]);
+    expect(library.artists?.map((item) => item.id)).toEqual(["15"]);
+    expect(accounts.canManagePlaylist("kugou", "original", "updatePlaylist")).toBe(false);
+    accounts.selectPlatform("qqmusic");
+    await library.togglePlaylistSubscribe!({ id: "original", name: list.name }, false);
+    expect(call).toHaveBeenCalledWith("kugou", "user_playlist_cancel", {
+      userId: "9",
+      id: "original",
+      listid: 23,
+      source: 1,
+    });
+    expect(library.subscribedPlaylists).toEqual([]);
+    expect(library.albums).toHaveLength(1);
   });
 
   it("重新登录原账号后忽略旧请求的失效响应", async () => {

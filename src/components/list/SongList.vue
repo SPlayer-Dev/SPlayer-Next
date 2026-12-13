@@ -571,7 +571,7 @@ defineExpose({
         :item-fixed="!discLayout"
         :exact-item-heights="discItemHeights"
         :padding-bottom="isFloatingPlayerBar ? PLAYER_BAR_GAP : 80"
-        :get-item-key="(item: Track) => item.id"
+        :get-item-key="(item: Track, index: number) => `${item.id}:${index}`"
         height="100%"
         @scroll="onScroll"
         @reach-bottom="emit('reachBottom')"

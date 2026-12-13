@@ -193,7 +193,7 @@ const navItems = computed<SMenuItem[]>(() => {
     const items: SMenuItem[] = [];
     for (const key of group.keys) {
       if (hidden.has(key)) continue;
-      if (key === "/favorites" && !activeLibrary.value) continue;
+      if (key === "/favorites" && !accounts.hasFavorites) continue;
       if (key === "/cloud" && !accounts.activeCloud) continue;
       const entry = SIDEBAR_NAV_META[key];
       if (!entry || isNavFeatureOff(entry, systemSettings)) continue;

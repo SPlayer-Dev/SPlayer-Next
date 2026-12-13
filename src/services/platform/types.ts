@@ -113,10 +113,74 @@ export interface PlatformAuth {
 export interface AccountPlaylist extends Playlist {
   /** 是否为收藏的歌单 */
   subscribed?: boolean;
+  /** 取消收藏时使用的账号内编号，与公开详情标识分离 */
+  subscriptionId?: string;
+  /** 服务端明确禁止编辑时隐藏入口 */
+  editable?: boolean;
+  /** 适配器根据系统标记识别的喜欢歌单 */
+  liked?: boolean;
+  /** 个人详情另有账号范围内的标识，公开跳转仍使用原 ID */
+  accountRef?: {
+    /** 归属账号 */
+    userId: string;
+    /** 平台提供的内容版本，用于避免重复拉取未变更的曲目 */
+    revision?: number;
+    /** 账号内的歌单标识 */
+    id: string;
+  };
 }
 
-/** 平台已实现的个人资产读取能力 */
+/** 同一列表接口返回的个人歌单和收藏专辑 */
+export interface AccountCollections {
+  /** 含自建、喜欢和收藏歌单 */
+  playlists: AccountPlaylist[];
+  /** 专辑公开标识与账号内收藏编号分别保留 */
+  albums: Array<Album & { /** 当前账号中的收藏编号 */ subscriptionId?: string }>;
+}
+
+/** 已登录账号的一次资源收藏操作 */
+export interface SubscriptionTarget {
+  /** 操作所属账号 */
+  userId: string;
+  /** 原始资源标识 */
+  id: string;
+  /** 资源种类 */
+  kind: "playlist" | "album";
+  /** 当前账号下待撤销的收藏编号 */
+  subscriptionId?: string;
+  /** 目标状态 */
+  subscribed: boolean;
+  /** 账号变更时停止后续请求 */
+  signal: AbortSignal;
+}
+
+/** 平台已实现的个人资产读写能力 */
 export interface AccountLibrary {
+  /** 统一同一平台不同接口的曲目标识 */
+  trackKey: (id: string) => string;
+  /** 创建歌单并返回账号内编号 */
+  createPersonalPlaylist: (userId: string, name: string, privateList: boolean) => Promise<string>;
+  /** 删除本人歌单 */
+  deletePersonalPlaylist: (playlist: AccountPlaylist) => Promise<void>;
+  /** 添加完整曲目或移除指定标识的曲目 */
+  changeTracks: (
+    playlist: AccountPlaylist,
+    changes: Track[] | string[],
+    add: boolean,
+    signal: AbortSignal,
+  ) => Promise<number>;
+
+  /** 一次分页同步个人歌单和收藏专辑 */
+  fetchCollections: (userId: string, signal: AbortSignal) => Promise<AccountCollections>;
+  /** 收藏或取消收藏歌单和专辑 */
+  setSubscription: (target: SubscriptionTarget) => Promise<void>;
+  /** 关注或取消关注歌手 */
+  setArtistFollow: (userId: string, id: string, follow: boolean) => Promise<void>;
+  /** 编辑自建歌单的名称和简介 */
+  editPlaylist: (
+    playlist: AccountPlaylist,
+    data: Pick<Playlist, "name" | "description">,
+  ) => Promise<void>;
   /** 获取自建及收藏歌单 */
   fetchUserPlaylists: (userId: string, signal: AbortSignal) => Promise<AccountPlaylist[]>;
   /** 无实体歌单时按账号直接读取喜欢曲目 */
@@ -126,7 +190,7 @@ export interface AccountLibrary {
   /** 获取收藏专辑 */
   fetchUserAlbums: (signal: AbortSignal) => Promise<Album[]>;
   /** 获取收藏歌手 */
-  fetchUserArtists: (signal: AbortSignal) => Promise<Artist[]>;
+  fetchUserArtists: (signal: AbortSignal, userId: string) => Promise<Artist[]>;
 }
 
 /** 内置在线平台的能力入口 */

@@ -23,15 +23,23 @@ const { activeLibrary: user, activeProviderId } = storeToRefs(accounts);
 
 type FavTab = "playlist" | "album" | "artist";
 
-const TAB_KEYS: readonly FavTab[] = ["playlist", "album", "artist"];
+const tabs = computed(() =>
+  [
+    {
+      key: "playlist" as const,
+      label: t("favorites.tabs.playlist"),
+      items: user.value?.subscribedPlaylists,
+    },
+    { key: "album" as const, label: t("favorites.tabs.album"), items: user.value?.albums },
+    { key: "artist" as const, label: t("favorites.tabs.artist"), items: user.value?.artists },
+  ].filter((tab) => tab.items),
+);
 
 /** 离开收藏页时保留标签和网格实例 */
 const activeTab = computed<FavTab>((previous) => {
   if (route.name !== "favorites") return previous ?? "playlist";
   const tab = route.query.tab;
-  return typeof tab === "string" && (TAB_KEYS as readonly string[]).includes(tab)
-    ? (tab as FavTab)
-    : "playlist";
+  return tabs.value.find((item) => item.key === tab)?.key ?? tabs.value[0]?.key ?? "playlist";
 });
 
 /** 仅在收藏路由内切换标签 */
@@ -39,12 +47,6 @@ const onTabSwitch = (tab: string): void => {
   if (route.name !== "favorites") return;
   router.replace({ query: { ...route.query, tab } });
 };
-
-const tabs = computed(() => [
-  { key: "playlist" satisfies FavTab, label: t("favorites.tabs.playlist") },
-  { key: "album" satisfies FavTab, label: t("favorites.tabs.album") },
-  { key: "artist" satisfies FavTab, label: t("favorites.tabs.artist") },
-]);
 
 const playlistItems = computed<CoverItem[]>(() =>
   (user.value?.subscribedPlaylists ?? []).map((pl) => ({
@@ -84,6 +86,8 @@ const countMeta = computed(() => {
   }
 });
 
+const state = computed(() => user.value?.favoritesState?.(activeTab.value) ?? "ready");
+
 /** 收藏条目与搜索结果共用资源跳转和缺失标识校验 */
 const handleClick = (item: CoverItem): void => {
   navigateToResource({
@@ -97,7 +101,7 @@ const handleClick = (item: CoverItem): void => {
 
 <template>
   <div class="flex flex-col h-full">
-    <PlatformUnavailable v-if="!user" />
+    <PlatformUnavailable v-if="!user || !accounts.hasFavorites" />
     <template v-else>
       <!-- 顶栏 -->
       <div class="shrink-0 px-5 pb-2">
@@ -107,7 +111,7 @@ const handleClick = (item: CoverItem): void => {
           </h1>
           <Transition name="fade" mode="out-in">
             <span
-              v-if="user.isLoggedIn"
+              v-if="user.isLoggedIn && state === 'ready'"
               :key="activeTab"
               class="flex items-center gap-1.5 text-sm text-on-surface-variant/50 truncate"
             >
@@ -125,9 +129,25 @@ const handleClick = (item: CoverItem): void => {
           <div class="text-sm">{{ t("favorites.notLogin") }}</div>
         </div>
       </div>
+      <div v-else-if="state === 'loading'" class="flex-1 flex items-center justify-center">
+        <SLoading class="text-4xl text-primary/70" />
+      </div>
+      <div
+        v-else-if="state === 'failed'"
+        class="flex-1 flex flex-col gap-3 items-center justify-center"
+      >
+        <span class="text-sm text-on-surface-variant">{{ t("favorites.loadFailed") }}</span>
+        <SButton variant="secondary" @click="user.reloadFavorites?.(activeTab)">
+          {{ t("common.retry") }}
+        </SButton>
+      </div>
       <!-- 内容 -->
       <Transition v-else name="fade" mode="out-in" :duration="150">
-        <div v-if="currentItems.length > 0" :key="activeTab" class="flex-1 min-h-0">
+        <div
+          v-if="currentItems.length > 0"
+          :key="`${activeProviderId}:${activeTab}`"
+          class="flex-1 min-h-0"
+        >
           <CoverList
             :items="currentItems"
             :type="activeTab === 'artist' ? 'artist' : 'default'"

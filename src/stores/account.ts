@@ -1,3 +1,4 @@
+import { createOnlineLibrary } from "./account/onlineLibrary";
 import type { AccountLibraryView } from "./account/library";
 import {
   ALL_PLATFORMS,
@@ -49,7 +50,7 @@ export const useAccountStore = defineStore(
       lastAttempts.delete(platform);
       delete snapshots.value[platform];
       bindAuthFailure(platform);
-      if (platform === "netease") assets.clearContent();
+      providers[platform]?.clearContent();
     };
 
     /** 服务端确认失效时立即释放内存，重复通知复用同一次清理 */
@@ -102,8 +103,8 @@ export const useAccountStore = defineStore(
             const snapshot = snapshots.value[platform];
             if (snapshot) snapshot.profile = result.profile;
             else snapshots.value[platform] = { profile: result.profile };
-            if (platform === "netease" && (changed || reloadContent))
-              void assets.loadContent(Number(result.profile.userId));
+            if (changed || reloadContent)
+              void providers[platform]?.loadContent(result.profile.userId);
             void refresh(platform);
           } else if (result.state !== "unavailable") {
             if (platform === "netease" && (previous || result.state === "expired")) {
@@ -164,6 +165,10 @@ export const useAccountStore = defineStore(
       Record<
         Platform,
         {
+          /** 登录校验通过后同步个人内容 */
+          loadContent: (userId: string) => Promise<void>;
+          /** 换号时清空会话内数据 */
+          clearContent: () => void;
           /** 可独立接入只读曲库及各项写入能力 */
           library?: AccountLibraryView;
           /** 个人云盘及上传队列 */
@@ -173,8 +178,23 @@ export const useAccountStore = defineStore(
         }
       >
     > = {
-      netease: assets.capabilities,
+      netease: {
+        ...assets.capabilities,
+        clearContent: assets.clearContent,
+        /** NCM 历史缓存按数字账号分区 */
+        loadContent: (userId) => assets.loadContent(Number(userId)),
+      },
     };
+    for (const platform of ALL_PLATFORMS) {
+      if (providers[platform]) continue;
+      const library = getPlatformAdapter(platform).library;
+      if (library?.fetchCollections)
+        providers[platform] = createOnlineLibrary(
+          platform,
+          () => getProfile(platform)?.userId,
+          library,
+        );
+    }
 
     /** 校验曲目来源的登录态，临时失败时沿用可信快照 */
     const validatePlayback = async (platform: Platform): Promise<boolean> => {
@@ -209,7 +229,7 @@ export const useAccountStore = defineStore(
         !!library?.isLoggedIn &&
         !!library[action] &&
         library.likedPlaylistId !== id &&
-        library.createdPlaylists.some((item) => item.id === id)
+        library.createdPlaylists.some((item) => item.id === id && item.editable !== false)
       );
     };
 
@@ -220,6 +240,10 @@ export const useAccountStore = defineStore(
 
     const activeProfile = computed(() => getProfile(activeProviderId.value));
     const activeLibrary = computed(() => getLibrary(activeProviderId.value));
+    const hasFavorites = computed(() => {
+      const library = activeLibrary.value;
+      return !!(library?.subscribedPlaylists || library?.albums || library?.artists);
+    });
     const activeCloud = computed(() => getCloud(activeProviderId.value));
     const activeRecommendations = computed(
       () => providers[activeProviderId.value]?.recommendations,
@@ -231,6 +255,7 @@ export const useAccountStore = defineStore(
       activeProviderId,
       activeProfile,
       activeLibrary,
+      hasFavorites,
       activeCloud,
       activeRecommendations,
       getLibrary,

@@ -646,6 +646,7 @@
     "clearConfirmContent": "Are you sure you want to clear the entire playlist? This cannot be undone."
   },
   "liked": {
+    "loadFailed": "Could not load liked songs",
     "title": "Liked Songs",
     "tabs": {
       "local": "Local",
@@ -761,6 +762,7 @@
     "needLogin": "Sign in to see daily recommendations"
   },
   "favorites": {
+    "loadFailed": "Could not load favorites",
     "title": "Favorites",
     "empty": "Nothing here yet — go explore and save something you like",
     "notLogin": "Sign in to see your favorites",
@@ -2450,6 +2452,8 @@
     "tracksAdded": "Added successfully, {count} songs",
     "alreadyInPlaylist": "Already in the playlist",
     "edit": "Edit {type}",
+    "follow": "Follow",
+    "unfollow": "Unfollow",
     "subscribe": "Subscribe",
     "unsubscribe": "Unsubscribe",
     "privacy": {

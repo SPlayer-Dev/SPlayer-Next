@@ -37,6 +37,12 @@ const path = route.path;
 const owner = computed(() =>
   type === "playlist" && isPlatform(source) ? accounts.getProfile(source)?.userId : undefined,
 );
+/** 仅在适配器提供账号内编号时使用个人详情接口 */
+const accountPlaylist = computed(() =>
+  type === "playlist"
+    ? accounts.getLibrary(source)?.playlists.find((item) => item.id === id && item.accountRef)
+    : undefined,
+);
 const scrollKey = computed(() => `${path}:${serverId ?? owner.value ?? ""}`);
 let pendingScrollTop = getSavedScrollTop(scrollKey.value);
 
@@ -87,6 +93,7 @@ const loadCollection = async (): Promise<void> => {
   try {
     await loadCollectionService(source, type, id, {
       serverId,
+      accountPlaylist: accountPlaylist.value,
       fallbackName,
       signal: myAbort.signal,
       onUpdate: (next) => {
@@ -260,14 +267,22 @@ void loadCollection();
 
 // 歌单可能为私有资源，换号后连同首屏摘要一起清空并按新身份重取
 if (type === "playlist" && isPlatform(source)) {
-  watch([owner, () => accounts.getLibrary(source)?.session], () => {
-    preview.value = null;
-    fallbackName = undefined;
-    descriptionOpen.value = false;
-    searchQuery.value = "";
-    pendingScrollTop = 0;
-    void loadCollection();
-  });
+  watch(
+    [
+      owner,
+      () => accounts.getLibrary(source)?.session,
+      () => accountPlaylist.value?.accountRef?.id,
+      () => accountPlaylist.value?.accountRef?.revision,
+    ],
+    () => {
+      preview.value = null;
+      fallbackName = undefined;
+      descriptionOpen.value = false;
+      searchQuery.value = "";
+      pendingScrollTop = 0;
+      void loadCollection();
+    },
+  );
 }
 
 if (pendingScrollTop > 0) {

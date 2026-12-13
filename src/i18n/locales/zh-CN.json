@@ -646,6 +646,7 @@
     "clearConfirmContent": "确认清空全部播放列表吗？此操作不可撤销！"
   },
   "liked": {
+    "loadFailed": "喜欢列表加载失败",
     "title": "我喜欢的音乐",
     "tabs": {
       "local": "本地",
@@ -761,6 +762,7 @@
     "needLogin": "登录后查看每日推荐"
   },
   "favorites": {
+    "loadFailed": "收藏列表加载失败",
     "title": "我的收藏",
     "empty": "这里还空空如也，去发现一些喜欢的内容吧",
     "notLogin": "登录后才能查看收藏的内容",
@@ -2450,6 +2452,8 @@
     "tracksAdded": "添加成功，共 {count} 首",
     "alreadyInPlaylist": "歌曲已在歌单中",
     "edit": "编辑{type}",
+    "follow": "关注",
+    "unfollow": "取消关注",
     "subscribe": "收藏",
     "unsubscribe": "取消收藏",
     "privacy": {

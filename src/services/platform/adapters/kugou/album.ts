@@ -3,7 +3,9 @@ import type { KGSong } from "@shared/types/platform/kugou";
 import { kugou as kgApi } from "./request";
 import { kgSongsToTracks } from "@shared/utils/platform/kugou";
 
-interface KGAlbumDetailResponse {
+export interface KGAlbumDetailResponse {
+  /** 专辑关联的歌手 */
+  artists?: Array<{ /** 歌手编号 */ id?: string; /** 歌手名称 */ name: string }>;
   /** 平台响应码 */
   code?: number;
   /** 请求失败原因 */

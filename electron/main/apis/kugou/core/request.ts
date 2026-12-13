@@ -7,7 +7,12 @@
  */
 
 import { KG_GATEWAY_URL, getKgAppid, getKgClientver } from "./config";
-import { cleanKgResponse, getDeviceMid, signatureAndroidParams } from "./crypto";
+import {
+  decryptKugouDeviceData,
+  cleanKgResponse,
+  getDeviceMid,
+  signatureAndroidParams,
+} from "./crypto";
 import { getKugouSession } from "./credentials";
 
 interface FetchOptions {
@@ -78,6 +83,8 @@ export interface GatewayRequestOptions {
   data?: unknown;
   headers?: Record<string, string>;
   notSignature?: boolean;
+  /** 云歌单加密响应使用的本次请求密钥 */
+  responseKey?: string;
   timeoutMs?: number;
 }
 
@@ -144,7 +151,7 @@ export const kgGatewayRequest = async <T = KGRawBody>(
   const defaultHeaders: Record<string, string> = {
     "User-Agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
     dfid,
-    clienttime: String(clienttime),
+    clienttime: String(mergedParams.clienttime),
     mid,
     "kg-rc": "1",
     "kg-thash": "5d816a0",
@@ -165,9 +172,18 @@ export const kgGatewayRequest = async <T = KGRawBody>(
 
   if (!res.ok) throw new Error(`KG Gateway HTTP ${res.status}`);
 
-  const rawText = await res.text();
-  const cleaned = cleanKgResponse(rawText);
-  const body = JSON.parse(cleaned) as KGRawBody;
+  let body: KGRawBody;
+  if (options.responseKey) {
+    const bytes = Buffer.from(await res.arrayBuffer());
+    // 网关错误有时直接返回 JSON，业务响应使用请求密钥
+    try {
+      body = decryptKugouDeviceData(bytes, options.responseKey) as KGRawBody;
+    } catch {
+      body = JSON.parse(cleanKgResponse(bytes.toString("utf8"))) as KGRawBody;
+    }
+  } else {
+    body = JSON.parse(cleanKgResponse(await res.text())) as KGRawBody;
+  }
 
   const code = Number(body.error_code ?? body.errcode ?? body.err_code ?? 0);
   if (code !== 0 && code !== 200) {

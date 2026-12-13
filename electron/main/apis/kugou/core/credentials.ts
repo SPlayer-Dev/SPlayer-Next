@@ -19,6 +19,16 @@ export const getKugouSession = (): Record<string, string> => {
 };
 
 /**
+ * 将个人操作限定在发起时的 KG 账号和登录版本
+ * @param userId - 应用层确认过的目标账号
+ */
+export const requireKugouSession = (userId: unknown): { userid: string; token: string } => {
+  const { userid, token } = getKugouSession();
+  if (!userid || !token || userid !== userId) throw new Error("KG 账号已切换");
+  return { userid, token };
+};
+
+/**
  * 保存新登录的会话，并保留本机设备标识
  * @param credentials - 扫码或手动登录得到的凭据
  */

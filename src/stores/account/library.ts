@@ -1,3 +1,4 @@
+import type { AccountPlaylist } from "@/services/platform";
 import type { Platform } from "@shared/types/platform";
 import type { Album, Artist, Playlist, Track } from "@shared/types/player";
 import type { UserSubcount } from "@/types/user";
@@ -11,23 +12,29 @@ export interface AccountLibraryView {
   /** 身份变更时终止原操作 */
   readonly session: AbortSignal;
   /** 平台提供的收藏数量 */
-  readonly subcount: UserSubcount;
+  readonly subcount?: UserSubcount;
   /** 个人歌单列表 */
-  readonly playlists: Playlist[];
+  readonly playlists: AccountPlaylist[];
   /** 由当前账号创建的歌单 */
-  readonly createdPlaylists: Playlist[];
+  readonly createdPlaylists: AccountPlaylist[];
   /** 收藏的其他歌单 */
-  readonly subscribedPlaylists: Playlist[];
+  readonly subscribedPlaylists?: Playlist[];
   /** 收藏的专辑 */
-  readonly albums: Album[];
+  readonly albums?: Album[];
   /** 关注的歌手 */
-  readonly artists: Artist[];
+  readonly artists?: Artist[];
+  /** 收藏分类的加载状态，已取得数据时不覆盖列表 */
+  favoritesState?: (kind: "playlist" | "album" | "artist") => "loading" | "failed" | "ready";
+  /** 重新读取失败的收藏分类 */
+  reloadFavorites?: (kind: "playlist" | "album" | "artist") => Promise<void>;
   /** 喜欢列表对应的实体歌单，平台无此概念时为空 */
   readonly likedPlaylistId: string | null;
   /** 已加载的喜欢曲目 */
   readonly likedPlaylistTracks: Track[];
   /** 喜欢列表是否仍在加载 */
   readonly likedPlaylistLoading: boolean;
+  /** 读取失败，可手动重试 */
+  readonly likedPlaylistFailed?: boolean;
   /** 当前账号喜欢的曲目标识 */
   readonly likedSongIds: ReadonlySet<string>;
   /** 按曲目标识查询红心 */
@@ -37,7 +44,7 @@ export interface AccountLibraryView {
   /** 检查是否已有红心写入在途 */
   isLikePending?: (id: string) => boolean;
   /** 切换红心并返回写入结果 */
-  toggleLike?: (id: string) => Promise<boolean>;
+  toggleLike?: (id: string, track: Track) => Promise<boolean>;
   /** 新建歌单 */
   createPlaylist?: (name: string, isPrivate: boolean) => Promise<Playlist>;
   /** 修改歌单资料 */
@@ -45,7 +52,7 @@ export interface AccountLibraryView {
   /** 删除自建歌单 */
   deletePlaylist?: (id: string) => Promise<void>;
   /** 向歌单添加曲目并返回新增数量 */
-  addTracksToPlaylist?: (id: string, trackIds: string[]) => Promise<number>;
+  addTracksToPlaylist?: (id: string, trackIds: string[], tracks: Track[]) => Promise<number>;
   /** 从歌单移除曲目 */
   removeTracksFromPlaylist?: (id: string, trackIds: string[]) => Promise<void>;
   /** 收藏或取消收藏歌单 */
@@ -55,6 +62,8 @@ export interface AccountLibraryView {
   ) => Promise<void>;
   /** 收藏或取消收藏专辑 */
   toggleAlbumSubscribe?: (id: string, subscribed: boolean) => Promise<void>;
+  /** 歌手操作的展示语义，默认使用收藏 */
+  readonly artistAction?: "follow" | "favorite";
   /** 关注或取消关注歌手 */
   toggleArtistSubscribe?: (id: string, subscribed: boolean) => Promise<void>;
 }

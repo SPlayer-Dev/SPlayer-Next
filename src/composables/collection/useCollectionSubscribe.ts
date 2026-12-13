@@ -16,10 +16,10 @@ export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
     const userStore = accounts.getLibrary(current?.source);
     if (!current || !userStore) return false;
     if (current.type === "playlist") {
-      return userStore.subscribedPlaylists.some((item) => item.id === current.id);
+      return !!userStore.subscribedPlaylists?.some((item) => item.id === current.id);
     }
     if (current.type === "album") {
-      return userStore.albums.some((item) => item.id === current.id);
+      return !!userStore.albums?.some((item) => item.id === current.id);
     }
     return false;
   });
@@ -29,6 +29,13 @@ export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
     const current = collection.value;
     const userStore = accounts.getLibrary(current?.source);
     if (!current || !userStore) return false;
+    if (
+      userStore.isLoggedIn &&
+      userStore.favoritesState &&
+      (current.type === "playlist" || current.type === "album") &&
+      userStore.favoritesState(current.type) !== "ready"
+    )
+      return false;
     if (current.type === "playlist") {
       return (
         !!userStore.togglePlaylistSubscribe &&

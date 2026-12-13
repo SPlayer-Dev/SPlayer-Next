@@ -45,7 +45,8 @@ const entries = computed<PickerEntry[]>(() => {
   if (!userStore?.isLoggedIn) return [];
   return userStore.createdPlaylists
     .filter(
-      (pl): pl is typeof pl & { id: string } => !!pl.id && pl.id !== userStore.likedPlaylistId,
+      (pl): pl is typeof pl & { id: string } =>
+        !!pl.id && accounts.canManagePlaylist(userStore.provider, pl.id, "addTracksToPlaylist"),
     )
     .map((pl) => ({
       id: pl.id,
@@ -89,7 +90,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
       )
         return;
       const ids = props.tracks.map((track) => track.id);
-      count = await userStore.addTracksToPlaylist(playlistId, ids);
+      count = await userStore.addTracksToPlaylist(playlistId, ids, props.tracks);
     }
     if (session?.aborted) return;
     if (count > 0) {

@@ -170,10 +170,23 @@ const handlePlayAll = () => {
 
 /** 收藏目标始终绑定到当前歌手的来源 */
 const libraryForArtist = computed(() => accounts.getLibrary(artist.value?.source));
-const canSubscribeArtist = computed(() => !!libraryForArtist.value?.toggleArtistSubscribe);
+const canSubscribeArtist = computed(() => {
+  const library = libraryForArtist.value;
+  return (
+    !!library?.toggleArtistSubscribe &&
+    (!library.isLoggedIn || !library.favoritesState || library.favoritesState("artist") === "ready")
+  );
+});
 const isArtistSubscribed = computed(
-  () => !!libraryForArtist.value?.artists.some((item) => item.id === artist.value?.id),
+  () => !!libraryForArtist.value?.artists?.some((item) => item.id === artist.value?.id),
 );
+
+/** 歌手关注与资源收藏使用各自的操作文案 */
+const artistActionLabel = computed(() => {
+  if (libraryForArtist.value?.artistAction === "follow")
+    return t(isArtistSubscribed.value ? "collection.unfollow" : "collection.follow");
+  return t(isArtistSubscribed.value ? "collection.unsubscribe" : "collection.subscribe");
+});
 
 /** 收藏操作进行中 */
 const artistSubBusy = ref(false);
@@ -332,7 +345,7 @@ const albumItems = computed<CoverItem[]>(() => {
                   <IconMaterialSymbolsFavoriteRounded v-if="isArtistSubscribed" />
                   <IconMaterialSymbolsFavoriteOutlineRounded v-else />
                 </template>
-                {{ t(isArtistSubscribed ? "collection.unsubscribe" : "collection.subscribe") }}
+                {{ artistActionLabel }}
               </SButton>
               <SDropdownMenu
                 :items="moreMenuItems"

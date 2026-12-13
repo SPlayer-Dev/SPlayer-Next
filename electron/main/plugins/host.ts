@@ -202,7 +202,8 @@ export const dispatchHostCall = async (
           /^(?:login(?:_|$)|logout$|captcha_|register_anonimous$|user_account$|cloud_nos_token$)/.test(
             name,
           ) ||
-          (platform !== "netease" && name === "user_detail")
+          (platform !== "netease" && name === "user_detail") ||
+          (platform === "kugou" && name.startsWith("user_"))
         ) {
           throw new Error("插件不能操作宿主登录或获取凭据");
         }

@@ -109,7 +109,7 @@ export const useFavorite = () => {
       }
       const session = user.session;
       const wasLiked = user.isLiked(track.id);
-      const ok = await user.toggleLike(track.id);
+      const ok = await user.toggleLike(track.id, track);
       if (session.aborted) return;
       if (!ok) {
         toast.error(t("liked.toast.failed"));

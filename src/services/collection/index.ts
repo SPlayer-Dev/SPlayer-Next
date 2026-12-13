@@ -62,6 +62,7 @@ export const loadCollection = async (
     });
   };
   await adapter.playlist(originalId, {
+    accountPlaylist: options.accountPlaylist,
     signal: options.signal,
     fallbackName: options.fallbackName,
     onMeta: (value) => {

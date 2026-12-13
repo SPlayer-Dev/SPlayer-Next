@@ -1,3 +1,4 @@
+import type { AccountPlaylist } from "./types";
 import type { Album, Playlist, Track } from "@shared/types/player";
 import type { OnlineResource } from "@shared/types/platform/resource";
 import type { ArtistProfile } from "@/types/artist";
@@ -77,6 +78,8 @@ export interface AlbumDetail {
 export interface TrackListOptions {
   /** 已知的列表名称 */
   fallbackName?: string;
+  /** 当前账号匹配的个人歌单摘要 */
+  accountPlaylist?: AccountPlaylist;
   /** 元数据到达后通知，不要求存在实体歌单 */
   onMeta?: (meta: Playlist) => void;
   /** 全量曲目 ID，含未取得详情的曲目 */

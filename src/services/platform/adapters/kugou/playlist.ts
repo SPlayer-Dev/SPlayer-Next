@@ -1,10 +1,14 @@
-import type { KGSong } from "@shared/types/platform/kugou";
+import type { KGUserPlaylistTracks, KGSong } from "@shared/types/platform/kugou";
 import { publishPlaylist } from "../../shared/playlist";
 import type { TrackListOptions } from "../../resources";
 import { kugou as kgApi } from "./request";
 import { kgSongsToTracks } from "@shared/utils/platform/kugou";
 
-interface KGPlaylistDetailResponse {
+export interface KGPlaylistDetailResponse {
+  /** 原歌单编号 */
+  list_create_listid?: number;
+  /** 创建者编号 */
+  list_create_userid?: number;
   /** 平台响应码 */
   code?: number;
   /** 请求失败原因 */
@@ -30,17 +34,34 @@ interface KGPlaylistDetailResponse {
 }
 
 /**
- * 获取 KG 歌单详情与歌曲列表
+ * 按歌单归属读取 KG 个人或公开详情
  * @param id - 歌单 ID (specialid)
  * @param options - 歌单信息和曲目回调
  */
 export const fetchKugouPlaylist = async (id: string, options: TrackListOptions): Promise<void> => {
   if (options.signal?.aborted) return;
+  const playlist = options.accountPlaylist;
+  if (playlist?.id === id && playlist.accountRef) {
+    const { entries } = await readPersonalTracks(playlist.accountRef, options.signal);
+    // 服务端按入库时间分页，自定义位置需要在全部分页到齐后排序
+    if (entries.every((item) => Number.isFinite(item.sort)))
+      entries.sort((a, b) => a.sort - b.sort || b.collecttime - a.collecttime);
+    const tracks = kgSongsToTracks(
+      entries.map((item) => item.song).filter((song) => song.hash && song.name),
+    );
+    publishPlaylist(
+      { ...playlist, trackCount: entries.length, cover: playlist.cover || tracks[0]?.cover },
+      tracks,
+      options,
+    );
+    return;
+  }
   const body = await kgApi.playlist<KGPlaylistDetailResponse>({ id });
   if (options.signal?.aborted) return;
   if (body.code !== 200) throw new Error(body.message || `KG 歌单请求失败: ${body.code}`);
 
-  const tracks = kgSongsToTracks(body.songs);
+  // KG 屏蔽条目只有占位标记，保留服务端分页计数但不生成空白曲目
+  const tracks = kgSongsToTracks(body.songs?.filter((song) => song.hash && song.name));
 
   publishPlaylist(
     {
@@ -54,4 +75,33 @@ export const fetchKugouPlaylist = async (id: string, options: TrackListOptions):
     tracks,
     options,
   );
+};
+
+/** 分页读取一致的个人歌单快照，供详情和曲目操作共用 */
+export const readPersonalTracks = async (
+  ref: NonNullable<import("../../types").AccountPlaylist["accountRef"]>,
+  signal?: AbortSignal,
+) => {
+  const { userId, id: listId } = ref;
+  const entries: KGUserPlaylistTracks["info"] = [];
+  let version: number | undefined;
+  let total: number | undefined;
+  for (let page = 1; ; page++) {
+    const data = await kgApi.user_playlist_tracks<KGUserPlaylistTracks>({
+      userId,
+      listid: Number(listId),
+      page,
+    });
+    signal?.throwIfAborted();
+    if (page === 1) {
+      version = data.list_ver;
+      total = data.count;
+    }
+    if (version !== data.list_ver || total !== data.count) throw new Error("KG 歌单已更新，请重试");
+    entries.push(...data.info);
+    if (entries.length === data.count) break;
+    if (!data.info.length || entries.length > data.count)
+      throw new Error("KG 歌单数据不完整，请重试");
+  }
+  return { entries, version };
 };

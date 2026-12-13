@@ -26,29 +26,34 @@ const qrOptions = computed(() => getPlatformAdapter(activeProviderId.value).auth
 /** 收藏计数 */
 const stats = computed(() => {
   const user = activeLibrary.value;
-  if (!user?.isLoggedIn) return [];
+  if (!user?.isLoggedIn || !accounts.hasFavorites) return [];
   return [
     {
       key: "playlist" as const,
       label: t("collection.playlist"),
       icon: markRaw(IconLucideListMusic),
       value:
-        (user.subcount.createdPlaylistCount || 0) + (user.subcount.subPlaylistCount || 0) ||
+        (user.subcount?.createdPlaylistCount || 0) + (user.subcount?.subPlaylistCount || 0) ||
         user.playlists.length,
     },
     {
       key: "album" as const,
       label: t("collection.album"),
       icon: markRaw(IconLucideDisc3),
-      value: user.albums.length,
+      value: user.albums?.length,
     },
     {
       key: "artist" as const,
       label: t("artist.label"),
       icon: markRaw(IconLucideUserRound),
-      value: user.subcount.artistCount || user.artists.length,
+      value: user.subcount?.artistCount || user.artists?.length,
     },
-  ];
+  ].filter(
+    (item) =>
+      item.value !== undefined &&
+      (item.key !== "playlist" || user.subscribedPlaylists) &&
+      (!user.favoritesState || user.favoritesState(item.key) === "ready"),
+  );
 });
 
 /** 打开当前平台的登录方式，弹窗期间固定目标平台 */

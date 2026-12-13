@@ -105,12 +105,12 @@ export const callKugou = async <T = unknown>(name: string, params: KGParams = {}
   if (NON_CACHEABLE.has(name)) return (await fn(params)) as T;
 
   const version = getSessionVersion("kugou");
-  const key = `${version}|${name}|${hashParams(params)}`;
-  const hit = cacheGet(key);
+  const key = name.startsWith("user_") ? undefined : `${version}|${name}|${hashParams(params)}`;
+  const hit = key ? cacheGet(key) : undefined;
   if (hit !== undefined) return hit as T;
 
   const value = (await fn(params)) as T;
   if (version !== getSessionVersion("kugou")) throw new Error("平台账号已切换");
-  if (!isEmptyResult(value)) cacheSet(key, value);
+  if (key && !isEmptyResult(value)) cacheSet(key, value);
   return value;
 };

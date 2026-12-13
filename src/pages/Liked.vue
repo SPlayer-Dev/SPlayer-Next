@@ -221,7 +221,7 @@ const handleMoreMenu = (key: string): void => {
       </div>
       <div
         v-else-if="tab === 'online' && user.likedPlaylistTracks.length > 0"
-        key="online-list"
+        :key="activeProviderId"
         class="flex-1 min-h-0"
       >
         <SongList
@@ -246,6 +246,16 @@ const handleMoreMenu = (key: string): void => {
           <SLoading class="text-4xl text-primary/70 mb-4 mx-auto block" />
           <div class="text-sm">{{ t("common.loading") }}</div>
         </div>
+      </div>
+      <div
+        v-else-if="user.likedPlaylistFailed"
+        key="online-error"
+        class="flex-1 flex flex-col items-center justify-center gap-3"
+      >
+        <span class="text-sm text-on-surface-variant">{{ t("liked.loadFailed") }}</span>
+        <SButton variant="secondary" @click="user.ensureLikedPlaylist(true)">
+          {{ t("common.retry") }}
+        </SButton>
       </div>
       <div v-else key="online-empty" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">
