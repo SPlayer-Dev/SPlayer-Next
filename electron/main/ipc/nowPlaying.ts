@@ -28,7 +28,8 @@ export const registerNowPlayingIpc = (): void => {
     broadcast("nowPlaying:lyric-change", snap);
     wsBroadcast({ type: "lyric", data: { source: snap.source, lyric: snap.lyric } });
   });
-  nowPlaying.onPositionSync((data) => broadcast("nowPlaying:position-sync", data, true));
+  // 仅播放中的高频位置同步限制可见窗口，暂停/停止状态送达全部窗口
+  nowPlaying.onPositionSync((data) => broadcast("nowPlaying:position-sync", data, data.playing));
   nowPlaying.onLyricOffsetChange((data) => {
     broadcast("nowPlaying:lyric-offset-change", data);
     wsBroadcast({ type: "lyricOffset", data });
