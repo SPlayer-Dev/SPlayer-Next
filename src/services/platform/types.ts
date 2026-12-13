@@ -1,3 +1,4 @@
+import type { Album, Artist, Playlist } from "@shared/types/player";
 import type { LoginResult } from "@shared/types/apis";
 import type { Platform, PlatformProfile } from "@shared/types/platform";
 
@@ -75,24 +76,18 @@ interface QrLoginOption {
 export interface PlatformAuth {
   /** 账号卡片中用户标识的标签，如 ID 或 UIN */
   userIdLabel: string;
-  /** 在账号卡片挂载时恢复资料并返回校验结果 */
-  restore?: () => Promise<AccountStatus>;
   /** 手动登录操作提示的翻译键 */
   cookieHintKey?: string;
   /** Cookie 输入框占位文本的翻译键 */
   cookiePlaceholderKey?: string;
-  /** 读取当前缓存的账号资料，无资料时返回 null */
-  profile: () => PlatformProfile | null;
-  /**
-   * 校验当前会话并同步账号资料
-   * @param confirmed - 扫码提交时已确认、可先行展示的账号资料
-   * @returns 本次校验结果，暂时无法校验时保留已有资料
-   */
-  checkStatus: (confirmed?: PlatformProfile) => Promise<AccountStatus>;
-  /** 主进程已作废会话时清除本地资料和在途校验 */
-  onInvalidated?: () => void;
-  /** 退出当前平台并清除对应的账号资料 */
-  logout: () => Promise<void>;
+  /** 查询当前会话，临时不可用时保留已有资料 */
+  checkStatus: () => Promise<AccountStatus>;
+  /** 续期凭据，返回是否实际完成续期 */
+  refresh?: () => Promise<boolean>;
+  /** 仅执行平台服务端登出，本地会话由账号中心统一释放 */
+  logout?: () => Promise<void>;
+  /** 订阅平台明确的鉴权失败并返回取消订阅函数 */
+  onAuthFailure?: (listener: () => void) => () => void;
   /**
    * 将手动输入的 Cookie 交给主进程处理
    * @param raw - 用户输入的 Cookie 原文
@@ -107,10 +102,30 @@ export interface PlatformAuth {
   qrLoginOptions?: QrLoginOption[];
 }
 
+/** 平台返回的个人歌单，旧缓存可能缺少收藏标记 */
+export interface AccountPlaylist extends Playlist {
+  /** 是否为收藏的歌单 */
+  subscribed?: boolean;
+}
+
+/** 平台已实现的个人资产读取能力 */
+export interface AccountLibrary {
+  /** 获取自建及收藏歌单 */
+  fetchUserPlaylists: (userId: string, signal: AbortSignal) => Promise<AccountPlaylist[]>;
+  /** 获取喜欢的歌曲 ID */
+  fetchLikelist: (userId: string) => Promise<string[]>;
+  /** 获取收藏专辑 */
+  fetchUserAlbums: (signal: AbortSignal) => Promise<Album[]>;
+  /** 获取收藏歌手 */
+  fetchUserArtists: (signal: AbortSignal) => Promise<Artist[]>;
+}
+
 /** 内置在线平台的能力入口 */
 export interface PlatformAdapter {
   /** 在注册表中定位适配器的在线平台标识 */
   id: Platform;
   /** 当前平台的登录方式与会话操作 */
   auth: PlatformAuth;
+  /** 未接入个人资产的平台不声明此能力 */
+  library?: Partial<AccountLibrary>;
 }

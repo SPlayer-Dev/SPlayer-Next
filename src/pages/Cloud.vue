@@ -3,7 +3,7 @@ defineOptions({ name: "Cloud" });
 
 import type { PlaybackContext } from "@shared/types/player";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import SongList from "@/components/list/SongList.vue";
 import { formatFileSize } from "@/utils/format";
 import * as player from "@/core/player";
@@ -14,7 +14,7 @@ import IconLucideHardDrive from "~icons/lucide/hard-drive";
 import IconLucideCloudUpload from "~icons/lucide/cloud-upload";
 
 const { t } = useI18n();
-const user = useUserStore();
+const user = useAccountStore().netease;
 
 const playbackContext = computed<PlaybackContext>(() => ({
   originId: "cloud",
@@ -59,9 +59,10 @@ const handleMoreMenu = (key: string): void => {
 };
 
 watch(
-  () => user.isLoggedIn,
-  (loggedIn) => {
-    if (loggedIn) user.ensureCloud();
+  [() => user.session, () => user.profile?.userId],
+  () => {
+    uploadDialogOpen.value = false;
+    if (user.isLoggedIn) void user.ensureCloud();
   },
   { immediate: true },
 );

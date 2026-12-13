@@ -2,8 +2,8 @@ import { qqmusicCall } from "@/apis/qqmusic";
 import type { QMUserDetail } from "@shared/types/platform/qqmusic";
 import type { PlatformProfile } from "@shared/types/platform";
 import type { AccountStatus, PlatformAuth, QrCode, QrLoginAdapter } from "../../types";
+import { createCookieLogin } from "../../shared/cookie";
 import { bindCancel, readQrStatus } from "../../shared/qr";
-import { createProfileSession } from "../../shared/profile";
 
 /**
  * 将 QM 资料接口的 301 区分为未登录和凭据过期
@@ -39,7 +39,8 @@ const createQmQr = (type: "qq" | "wx"): QrLoginAdapter => ({
 const qqQr = createQmQr("qq");
 
 export const auth: PlatformAuth = {
-  ...createProfileSession("qqmusic", fetchLoginStatus),
+  checkStatus: fetchLoginStatus,
+  setCookie: createCookieLogin("qqmusic"),
   userIdLabel: "UIN",
   qrLogin: qqQr,
   qrLoginOptions: [

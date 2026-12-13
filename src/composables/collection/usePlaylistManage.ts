@@ -51,9 +51,11 @@ export const usePlaylistManage = (
     editOpen.value = true;
   };
 
+  /** 编辑提交前重新确认归属，换号后忽略原账号的操作结果 */
   const saveEdit = async (): Promise<void> => {
     const current = collection.value;
-    if (!current || submitting.value || !editTitle.value.trim()) return;
+    const session = current?.source === "netease" ? userStore.session : null;
+    if (!current || !canManage.value || submitting.value || !editTitle.value.trim()) return;
     submitting.value = true;
     try {
       const title = editTitle.value.trim();
@@ -66,9 +68,11 @@ export const usePlaylistManage = (
       } else {
         await userStore.updatePlaylist(current.id, { name: title, description });
       }
+      if (session?.aborted) return;
       editOpen.value = false;
       options.onEdited?.();
     } catch (err) {
+      if (session?.aborted) return;
       toast.error(errorMessage(err, t("liked.toast.failed")));
     } finally {
       submitting.value = false;
@@ -79,14 +83,25 @@ export const usePlaylistManage = (
   const deleteOpen = ref(false);
   const deleting = ref(false);
 
+  watch(
+    () => userStore.session,
+    () => {
+      if (collection.value?.source !== "netease") return;
+      editOpen.value = false;
+      deleteOpen.value = false;
+    },
+  );
+
   const openDelete = (): void => {
     if (!collection.value) return;
     deleteOpen.value = true;
   };
 
+  /** 删除提交前重新确认归属，换号后忽略原账号的操作结果 */
   const confirmDelete = async (): Promise<void> => {
     const current = collection.value;
-    if (!current || deleting.value) return;
+    const session = current?.source === "netease" ? userStore.session : null;
+    if (!current || !canManage.value || deleting.value) return;
     deleting.value = true;
     try {
       if (current.source === "local") {
@@ -94,9 +109,11 @@ export const usePlaylistManage = (
       } else {
         await userStore.deletePlaylist(current.id);
       }
+      if (session?.aborted) return;
       deleteOpen.value = false;
       options.onDeleted?.();
     } catch (err) {
+      if (session?.aborted) return;
       toast.error(errorMessage(err, t("liked.toast.failed")));
     } finally {
       deleting.value = false;

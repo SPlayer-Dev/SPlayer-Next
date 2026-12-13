@@ -1,0 +1,182 @@
+import { ALL_PLATFORMS, type Platform, type PlatformProfile } from "@shared/types/platform";
+import { getPlatformAdapter, type AccountStatus } from "@/services/platform";
+import { createNeteaseAssets } from "./account/netease";
+import { migrateSnapshots, type AccountSnapshots } from "./account/snapshots";
+
+const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** 按在线平台隔离资料、会话校验和个人资产 */
+export const useAccountStore = defineStore(
+  "account",
+  () => {
+    const snapshots = ref<AccountSnapshots>({});
+    const checks = new Map<Platform, Promise<AccountStatus>>();
+    const clearing = new Map<Platform, Promise<void>>();
+    const lastAttempts = new Map<Platform, number>();
+
+    /** 读取指定平台最近一次确认的资料 */
+    const getProfile = (platform: Platform): PlatformProfile | null =>
+      snapshots.value[platform]?.profile ?? null;
+
+    const assets = createNeteaseAssets(snapshots, () => reset("netease"));
+    const unsubscribers = new Map<Platform, () => void>();
+
+    /** 仅重绑发生切换的平台，旧请求不能使新会话失效 */
+    const bindAuthFailure = (platform: Platform): void => {
+      const subscribe = getPlatformAdapter(platform).auth.onAuthFailure;
+      if (!subscribe) return;
+      unsubscribers.get(platform)?.();
+      unsubscribers.set(
+        platform,
+        subscribe(() => {
+          void invalidateSession(platform).catch(() =>
+            console.warn("[account] 清理平台会话失败", platform),
+          );
+        }),
+      );
+    };
+
+    /** 作废单个平台的资料及在途校验，保留其他平台的状态 */
+    const reset = (platform: Platform): void => {
+      checks.delete(platform);
+      lastAttempts.delete(platform);
+      delete snapshots.value[platform];
+      bindAuthFailure(platform);
+      if (platform === "netease") assets.clearContent();
+    };
+
+    /** 服务端确认失效时立即释放内存，重复通知复用同一次清理 */
+    const invalidateSession = (platform: Platform): Promise<void> => {
+      const active = clearing.get(platform);
+      if (active) return active;
+      reset(platform);
+      const task = window.api.apis.clearSession(platform).finally(() => {
+        if (clearing.get(platform) === task) clearing.delete(platform);
+      });
+      clearing.set(platform, task);
+      return task;
+    };
+
+    /** 仅在原账号仍有效时记录凭据续期时间 */
+    const refresh = async (platform: Platform): Promise<void> => {
+      const renew = getPlatformAdapter(platform).auth.refresh;
+      const snapshot = snapshots.value[platform];
+      if (!renew || !snapshot) return;
+      const last = Math.max(snapshot.lastRefreshAt ?? 0, lastAttempts.get(platform) ?? 0);
+      if (Date.now() - last <= REFRESH_INTERVAL_MS) return;
+      lastAttempts.set(platform, Date.now());
+      try {
+        if ((await renew()) && snapshot === snapshots.value[platform])
+          snapshot.lastRefreshAt = Date.now();
+      } catch {
+        console.warn("[account] 平台会话续期失败", platform);
+      }
+    };
+
+    /**
+     * 各平台独立合并并发校验，临时失败保留可信快照
+     * @param platform - 待校验的平台
+     * @param reloadContent - 是否同步个人资产
+     * @returns 本次校验结果
+     */
+    const checkStatus = (platform: Platform, reloadContent = true): Promise<AccountStatus> => {
+      const active = checks.get(platform);
+      if (active) return active;
+      if (clearing.has(platform)) return Promise.resolve({ state: "unavailable" });
+      const previous = getProfile(platform);
+      const task: Promise<AccountStatus> = getPlatformAdapter(platform)
+        .auth.checkStatus()
+        .catch((): AccountStatus => ({ state: "unavailable" }))
+        .then(async (result): Promise<AccountStatus> => {
+          if (checks.get(platform) !== task) return { state: "unavailable" };
+          if (result.state === "authenticated") {
+            const changed = previous?.userId !== result.profile.userId;
+            if (changed) reset(platform);
+            const snapshot = snapshots.value[platform];
+            if (snapshot) snapshot.profile = result.profile;
+            else snapshots.value[platform] = { profile: result.profile };
+            if (platform === "netease" && (changed || reloadContent))
+              void assets.loadContent(Number(result.profile.userId));
+            void refresh(platform);
+          } else if (result.state !== "unavailable") {
+            if (platform === "netease" && (previous || result.state === "expired")) {
+              await invalidateSession(platform).catch(() =>
+                console.warn("[account] 清理 NCM 会话失败"),
+              );
+            } else if (previous) reset(platform);
+          }
+          return result;
+        })
+        .finally(() => {
+          if (checks.get(platform) === task) checks.delete(platform);
+        });
+      checks.set(platform, task);
+      return task;
+    };
+
+    /**
+     * 凭据提交后开启新会话，扫码已确认的资料可立即展示
+     * @param platform - 新会话所属平台
+     * @param confirmed - 平台在扫码完成时确认的资料
+     */
+    const acceptLogin = (
+      platform: Platform,
+      confirmed?: PlatformProfile,
+    ): Promise<AccountStatus> => {
+      clearing.delete(platform);
+      reset(platform);
+      if (confirmed) snapshots.value[platform] = { profile: confirmed };
+      return checkStatus(platform);
+    };
+
+    /** 服务端退出失败也清理本地凭据，期间若已换号则保留新会话 */
+    const logout = async (platform: Platform): Promise<void> => {
+      const snapshot = snapshots.value[platform];
+      checks.delete(platform);
+      try {
+        await getPlatformAdapter(platform).auth.logout?.();
+      } catch {
+        console.warn("[account] 平台远端退出失败", platform);
+      }
+      if (snapshot === snapshots.value[platform]) await invalidateSession(platform);
+    };
+
+    ALL_PLATFORMS.forEach(bindAuthFailure);
+    onScopeDispose(() => unsubscribers.forEach((unsubscribe) => unsubscribe()));
+
+    /** 离线启动先恢复轻量资源，不等待远端校验 */
+    const restore = (): void => {
+      const uid = assets.profile.value?.userId;
+      if (uid) void assets.hydrateContentFromCache(uid);
+      for (const platform of ALL_PLATFORMS) void checkStatus(platform);
+    };
+
+    const netease = reactive({
+      ...assets,
+      /** 播放校验暂时不可用时沿用已缓存的身份 */
+      async fetchStatus(reloadContent = true) {
+        await checkStatus("netease", reloadContent);
+        return !!assets.profile.value;
+      },
+      /** 释放 NCM 失效会话 */
+      invalidateSession: () => invalidateSession("netease"),
+      /** 退出 NCM 账号 */
+      logout: () => logout("netease"),
+    });
+
+    // 只让轻量快照参与持久化订阅，避免上传进度触发深度遍历
+    return {
+      snapshots,
+      netease: computed(() => netease),
+      getProfile,
+      restore,
+      checkStatus,
+      reset,
+      acceptLogin,
+      logout,
+    };
+  },
+  {
+    persist: { pick: ["snapshots"], beforeHydrate: migrateSnapshots },
+  },
+);

@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { toast } from "@/composables/useToast";
+import { useAccountStore } from "@/stores/account";
 import { getPlatformAdapter } from "@/services/platform";
 import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 
 defineOptions({ inheritAttrs: false });
 
+const accounts = useAccountStore();
 const { t } = useI18n();
 const props = defineProps<{ platform: Platform }>();
 const adapter = computed(() => getPlatformAdapter(props.platform).auth);
 const platformName = computed(() => PLATFORM_SHORT_NAME[props.platform]);
 
-const profile = computed(() => adapter.value.profile());
+const profile = computed(() => accounts.getProfile(props.platform));
 const confirmOpen = ref(false);
 const cookieModalOpen = ref(false);
 const qrModalOpen = ref(false);
@@ -44,13 +46,11 @@ const openCookieModal = (): void => {
   cookieModalOpen.value = true;
 };
 
-onMounted(() => void adapter.value.restore?.());
-
 /** 退出当前平台账号并同步共享登录状态 */
 const handleDisconnect = async (): Promise<void> => {
   confirmOpen.value = false;
   try {
-    await adapter.value.logout();
+    await accounts.logout(props.platform);
   } catch {
     toast.error(t("settings.platformLogin.toast.logoutFailed", { name: platformName.value }));
     return;

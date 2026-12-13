@@ -107,6 +107,17 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   const pendingDeleteTracks = shallowRef<Track[]>([]);
   const pendingDeleteAction = ref<DeleteAction>("remove");
 
+  watch(
+    () => userStore.session,
+    () => {
+      if (options.collectionType.value !== "cloud" && options.source.value !== "netease") return;
+      deleteConfirmOpen.value = false;
+      pendingDeleteTracks.value = [];
+      exit();
+    },
+    { flush: "sync" },
+  );
+
   const requestDelete = (tracks: Track[], action: DeleteAction): void => {
     if (tracks.length === 0) return;
     pendingDeleteTracks.value = tracks;

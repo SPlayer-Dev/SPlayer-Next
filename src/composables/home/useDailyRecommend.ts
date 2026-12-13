@@ -1,6 +1,5 @@
 import type { Track } from "@shared/types/player";
-import { useUserStore } from "@/stores/user";
-import { useDataStore } from "@/stores/data";
+import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 
@@ -46,12 +45,11 @@ const toSource = (kind: HeroKind, tracks: Track[]): HeroSource | null =>
  *
  * 来源：每日推荐曲目 / 我喜欢的音乐 / 本地曲库随机
  * 每次进首页随机选一种展示，该来源无内容则顺延下一种。
- * 每日推荐数据由 data store 按天缓存（IndexedDB），此处不再额外缓存。
+ * 每日推荐数据由 账号中心 按天缓存（IndexedDB），此处不再额外缓存。
  */
 export const useDailyRecommend = () => {
   const { t } = useI18n();
-  const user = useUserStore();
-  const data = useDataStore();
+  const user = useAccountStore().netease;
 
   const slide = shallowRef<HeroSource | null>(null);
   const loading = ref(true);
@@ -83,7 +81,7 @@ export const useDailyRecommend = () => {
   /** 构建单个来源，失败返回 null */
   const tryBuild = async (kind: HeroKind): Promise<HeroSource | null> => {
     try {
-      if (kind === "daily") return toSource("daily", await data.ensureDailyRecommend());
+      if (kind === "daily") return toSource("daily", await user.ensureDailyRecommend());
       if (kind === "liked") return toSource("liked", [...user.likedPlaylistTracks]);
       const res = await window.api.library.getRandomTracks(LOCAL_RANDOM_LIMIT);
       return toSource("local", res.success ? (res.data ?? []) : []);
@@ -95,6 +93,7 @@ export const useDailyRecommend = () => {
 
   /** 随机来源展示，无内容则顺延下一种 */
   const load = async (): Promise<void> => {
+    const session = user.session;
     loading.value = true;
     const kinds: HeroKind[] = ["local"];
     if (user.isLoggedIn) kinds.push("daily");
@@ -102,6 +101,7 @@ export const useDailyRecommend = () => {
     const start = randomIndex(kinds.length);
     for (let offset = 0; offset < kinds.length; offset++) {
       const built = await tryBuild(kinds[(start + offset) % kinds.length]);
+      if (session.aborted) return;
       if (built) {
         slide.value = built;
         break;
@@ -109,6 +109,14 @@ export const useDailyRecommend = () => {
     }
     loading.value = false;
   };
+
+  watch(
+    () => user.session,
+    () => {
+      slide.value = null;
+      void load();
+    },
+  );
 
   /** 立即播放：从代表曲目起播整组 */
   const playAll = async (): Promise<void> => {

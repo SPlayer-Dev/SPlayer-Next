@@ -54,12 +54,22 @@ const entries = computed<PickerEntry[]>(() => {
 const createDialogOpen = ref(false);
 const submitting = ref(false);
 
+watch(
+  () => userStore.session,
+  () => {
+    if (props.mode !== "online") return;
+    createDialogOpen.value = false;
+    if (props.open) emit("update:open", false);
+  },
+);
+
 /**
  * 分类型添加歌曲
  * @param playlistId 歌单 ID
  */
 const handlePick = async (playlistId: string): Promise<void> => {
   if (submitting.value) return;
+  const session = props.mode === "online" ? userStore.session : null;
   submitting.value = true;
   try {
     let count = 0;
@@ -69,6 +79,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
       const ids = props.tracks.map((track) => track.id);
       count = await userStore.addTracksToPlaylist(playlistId, ids);
     }
+    if (session?.aborted) return;
     if (count > 0) {
       toast.success(t("collection.tracksAdded", { count }));
     } else {
@@ -77,6 +88,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
     }
     emit("update:open", false);
   } catch (err) {
+    if (session?.aborted) return;
     const message = err instanceof Error && err.message ? err.message : t("liked.toast.failed");
     toast.error(message);
   } finally {

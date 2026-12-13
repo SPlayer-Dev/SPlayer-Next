@@ -2,8 +2,11 @@ import { EventEmitter } from "node:events";
 import { Readable, Writable } from "node:stream";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ call: vi.fn(), tags: vi.fn() }));
-vi.mock("@main/apis/netease", () => ({ callNetease: api.call }));
+const api = vi.hoisted(() => ({ call: vi.fn(), tags: vi.fn(), controller: new AbortController() }));
+vi.mock("@main/apis/netease", () => ({
+  callNetease: api.call,
+  getNeteaseSessionSignal: () => api.controller.signal,
+}));
 vi.mock("@main/services/engine", () => ({ getEngine: () => ({ readTrackTags: api.tags }) }));
 vi.mock("@main/utils/logger", () => ({ cloudLog: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("@main/apis/netease/core/checktoken", () => ({ getAntiCheatTokenV3: vi.fn() }));
@@ -40,6 +43,7 @@ const ok = (body: Record<string, unknown> = {}) => ({ status: 200, body: { code:
 
 describe("云盘上传业务结果", () => {
   beforeEach(() => {
+    api.controller = new AbortController();
     api.call.mockReset();
     api.tags.mockResolvedValue({ title: "song", artist: "artist", album: "album" });
     vi.stubGlobal(
@@ -49,6 +53,17 @@ describe("云盘上传业务结果", () => {
         json: async () => ({ upload: ["https://upload.example.com"] }),
       })),
     );
+  });
+
+  it("换号后不再为旧任务请求秒传导入", async () => {
+    api.call.mockResolvedValueOnce(ok({ needUpload: false })).mockImplementationOnce(async () => {
+      api.controller.abort();
+      return ok({ data: [{ songId: 1, upload: 1 }] });
+    });
+    await expect(uploadCloudSong("song.mp3", vi.fn())).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(api.call).toHaveBeenCalledTimes(2);
   });
 
   it("包装为 HTTP 200 的查重错误不能被当作秒传", async () => {

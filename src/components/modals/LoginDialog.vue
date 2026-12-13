@@ -2,11 +2,13 @@
 import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
 import { PLATFORM_SHORT_NAME, type Platform, type PlatformProfile } from "@shared/types/platform";
+import { useAccountStore } from "@/stores/account";
 import { getPlatformAdapter } from "@/services/platform";
 
 const props = defineProps<{ open: boolean; platform: Platform; qrKey?: string }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 const cookieDialogOpen = defineModel<boolean>("cookieOpen", { default: false });
+const accounts = useAccountStore();
 const { t } = useI18n();
 const account = computed(() => getPlatformAdapter(props.platform).auth);
 const platformName = computed(() => PLATFORM_SHORT_NAME[props.platform]);
@@ -24,9 +26,9 @@ const loading = ref(false);
  */
 const finishLogin = async (confirmed?: PlatformProfile): Promise<boolean> => {
   if (confirmed) {
-    void account.value.checkStatus(confirmed);
+    void accounts.acceptLogin(props.platform, confirmed);
   } else {
-    const result = await account.value.checkStatus();
+    const result = await accounts.acceptLogin(props.platform);
     if (result.state !== "authenticated") {
       toast.error(t("settings.platformLogin.toast.loginFailed", { name: platformName.value }));
       return false;

@@ -1,6 +1,19 @@
-import type { Album, Artist, Playlist } from "@shared/types/player";
+import type { Album, Artist } from "@shared/types/player";
+import type { AccountPlaylist } from "../../types";
+import {
+  fetchPlaylist,
+  createPlaylist,
+  deletePlaylist,
+  updatePlaylistName,
+  updatePlaylistDesc,
+  addToPlaylist,
+  removeFromPlaylist,
+  subscribePlaylist,
+} from "@/apis/playlist/netease";
+import { subscribeAlbum } from "@/apis/album/netease";
+import { subscribeArtist } from "@/apis/artist/netease";
 import type { UserSubcount } from "@/types/user";
-import { netease as neteaseApi } from "@/apis/netease";
+import { NeteaseApiError, netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, toAlbum, toArtist, toPlaylist, toSubcount } from "@/utils/format/netease";
 
 const PAGE_SIZE = 50;
@@ -8,15 +21,18 @@ const PAGE_SIZE = 50;
 /**
  * 通用分页直到拉完
  * @param fetcher - 第 N 页拉取函数（offset/limit），返回 `{ data, hasMore }`
+ * @param signal - 换号或取消同步时停止翻页
  * @param extract - 单项 raw → Item
  */
 const fetchAllPages = async <Item>(
   fetcher: (offset: number, limit: number) => Promise<{ data?: any[]; hasMore?: boolean }>,
+  signal: AbortSignal,
   extract: (raw: any) => Item,
 ): Promise<Item[]> => {
   const all: Item[] = [];
   let offset = 0;
   while (true) {
+    signal.throwIfAborted();
     const resp = await fetcher(offset, PAGE_SIZE);
     const list = resp.data ?? [];
     all.push(...list.map(extract));
@@ -26,20 +42,21 @@ const fetchAllPages = async <Item>(
   return all;
 };
 
-export interface NeteaseUserPlaylist extends Playlist {
-  /** 服务端的收藏状态，旧缓存可能缺少 */
-  subscribed?: boolean;
-}
-
 /**
  * 按服务端的分页标志读取完整歌单，避免计数滞后或单页上限截断列表
- * @param uid - 当前账号 ID
+ * @param userId - 当前账号 ID
+ * @param signal - 账号同步取消信号
  * @returns 自建与收藏歌单
  */
-export const fetchUserPlaylists = async (uid: number): Promise<NeteaseUserPlaylist[]> => {
-  const playlists = new Map<string, NeteaseUserPlaylist>();
+export const fetchUserPlaylists = async (
+  userId: string,
+  signal: AbortSignal,
+): Promise<AccountPlaylist[]> => {
+  const uid = Number(userId);
+  const playlists = new Map<string, AccountPlaylist>();
   let offset = 0;
   while (true) {
+    signal.throwIfAborted();
     const body = ensureOk(await neteaseApi.user_playlist({ uid, limit: PAGE_SIZE, offset }));
     if (!Array.isArray(body.playlist)) throw new Error("NCM返回的用户歌单列表无效");
     const previousSize = playlists.size;
@@ -69,25 +86,33 @@ export const fetchSubcount = async (): Promise<UserSubcount> => {
 };
 
 /** 用户喜欢歌曲 id 列表 */
-export const fetchLikelist = async (uid: number): Promise<string[]> => {
-  const body = ensureOk(await neteaseApi.likelist({ uid }));
+export const fetchLikelist = async (userId: string): Promise<string[]> => {
+  const body = ensureOk(await neteaseApi.likelist({ uid: Number(userId) }));
   if (!Array.isArray(body.ids)) throw new Error("平台红心列表响应缺少 ids");
   return (body.ids as number[]).map(String);
 };
 
 /** 用户收藏专辑 */
-export const fetchUserAlbums = (): Promise<Album[]> =>
-  fetchAllPages(async (offset, limit) => {
-    const body = ensureOk(await neteaseApi.album_sublist({ limit, offset }));
-    return { data: body?.data, hasMore: body?.hasMore };
-  }, toAlbum);
+export const fetchUserAlbums = (signal: AbortSignal): Promise<Album[]> =>
+  fetchAllPages(
+    async (offset, limit) => {
+      const body = ensureOk(await neteaseApi.album_sublist({ limit, offset }));
+      return { data: body?.data, hasMore: body?.hasMore };
+    },
+    signal,
+    toAlbum,
+  );
 
 /** 用户收藏歌手 */
-export const fetchUserArtists = (): Promise<Artist[]> =>
-  fetchAllPages(async (offset, limit) => {
-    const body = ensureOk(await neteaseApi.artist_sublist({ limit, offset }));
-    return { data: body?.data, hasMore: body?.hasMore };
-  }, toArtist);
+export const fetchUserArtists = (signal: AbortSignal): Promise<Artist[]> =>
+  fetchAllPages(
+    async (offset, limit) => {
+      const body = ensureOk(await neteaseApi.artist_sublist({ limit, offset }));
+      return { data: body?.data, hasMore: body?.hasMore };
+    },
+    signal,
+    toArtist,
+  );
 
 /**
  * 切换红心状态
@@ -108,4 +133,25 @@ export const fetchUserLevel = async (): Promise<number | undefined> => {
   const body = ensureOk(await neteaseApi.user_level());
   const level = body?.data?.level;
   return typeof level === "number" ? level : undefined;
+};
+
+/**
+ * NCM 写入超时可能已成功，需要由账号中心回读确认
+ * @param error - 歌单收藏接口错误
+ * @returns 是否需要回读
+ */
+export const needsSubscriptionCheck = (error: unknown): boolean =>
+  error instanceof NeteaseApiError && error.status === 502;
+
+export {
+  fetchPlaylist,
+  createPlaylist,
+  deletePlaylist,
+  updatePlaylistName,
+  updatePlaylistDesc,
+  addToPlaylist,
+  removeFromPlaylist,
+  subscribePlaylist,
+  subscribeAlbum,
+  subscribeArtist,
 };

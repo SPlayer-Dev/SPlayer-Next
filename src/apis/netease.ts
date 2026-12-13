@@ -43,6 +43,8 @@ export const neteaseRaw = async (
   params?: Record<string, unknown>,
   options?: NeteaseCallOptions,
 ): Promise<{ status: number; body: unknown }> => {
+  // 失效响应只能通知发起请求时的会话
+  const listener = authFailureListener;
   const res: ApiCallResponse = await window.api.apis.call("netease", name, params);
   const authFailure = isExplicitNeteaseAuthFailure({ status: res.status, body: res.body });
   if (!res.ok || authFailure) {
@@ -56,7 +58,7 @@ export const neteaseRaw = async (
       name !== "login_status" &&
       isExplicitNeteaseAuthFailure(error)
     ) {
-      authFailureListener?.(error);
+      if (listener === authFailureListener) listener?.(error);
     }
     throw error;
   }
@@ -89,9 +91,6 @@ export const netease: NeteaseProxy = new Proxy({} as NeteaseProxy, {
     <T = any>(params?: Record<string, unknown>) =>
       neteaseCall<T>(name, params),
 });
-
-/** 清空登录态 cookie */
-export const clearNeteaseSession = (): Promise<void> => window.api.apis.clearSession("netease");
 
 /**
  * 订阅服务端明确返回的登录失效

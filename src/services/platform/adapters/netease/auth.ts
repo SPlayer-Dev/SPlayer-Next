@@ -1,21 +1,31 @@
 import type { PlatformProfile } from "@shared/types/platform";
 import type { UserProfile } from "@/types/user";
-import { neteaseCall } from "@/apis/netease";
-import { useUserStore } from "@/stores/user";
+import { neteaseCall, onNeteaseAuthFailure } from "@/apis/netease";
 import type { PlatformAuth, QrLoginAdapter, QrLoginState, QrProfile } from "../../types";
+import { createCookieLogin } from "../../shared/cookie";
 import { bindCancel } from "../../shared/qr";
-import { syncNeteaseDeviceName } from "./session";
+import { syncNeteaseDeviceName, fetchLoginStatus, refreshLogin, logoutNetease } from "./session";
 
 /**
  * 保留 NCM Store 使用的数字 ID，仅在账号入口转换为统一资料
  * @param profile - NCM 用户资料
  * @returns 跨平台账号摘要
  */
-const toProfile = (profile: UserProfile): PlatformProfile => ({
+export const toProfile = (profile: UserProfile): PlatformProfile => ({
+  ...profile,
   userId: String(profile.userId),
-  nickname: profile.nickname,
   avatarUrl: profile.avatarUrl ?? "",
   isVip: !!profile.vipType,
+});
+
+/**
+ * 为现有 NCM 页面恢复数字用户标识和扩展资料
+ * @param profile - 账号中心保存的 NCM 资料
+ * @returns NCM 用户资料
+ */
+export const toUserProfile = (profile: PlatformProfile): UserProfile => ({
+  ...profile,
+  userId: Number(profile.userId),
 });
 
 const neteaseQr: QrLoginAdapter = {
@@ -60,20 +70,17 @@ export const auth: PlatformAuth = {
   qrLogin: neteaseQr,
   cookieHintKey: "login.cookieHint",
   cookiePlaceholderKey: "login.cookiePlaceholder",
-  /** 读取已由 NCM 生命周期同步的账号资料 */
-  profile() {
-    const profile = useUserStore().profile;
-    return profile && toProfile(profile);
-  },
-  /** 保留 NCM 登录后的个人资产同步 */
+  /** 将 NCM 用户资料转换为账号中心使用的统一标识 */
   async checkStatus() {
-    const result = await useUserStore().checkStatus();
+    const result = await fetchLoginStatus();
     return result.state === "authenticated"
       ? { state: result.state, profile: toProfile(result.profile) }
       : result;
   },
-  logout: () => useUserStore().logout(),
-  setCookie: async (raw) => (await window.api.apis.setCookie("netease", raw)).ok,
+  refresh: refreshLogin,
+  logout: logoutNetease,
+  onAuthFailure: onNeteaseAuthFailure,
+  setCookie: createCookieLogin("netease"),
   /** 网页登录成功后同步当前设备名 */
   async openWebLogin() {
     const result = await window.api.apis.openLoginWeb("netease");

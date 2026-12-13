@@ -2,8 +2,8 @@ import { kugouCall } from "@/apis/kugou";
 import type { KGUserDetail } from "@shared/types/platform/kugou";
 import type { PlatformProfile } from "@shared/types/platform";
 import type { AccountStatus, PlatformAuth, QrCode, QrLoginAdapter } from "../../types";
+import { createCookieLogin } from "../../shared/cookie";
 import { bindCancel, readQrStatus } from "../../shared/qr";
-import { createProfileSession } from "../../shared/profile";
 
 /**
  * KG 在未登录时也返回 200，需按当前登录版本的会话标记判定
@@ -33,7 +33,8 @@ const kugouQr: QrLoginAdapter = {
 };
 
 export const auth: PlatformAuth = {
-  ...createProfileSession("kugou", fetchLoginStatus),
+  checkStatus: fetchLoginStatus,
+  setCookie: createCookieLogin("kugou"),
   userIdLabel: "ID",
   qrLogin: kugouQr,
 };

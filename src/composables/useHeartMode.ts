@@ -1,8 +1,8 @@
 import type { Track } from "@shared/types/player";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
-import { fetchHeartModeList } from "@/apis/recommend/netease";
+import { fetchHeartModeList } from "@/services/platform/adapters/netease/recommend";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 
@@ -14,7 +14,7 @@ import * as player from "@/core/player";
  */
 export const useHeartMode = () => {
   const { t } = useI18n();
-  const user = useUserStore();
+  const user = useAccountStore().netease;
   const media = useMediaStore();
   const status = useStatusStore();
 
@@ -31,6 +31,7 @@ export const useHeartMode = () => {
       toast.warning(t("player.heartMode.needLogin"));
       return;
     }
+    const session = user.session;
     const playlistId = user.likedPlaylistId;
     const current = media.track;
     const likedIds = [...user.likedSongIds];
@@ -46,13 +47,16 @@ export const useHeartMode = () => {
     const loading = toast.loading(t("player.heartMode.loading"), { duration: 0 });
     try {
       const tracks = await fetchHeartModeList(seedId, playlistId);
+      if (session.aborted) return;
       if (tracks.length === 0) {
         toast.warning(t("player.heartMode.failed"));
         return;
       }
       await player.playHeartMode(tracks);
+      if (session.aborted) return;
       toast.success(t("player.heartMode.entered"));
     } catch (error) {
+      if (session.aborted) return;
       console.error("[heartMode] 进入失败:", error);
       toast.warning(t("player.heartMode.failed"));
     } finally {

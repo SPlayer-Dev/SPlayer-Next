@@ -4,7 +4,7 @@
 
 import type { Track } from "@shared/types/player";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
-import { fetchPersonalFm, submitFmTrash } from "@/apis/recommend/netease";
+import { fetchPersonalFm, submitFmTrash } from "@/services/platform/adapters/netease/recommend";
 import { useStatusStore } from "@/stores/status";
 
 /** 剩余曲目不足此数时后台续推，FM 单次返回约 3 首 */
@@ -13,6 +13,15 @@ const FM_PREFETCH_AHEAD = 1;
 let pool: Track[] = [];
 /** 续推在途 promise，并发复用 */
 let fetchingPromise: Promise<void> | null = null;
+
+let generation = 0;
+
+/** 换号或更换模式后释放原曲池，先前的续推不得回填 */
+export const reset = (): void => {
+  generation++;
+  pool = [];
+  fetchingPromise = null;
+};
 
 /** 当前 FM 曲目；池空返回 null */
 export const current = (): Track | null => pool[0] ?? null;
@@ -23,16 +32,18 @@ export const hasTracks = (): boolean => pool.length > 0;
 /** 拉一批新曲目追加到池末 */
 const fetchMore = (): Promise<void> => {
   if (fetchingPromise) return fetchingPromise;
+  const version = generation;
   fetchingPromise = (async () => {
     try {
       const more = await fetchPersonalFm(useStatusStore().fmOptions);
+      if (version !== generation) return;
       const seen = new Set(pool.map((track) => track.id));
       const fresh = more.filter((track) => !seen.has(track.id));
       if (fresh.length > 0) pool = [...pool, ...fresh];
     } catch (error) {
       console.error("[fm] 拉取失败:", error);
     } finally {
-      fetchingPromise = null;
+      if (version === generation) fetchingPromise = null;
     }
   })();
   return fetchingPromise;
@@ -45,11 +56,12 @@ const maybeFetch = (): void => {
 
 /** 弹出队头并保证剩余至少一首，无可用曲目返回 null */
 const advance = async (): Promise<Track | null> => {
+  const version = generation;
   pool = pool.slice(1);
   maybeFetch();
   if (pool.length === 0) {
     await fetchMore();
-    if (pool.length === 0) return null;
+    if (version !== generation || pool.length === 0) return null;
   }
   return current();
 };
@@ -67,11 +79,12 @@ export const start = async (options?: PersonalFmOptions): Promise<Track | null> 
       options.mode !== currentOptions.mode || options.submode !== currentOptions.submode;
     if (isDifferentMode) {
       status.fmOptions = { ...options };
-      pool = [];
+      reset();
     }
   }
+  const version = generation;
   if (pool.length === 0) await fetchMore();
-  return current();
+  return version === generation ? current() : null;
 };
 
 /**

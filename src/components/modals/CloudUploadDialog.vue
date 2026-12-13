@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { useCloudUploadStore } from "@/stores/cloudUpload";
+import { useAccountStore } from "@/stores/account";
 import { formatFileSize } from "@/utils/format";
 
 defineProps<{ open: boolean }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 
 const { t } = useI18n();
-const store = useCloudUploadStore();
+const store = useAccountStore().netease.cloudUpload;
 </script>
 
 <template>

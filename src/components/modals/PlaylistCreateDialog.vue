@@ -43,7 +43,17 @@ watch(
   },
 );
 
+watch(
+  () => userStore.session,
+  () => {
+    if (props.open && scope.value === "online") emit("update:open", false);
+  },
+);
+
+/** 仅对提交时选中的账号处理创建结果 */
 const handleConfirm = async (): Promise<void> => {
+  const target = scope.value;
+  const session = target === "online" ? userStore.session : null;
   const title = name.value.trim();
   if (!canSubmit.value || submitting.value) return;
   submitting.value = true;
@@ -54,13 +64,15 @@ const handleConfirm = async (): Promise<void> => {
     } else {
       id = (await userStore.createPlaylist(title, privacy.value)).id;
     }
+    if (session?.aborted) return;
     if (!id) {
       toast.error(t("liked.toast.failed"));
       return;
     }
-    emit("created", id, scope.value);
+    emit("created", id, target);
     emit("update:open", false);
   } catch (error) {
+    if (session?.aborted) return;
     const message =
       error instanceof Error && error.message ? error.message : t("liked.toast.failed");
     toast.error(message);

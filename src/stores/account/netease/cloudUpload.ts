@@ -1,5 +1,7 @@
 import i18n from "@/i18n";
-import { useUserStore } from "@/stores/user";
+import type { Ref } from "vue";
+import type { UserProfile } from "@/types/user";
+import type { createCloud } from "./cloud";
 import type { CloudUploadProgress, CloudUploadResult, PickedSong } from "@shared/types/cloudUpload";
 
 /** 队列项状态 */
@@ -7,28 +9,50 @@ export type UploadStatus = "pending" | "reading" | "uploading" | "instant" | "su
 
 /** 队列项 */
 export interface UploadItem {
+  /** 与主进程进度事件关联的任务标识 */
   id: string;
+  /** 文件名 */
   name: string;
+  /** 本地文件路径 */
   path: string;
+  /** 文件大小（字节） */
   size: number;
+  /** 上传状态 */
   status: UploadStatus;
   /** 0 ~ 100 */
   progress: number;
+  /** 失败原因 */
   error?: string;
+  /** 上传完成后的歌曲 ID */
   songId?: string;
 }
 
 /** 队列保留项硬上限,溢出淘汰最旧的已结束项(成功/秒传/失败) */
 const MAX_RETAINED = 200;
 
-/** 进度订阅只绑一次 */
-let progressBound = false;
-/** 队列项 id 自增 */
-let idSeq = 0;
-
-export const useCloudUploadStore = defineStore("cloudUpload", () => {
+/**
+ * 将上传队列与当前 NCM 云盘绑定，跨页面保留任务，切换账号时释放
+ * @param profile - 当前 NCM 账号
+ * @param activeSession - 切换身份时取消的信号
+ * @param cloud - 同一账号的云盘容量与刷新入口
+ */
+export const createCloudUpload = (
+  profile: Ref<UserProfile | null>,
+  activeSession: Ref<AbortSignal>,
+  cloud: ReturnType<typeof createCloud>,
+) => {
   const items = ref<UploadItem[]>([]);
-  const running = ref(false);
+  let running = false;
+  let unsubscribe: (() => void) | undefined;
+
+  /** 放弃旧任务，主进程会随凭据切换中止传输 */
+  const clearUploads = (): void => {
+    unsubscribe?.();
+    unsubscribe = undefined;
+    items.value = [];
+    running = false;
+  };
+  onScopeDispose(clearUploads);
 
   /** 进行中(待传/读取/上传)的数量 */
   const activeCount = computed(
@@ -39,9 +63,8 @@ export const useCloudUploadStore = defineStore("cloudUpload", () => {
 
   /** 绑定主进程进度推送(按 uploadId 原地更新) */
   const bindProgress = (): void => {
-    if (progressBound) return;
-    progressBound = true;
-    window.api.cloud.onUploadProgress((progress: CloudUploadProgress) => {
+    if (unsubscribe) return;
+    unsubscribe = window.api.cloud.onUploadProgress((progress: CloudUploadProgress) => {
       const item = items.value.find((it) => it.id === progress.uploadId);
       if (!item) return;
       if (progress.stage === "uploading") {
@@ -76,17 +99,19 @@ export const useCloudUploadStore = defineStore("cloudUpload", () => {
 
   /** 顺序逐首执行(并发=1) */
   const runQueue = async (): Promise<void> => {
-    if (running.value) return;
-    running.value = true;
+    if (running || !profile.value) return;
+    const session = activeSession.value;
+    running = true;
     let anySuccess = false;
     try {
-      while (true) {
+      while (!session.aborted) {
         const next = items.value.find((item) => item.status === "pending");
         if (!next) break;
         next.status = "reading";
         next.progress = 0;
         try {
           const res: CloudUploadResult = await window.api.cloud.uploadSong(next.path, next.id);
+          if (session.aborted) return;
           if (res.success) {
             next.status = res.instant ? "instant" : "success";
             next.progress = 100;
@@ -100,30 +125,33 @@ export const useCloudUploadStore = defineStore("cloudUpload", () => {
                 : i18n.global.t("cloud.upload.error");
           }
         } catch {
+          if (session.aborted) return;
           next.status = "error";
           next.error = i18n.global.t("cloud.upload.error");
         }
       }
     } finally {
-      running.value = false;
-      evictOldFinished();
-      if (anySuccess) void useUserStore().refreshCloud();
+      if (!session.aborted) {
+        running = false;
+        evictOldFinished();
+        if (anySuccess) void cloud.ensureCloud(true);
+      }
     }
   };
 
   /** 入队(预检容量,超出直接标错) */
   const enqueue = (songs: PickedSong[]): void => {
+    if (!profile.value) return;
     bindProgress();
-    const user = useUserStore();
-    const remainingBytes = Math.max(0, user.cloudMaxSize - user.cloudSize);
+    const remainingBytes = Math.max(0, cloud.cloudMaxSize.value - cloud.cloudSize.value);
     let queuedBytes = items.value
       .filter((item) => ["pending", "reading", "uploading"].includes(item.status))
       .reduce((sum, item) => sum + item.size, 0);
     for (const song of songs) {
-      const overCapacity = user.cloudMaxSize > 0 && queuedBytes + song.size > remainingBytes;
+      const overCapacity = cloud.cloudMaxSize.value > 0 && queuedBytes + song.size > remainingBytes;
       if (!overCapacity) queuedBytes += song.size;
       items.value.push({
-        id: `up-${idSeq++}`,
+        id: crypto.randomUUID(),
         name: song.name,
         path: song.path,
         size: song.size,
@@ -137,8 +165,9 @@ export const useCloudUploadStore = defineStore("cloudUpload", () => {
 
   /** 文件选择器入队 */
   const pickAndEnqueue = async (): Promise<void> => {
+    const session = activeSession.value;
     const songs = await window.api.cloud.pickSongs();
-    if (songs.length > 0) enqueue(songs);
+    if (!session.aborted && songs.length > 0) enqueue(songs);
   };
 
   /** 重试单首失败项 */
@@ -165,6 +194,7 @@ export const useCloudUploadStore = defineStore("cloudUpload", () => {
 
   return {
     items,
+    clearUploads,
     activeCount,
     enqueue,
     pickAndEnqueue,
@@ -172,4 +202,4 @@ export const useCloudUploadStore = defineStore("cloudUpload", () => {
     remove,
     clearFinished,
   };
-});
+};

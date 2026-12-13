@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@shared/types/player";
 const mocks = vi.hoisted(() => ({
   account: "account-a",
+  controller: new AbortController(),
   enabled: true,
   mode: "legacy",
   call: vi.fn(),
@@ -14,6 +15,7 @@ vi.mock("@main/store", () => ({
 }));
 vi.mock("@main/apis/netease", () => ({
   callNetease: mocks.call,
+  getNeteaseSessionSignal: () => mocks.controller.signal,
   getNeteaseCookies: () => ({ MUSIC_U: mocks.account }),
 }));
 vi.mock("@main/utils/logger", () => ({ neteaseLog: { debug: vi.fn(), warn: mocks.warn } }));
@@ -34,6 +36,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  mocks.controller = new AbortController();
   mocks.account = "account-a";
   mocks.enabled = true;
   mocks.mode = "legacy";
@@ -166,8 +169,11 @@ describe("播放日志轮次", () => {
   it("关闭开关和切换账号后不将旧轮次上报给新账号", async () => {
     service.onTrackLoaded(track, undefined, 256000, true);
     await vi.advanceTimersByTimeAsync(128000);
+    mocks.controller.abort();
+    mocks.controller = new AbortController();
     mocks.account = "account-b";
     service.onEnded();
+    mocks.account = "account-a";
     service.onRepeatOneRestart();
     service.onState(true);
     expect(reports("play")).toHaveLength(0);

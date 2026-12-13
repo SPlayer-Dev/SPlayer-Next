@@ -1,5 +1,5 @@
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
@@ -11,7 +11,7 @@ import * as player from "@/core/player";
  */
 export const useFmMode = () => {
   const { t } = useI18n();
-  const user = useUserStore();
+  const user = useAccountStore().netease;
   const status = useStatusStore();
 
   /**
@@ -27,12 +27,15 @@ export const useFmMode = () => {
       toast.warning(t("player.fm.needLogin"));
       return;
     }
+    const session = user.session;
     const loading = toast.loading(t("player.fm.loading"), { duration: 0 });
     try {
       const ok = await player.playPersonalFm(options);
+      if (session.aborted) return;
       if (ok) toast.success(t("player.fm.entered"));
       else toast.warning(t("player.fm.failed"));
     } catch (error) {
+      if (session.aborted) return;
       console.error("[fm] 进入失败:", error);
       toast.warning(t("player.fm.failed"));
     } finally {

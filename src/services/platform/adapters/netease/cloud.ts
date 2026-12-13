@@ -3,19 +3,20 @@ import type { NeteaseSong } from "@shared/types/platform/netease";
 import { netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, songsToTracks } from "@/utils/format/netease";
 
-interface CloudItem {
-  songId?: number;
-  fileName?: string;
-  fileSize?: number;
-  simpleSong?: NeteaseSong;
-}
-
+/** 云盘原始响应中参与曲目映射的字段 */
 interface UserCloudBody {
-  code?: number;
-  data?: CloudItem[];
+  /** 当前页曲目条目 */
+  data?: {
+    /** 平台提供的简要曲目信息 */
+    simpleSong?: NeteaseSong;
+  }[];
+  /** 云盘曲目总数 */
   count?: number;
+  /** 已占用空间（字节） */
   size?: number;
+  /** 可用总容量（字节） */
   maxSize?: number;
+  /** 是否还有下一页 */
   hasMore?: boolean;
 }
 
@@ -28,19 +29,21 @@ export interface CloudPage {
   size: number;
   /** 总容量（字节） */
   maxSize: number;
-  /** 是否还有下一页 */
-  hasMore: boolean;
+  /** 下一页偏移，计入平台返回但无法转换的条目 */
+  nextOffset?: number;
 }
 
 /**
  * 拉取一页云盘数据
- * @param offset 偏移
- * @param limit 单页数量
+ * @param offset - 偏移
+ * @param limit - 单页数量
  */
 export const fetchUserCloud = async (offset: number, limit = 200): Promise<CloudPage> => {
   const body = (await neteaseApi.user_cloud({ offset, limit })) as UserCloudBody;
   ensureOk(body);
-  const songs = (body.data ?? [])
+  const entries = body.data ?? [];
+  const nextOffset = offset + entries.length;
+  const songs = entries
     .map((item) => item.simpleSong)
     .filter((song): song is NeteaseSong => !!song);
   // 标记云盘
@@ -50,13 +53,14 @@ export const fetchUserCloud = async (offset: number, limit = 200): Promise<Cloud
     count: body.count ?? 0,
     size: body.size ?? 0,
     maxSize: body.maxSize ?? 0,
-    hasMore: body.hasMore ?? offset + songs.length < (body.count ?? 0),
+    nextOffset:
+      entries.length && (body.hasMore ?? nextOffset < (body.count ?? 0)) ? nextOffset : undefined,
   };
 };
 
 /**
  * 从云盘删除歌曲
- * @param ids 曲目 id 列表（字符串，会原样下发为数字数组）
+ * @param ids - 曲目 id 列表（字符串，会原样下发为数字数组）
  */
 export const deleteCloudSongs = async (ids: string[]): Promise<void> => {
   if (ids.length === 0) return;

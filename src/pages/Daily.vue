@@ -4,16 +4,14 @@ defineOptions({ name: "Daily" });
 import type { Track } from "@shared/types/player";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
-import { useDataStore } from "@/stores/data";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import SongList from "@/components/list/SongList.vue";
 import * as player from "@/core/player";
 import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
 import IconLucideListChecks from "~icons/lucide/list-checks";
 
 const { t, locale } = useI18n();
-const data = useDataStore();
-const user = useUserStore();
+const user = useAccountStore().netease;
 
 /** 一天的视图模型 */
 interface DayView {
@@ -31,10 +29,10 @@ interface DayView {
 const days = computed<DayView[]>(() => {
   if (!user.isLoggedIn) return [];
   const result: DayView[] = [];
-  if (data.dailyRecommend.length > 0) {
-    result.push({ key: "today", date: new Date(), tracks: data.dailyRecommend, isToday: true });
+  if (user.dailyRecommend.length > 0) {
+    result.push({ key: "today", date: new Date(), tracks: user.dailyRecommend, isToday: true });
   }
-  for (const entry of data.dailyHistory) {
+  for (const entry of user.dailyHistory) {
     result.push({
       key: entry.date,
       date: new Date(entry.date),
@@ -61,7 +59,7 @@ watch(days, (list) => {
 });
 
 /** 首次进入且无缓存时显示加载态 */
-const loading = ref(data.dailyRecommend.length === 0);
+const loading = ref(user.dailyRecommend.length === 0);
 
 /** 播放选中天的全部曲目 */
 const handlePlayAll = (): void => {
@@ -93,22 +91,23 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => [
 const handleMore = (key: string): void => {
   if (key === "refresh") {
     selectedKey.value = "today";
-    data.ensureDailyRecommend(true);
+    user.ensureDailyRecommend(true);
   } else if (key === "batch") {
     songListRef.value?.enterBatch();
   }
 };
 
 watch(
-  () => user.isLoggedIn,
-  (loggedIn) => {
-    if (!loggedIn) {
+  [() => user.session, () => user.profile?.userId],
+  ([session, userId]) => {
+    selectedKey.value = "today";
+    if (!userId) {
       loading.value = false;
       return;
     }
-    if (data.dailyRecommend.length === 0) loading.value = true;
-    data.ensureDailyRecommend().finally(() => {
-      loading.value = false;
+    if (user.dailyRecommend.length === 0) loading.value = true;
+    user.ensureDailyRecommend().finally(() => {
+      if (!session.aborted) loading.value = false;
     });
   },
   { immediate: true },

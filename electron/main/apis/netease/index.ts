@@ -164,6 +164,9 @@ const persistSession = (cookies: Record<string, string>, replaceAccount = true):
   else saveSessionCookies("netease", cookies);
 };
 
+/** 换号或登出时中止跨多次请求的任务，正常续期不影响当前任务 */
+export const getNeteaseSessionSignal = (): AbortSignal => accountController.signal;
+
 /** 播放上报和动态封面读取凭据副本，系统密钥不可用时跳过这些附加操作 */
 export const getNeteaseCookies = (): Record<string, string> =>
   isSessionAvailable("netease") ? { ...loadSession() } : {};

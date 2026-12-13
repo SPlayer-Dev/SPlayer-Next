@@ -11,6 +11,7 @@ vi.mock("localforage", () => ({
   default: { createInstance: () => cache },
 }));
 
+import { useAccountStore } from "./account";
 import { useUserStore } from "./user";
 
 const profile = { userId: 1, nickname: "测试用户" };
@@ -61,6 +62,50 @@ describe("平台用户会话与喜欢列表", () => {
     store.lastRefreshAt = Date.now();
     return store;
   };
+
+  it("三平台并发校验按来源合并，退出 QM 不影响其他账号", async () => {
+    const user = loggedInStore();
+    const accounts = useAccountStore();
+    const original = call.getMockImplementation()!;
+    call.mockImplementation((platform, name, params) =>
+      platform === "netease"
+        ? original(platform, name, params)
+        : {
+            ok: true,
+            data: { code: 200, loggedIn: true, profile: { userId: "1", nickname: platform } },
+          },
+    );
+    await Promise.all([
+      accounts.checkStatus("netease", false),
+      accounts.checkStatus("qqmusic"),
+      accounts.checkStatus("qqmusic"),
+      accounts.checkStatus("kugou"),
+    ]);
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(accounts.getProfile("qqmusic")?.nickname).toBe("qqmusic");
+    await accounts.logout("qqmusic");
+    expect(accounts.getProfile("qqmusic")).toBeNull();
+    expect(accounts.getProfile("kugou")?.nickname).toBe("kugou");
+    expect(user.profile?.userId).toBe(1);
+    expect(clearSession).toHaveBeenCalledWith("qqmusic");
+  });
+
+  it("重新登录原账号后忽略旧请求的失效响应", async () => {
+    const user = loggedInStore();
+    let finish!: (value: unknown) => void;
+    call.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const old = neteaseCall("user_subcount");
+    user.profile = { ...profile, userId: 2 };
+    user.profile = { ...profile };
+    finish({ ok: true, status: 200, body: { code: 301 } });
+    await expect(old).rejects.toThrow();
+    expect(user.profile?.userId).toBe(1);
+    expect(clearSession).not.toHaveBeenCalled();
+  });
 
   it("传输层成功包装的登录失效仍然立即清除账号", async () => {
     const store = loggedInStore();
@@ -161,7 +206,9 @@ describe("平台用户会话与喜欢列表", () => {
 
     expect(store.subscribedPlaylists.map(({ id }) => id)).toEqual(["20"]);
     expect(call.mock.calls.filter(([, name]) => name === "user_playlist")).toHaveLength(1);
-    expect(cache.setItem.mock.calls.filter(([name]) => name === "playlists")).toHaveLength(1);
+    expect(
+      cache.setItem.mock.calls.filter(([name]) => name === "netease:1:playlists"),
+    ).toHaveLength(1);
   });
 
   it("收藏写入超时后只回读一次并接受服务端已写入的状态", async () => {
@@ -313,7 +360,9 @@ describe("平台用户会话与喜欢列表", () => {
     finish({ ok: true, status: 200, body: { code: 200 } });
     expect(await pending).toBe(false);
     expect(store.isLiked("3")).toBe(false);
-    expect(cache.setItem.mock.calls.some(([key]) => key === "liked-song-ids")).toBe(false);
+    expect(cache.setItem.mock.calls.some(([key]) => key === "netease:1:liked-song-ids")).toBe(
+      false,
+    );
   });
 
   it("401 不会自动改写喜欢歌单", async () => {
@@ -335,7 +384,9 @@ describe("平台用户会话与喜欢列表", () => {
     expect(cache.setItem).not.toHaveBeenCalled();
     finish[0]({ ok: true, status: 200, body: { code: 200 } });
     expect(await first).toBe(true);
-    const saved = cache.setItem.mock.calls.find(([key]) => key === "liked-song-ids")![1] as {
+    const saved = cache.setItem.mock.calls.find(
+      ([key]) => key === "netease:1:liked-song-ids",
+    )![1] as {
       ids: string[];
     };
     expect(saved.ids).toEqual(["3"]);
@@ -393,7 +444,9 @@ describe("平台用户会话与喜欢列表", () => {
 
     finish[1]({ ok: true, status: 200, body: { code: 200 } });
     expect(await adding).toBe(true);
-    const saved = cache.setItem.mock.calls.find(([key]) => key === "liked-song-ids")![1] as {
+    const saved = cache.setItem.mock.calls.find(
+      ([key]) => key === "netease:1:liked-song-ids",
+    )![1] as {
       ids: string[];
     };
     expect(new Set(saved.ids)).toEqual(new Set(["1", "3"]));
@@ -412,13 +465,15 @@ describe("平台用户会话与喜欢列表", () => {
       name === "song_like" ? pending : implementation(platform, name, params),
     );
     cache.getItem.mockImplementation(async (key) =>
-      key === "liked-song-ids" ? { userId: 1, ids: ["1", "2"], cachedAt: 0 } : null,
+      key === "netease:1:liked-song-ids" ? { userId: 1, ids: ["1", "2"], cachedAt: 0 } : null,
     );
     const liking = store.toggleLike("3");
 
     await store.loadContent(1);
     expect(store.isLiked("3")).toBe(true);
-    expect(cache.setItem.mock.calls.some(([key]) => key === "liked-song-ids")).toBe(false);
+    expect(cache.setItem.mock.calls.some(([key]) => key === "netease:1:liked-song-ids")).toBe(
+      false,
+    );
 
     finish({ ok: true, status: 200, body: { code: 200 } });
     expect(await liking).toBe(true);
