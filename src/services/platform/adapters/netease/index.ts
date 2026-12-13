@@ -1,3 +1,4 @@
+import { checkIn } from "./checkIn";
 import { search } from "./search";
 import { fetchArtist, fetchArtistSongs } from "./artist";
 import { fetchAlbum } from "./album";
@@ -13,6 +14,7 @@ import * as recommend from "./recommend";
 export const netease = {
   id: "netease",
   auth,
+  checkIn,
   search,
   artist: { load: fetchArtist, songs: fetchArtistSongs },
   album: fetchAlbum,

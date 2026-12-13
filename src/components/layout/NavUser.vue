@@ -212,7 +212,8 @@ const handleLogout = async (): Promise<void> => {
         </div>
       </div>
       <SDivider class="w-full" />
-      <div class="w-full [&>div]:w-full">
+      <AccountCheckInButton :key="activeProviderId" :platform="activeProviderId" block />
+      <div class="grid grid-cols-2 gap-2 w-full">
         <SDropdownMenu
           :items="loginItems"
           :selected-key="activeProviderId"
@@ -222,17 +223,28 @@ const handleLogout = async (): Promise<void> => {
           @select="selectLogin"
         >
           <template #trigger>
-            <SButton variant="secondary" size="small" block>
+            <SButton
+              variant="secondary"
+              size="small"
+              block
+              :title="t('login.switchPlatform')"
+              :aria-label="t('login.switchPlatform')"
+            >
               <template #icon><IconLucideArrowLeftRight /></template>
-              {{ t("login.switchPlatform") }}
             </SButton>
           </template>
         </SDropdownMenu>
+        <SButton
+          variant="secondary"
+          size="small"
+          block
+          :title="t('login.logout')"
+          :aria-label="t('login.logout')"
+          @click="handleLogout"
+        >
+          <template #icon><IconLucideLogOut /></template>
+        </SButton>
       </div>
-      <SButton variant="secondary" size="small" block @click="handleLogout">
-        <template #icon><IconLucideLogOut /></template>
-        {{ t("login.logout") }}
-      </SButton>
     </div>
   </SPopover>
 

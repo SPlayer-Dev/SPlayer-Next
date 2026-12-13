@@ -59,6 +59,7 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "scrobble",
   "scrobble_v1",
   "like",
+  "daily_signin",
   "like_v1",
   "song_like",
   "likelist",

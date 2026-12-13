@@ -496,10 +496,14 @@ export interface SystemConfig {
     neteaseRealIp: boolean;
     /** KG 登录版本（standard 标准版 / concept 概念版） */
     kugouLoginVersion: KugouLoginVersion;
+    /** KG 概念版每日自动签到并领取会员 */
+    kugouAutoCheckIn: boolean;
     /** 网络代理配置 */
     networkProxy: NetworkProxySettings;
     /** 听歌打卡开关 */
     neteaseScrobbleEnabled: boolean;
+    /** 每天自动完成 NCM 安卓端和网页端签到 */
+    neteaseAutoCheckIn: boolean;
     /** 播放日志上报协议 */
     neteaseScrobbleMode: NeteaseScrobbleMode;
     /** 注册为 Orpheus 协议处理程序，抢占网页端「用客户端打开」 */

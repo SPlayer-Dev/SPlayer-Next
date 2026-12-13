@@ -2010,6 +2010,30 @@
       "label": "Use Real IP",
       "description": "May be restricted overseas or in some regions; enable this to try to resolve it"
     },
+    "checkIn": {
+      "completed": "Checked in",
+      "label": "Check in",
+      "failed": "Check-in was not confirmed. Try again later.",
+      "netease": {
+        "done": "Check-in successful",
+        "already": "Already checked in today",
+        "partial": "Check-in incomplete. Try again later."
+      },
+      "kugou": {
+        "done": "Checked in and claimed VIP",
+        "already": "Already checked in today",
+        "partial": "Listening VIP claimed. Concept VIP upgrade not confirmed. Try again later.",
+        "verify": "Complete verification and try again."
+      }
+    },
+    "neteaseAutoCheckIn": {
+      "label": "Automatic check-in",
+      "description": "Check in automatically on the first account check each day."
+    },
+    "kugouAutoCheckIn": {
+      "label": "Automatically claim Concept VIP",
+      "description": "Automatically check in and claim VIP each day."
+    },
     "kugouLoginVersion": {
       "label": "KG Login Version",
       "description": "Re-login is required after switching",

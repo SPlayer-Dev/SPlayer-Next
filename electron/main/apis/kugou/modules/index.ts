@@ -1,3 +1,4 @@
+import { userCheckIn } from "./user_check_in";
 import { userFollow, userFollowArtist } from "./user_follow";
 import { userPlaylistChangeTracks } from "./user_tracks";
 import {
@@ -29,6 +30,7 @@ export const modules: Record<string, KGModule> = {
   playlist,
   song_list: playlist,
   user_detail: userDetail,
+  user_check_in: userCheckIn,
   user_playlist: userPlaylist,
   user_playlist_create: userPlaylistCreate,
   user_playlist_delete: userPlaylistDelete,

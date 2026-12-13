@@ -15,6 +15,12 @@ interface AccountSnapshot {
   level?: number;
   /** 最近成功续期时间（毫秒） */
   lastRefreshAt?: number;
+  /** 最近一次自动尝试的日期，避免失败后频繁提交 */
+  attemptedDay?: string;
+  /** 已确认完成签到第一步的日期 */
+  claimedDay?: string;
+  /** 全部签到步骤已完成的日期 */
+  completedDay?: string;
 }
 
 export type AccountSnapshots = Partial<Record<Platform, AccountSnapshot>>;

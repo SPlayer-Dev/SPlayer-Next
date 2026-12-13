@@ -1,3 +1,4 @@
+import type { CheckInResult } from "@/services/platform/types";
 import { createOnlineLibrary } from "./account/onlineLibrary";
 import type { AccountLibraryView } from "./account/library";
 import {
@@ -20,6 +21,7 @@ export const useAccountStore = defineStore(
     const snapshots = ref<AccountSnapshots>({});
     const checks = new Map<Platform, Promise<AccountStatus>>();
     const clearing = new Map<Platform, Promise<void>>();
+    const signing = shallowReactive(new Map<Platform, AbortController>());
     const lastAttempts = new Map<Platform, number>();
 
     /** 读取指定平台最近一次确认的资料 */
@@ -48,6 +50,8 @@ export const useAccountStore = defineStore(
     const reset = (platform: Platform): void => {
       checks.delete(platform);
       lastAttempts.delete(platform);
+      signing.get(platform)?.abort();
+      signing.delete(platform);
       delete snapshots.value[platform];
       bindAuthFailure(platform);
       providers[platform]?.clearContent();
@@ -106,6 +110,7 @@ export const useAccountStore = defineStore(
             if (changed || reloadContent)
               void providers[platform]?.loadContent(result.profile.userId);
             void refresh(platform);
+            void checkIn(platform, true);
           } else if (result.state !== "unavailable") {
             if (platform === "netease" && (previous || result.state === "expired")) {
               await invalidateSession(platform).catch(() =>
@@ -196,6 +201,37 @@ export const useAccountStore = defineStore(
         );
     }
 
+    /** 当前会话每日自动执行一次，手动补领只继续未完成的步骤 */
+    const checkIn = async (
+      platform: Platform,
+      automatic = false,
+    ): Promise<CheckInResult | undefined> => {
+      const snapshot = snapshots.value[platform];
+      const action = getPlatformAdapter(platform).checkIn;
+      if (!snapshot || !action?.available() || signing.has(platform) || clearing.has(platform))
+        return;
+      const day = action.day();
+      if (automatic && (!action.autoEnabled?.() || snapshot.attemptedDay === day)) return;
+      if (snapshot.completedDay === day) return "already";
+      snapshot.attemptedDay = day;
+      const controller = new AbortController();
+      signing.set(platform, controller);
+      try {
+        const result = await action
+          .run(snapshot.profile.userId, controller.signal, snapshot.claimedDay === day)
+          .catch(() => "failed" as const);
+        if (controller.signal.aborted || snapshot !== snapshots.value[platform]) return;
+        if (result === "partial" || result === "done" || result === "already") {
+          snapshot.claimedDay = day;
+          if (result !== "partial") snapshot.completedDay = day;
+          void checkStatus(platform, false);
+        }
+        return result;
+      } finally {
+        if (signing.get(platform) === controller) signing.delete(platform);
+      }
+    };
+
     /** 校验曲目来源的登录态，临时失败时沿用可信快照 */
     const validatePlayback = async (platform: Platform): Promise<boolean> => {
       await checkStatus(platform, false);
@@ -269,6 +305,9 @@ export const useAccountStore = defineStore(
       getProfile,
       restore,
       checkStatus,
+      checkIn,
+      /** 正在执行签到的平台 */
+      isCheckingIn: (platform: Platform) => signing.has(platform),
       reset,
       acceptLogin,
       logout,

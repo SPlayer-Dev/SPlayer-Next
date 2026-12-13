@@ -2010,6 +2010,30 @@
       "label": "使用真实IP地址",
       "description": "在海外或部分地区可能会受到限制，可开启此处尝试解决"
     },
+    "checkIn": {
+      "completed": "已签到",
+      "label": "签到",
+      "failed": "签到未确认，请稍后重试",
+      "netease": {
+        "done": "签到成功",
+        "already": "今日已签到",
+        "partial": "签到未全部完成，请稍后重试"
+      },
+      "kugou": {
+        "done": "签到成功，会员已领取",
+        "already": "今日已签到",
+        "partial": "已领取畅听会员，概念版升级未确认，请稍后重试",
+        "verify": "请完成验证后重试"
+      }
+    },
+    "neteaseAutoCheckIn": {
+      "label": "自动签到",
+      "description": "每天首次验证账号时自动签到"
+    },
+    "kugouAutoCheckIn": {
+      "label": "自动领取概念版会员",
+      "description": "每天自动签到并领取会员"
+    },
     "kugouLoginVersion": {
       "label": "KG 登录版本",
       "description": "切换后需重新扫码登录",

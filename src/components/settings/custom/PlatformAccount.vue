@@ -109,6 +109,7 @@ const handleDisconnect = async (): Promise<void> => {
     </div>
 
     <div class="shrink-0 flex items-center gap-2">
+      <AccountCheckInButton :platform="platform" />
       <SButton
         v-if="profile"
         variant="secondary"

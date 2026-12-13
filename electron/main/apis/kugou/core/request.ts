@@ -34,13 +34,13 @@ export class KugouGatewayError extends Error {
   /**
    * 保留 KG 网关业务错误码，供调用方区分过期会话和单档音质不可用
    * @param code - 上游错误码
-   * @param message - 上游错误描述
+   * @param detail - 上游原始业务提示
    */
   constructor(
     readonly code: number,
-    message: string,
+    readonly detail: string,
   ) {
-    super(`KG Gateway API error: code=${code}, msg=${message}`);
+    super(`KG Gateway API error: code=${code}, msg=${detail}`);
   }
 
   /** 是否需要续期当前登录 */

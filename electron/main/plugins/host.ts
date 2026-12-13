@@ -202,6 +202,8 @@ export const dispatchHostCall = async (
           /^(?:login(?:_|$)|logout$|captcha_|register_anonimous$|user_account$|cloud_nos_token$)/.test(
             name,
           ) ||
+          (platform === "netease" &&
+            (name === "daily_signin" || name === "/api/point/dailyTask")) ||
           (platform !== "netease" && name === "user_detail") ||
           (platform === "kugou" && name.startsWith("user_"))
         ) {

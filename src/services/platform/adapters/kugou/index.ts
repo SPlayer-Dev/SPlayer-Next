@@ -1,3 +1,4 @@
+import { checkIn } from "./checkIn";
 import * as library from "./library";
 import type { PlatformAdapter } from "../../types";
 import { search } from "./search";
@@ -9,6 +10,7 @@ import { auth } from "./auth";
 export const kugou = {
   id: "kugou",
   auth,
+  checkIn,
   library,
   search,
   artist: { load: fetchKugouArtist },

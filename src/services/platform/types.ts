@@ -193,12 +193,29 @@ export interface AccountLibrary {
   fetchUserArtists: (signal: AbortSignal, userId: string) => Promise<Artist[]>;
 }
 
+/** 签到结果，第一步成功后仍可能需要补签 */
+export type CheckInResult = "done" | "already" | "partial" | "verify" | "failed";
+
+/** 由各平台定义适用条件、自然日边界和签到流程 */
+export interface PlatformCheckIn {
+  /** 当前登录版本是否支持 */
+  available: () => boolean;
+  /** 平台设置中是否开启自动签到 */
+  autoEnabled?: () => boolean;
+  /** 当前签到日期 */
+  day: (date?: Date) => string;
+  /** 只操作指定会话，已完成的步骤无需重复执行 */
+  run: (userId: string, signal: AbortSignal, claimed: boolean) => Promise<CheckInResult>;
+}
+
 /** 内置在线平台的能力入口 */
 export interface PlatformAdapter {
   /** 在注册表中定位适配器的在线平台标识 */
   id: Platform;
   /** 当前平台的登录方式与会话操作 */
   auth: PlatformAuth;
+  /** 未声明时不提供签到入口 */
+  checkIn?: PlatformCheckIn;
   /** 未接入个人资产的平台不声明此能力 */
   library?: Partial<AccountLibrary>;
   /** 按分类声明的搜索能力 */
