@@ -29,6 +29,8 @@ export interface PlatformProfile {
   nickname: string;
   /** 头像地址，平台未提供时为空字符串 */
   avatarUrl: string;
+  /** 平台公开的个人签名 */
+  signature?: string;
   /** 当前账号是否具有会员权益 */
   isVip: boolean;
   /** 平台返回的会员等级或类型 */

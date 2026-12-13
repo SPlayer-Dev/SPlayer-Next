@@ -1,4 +1,4 @@
-import { qqmusicCall } from "@/apis/qqmusic";
+import { qqmusicCall } from "./request";
 import type { QMUserDetail } from "@shared/types/platform/qqmusic";
 import type { PlatformProfile } from "@shared/types/platform";
 import type { AccountStatus, PlatformAuth, QrCode, QrLoginAdapter } from "../../types";

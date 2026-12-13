@@ -377,6 +377,8 @@
     }
   },
   "login": {
+    "unavailable": "This feature is not available on {name} yet",
+    "signedOut": "Signed out",
     "platformTitle": "Log in to {name}",
     "qrTipWaiting": "Scan the QR code with the mobile app",
     "qrScanned": "QR code scanned",
@@ -657,7 +659,7 @@
     "toast": {
       "added": "Added to liked",
       "removed": "Removed from liked",
-      "needLogin": "Please log in first",
+      "needLogin": "Please sign in to {name} first",
       "unsupported": "This source does not support liking",
       "failed": "Action failed, please try again"
     }

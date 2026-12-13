@@ -100,7 +100,18 @@ describe("queue", () => {
     expect(queue.value.map(({ id }) => id)).toEqual(["b", "c", "a"]);
     expect(getTrack(0)?.title).toBe("updated");
     expect(getTrack(99)).toBeNull();
-    expect(findTrackIndex("a")).toBe(2);
+    expect(findTrackIndex(track("a"))).toBe(2);
+  });
+
+  it("跨平台同 ID 的曲目在定位、更新与取消洗牌后保持独立", () => {
+    const first: Track = { ...track("1"), source: "netease" };
+    const second: Track = { ...track("1"), source: "qqmusic" };
+    setQueue([first, second]);
+    expect(findTrackIndex(second)).toBe(1);
+    shuffleQueue(1);
+    updateQueueItem(0, { ...second, title: "QM" });
+    expect(unshuffleQueue(second)).toBe(1);
+    expect(queue.value.map((item) => item.title)).toEqual(["1", "QM"]);
   });
 
   it("取消随机播放时恢复原顺序并返回当前歌曲索引", () => {
@@ -111,7 +122,7 @@ describe("queue", () => {
 
     expect(queue.value[0].id).toBe("b");
     expect(originalQueue.value?.map((item) => item.track.id)).toEqual(["a", "b", "c"]);
-    expect(unshuffleQueue("b")).toBe(1);
+    expect(unshuffleQueue(track("b"))).toBe(1);
     expect(queue.value.map(({ id }) => id)).toEqual(["a", "b", "c"]);
     expect(originalQueue.value).toBeNull();
   });

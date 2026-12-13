@@ -1,6 +1,6 @@
 import type { KGAlbumItem, KGArtistItem, KGSong } from "@shared/types/platform/kugou";
 import type { ArtistProfile } from "@/types/artist";
-import { kugou as kgApi } from "@/apis/kugou";
+import { kugou as kgApi } from "./request";
 import { albumToCoverItem } from "@/utils/format/coverItem";
 import { kgSongsToTracks } from "@shared/utils/platform/kugou";
 

@@ -11,7 +11,7 @@ import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
 import IconLucideListChecks from "~icons/lucide/list-checks";
 
 const { t, locale } = useI18n();
-const user = useAccountStore().netease;
+const { activeRecommendations: user, activeProviderId } = storeToRefs(useAccountStore());
 
 /** 一天的视图模型 */
 interface DayView {
@@ -27,12 +27,13 @@ interface DayView {
 
 /** 今日 + 历史的可选天列表（今日在前） */
 const days = computed<DayView[]>(() => {
-  if (!user.isLoggedIn) return [];
+  const current = user.value;
+  if (!current?.isLoggedIn) return [];
   const result: DayView[] = [];
-  if (user.dailyRecommend.length > 0) {
-    result.push({ key: "today", date: new Date(), tracks: user.dailyRecommend, isToday: true });
+  if (current.dailyRecommend.length > 0) {
+    result.push({ key: "today", date: new Date(), tracks: current.dailyRecommend, isToday: true });
   }
-  for (const entry of user.dailyHistory) {
+  for (const entry of current.dailyHistory) {
     result.push({
       key: entry.date,
       date: new Date(entry.date),
@@ -59,7 +60,7 @@ watch(days, (list) => {
 });
 
 /** 首次进入且无缓存时显示加载态 */
-const loading = ref(user.dailyRecommend.length === 0);
+const loading = ref(false);
 
 /** 播放选中天的全部曲目 */
 const handlePlayAll = (): void => {
@@ -91,23 +92,24 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => [
 const handleMore = (key: string): void => {
   if (key === "refresh") {
     selectedKey.value = "today";
-    user.ensureDailyRecommend(true);
+    user.value?.ensureDailyRecommend(true);
   } else if (key === "batch") {
     songListRef.value?.enterBatch();
   }
 };
 
 watch(
-  [() => user.session, () => user.profile?.userId],
+  [() => user.value?.session, () => user.value?.profile?.userId],
   ([session, userId]) => {
     selectedKey.value = "today";
-    if (!userId) {
+    const current = user.value;
+    if (!current || !session || !userId) {
       loading.value = false;
       return;
     }
-    if (user.dailyRecommend.length === 0) loading.value = true;
-    user.ensureDailyRecommend().finally(() => {
-      if (!session.aborted) loading.value = false;
+    if (current.dailyRecommend.length === 0) loading.value = true;
+    current.ensureDailyRecommend().finally(() => {
+      if (!session.aborted && session === user.value?.session) loading.value = false;
     });
   },
   { immediate: true },
@@ -116,122 +118,127 @@ watch(
 
 <template>
   <div class="flex h-full flex-col">
-    <!-- 顶栏 -->
-    <div class="shrink-0 px-5 pt-2 pb-3">
-      <div class="flex items-center gap-5">
-        <!-- 日历磁贴 -->
-        <div
-          class="flex size-28 shrink-0 flex-col items-center justify-center rounded-2xl border border-solid border-primary/15 bg-primary/8"
-        >
-          <template v-if="selectedDay">
-            <span class="text-xs text-on-surface-variant/60">
-              {{ formatDate(selectedDay.date, { month: "short" }) }}
-            </span>
-            <span class="text-4xl font-bold leading-tight text-primary tabular-nums">
-              {{ selectedDay.date.getDate() }}
-            </span>
-            <span class="text-xs text-on-surface-variant/60">
-              {{ formatDate(selectedDay.date, { weekday: "short" }) }}
-            </span>
-          </template>
-          <IconLucideCalendarDays v-else class="size-8 text-primary/40" />
-        </div>
-        <!-- 信息 -->
-        <div class="flex min-w-0 flex-1 flex-col gap-2">
-          <!-- 标题 -->
-          <div class="flex items-baseline gap-3">
-            <h1 class="text-3xl font-bold text-on-surface text-balance">{{ t("daily.title") }}</h1>
-            <span
-              v-if="selectedDay && selectedDay.tracks.length > 0"
-              class="flex items-center gap-1 text-sm text-on-surface-variant/50"
-            >
-              <IconLucideMusic class="size-3.5" />
-              {{ t("common.totalSongs", { count: selectedDay.tracks.length }) }}
-            </span>
+    <PlatformUnavailable v-if="!user" />
+    <template v-else>
+      <!-- 顶栏 -->
+      <div class="shrink-0 px-5 pt-2 pb-3">
+        <div class="flex items-center gap-5">
+          <!-- 日历磁贴 -->
+          <div
+            class="flex size-28 shrink-0 flex-col items-center justify-center rounded-2xl border border-solid border-primary/15 bg-primary/8"
+          >
+            <template v-if="selectedDay">
+              <span class="text-xs text-on-surface-variant/60">
+                {{ formatDate(selectedDay.date, { month: "short" }) }}
+              </span>
+              <span class="text-4xl font-bold leading-tight text-primary tabular-nums">
+                {{ selectedDay.date.getDate() }}
+              </span>
+              <span class="text-xs text-on-surface-variant/60">
+                {{ formatDate(selectedDay.date, { weekday: "short" }) }}
+              </span>
+            </template>
+            <IconLucideCalendarDays v-else class="size-8 text-primary/40" />
           </div>
-          <!-- 副标语 -->
-          <p class="text-sm text-on-surface-variant/70">
-            {{
-              selectedDay && !selectedDay.isToday
-                ? formatDate(selectedDay.date, { year: "numeric", month: "long", day: "numeric" })
-                : t("daily.tagline")
-            }}
-          </p>
-          <!-- 操作行 -->
-          <div class="mt-1 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-              <SButton
-                type="primary"
-                variant="secondary"
-                round
-                :disabled="!selectedDay || selectedDay.tracks.length === 0"
-                @click="handlePlayAll"
+          <!-- 信息 -->
+          <div class="flex min-w-0 flex-1 flex-col gap-2">
+            <!-- 标题 -->
+            <div class="flex items-baseline gap-3">
+              <h1 class="text-3xl font-bold text-on-surface text-balance">
+                {{ t("daily.title") }}
+              </h1>
+              <span
+                v-if="selectedDay && selectedDay.tracks.length > 0"
+                class="flex items-center gap-1 text-sm text-on-surface-variant/50"
               >
-                <template #icon>
-                  <IconLucidePlay />
-                </template>
-                {{ t("common.playAll") }}
-              </SButton>
-              <SDropdownMenu :items="moreMenuItems" align="start" @select="handleMore">
-                <template #trigger>
-                  <SButton variant="secondary" circle :disabled="!user.isLoggedIn">
-                    <template #icon>
-                      <IconLucideEllipsis />
-                    </template>
+                <IconLucideMusic class="size-3.5" />
+                {{ t("common.totalSongs", { count: selectedDay.tracks.length }) }}
+              </span>
+            </div>
+            <!-- 副标语 -->
+            <p class="text-sm text-on-surface-variant/70">
+              {{
+                selectedDay && !selectedDay.isToday
+                  ? formatDate(selectedDay.date, { year: "numeric", month: "long", day: "numeric" })
+                  : t("daily.tagline")
+              }}
+            </p>
+            <!-- 操作行 -->
+            <div class="mt-1 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <SButton
+                  type="primary"
+                  variant="secondary"
+                  round
+                  :disabled="!selectedDay || selectedDay.tracks.length === 0"
+                  @click="handlePlayAll"
+                >
+                  <template #icon>
+                    <IconLucidePlay />
+                  </template>
+                  {{ t("common.playAll") }}
+                </SButton>
+                <SDropdownMenu :items="moreMenuItems" align="start" @select="handleMore">
+                  <template #trigger>
+                    <SButton variant="secondary" circle :disabled="!user.isLoggedIn">
+                      <template #icon>
+                        <IconLucideEllipsis />
+                      </template>
+                    </SButton>
+                  </template>
+                </SDropdownMenu>
+              </div>
+              <!-- 历史日推：选今日 / 任一历史日 -->
+              <SPopselect
+                :model-value="selectedKey"
+                :options="dayOptions"
+                align="end"
+                @update:model-value="selectedKey = String($event)"
+              >
+                <template #trigger="{ selected }">
+                  <SButton variant="secondary" round>
+                    <IconLucideCalendarDays class="size-4 shrink-0 opacity-60" />
+                    {{ selected?.label ?? t("daily.today") }}
+                    <IconLucideChevronDown class="size-3.5 shrink-0 opacity-50" />
                   </SButton>
                 </template>
-              </SDropdownMenu>
+              </SPopselect>
             </div>
-            <!-- 历史日推：选今日 / 任一历史日 -->
-            <SPopselect
-              :model-value="selectedKey"
-              :options="dayOptions"
-              align="end"
-              @update:model-value="selectedKey = String($event)"
-            >
-              <template #trigger="{ selected }">
-                <SButton variant="secondary" round>
-                  <IconLucideCalendarDays class="size-4 shrink-0 opacity-60" />
-                  {{ selected?.label ?? t("daily.today") }}
-                  <IconLucideChevronDown class="size-3.5 shrink-0 opacity-50" />
-                </SButton>
-              </template>
-            </SPopselect>
           </div>
-        </div>
-      </div>
-    </div>
-    <!-- 列表 -->
-    <Transition name="fade" mode="out-in" :duration="150">
-      <!-- 未登录 -->
-      <div v-if="!user.isLoggedIn" key="login" class="flex flex-1 items-center justify-center">
-        <div class="text-center text-on-surface-variant/50">
-          <IconLucideCalendarDays class="mx-auto mb-3 size-12 opacity-30" />
-          <div class="text-sm">{{ t("daily.needLogin") }}</div>
         </div>
       </div>
       <!-- 列表 -->
-      <div
-        v-else-if="selectedDay && selectedDay.tracks.length > 0"
-        :key="selectedDay.key"
-        class="min-h-0 flex-1"
-      >
-        <SongList ref="songListRef" :items="selectedDay.tracks" source="netease" />
-      </div>
-      <!-- 加载中 -->
-      <div v-else-if="loading" key="loading" class="flex flex-1 items-center justify-center">
-        <div class="text-center text-on-surface-variant/60">
-          <SLoading class="mx-auto mb-4 block text-4xl text-primary/70" />
-          <div class="text-sm">{{ t("common.loading") }}</div>
+      <Transition name="fade" mode="out-in" :duration="150">
+        <!-- 未登录 -->
+        <div v-if="!user.isLoggedIn" key="login" class="flex flex-1 items-center justify-center">
+          <div class="text-center text-on-surface-variant/50">
+            <IconLucideCalendarDays class="mx-auto mb-3 size-12 opacity-30" />
+            <div class="text-sm">{{ t("daily.needLogin") }}</div>
+          </div>
         </div>
-      </div>
-      <!-- 空 -->
-      <div v-else key="empty" class="flex flex-1 items-center justify-center">
-        <div class="text-center text-on-surface-variant/50">
-          <IconLucideCalendarDays class="mx-auto mb-3 size-12 opacity-30" />
-          <div class="text-sm">{{ t("daily.empty") }}</div>
+        <!-- 列表 -->
+        <div
+          v-else-if="selectedDay && selectedDay.tracks.length > 0"
+          :key="selectedDay.key"
+          class="min-h-0 flex-1"
+        >
+          <SongList ref="songListRef" :items="selectedDay.tracks" :source="activeProviderId" />
         </div>
-      </div>
-    </Transition>
+        <!-- 加载中 -->
+        <div v-else-if="loading" key="loading" class="flex flex-1 items-center justify-center">
+          <div class="text-center text-on-surface-variant/60">
+            <SLoading class="mx-auto mb-4 block text-4xl text-primary/70" />
+            <div class="text-sm">{{ t("common.loading") }}</div>
+          </div>
+        </div>
+        <!-- 空 -->
+        <div v-else key="empty" class="flex flex-1 items-center justify-center">
+          <div class="text-center text-on-surface-variant/50">
+            <IconLucideCalendarDays class="mx-auto mb-3 size-12 opacity-30" />
+            <div class="text-sm">{{ t("daily.empty") }}</div>
+          </div>
+        </div>
+      </Transition>
+    </template>
   </div>
 </template>

@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { ContentScope } from "@/types/collection";
 import { usePlaylistStore } from "@/stores/playlist";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 
 const props = defineProps<{
   open: boolean;
   /** 默认新建类型 */
   mode: ContentScope;
+  /** 从曲目选择器创建时固定到曲目的来源 */
+  source?: string;
   /** 预填歌单名 */
   initialName?: string;
 }>();
@@ -19,16 +22,21 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const playlistStore = usePlaylistStore();
-const userStore = useUserStore();
+const accounts = useAccountStore();
+const library = computed(() => accounts.getLibrary(props.source ?? accounts.activeProviderId));
 
 const scope = ref<ContentScope>(props.mode);
 const name = ref("");
-const privacy = ref<0 | 10>(0);
+const isPrivate = ref(false);
 const submitting = ref(false);
 
 const typeTabs = computed(() => [
-  { key: "local", label: t("collection.localPlaylist") },
-  { key: "online", label: t("collection.onlinePlaylist") },
+  ...(!props.source || props.source === "local"
+    ? [{ key: "local", label: t("collection.localPlaylist") }]
+    : []),
+  ...(library.value?.createPlaylist
+    ? [{ key: "online", label: t("collection.onlinePlaylist") }]
+    : []),
 ]);
 const canSubmit = computed(() => Boolean(name.value.trim()));
 
@@ -38,14 +46,15 @@ watch(
     if (!open) return;
     scope.value = props.mode;
     name.value = props.initialName?.trim() ?? "";
-    privacy.value = 0;
+    isPrivate.value = false;
     submitting.value = false;
   },
 );
 
 watch(
-  () => userStore.session,
-  () => {
+  () => library.value?.session,
+  (_, previous) => {
+    if (!previous) return;
     if (props.open && scope.value === "online") emit("update:open", false);
   },
 );
@@ -53,18 +62,27 @@ watch(
 /** 仅对提交时选中的账号处理创建结果 */
 const handleConfirm = async (): Promise<void> => {
   const target = scope.value;
-  const session = target === "online" ? userStore.session : null;
+  const userStore = library.value;
+  const session = target === "online" ? userStore?.session : null;
   const title = name.value.trim();
   if (!canSubmit.value || submitting.value) return;
   submitting.value = true;
   try {
     let id: string | undefined;
-    if (scope.value === "local") {
+    if (target === "local") {
+      if (props.source && props.source !== "local") return;
       id = (await playlistStore.create(title)).id;
     } else {
-      id = (await userStore.createPlaylist(title, privacy.value)).id;
+      if (!userStore?.createPlaylist) return;
+      if (!userStore.isLoggedIn) {
+        toast.warning(
+          t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[userStore.provider] }),
+        );
+        return;
+      }
+      id = (await userStore.createPlaylist(title, isPrivate.value)).id;
     }
-    if (session?.aborted) return;
+    if (session?.aborted || (target === "online" && library.value !== userStore)) return;
     if (!id) {
       toast.error(t("liked.toast.failed"));
       return;
@@ -123,11 +141,7 @@ const handleConfirm = async (): Promise<void> => {
           </label>
           <div class="flex items-center gap-2">
             <span class="text-on-surface">{{ t("collection.privacy.private") }}</span>
-            <SSwitch
-              :model-value="privacy === 10"
-              :disabled="submitting"
-              @update:model-value="(value: boolean) => (privacy = value ? 10 : 0)"
-            />
+            <SSwitch v-model="isPrivate" :disabled="submitting" />
           </div>
         </div>
       </template>

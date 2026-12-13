@@ -1,5 +1,5 @@
 import type { PlatformAdapter } from "../../types";
-import { qqmusic as qmApi } from "@/apis/qqmusic";
+import { qqmusic as qmApi } from "./request";
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import { qqSongToTrack } from "@shared/utils/platform/qqmusic";
 import { search } from "./search";

@@ -1,5 +1,5 @@
 import type { NeteaseSong } from "@shared/types/platform/netease";
-import { netease } from "@/apis/netease";
+import { netease } from "./request";
 import { ensureOk, songsToTracks, toAlbum, toArtist, toPlaylist } from "@/utils/format/netease";
 import type { PlatformSearch } from "../../resources";
 import { searchPage } from "../../shared/search";

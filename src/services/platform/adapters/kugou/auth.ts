@@ -1,4 +1,4 @@
-import { kugouCall } from "@/apis/kugou";
+import { kugouCall } from "./request";
 import type { KGUserDetail } from "@shared/types/platform/kugou";
 import type { PlatformProfile } from "@shared/types/platform";
 import type { AccountStatus, PlatformAuth, QrCode, QrLoginAdapter } from "../../types";

@@ -63,6 +63,11 @@ export const createNeteaseAssets = (snapshots: Ref<AccountSnapshots>, reset: () 
 
   onScopeDispose(() => controller.abort());
   return {
+    capabilities: {
+      library: reactive({ provider: "netease" as const, ...library, session, isLoggedIn }),
+      cloud: reactive({ ...cloud, cloudUpload, profile, session, isLoggedIn }),
+      recommendations: reactive({ ...daily, discover, session, isLoggedIn, profile }),
+    },
     ...library,
     ...cloud,
     cloudUpload,

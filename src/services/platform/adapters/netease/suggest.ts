@@ -1,4 +1,4 @@
-import { neteaseCall } from "@/apis/netease";
+import { neteaseCall } from "./request";
 import type { Suggestion } from "../../resources";
 
 interface SuggestItem {

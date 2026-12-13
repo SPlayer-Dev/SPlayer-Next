@@ -1,23 +1,33 @@
 import { useAccountStore } from "@/stores/account";
 
-/** 首页展示跟随 NCM 账号切换，推荐缓存由账号中心管理 */
+/** 首页展示跟随浏览平台切换，推荐缓存由账号中心管理 */
 export const useHomeDiscover = () => {
   const { t } = useI18n();
-  const user = useAccountStore().netease;
-  const { recommendPlaylists, radarPlaylists, artists, newAlbums } = toRefs(user.discover);
-  const { load } = user.discover;
+  const accounts = useAccountStore();
+  const discover = computed(() => accounts.activeRecommendations?.discover);
+  const recommendPlaylists = computed(() => discover.value?.recommendPlaylists ?? []);
+  const radarPlaylists = computed(() => discover.value?.radarPlaylists ?? []);
+  const artists = computed(() => discover.value?.artists ?? []);
+  const newAlbums = computed(() => discover.value?.newAlbums ?? []);
+
+  /** 仅加载当前平台已接入的推荐内容 */
+  const load = () => discover.value?.load();
 
   /** 推荐歌单标题 */
   const recommendTitle = computed(() =>
-    user.isLoggedIn ? t("home.recommend.title") : t("home.recommend.titleGuest"),
+    accounts.activeRecommendations?.isLoggedIn
+      ? t("home.recommend.title")
+      : t("home.recommend.titleGuest"),
   );
   /** 推荐歌单副标题 */
   const recommendSubtitle = computed(() =>
-    user.isLoggedIn ? t("home.recommend.subtitle") : t("home.recommend.subtitleGuest"),
+    accounts.activeRecommendations?.isLoggedIn
+      ? t("home.recommend.subtitle")
+      : t("home.recommend.subtitleGuest"),
   );
 
   watch(
-    () => user.session,
+    () => accounts.activeRecommendations?.session,
     () => void load(),
   );
 

@@ -9,20 +9,24 @@
  */
 
 import type { ApiCallResponse } from "@shared/types/apis";
-import { isExplicitNeteaseAuthFailure } from "@/apis/neteaseAuth";
+import { isExplicitNeteaseAuthFailure } from "./authFailure";
 
 type AuthFailureListener = (error: NeteaseApiError) => void;
 
 interface NeteaseCallOptions {
+  /** 是否将明确的凭据失效通知给当前会话 */
   notifyAuthFailure?: boolean;
 }
 
 let authFailureListener: AuthFailureListener | null = null;
 
 export class NeteaseApiError extends Error {
+  /** 主进程返回的请求状态码 */
   readonly status?: number;
+  /** 平台原始响应体 */
   readonly body?: unknown;
 
+  /** 保留平台状态码及业务响应，供适配器区分鉴权与其他错误 */
   constructor(message: string, status?: number, body?: unknown) {
     super(message);
     this.name = "NeteaseApiError";
@@ -33,9 +37,9 @@ export class NeteaseApiError extends Error {
 
 /**
  * 调用 NCM API，返回原始响应
- * @param name 接口名
- * @param params 接口参数
- * @param options 调用行为
+ * @param name - 接口名
+ * @param params - 接口参数
+ * @param options - 调用行为
  * @returns 原始响应（含 status + body）
  */
 export const neteaseRaw = async (
@@ -67,9 +71,9 @@ export const neteaseRaw = async (
 
 /**
  * 调用 NCM API，只返回 body
- * @param name 接口名
- * @param params 接口参数
- * @param options 调用行为
+ * @param name - 接口名
+ * @param params - 接口参数
+ * @param options - 调用行为
  */
 export const neteaseCall = async <T = any>(
   name: string,

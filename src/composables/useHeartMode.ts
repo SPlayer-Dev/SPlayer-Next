@@ -14,7 +14,7 @@ import * as player from "@/core/player";
  */
 export const useHeartMode = () => {
   const { t } = useI18n();
-  const user = useAccountStore().netease;
+  const accounts = useAccountStore();
   const media = useMediaStore();
   const status = useStatusStore();
 
@@ -27,6 +27,13 @@ export const useHeartMode = () => {
       toast.info(t("player.heartMode.already"));
       return;
     }
+    const user = accounts.activeLibrary;
+    if (
+      !accounts.activeRecommendations ||
+      !user ||
+      (seed && seed.source !== accounts.activeProviderId)
+    )
+      return;
     if (!user.isLoggedIn) {
       toast.warning(t("player.heartMode.needLogin"));
       return;
@@ -37,7 +44,7 @@ export const useHeartMode = () => {
     const likedIds = [...user.likedSongIds];
     const seedId =
       seed?.id ??
-      (current?.source === "netease"
+      (current?.source === accounts.activeProviderId
         ? current.id
         : likedIds[Math.floor(Math.random() * likedIds.length)]);
     if (!playlistId || !seedId) {

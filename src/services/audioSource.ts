@@ -4,7 +4,7 @@ import type { QualityLevel } from "@/utils/quality";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
 import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { resolveNeteaseUrl } from "@/apis/song/netease";
 import { resolveQQMusicUrl } from "@/apis/song/qqmusic";
 import { resolveKugouUrl } from "@/apis/song/kugou";
@@ -206,11 +206,11 @@ const resolveOnlineUrl = async (
   let trial: { url: string; refreshAt?: number } | null = null;
   let officialErrorCode: ErrorCode | null = null;
   if (track.source === "netease" && !options.skipOfficialOnline) {
-    const user = useUserStore();
+    const accounts = useAccountStore();
     try {
       const resolved = await resolveNeteaseUrl(track, songLevel, {
-        authenticated: user.isLoggedIn,
-        validate: () => user.fetchStatus(),
+        authenticated: !!accounts.getProfile("netease"),
+        validate: () => accounts.validatePlayback("netease"),
       });
       if (!resolved.available) {
         officialErrorCode = resolved.errorCode;

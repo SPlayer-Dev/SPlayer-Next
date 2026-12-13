@@ -11,11 +11,17 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("@/apis/netease", () => ({ netease: {}, neteaseCall: mocks.request }));
+vi.mock("@/services/platform/adapters/netease/request", () => ({
+  netease: {},
+  neteaseCall: mocks.request,
+}));
 vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: vi.fn() }));
 vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: vi.fn() }));
-vi.mock("@/stores/user", () => ({
-  useUserStore: () => ({ isLoggedIn: true, fetchStatus: async () => true }),
+vi.mock("@/stores/account", () => ({
+  useAccountStore: () => ({
+    getProfile: () => ({ userId: "1" }),
+    validatePlayback: async () => true,
+  }),
 }));
 vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({

@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { neteaseCall } from "@/apis/netease";
+import { neteaseCall } from "@/services/platform/adapters/netease/request";
 
 const cache = vi.hoisted(() => ({
   getItem: vi.fn<(key: string) => Promise<unknown>>(async () => null),
@@ -12,7 +12,6 @@ vi.mock("localforage", () => ({
 }));
 
 import { useAccountStore } from "./account";
-import { useUserStore } from "./user";
 
 const profile = { userId: 1, nickname: "测试用户" };
 const song = (id: number) => ({ id, name: String(id), ar: [], al: { id: 0 }, dt: 1000 });
@@ -57,11 +56,51 @@ describe("平台用户会话与喜欢列表", () => {
   });
 
   const loggedInStore = () => {
-    const store = useUserStore();
+    const store = useAccountStore().netease;
     store.profile = { ...profile };
     store.lastRefreshAt = Date.now();
     return store;
   };
+
+  it("游客切换浏览平台不会借用其他平台的个人能力", () => {
+    const accounts = useAccountStore();
+    for (const source of ["qqmusic", "kugou"]) {
+      accounts.selectPlatform(source);
+      expect(accounts.activeProviderId).toBe(source);
+      expect(accounts.activeProfile).toBeNull();
+      expect(accounts.activeLibrary).toBeUndefined();
+      expect(accounts.activeCloud).toBeUndefined();
+      expect(accounts.activeRecommendations).toBeUndefined();
+      expect(accounts.supportsPlaylistAdd(source)).toBe(false);
+    }
+    accounts.selectPlatform("local");
+    expect(accounts.activeProviderId).toBe("kugou");
+    expect(accounts.supportsPlaylistAdd("local")).toBe(true);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("切换浏览平台保留原资源的红心与管理权限，同 ID 不能跨来源使用", async () => {
+    const store = loggedInStore();
+    const accounts = useAccountStore();
+    bodies.user_playlist = {
+      code: 200,
+      playlist: [
+        playlist,
+        { ...playlist, id: 20, subscribed: false },
+        { ...playlist, id: 30, subscribed: true },
+      ],
+    };
+    await store.loadContent(1);
+    accounts.selectPlatform("qqmusic");
+    expect(accounts.getLibrary("netease")?.isLiked("1")).toBe(true);
+    expect(accounts.getLibrary("qqmusic")?.isLiked("1")).toBeUndefined();
+    expect(accounts.canManagePlaylist("netease", "10", "updatePlaylist")).toBe(false);
+    expect(accounts.canManagePlaylist("netease", "20", "updatePlaylist")).toBe(true);
+    expect(accounts.canManagePlaylist("netease", "30", "updatePlaylist")).toBe(false);
+    expect(accounts.canManagePlaylist("qqmusic", "20", "updatePlaylist")).toBe(false);
+    accounts.reset("netease");
+    expect(accounts.canManagePlaylist("netease", "20", "updatePlaylist")).toBe(false);
+  });
 
   it("三平台并发校验按来源合并，退出 QM 不影响其他账号", async () => {
     const user = loggedInStore();
@@ -122,7 +161,7 @@ describe("平台用户会话与喜欢列表", () => {
     const store = loggedInStore();
     bodies.login_status = { code: 502, msg: "服务暂时不可用" };
 
-    expect(await store.fetchStatus()).toBe(true);
+    expect(await useAccountStore().validatePlayback("netease")).toBe(true);
     expect(store.profile?.userId).toBe(1);
     expect(clearSession).not.toHaveBeenCalled();
   });
@@ -131,7 +170,7 @@ describe("平台用户会话与喜欢列表", () => {
     const store = loggedInStore();
     bodies.login_status = { data: { code: 200, account: { anonimous: true }, profile: null } };
 
-    expect(await store.fetchStatus()).toBe(false);
+    expect(await useAccountStore().validatePlayback("netease")).toBe(false);
     expect(store.isLoggedIn).toBe(false);
   });
 
@@ -150,7 +189,7 @@ describe("平台用户会话与喜欢列表", () => {
       expect(call.mock.calls.some(([, name]) => name === "album_sublist")).toBe(true),
     );
 
-    await store.invalidateSession();
+    await useAccountStore().invalidateSession("netease");
     finish({ ok: true, status: 200, body: { code: 200, data: [{ id: 99, name: "旧专辑" }] } });
     await loading;
 
@@ -355,7 +394,7 @@ describe("平台用户会话与喜欢列表", () => {
       }),
     );
     const pending = store.toggleLike("3");
-    await store.invalidateSession();
+    await useAccountStore().invalidateSession("netease");
     store.profile = { ...profile, userId: 2 };
     finish({ ok: true, status: 200, body: { code: 200 } });
     expect(await pending).toBe(false);

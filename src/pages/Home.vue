@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAccountStore } from "@/stores/account";
 defineOptions({ name: "Home" });
 
 import type { Track } from "@shared/types/player";
@@ -13,6 +14,7 @@ import { navigateToPlaylist, navigateToArtist, navigateToAlbum } from "@/utils/n
 import * as player from "@/core/player";
 
 const { t } = useI18n();
+const accounts = useAccountStore();
 const { isFloatingBar } = useFloatingPlayerBar();
 
 /** 头部 */
@@ -62,17 +64,17 @@ const trackNo = (index: number): string => String(index + 1).padStart(2, "0");
 
 /** 打开歌单详情 */
 const openPlaylist = (item: CoverItem): void => {
-  navigateToPlaylist(item.id, { source: "netease", name: item.title });
+  navigateToPlaylist(item.id, { source: accounts.activeProviderId, name: item.title });
 };
 
 /** 打开歌手页 */
 const openArtist = (item: CoverItem): void => {
-  navigateToArtist(item.title, { source: "netease", artistId: item.id });
+  navigateToArtist(item.title, { source: accounts.activeProviderId, artistId: item.id });
 };
 
 /** 打开专辑页 */
 const openAlbum = (item: CoverItem): void => {
-  navigateToAlbum(item.title, { source: "netease", albumId: item.id });
+  navigateToAlbum(item.title, { source: accounts.activeProviderId, albumId: item.id });
 };
 </script>
 
@@ -159,7 +161,10 @@ const openAlbum = (item: CoverItem): void => {
         </div>
       </SCard>
       <!-- 快捷入口 -->
-      <section class="grid grid-cols-4 gap-3">
+      <section
+        class="grid gap-3"
+        :class="quickActions.length === 1 ? 'grid-cols-1' : 'grid-cols-4'"
+      >
         <SCard
           v-for="action in quickActions"
           :key="action.title"

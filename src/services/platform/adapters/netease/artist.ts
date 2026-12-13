@@ -1,7 +1,7 @@
 import type { ArtistProfile } from "@/types/artist";
 import { albumsToCoverItems } from "@/utils/format/coverItem";
 import type { Track } from "@shared/types/player";
-import { netease as neteaseApi } from "@/apis/netease";
+import { netease as neteaseApi } from "./request";
 import { ensureOk, songsToTracks, toAlbum, toArtist } from "@/utils/format/netease";
 
 /**

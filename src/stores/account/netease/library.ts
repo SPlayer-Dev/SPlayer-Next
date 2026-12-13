@@ -508,11 +508,11 @@ export const createLibrary = (
   /**
    * 新建歌单
    * @param name - 歌单名称
-   * @param privacy - 歌单隐私设置，0 为公开，10 为私密
+   * @param isPrivate - 是否创建私密歌单
    */
-  const createPlaylist = async (name: string, privacy: 0 | 10 = 0): Promise<Playlist> => {
+  const createPlaylist = async (name: string, isPrivate = false): Promise<Playlist> => {
     const version = session.value;
-    const created = await apiCreatePlaylist(name, privacy);
+    const created = await apiCreatePlaylist(name, isPrivate);
     version.throwIfAborted();
     await refreshPlaylists();
     return created;
@@ -660,7 +660,9 @@ export const createLibrary = (
     await subscribeArtist(artistId, subscribe);
     version.throwIfAborted();
     const result = await fetchUserArtists(version);
-    if (!version.aborted) artists.value = result;
+    if (version.aborted) return;
+    artists.value = result;
+    subcount.value = { ...subcount.value, artistCount: result.length };
   };
 
   return {

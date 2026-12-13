@@ -3,7 +3,7 @@ import { fetchArtist, fetchArtistSongs } from "./artist";
 import { fetchAlbum } from "./album";
 import { fetchPlaylist } from "./playlist";
 import { suggest } from "./suggest";
-import { songsByIds } from "@/apis/song/netease";
+import { songsByIds } from "./track";
 import { auth } from "./auth";
 import * as library from "./library";
 import * as cloud from "./cloud";

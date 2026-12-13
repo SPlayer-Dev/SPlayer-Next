@@ -1,7 +1,13 @@
-import { ALL_PLATFORMS, type Platform, type PlatformProfile } from "@shared/types/platform";
+import type { AccountLibraryView } from "./account/library";
+import {
+  ALL_PLATFORMS,
+  isPlatform,
+  type Platform,
+  type PlatformProfile,
+} from "@shared/types/platform";
 import { getPlatformAdapter, type AccountStatus } from "@/services/platform";
 import { createNeteaseAssets } from "./account/netease";
-import { migrateSnapshots, type AccountSnapshots } from "./account/snapshots";
+import { initialProvider, migrateSnapshots, type AccountSnapshots } from "./account/snapshots";
 
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -9,6 +15,7 @@ const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const useAccountStore = defineStore(
   "account",
   () => {
+    const activeProviderId = ref<Platform>(initialProvider());
     const snapshots = ref<AccountSnapshots>({});
     const checks = new Map<Platform, Promise<AccountStatus>>();
     const clearing = new Map<Platform, Promise<void>>();
@@ -151,22 +158,88 @@ export const useAccountStore = defineStore(
       for (const platform of ALL_PLATFORMS) void checkStatus(platform);
     };
 
-    const netease = reactive({
-      ...assets,
-      /** 播放校验暂时不可用时沿用已缓存的身份 */
-      async fetchStatus(reloadContent = true) {
-        await checkStatus("netease", reloadContent);
-        return !!assets.profile.value;
-      },
-      /** 释放 NCM 失效会话 */
-      invalidateSession: () => invalidateSession("netease"),
-      /** 退出 NCM 账号 */
-      logout: () => logout("netease"),
-    });
+    const netease = reactive(assets);
+    // 个人资产仅注册已实现的平台，浏览平台与曲目实际来源分别取值
+    const providers: Partial<
+      Record<
+        Platform,
+        {
+          /** 可独立接入只读曲库及各项写入能力 */
+          library?: AccountLibraryView;
+          /** 个人云盘及上传队列 */
+          cloud?: typeof assets.capabilities.cloud;
+          /** 个性化推荐和发现页内容 */
+          recommendations?: typeof assets.capabilities.recommendations;
+        }
+      >
+    > = {
+      netease: assets.capabilities,
+    };
+
+    /** 校验曲目来源的登录态，临时失败时沿用可信快照 */
+    const validatePlayback = async (platform: Platform): Promise<boolean> => {
+      await checkStatus(platform, false);
+      return !!getProfile(platform);
+    };
+
+    /** 按资源所属平台查询云盘能力 */
+    const getCloud = (source: string | undefined) =>
+      isPlatform(source) ? providers[source]?.cloud : undefined;
+
+    /**
+     * 读取目标资源所属平台的个人曲库，未接入时不回退到其他账号
+     * @param source - 资源原始来源
+     */
+    const getLibrary = (source: string | undefined) =>
+      isPlatform(source) ? providers[source]?.library : undefined;
+
+    /** 是否已接入添加到歌单，在线登录态在打开和提交时分别确认 */
+    const supportsPlaylistAdd = (source: string | undefined): boolean =>
+      source === "local" || !!getLibrary(source)?.addTracksToPlaylist;
+
+    /** 按资源来源和登录态检查是否能管理指定歌单 */
+    const canManagePlaylist = (
+      source: string,
+      id: string,
+      action:
+        "updatePlaylist" | "deletePlaylist" | "addTracksToPlaylist" | "removeTracksFromPlaylist",
+    ): boolean => {
+      const library = getLibrary(source);
+      return (
+        !!library?.isLoggedIn &&
+        !!library[action] &&
+        library.likedPlaylistId !== id &&
+        library.createdPlaylists.some((item) => item.id === id)
+      );
+    };
+
+    /** 切换浏览平台，保留其他平台的会话和播放队列 */
+    const selectPlatform = (platform: string): void => {
+      if (isPlatform(platform)) activeProviderId.value = platform;
+    };
+
+    const activeProfile = computed(() => getProfile(activeProviderId.value));
+    const activeLibrary = computed(() => getLibrary(activeProviderId.value));
+    const activeCloud = computed(() => getCloud(activeProviderId.value));
+    const activeRecommendations = computed(
+      () => providers[activeProviderId.value]?.recommendations,
+    );
 
     // 只让轻量快照参与持久化订阅，避免上传进度触发深度遍历
     return {
       snapshots,
+      activeProviderId,
+      activeProfile,
+      activeLibrary,
+      activeCloud,
+      activeRecommendations,
+      getLibrary,
+      getCloud,
+      validatePlayback,
+      canManagePlaylist,
+      supportsPlaylistAdd,
+      selectPlatform,
+      invalidateSession,
       netease: computed(() => netease),
       getProfile,
       restore,
@@ -177,6 +250,13 @@ export const useAccountStore = defineStore(
     };
   },
   {
-    persist: { pick: ["snapshots"], beforeHydrate: migrateSnapshots },
+    persist: {
+      pick: ["snapshots", "activeProviderId"],
+      beforeHydrate: migrateSnapshots,
+      /** 旧配置或已移除的平台不应导致启动失败 */
+      afterHydrate: ({ store }) => {
+        if (!isPlatform(store.activeProviderId)) store.activeProviderId = initialProvider();
+      },
+    },
   },
 );

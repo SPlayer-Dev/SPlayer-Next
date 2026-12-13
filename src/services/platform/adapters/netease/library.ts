@@ -12,7 +12,7 @@ import {
 import { subscribeAlbum } from "./album";
 import { subscribeArtist } from "./artist";
 import type { UserSubcount } from "@/types/user";
-import { NeteaseApiError, netease as neteaseApi } from "@/apis/netease";
+import { NeteaseApiError, netease as neteaseApi } from "./request";
 import { ensureOk, toAlbum, toArtist, toPlaylist, toSubcount } from "@/utils/format/netease";
 
 const PAGE_SIZE = 50;

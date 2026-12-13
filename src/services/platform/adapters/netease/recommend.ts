@@ -1,6 +1,6 @@
 import type { Track } from "@shared/types/player";
 import type { NeteaseSong, PersonalFmOptions } from "@shared/types/platform/netease";
-import { netease as neteaseApi } from "@/apis/netease";
+import { netease as neteaseApi } from "./request";
 import { songsToTracks } from "@/utils/format/netease";
 
 /** 每日推荐歌曲（每日 30 首，需登录） */

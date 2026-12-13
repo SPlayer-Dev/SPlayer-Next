@@ -1,10 +1,14 @@
 /** 接口失败信息 */
 export interface NeteaseFailure {
+  /** 请求状态码 */
   status?: number;
+  /** 原始平台响应 */
   body?: unknown;
+  /** 请求失败原因 */
   message?: string;
 }
 
+/** 仅从对象响应中提取鉴权判断所需字段 */
 const readBody = (body: unknown): { code?: unknown; msg?: unknown; message?: unknown } =>
   body && typeof body === "object"
     ? (body as { code?: unknown; msg?: unknown; message?: unknown })

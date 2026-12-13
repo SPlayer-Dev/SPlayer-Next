@@ -11,7 +11,7 @@ import * as player from "@/core/player";
  */
 export const useFmMode = () => {
   const { t } = useI18n();
-  const user = useAccountStore().netease;
+  const accounts = useAccountStore();
   const status = useStatusStore();
 
   /**
@@ -23,6 +23,8 @@ export const useFmMode = () => {
       toast.info(t("player.fm.already"));
       return;
     }
+    const user = accounts.activeRecommendations;
+    if (!user) return;
     if (!user.isLoggedIn) {
       toast.warning(t("player.fm.needLogin"));
       return;

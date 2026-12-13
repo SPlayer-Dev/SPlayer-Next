@@ -1,7 +1,7 @@
 import type { AccountStatus } from "../../types";
-import { isExplicitNeteaseAuthFailure } from "@/apis/neteaseAuth";
+import { isExplicitNeteaseAuthFailure } from "./authFailure";
 import type { UserProfile } from "@/types/user";
-import { NeteaseApiError, netease as neteaseApi, neteaseCall } from "@/apis/netease";
+import { NeteaseApiError, netease as neteaseApi, neteaseCall } from "./request";
 
 interface LoginStatusBody {
   code?: number | string;

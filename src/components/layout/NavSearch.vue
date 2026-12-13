@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAccountStore } from "@/stores/account";
 import { useDataStore } from "@/stores/data";
 import { isPlatform } from "@shared/types/platform";
 import { useStatusStore } from "@/stores/status";
@@ -15,6 +16,7 @@ const router = useRouter();
 const route = useRoute();
 const data = useDataStore();
 const status = useStatusStore();
+const accounts = useAccountStore();
 
 /** 弹窗开关挂在 status store，便于快捷键打开 */
 const dialogOpen = computed({
@@ -39,7 +41,7 @@ const searchPlatform = computed(() => {
     if (source === "plugin" || route.query.plugin) return null;
     if (typeof source === "string" && isPlatform(source)) return source;
   }
-  return isPlatform(status.searchPlatform) ? status.searchPlatform : "netease";
+  return accounts.activeProviderId;
 });
 const parsedLink = computed(() => parseMusicLink(trimmedQuery.value));
 /** 弹窗关闭后停止联想，也避免将分享链接作为搜索词发给其他平台 */

@@ -1,7 +1,7 @@
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
 import type { QualityLevel } from "@/utils/quality";
-import { qqmusicCall } from "@/apis/qqmusic";
+import { qqmusicCall } from "@/services/platform/adapters/qqmusic/request";
 
 export type QQMusicPlayUrlResult =
   { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };

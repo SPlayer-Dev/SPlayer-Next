@@ -3,7 +3,7 @@ defineOptions({ name: "Favorites" });
 
 import type { CoverItem } from "@/types/artist";
 import { navigateToResource } from "@/utils/navigate";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import {
   albumsToCoverItems,
   artistsToCoverItems,
@@ -18,7 +18,8 @@ import IconMaterialSymbolsFavoriteOutline from "~icons/material-symbols/favorite
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
-const user = useUserStore();
+const accounts = useAccountStore();
+const { activeLibrary: user, activeProviderId } = storeToRefs(accounts);
 
 type FavTab = "playlist" | "album" | "artist";
 
@@ -46,15 +47,15 @@ const tabs = computed(() => [
 ]);
 
 const playlistItems = computed<CoverItem[]>(() =>
-  user.subscribedPlaylists.map((pl) => ({
+  (user.value?.subscribedPlaylists ?? []).map((pl) => ({
     ...playlistToCoverItem(pl),
     subtitle: pl.trackCount ? t("common.totalSongs", { count: pl.trackCount }) : "",
   })),
 );
 
-const albumItems = computed<CoverItem[]>(() => albumsToCoverItems(user.albums));
+const albumItems = computed<CoverItem[]>(() => albumsToCoverItems(user.value?.albums ?? []));
 
-const artistItems = computed<CoverItem[]>(() => artistsToCoverItems(user.artists));
+const artistItems = computed<CoverItem[]>(() => artistsToCoverItems(user.value?.artists ?? []));
 
 const currentItems = computed<CoverItem[]>(() => {
   if (activeTab.value === "playlist") return playlistItems.value;
@@ -85,57 +86,65 @@ const countMeta = computed(() => {
 
 /** 收藏条目与搜索结果共用资源跳转和缺失标识校验 */
 const handleClick = (item: CoverItem): void => {
-  navigateToResource({ type: activeTab.value, source: "netease", id: item.id, name: item.title });
+  navigateToResource({
+    type: activeTab.value,
+    source: activeProviderId.value,
+    id: item.id,
+    name: item.title,
+  });
 };
 </script>
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 顶栏 -->
-    <div class="shrink-0 px-5 pb-2">
-      <div class="flex items-baseline gap-4 mt-2 mb-4 min-w-0">
-        <h1 class="text-3xl font-bold text-on-surface shrink-0 text-balance">
-          {{ t("favorites.title") }}
-        </h1>
-        <Transition name="fade" mode="out-in">
-          <span
-            v-if="user.isLoggedIn"
-            :key="activeTab"
-            class="flex items-center gap-1.5 text-sm text-on-surface-variant/50 truncate"
-          >
-            <component :is="countMeta.icon" class="size-3.5 shrink-0" />
-            {{ countMeta.text }}
-          </span>
-        </Transition>
+    <PlatformUnavailable v-if="!user" />
+    <template v-else>
+      <!-- 顶栏 -->
+      <div class="shrink-0 px-5 pb-2">
+        <div class="flex items-baseline gap-4 mt-2 mb-4 min-w-0">
+          <h1 class="text-3xl font-bold text-on-surface shrink-0 text-balance">
+            {{ t("favorites.title") }}
+          </h1>
+          <Transition name="fade" mode="out-in">
+            <span
+              v-if="user.isLoggedIn"
+              :key="activeTab"
+              class="flex items-center gap-1.5 text-sm text-on-surface-variant/50 truncate"
+            >
+              <component :is="countMeta.icon" class="size-3.5 shrink-0" />
+              {{ countMeta.text }}
+            </span>
+          </Transition>
+        </div>
+        <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="onTabSwitch" />
       </div>
-      <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="onTabSwitch" />
-    </div>
-    <!-- 未登录 -->
-    <div v-if="!user.isLoggedIn" class="flex-1 flex items-center justify-center">
-      <div class="text-center text-on-surface-variant/60">
-        <IconMaterialSymbolsFavoriteOutline class="size-12 mx-auto mb-3 opacity-30" />
-        <div class="text-sm">{{ t("favorites.notLogin") }}</div>
-      </div>
-    </div>
-    <!-- 内容 -->
-    <Transition v-else name="fade" mode="out-in" :duration="150">
-      <div v-if="currentItems.length > 0" :key="activeTab" class="flex-1 min-h-0">
-        <CoverList
-          :items="currentItems"
-          :type="activeTab === 'artist' ? 'artist' : 'default'"
-          :min-size="activeTab === 'artist' ? 120 : 140"
-          :padding-x="20"
-          :padding-top="8"
-          :padding-bottom="20"
-          @click="handleClick"
-        />
-      </div>
-      <div v-else key="empty" class="flex-1 flex items-center justify-center">
-        <div class="text-center text-on-surface-variant/50">
+      <!-- 未登录 -->
+      <div v-if="!user.isLoggedIn" class="flex-1 flex items-center justify-center">
+        <div class="text-center text-on-surface-variant/60">
           <IconMaterialSymbolsFavoriteOutline class="size-12 mx-auto mb-3 opacity-30" />
-          <div class="text-sm">{{ t("favorites.empty") }}</div>
+          <div class="text-sm">{{ t("favorites.notLogin") }}</div>
         </div>
       </div>
-    </Transition>
+      <!-- 内容 -->
+      <Transition v-else name="fade" mode="out-in" :duration="150">
+        <div v-if="currentItems.length > 0" :key="activeTab" class="flex-1 min-h-0">
+          <CoverList
+            :items="currentItems"
+            :type="activeTab === 'artist' ? 'artist' : 'default'"
+            :min-size="activeTab === 'artist' ? 120 : 140"
+            :padding-x="20"
+            :padding-top="8"
+            :padding-bottom="20"
+            @click="handleClick"
+          />
+        </div>
+        <div v-else key="empty" class="flex-1 flex items-center justify-center">
+          <div class="text-center text-on-surface-variant/50">
+            <IconMaterialSymbolsFavoriteOutline class="size-12 mx-auto mb-3 opacity-30" />
+            <div class="text-sm">{{ t("favorites.empty") }}</div>
+          </div>
+        </div>
+      </Transition>
+    </template>
   </div>
 </template>

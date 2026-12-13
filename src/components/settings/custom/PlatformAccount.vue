@@ -15,6 +15,14 @@ const platformName = computed(() => PLATFORM_SHORT_NAME[props.platform]);
 
 const profile = computed(() => accounts.getProfile(props.platform));
 const confirmOpen = ref(false);
+// 退出确认仅对打开弹窗时的会话有效
+watch(
+  () => accounts.snapshots[props.platform],
+  () => {
+    confirmOpen.value = false;
+  },
+  { flush: "sync" },
+);
 const cookieModalOpen = ref(false);
 const qrModalOpen = ref(false);
 const selectedQrKey = ref<string>("");
@@ -48,6 +56,7 @@ const openCookieModal = (): void => {
 
 /** 退出当前平台账号并同步共享登录状态 */
 const handleDisconnect = async (): Promise<void> => {
+  if (!confirmOpen.value || !profile.value) return;
   confirmOpen.value = false;
   try {
     await accounts.logout(props.platform);

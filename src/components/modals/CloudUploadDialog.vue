@@ -6,11 +6,13 @@ defineProps<{ open: boolean }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 
 const { t } = useI18n();
-const store = useAccountStore().netease.cloudUpload;
+const accounts = useAccountStore();
+const store = computed(() => accounts.activeCloud?.cloudUpload);
 </script>
 
 <template>
   <SDialog
+    v-if="store"
     :open="open"
     :title="t('cloud.upload.title')"
     width="440px"

@@ -2,7 +2,7 @@ import type { AlbumDetail } from "../../resources";
 import { completeAlbumTracks } from "../../shared/album";
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import type { Album } from "@shared/types/player";
-import { qqmusic as qmApi } from "@/apis/qqmusic";
+import { qqmusic as qmApi } from "./request";
 import { qqSongsToTracks } from "@shared/utils/platform/qqmusic";
 
 interface AlbumResponse {

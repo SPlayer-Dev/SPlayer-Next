@@ -1,4 +1,9 @@
-import { ALL_PLATFORMS, type Platform, type PlatformProfile } from "@shared/types/platform";
+import {
+  ALL_PLATFORMS,
+  isPlatform,
+  type Platform,
+  type PlatformProfile,
+} from "@shared/types/platform";
 import type { UserProfile } from "@/types/user";
 import { toProfile } from "@/services/platform/adapters/netease/auth";
 
@@ -24,6 +29,12 @@ const readLegacy = (key: string) => {
   } catch {
     return null;
   }
+};
+
+/** 升级时沿用上次选择的内置搜索来源，之后由账号中心自己的持久化选择覆盖 */
+export const initialProvider = (): Platform => {
+  const source = readLegacy("status")?.searchPlatform;
+  return isPlatform(source) ? source : "netease";
 };
 
 /**

@@ -18,7 +18,7 @@ vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => mocks.settings,
 }));
 vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
-vi.mock("@/stores/user", () => ({ useUserStore: () => ({ isLoggedIn: false }) }));
+vi.mock("@/stores/account", () => ({ useAccountStore: () => ({ getProfile: () => null }) }));
 vi.mock("@/apis/song/netease", () => ({ resolveNeteaseUrl: mocks.netease }));
 vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: mocks.qqmusic }));
 vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: mocks.kugou }));

@@ -9,6 +9,7 @@
  * 墙钟用 Date.now() 差值,不依赖定时器与 position 事件,窗口隐藏时也准确。
  */
 
+import { trackKey } from "@/utils/track";
 import type { Track } from "@shared/types/player";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
@@ -28,9 +29,6 @@ interface Session {
 
 let session: Session | null = null;
 let installed = false;
-
-/** 曲目身份标识 */
-const trackKey = (track: Track): string => `${track.source}:${track.id}`;
 
 /** 把进行中的 playing 区间结清进 listenedMs */
 const settle = (): void => {

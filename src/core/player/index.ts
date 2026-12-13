@@ -1,3 +1,4 @@
+import { trackKey, sameTrack } from "@/utils/track";
 import type {
   IpcResponse,
   LoadResult,
@@ -931,7 +932,7 @@ export const playFrom = async (
   const start =
     startIndex ?? (status.shuffleMode === "on" ? Math.floor(Math.random() * items.length) : 0);
   const idx = Math.max(0, Math.min(start, items.length - 1));
-  const isSameTrack = media.track?.id === items[idx]?.id;
+  const isSameTrack = sameTrack(media.track, items[idx]);
   queue.setQueue(items, context);
   status.playIndex = idx;
   if (status.shuffleMode === "on") {
@@ -1164,7 +1165,7 @@ export const trySmartTransition = async (
   const shouldLog = lastLoggedTransitionId !== prepared.preparedId;
   if (shouldLog) lastLoggedTransitionId = prepared.preparedId;
   const oldIndex = status.playIndex;
-  const oldTrackId = status.currentTrack?.id;
+  const oldTrack = status.currentTrack;
   const token = trackToken;
   const transition: ActiveTransition = { id: prepared.preparedId, token };
   activeTransition = transition;
@@ -1195,8 +1196,8 @@ export const trySmartTransition = async (
     }
     if (
       status.playIndex !== oldIndex ||
-      status.currentTrack?.id !== oldTrackId ||
-      queue.queue.value[candidate.index]?.id !== candidate.track.id
+      !sameTrack(status.currentTrack, oldTrack) ||
+      !sameTrack(queue.queue.value[candidate.index], candidate.track)
     ) {
       console.warn("[player:transition] 队列或预载槽位已变化，重新加载下一曲");
       await nextTrack();
@@ -1334,9 +1335,9 @@ export const setShuffleMode = (mode: ShuffleMode): void => {
     // 恢复原始顺序，定位到当前歌在原始队列中的位置
     const track = status.currentTrack;
     if (track) {
-      status.playIndex = queue.unshuffleQueue(track.id);
+      status.playIndex = queue.unshuffleQueue(track);
     } else {
-      queue.unshuffleQueue("");
+      queue.unshuffleQueue();
     }
   }
   syncPlayMode();
@@ -1373,22 +1374,23 @@ export const removeFromQueue = async (index: number): Promise<void> => {
  * @param ids - 被删除的 Track id 列表
  */
 export const purgeDeletedTracks = async (ids: readonly string[]): Promise<void> => {
-  const currentId = useMediaStore().track?.id;
+  const current = useMediaStore().track;
+  const currentId = current?.source === "local" ? current.id : undefined;
   // 先移除非当前曲：若先删当前曲，自动切到的下一首可能也在删除列表里，造成连环重载
   for (const id of ids) {
     if (id === currentId) continue;
-    const index = queue.findTrackIndex(id);
+    const index = queue.findTrackIndex({ source: "local", id: id });
     if (index !== -1) await removeFromQueue(index);
   }
   if (currentId && ids.includes(currentId)) {
-    const index = queue.findTrackIndex(currentId);
+    const index = queue.findTrackIndex({ source: "local", id: currentId });
     if (index !== -1) await removeFromQueue(index);
   }
 };
 
 /**
  * 插入歌曲到队列指定位置，自动调整 playIndex
- * 队列中已有同 ID 歌曲时移动到目标位置
+ * 队列中已有同来源同 ID 歌曲时移动到目标位置
  * @param item - 要插入的歌曲
  * @param afterIndex - 插入到此索引之后，默认为当前播放位置之后
  * @param context - 播放来源上下文
@@ -1402,7 +1404,7 @@ export const insertToQueue = (
   const status = useStatusStore();
   const len = queue.queue.value.length;
   const raw = afterIndex ?? status.playIndex + 1;
-  const existingIdx = queue.findTrackIndex(item.id);
+  const existingIdx = queue.findTrackIndex(item);
   if (existingIdx !== -1) {
     queue.updateQueueItem(existingIdx, item, context);
     // 移动：目标需 clamp 到 length-1
@@ -1433,11 +1435,12 @@ export const insertManyToQueue = (
 ): number => {
   if (items.length === 0) return 0;
   const status = useStatusStore();
-  const seen = new Set(queue.queue.value.map((track) => track.id));
+  const seen = new Set(queue.queue.value.map(trackKey));
   const fresh: Track[] = [];
   for (const item of items) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
+    const key = trackKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
     fresh.push(item);
   }
   if (fresh.length === 0) return 0;
@@ -1454,7 +1457,7 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   const status = useStatusStore();
   const media = useMediaStore();
   // 同一首歌且已成功加载
-  if (media.track?.id === item.id && status.currentSource) {
+  if (sameTrack(media.track, item) && status.currentSource) {
     if (!status.isPlaying) play();
     return;
   }

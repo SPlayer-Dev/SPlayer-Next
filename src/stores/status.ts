@@ -193,6 +193,27 @@ export const useStatusStore = defineStore(
   {
     persist: {
       storage: localStorage,
+      /** 首次升级保留原在线列表的排序偏好，后续由各平台独立维护 */
+      afterHydrate: ({ store }) => {
+        const prefs = store.sortPreferences;
+        for (const key of [
+          "artist",
+          "collection.playlist",
+          "collection.album",
+          "collection.radio",
+          "liked.online",
+          "cloud",
+        ] as const) {
+          const legacy = prefs[key];
+          if (!legacy) continue;
+          if (key !== "liked.online" && key !== "cloud") {
+            prefs[`local.${key}`] ??= legacy;
+            prefs[`streaming.${key}`] ??= legacy;
+          }
+          prefs[`netease.${key}`] ??= legacy;
+          delete prefs[key];
+        }
+      },
       pick: [
         "playIndex",
         "repeatMode",

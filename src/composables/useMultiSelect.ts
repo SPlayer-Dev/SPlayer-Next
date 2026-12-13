@@ -1,9 +1,10 @@
+import { trackKey } from "@/utils/track";
 import type { Ref } from "vue";
 import type { PlaybackContext, Track, TrackSource } from "@shared/types/player";
 import type { CollectionType } from "@/types/collection";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useLibraryStore } from "@/stores/library";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 import { useDownload } from "@/composables/useDownload";
 import * as player from "@/core/player";
@@ -33,44 +34,46 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   const { t } = useI18n();
   const playlistStore = usePlaylistStore();
   const libraryStore = useLibraryStore();
-  const userStore = useUserStore();
+  const accounts = useAccountStore();
   const { enqueueMany } = useDownload();
 
   const active = ref(false);
-  const selectedIds = ref(new Set<string>());
+  const selectedKeys = ref(new Set<string>());
 
-  const selectedCount = computed(() => selectedIds.value.size);
+  const selectedCount = computed(() => selectedKeys.value.size);
   const isAllSelected = computed(
-    () => items.value.length > 0 && selectedIds.value.size === items.value.length,
+    () => items.value.length > 0 && selectedKeys.value.size === items.value.length,
   );
   const isPartial = computed(
-    () => selectedIds.value.size > 0 && selectedIds.value.size < items.value.length,
+    () => selectedKeys.value.size > 0 && selectedKeys.value.size < items.value.length,
   );
   const selectedItems = computed(() =>
-    items.value.filter((item) => selectedIds.value.has(item.id)),
+    items.value.filter((item) => selectedKeys.value.has(trackKey(item))),
   );
 
-  const toggle = (id: string): void => {
-    const next = new Set(selectedIds.value);
+  /** 多选状态按完整来源区分，提交操作时仍传平台原始标识 */
+  const toggle = (item: Track): void => {
+    const id = trackKey(item);
+    const next = new Set(selectedKeys.value);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    selectedIds.value = next;
+    selectedKeys.value = next;
   };
 
   const selectAll = (): void => {
-    selectedIds.value = new Set(items.value.map((t) => t.id));
+    selectedKeys.value = new Set(items.value.map(trackKey));
   };
 
   const invertSelection = (): void => {
     const next = new Set<string>();
     for (const item of items.value) {
-      if (!selectedIds.value.has(item.id)) next.add(item.id);
+      if (!selectedKeys.value.has(trackKey(item))) next.add(trackKey(item));
     }
-    selectedIds.value = next;
+    selectedKeys.value = next;
   };
 
   const clear = (): void => {
-    selectedIds.value = new Set();
+    selectedKeys.value = new Set();
   };
 
   const enter = (): void => {
@@ -91,7 +94,11 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   const canRemove = computed(
     () => options.collectionType.value === "playlist" && options.canRemove?.value !== false,
   );
-  const canRemoveFromCloud = computed(() => options.collectionType.value === "cloud");
+  const canRemoveFromCloud = computed(
+    () =>
+      options.collectionType.value === "cloud" &&
+      !!accounts.getCloud(options.source.value)?.isLoggedIn,
+  );
 
   const collectionTypeLabel = computed(() => {
     const map: Record<string, string> = {
@@ -108,9 +115,12 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   const pendingDeleteAction = ref<DeleteAction>("remove");
 
   watch(
-    () => userStore.session,
+    [
+      () => accounts.getLibrary(options.source.value)?.session,
+      options.collectionId,
+      options.source,
+    ],
     () => {
-      if (options.collectionType.value !== "cloud" && options.source.value !== "netease") return;
       deleteConfirmOpen.value = false;
       pendingDeleteTracks.value = [];
       exit();
@@ -125,9 +135,16 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     deleteConfirmOpen.value = true;
   };
 
+  /** 提交前重新检查集合归属，换号后丢弃旧操作结果 */
   const confirmDelete = async (): Promise<void> => {
     const tracks = pendingDeleteTracks.value;
+    if (!tracks.length) return;
     const ids = tracks.map((track) => track.id);
+    const source = options.source.value;
+    const id = options.collectionId.value;
+    const library = accounts.getLibrary(source);
+    const cloud = accounts.getCloud(source);
+    const session = pendingDeleteAction.value === "cloud" ? cloud?.session : library?.session;
     try {
       if (pendingDeleteAction.value === "file") {
         const paths = tracks.map((t) => t.path).filter((p): p is string => !!p);
@@ -136,18 +153,37 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
           await player.purgeDeletedTracks(ids);
         }
       } else if (pendingDeleteAction.value === "cloud") {
-        await userStore.removeCloudTracks(ids);
-      } else if (options.collectionId.value) {
-        if (options.source.value === "local") {
-          await playlistStore.removeTracks(options.collectionId.value, ids);
-        } else if (options.source.value === "netease") {
-          await userStore.removeTracksFromPlaylist(options.collectionId.value, ids);
+        if (
+          !cloud?.isLoggedIn ||
+          !canRemoveFromCloud.value ||
+          tracks.some((track) => track.source !== source || !track.cloud)
+        )
+          return;
+        await cloud.removeCloudTracks(ids);
+      } else if (id && canRemove.value && source) {
+        if (source === "local") {
+          await playlistStore.removeTracks(id, ids);
+        } else {
+          if (
+            !library?.isLoggedIn ||
+            !library.removeTracksFromPlaylist ||
+            tracks.some((track) => track.source !== source)
+          )
+            return;
+          if (
+            library.likedPlaylistId !== id &&
+            !accounts.canManagePlaylist(source, id, "removeTracksFromPlaylist")
+          )
+            return;
+          await library.removeTracksFromPlaylist(id, ids);
         }
-      }
+      } else return;
+      if (session?.aborted) return;
       deleteConfirmOpen.value = false;
       exit();
       options.onChanged?.(ids);
     } catch (err) {
+      if (session?.aborted) return;
       const message = err instanceof Error && err.message ? err.message : t("liked.toast.failed");
       toast.error(message);
     }
@@ -213,7 +249,7 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   return {
     // 选择状态
     active,
-    selectedIds,
+    selectedKeys,
     selectedCount,
     isAllSelected,
     isPartial,

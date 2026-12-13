@@ -1,6 +1,6 @@
 import type { Track } from "@shared/types/player";
 import type { NeteaseSong } from "@shared/types/platform/netease";
-import { netease as neteaseApi } from "@/apis/netease";
+import { netease as neteaseApi } from "./request";
 import { ensureOk, songsToTracks } from "@/utils/format/netease";
 
 /** 云盘原始响应中参与曲目映射的字段 */

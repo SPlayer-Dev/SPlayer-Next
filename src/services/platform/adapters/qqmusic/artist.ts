@@ -1,7 +1,7 @@
 import type { QMAlbumItem, QMSong } from "@shared/types/platform/qqmusic";
 import type { Track } from "@shared/types/player";
 import type { ArtistProfile } from "@/types/artist";
-import { qqmusic as qmApi } from "@/apis/qqmusic";
+import { qqmusic as qmApi } from "./request";
 import { qqAlbumCover, qqArtistCover, qqSongsToTracks } from "@shared/utils/platform/qqmusic";
 
 interface ArtistResponse {

@@ -1,5 +1,5 @@
 import type { CoverItem } from "@/types/artist";
-import { netease as neteaseApi } from "@/apis/netease";
+import { netease as neteaseApi } from "./request";
 import { withPicSize, toPlaylist, toArtist, toAlbum } from "@/utils/format/netease";
 import { playlistToCoverItem, artistToCoverItem, albumToCoverItem } from "@/utils/format/coverItem";
 

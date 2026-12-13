@@ -377,6 +377,8 @@
     }
   },
   "login": {
+    "unavailable": "{name} 暂未接入此功能",
+    "signedOut": "未登录",
     "platformTitle": "登录 {name} 平台",
     "qrTipWaiting": "请使用手机客户端扫码登录",
     "qrScanned": "已扫码",
@@ -657,7 +659,7 @@
     "toast": {
       "added": "已添加到喜欢",
       "removed": "已从喜欢中移除",
-      "needLogin": "请先登录账号",
+      "needLogin": "请先登录 {name} 账号",
       "unsupported": "该来源暂不支持喜欢",
       "failed": "操作失败，请稍后重试"
     }

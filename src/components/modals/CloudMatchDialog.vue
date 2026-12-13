@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { isPlatform } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
-import { songsByIds } from "@/apis/song/netease";
+import { getPlatformAdapter } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 
@@ -14,7 +15,8 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const user = useAccountStore().netease;
+const accounts = useAccountStore();
+const cloud = computed(() => accounts.getCloud(props.track?.source));
 
 const targetId = ref("");
 const verifying = ref(false);
@@ -35,8 +37,9 @@ watch(
 );
 
 watch(
-  () => user.session,
-  () => {
+  () => cloud.value?.session,
+  (_, previous) => {
+    if (!previous) return;
     if (props.open) emit("update:open", false);
     matchedTrack.value = null;
     verified.value = false;
@@ -69,17 +72,20 @@ const handleVerify = async (): Promise<void> => {
     return;
   }
   if (verifying.value || verified.value) return;
+  const source = props.track?.source;
+  const user = cloud.value;
+  if (!user?.isLoggedIn || !isPlatform(source)) return;
   const session = user.session;
   const id = normalizedId.value;
   verifying.value = true;
   try {
-    const tracks = await songsByIds([id]);
+    const track = await getPlatformAdapter(source).track?.(id);
     if (session.aborted || !props.open || normalizedId.value !== id) return;
-    if (tracks.length === 0) {
+    if (!track) {
       toast.warning(t("cloud.match.notFound"));
       return;
     }
-    matchedTrack.value = tracks[0];
+    matchedTrack.value = track;
     verified.value = true;
     toast.success(t("cloud.match.verifySuccess"));
   } catch (error) {
@@ -96,9 +102,10 @@ const handleVerify = async (): Promise<void> => {
  * 提交云盘歌曲信息纠错
  */
 const handleConfirm = async (): Promise<void> => {
-  const session = user.session;
+  const user = cloud.value;
   const source = props.track;
-  if (!source || submitting.value) return;
+  if (!user || !source?.cloud || submitting.value) return;
+  const session = user.session;
   if (!normalizedId.value) {
     toast.warning(t("cloud.match.inputRequired"));
     return;

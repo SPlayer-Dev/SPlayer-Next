@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 defineOptions({ name: "Artist" });
 
 import type { PlaybackContext, TrackSource } from "@shared/types/player";
@@ -6,7 +7,7 @@ import type { ArtistProfile, CoverItem } from "@/types/artist";
 import { useLibraryStore } from "@/stores/library";
 import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 import { loadArtist as loadArtistService, loadMoreArtistSongs } from "@/services/artistLoader";
 import { navigateToAlbum } from "@/utils/navigate";
@@ -22,7 +23,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const { appearance } = useSettingsStore();
-const userStore = useUserStore();
+const accounts = useAccountStore();
 
 const tabTransitionName = computed(() => {
   const transition = appearance.routeTransition;
@@ -167,26 +168,31 @@ const handlePlayAll = () => {
   player.playFrom(artist.value.tracks, { context: playbackContext.value });
 };
 
-/** 收藏歌手仅支持 NCM */
-const canSubscribeArtist = computed(() => artist.value?.source === "netease");
-
-/** 当前歌手是否已收藏（依据用户收藏歌手列表） */
-const isArtistSubscribed = computed(() => {
-  const current = artist.value;
-  if (!current || current.source !== "netease") return false;
-  return userStore.artists.some((item) => String(item.id) === String(current.id));
-});
+/** 收藏目标始终绑定到当前歌手的来源 */
+const libraryForArtist = computed(() => accounts.getLibrary(artist.value?.source));
+const canSubscribeArtist = computed(() => !!libraryForArtist.value?.toggleArtistSubscribe);
+const isArtistSubscribed = computed(
+  () => !!libraryForArtist.value?.artists.some((item) => item.id === artist.value?.id),
+);
 
 /** 收藏操作进行中 */
 const artistSubBusy = ref(false);
 
+/** 仅使用歌手所属平台的登录态和收藏操作 */
 const handleToggleSubscribe = async (): Promise<void> => {
   const current = artist.value;
-  if (!current || current.source !== "netease" || artistSubBusy.value) return;
+  const library = libraryForArtist.value;
+  if (!current || !library?.toggleArtistSubscribe || artistSubBusy.value) return;
+  if (!library.isLoggedIn) {
+    toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[library.provider] }));
+    return;
+  }
+  const session = library.session;
   artistSubBusy.value = true;
   try {
-    await userStore.toggleArtistSubscribe(current.id, !isArtistSubscribed.value);
+    await library.toggleArtistSubscribe(current.id, !isArtistSubscribed.value);
   } catch (err) {
+    if (session.aborted) return;
     toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
   } finally {
     artistSubBusy.value = false;

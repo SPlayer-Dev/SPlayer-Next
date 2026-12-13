@@ -13,7 +13,7 @@ import { SIDEBAR_NAV_META, applySavedOrder, isNavFeatureOff } from "@/utils/side
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { usePlaylistStore } from "@/stores/playlist";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { dialog } from "@/composables/useDialog";
 
 defineOptions({ inheritAttrs: false });
@@ -22,7 +22,8 @@ const { t } = useI18n();
 const settings = useSettingsStore();
 const status = useStatusStore();
 const playlistStore = usePlaylistStore();
-const userStore = useUserStore();
+const accounts = useAccountStore();
+const { activeLibrary, activeProviderId } = storeToRefs(accounts);
 const open = ref(false);
 
 interface EditorGroup {
@@ -44,6 +45,9 @@ const expandedMy = ref(false);
 const expandedSubscribed = ref(false);
 /** 「我的歌单」卡片内的来源切换 */
 const mySource = ref<ContentScope>("local");
+watch(activeProviderId, () => {
+  if (!activeLibrary.value) mySource.value = "local";
+});
 /** 数据变更后整体重建列表 DOM，避免 sortablejs 的 DOM 搬移与 Vue 渲染冲突 */
 const version = ref(0);
 
@@ -70,7 +74,7 @@ watch(open, (val) => {
   };
   expandedMy.value = false;
   expandedSubscribed.value = false;
-  mySource.value = status.myPlaylistSource;
+  mySource.value = activeLibrary.value ? status.myPlaylistSource : "local";
   if (!playlistStore.initialized) playlistStore.load();
   version.value++;
 });
@@ -110,7 +114,12 @@ const attachPlaylistSortable = (
         const keys = rowsOf().map((row) => row.key);
         const [moved] = keys.splice(oldIndex, 1);
         keys.splice(newIndex, 0, moved);
-        playlistOrder.value[targetOf()] = keys;
+        const target = targetOf();
+        const prefix = `/collection/${target === "myLocal" ? "local" : activeProviderId.value}/playlist/`;
+        playlistOrder.value[target] = [
+          ...playlistOrder.value[target].filter((key) => !key.startsWith(prefix)),
+          ...keys,
+        ];
         bump();
       },
     }),
@@ -211,7 +220,7 @@ const editorGroups = computed(() =>
 
 const sourceOptions = computed<SSelectOption[]>(() => [
   { value: "local", label: t("collection.localPlaylist") },
-  { value: "online", label: t("collection.onlinePlaylist") },
+  ...(activeLibrary.value ? [{ value: "online", label: t("collection.onlinePlaylist") }] : []),
 ]);
 
 const onMySourceChange = (value: unknown): void => {
@@ -230,18 +239,20 @@ const myRows = computed(() => {
           key: `/collection/local/playlist/${pl.id}`,
           title: pl.title,
         }))
-      : userStore.createdPlaylists.slice(1).map((pl) => ({
-          key: `/collection/netease/playlist/${pl.id}`,
-          title: pl.name,
-        }));
+      : (activeLibrary.value?.createdPlaylists ?? [])
+          .filter((pl) => pl.id && pl.id !== activeLibrary.value?.likedPlaylistId)
+          .map((pl) => ({
+            key: `/collection/${activeProviderId.value}/playlist/${pl.id}`,
+            title: pl.name,
+          }));
   return applySavedOrder(rows, playlistOrder.value[myOrderKey.value]);
 });
 
 /** 「收藏的歌单」行（应用工作副本顺序） */
 const subscribedRows = computed(() =>
   applySavedOrder(
-    userStore.subscribedPlaylists.map((pl) => ({
-      key: `/collection/netease/playlist/${pl.id}`,
+    (activeLibrary.value?.subscribedPlaylists ?? []).map((pl) => ({
+      key: `/collection/${activeProviderId.value}/playlist/${pl.id}`,
       title: pl.name,
     })),
     playlistOrder.value.subscribed,

@@ -1,6 +1,6 @@
 import type { PlatformProfile } from "@shared/types/platform";
 import type { UserProfile } from "@/types/user";
-import { neteaseCall, onNeteaseAuthFailure } from "@/apis/netease";
+import { neteaseCall, onNeteaseAuthFailure } from "./request";
 import type { PlatformAuth, QrLoginAdapter, QrLoginState, QrProfile } from "../../types";
 import { createCookieLogin } from "../../shared/cookie";
 import { bindCancel } from "../../shared/qr";

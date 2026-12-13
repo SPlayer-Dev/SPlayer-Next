@@ -1,7 +1,7 @@
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import { publishPlaylist } from "../../shared/playlist";
 import type { TrackListOptions } from "../../resources";
-import { qqmusic as qmApi } from "@/apis/qqmusic";
+import { qqmusic as qmApi } from "./request";
 import { qqSongsToTracks } from "@shared/utils/platform/qqmusic";
 
 interface PlaylistResponse {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAccountStore } from "@/stores/account";
 defineOptions({ name: "SearchPage" });
 
 import type { PlaybackContext, Track } from "@shared/types/player";
@@ -14,6 +15,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
+const accounts = useAccountStore();
 const plugins = usePluginsStore();
 
 type TabKey = keyof SearchItems;
@@ -86,11 +88,7 @@ const isPluginTab = computed(
 );
 const platform = computed(() => {
   const key = searchQuery.value.platform;
-  return typeof key === "string" && isPlatform(key)
-    ? key
-    : isPlatform(status.searchPlatform)
-      ? status.searchPlatform
-      : "netease";
+  return typeof key === "string" && isPlatform(key) ? key : accounts.activeProviderId;
 });
 const selectedPlatform = computed(() => (isPluginTab.value ? "plugin" : platform.value));
 const searchSource = computed(() =>

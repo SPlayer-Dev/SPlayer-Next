@@ -1,3 +1,4 @@
+import { useAccountStore } from "@/stores/account";
 import type { Ref } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
 import type { QualityLevel } from "@/utils/quality";
@@ -32,7 +33,7 @@ export interface TrackMenuOptions {
   /** 集合类型 */
   collectionType?: CollectionType;
   /** 是否有权从集合中移除曲目 */
-  canRemove?: boolean;
+  canRemove?: boolean | Ref<boolean>;
   /** 隐藏播放相关菜单项 */
   hidePlayActions?: boolean;
   /** 播放来源上下文 */
@@ -64,6 +65,7 @@ export const useTrackMenu = (
 ) => {
   const { t } = useI18n();
   const router = useRouter();
+  const accounts = useAccountStore();
   const status = useStatusStore();
   const settings = useSettingsStore();
   const plugins = usePluginsStore();
@@ -72,14 +74,15 @@ export const useTrackMenu = (
   const isPlaylist = options.collectionType === "playlist";
   const isCloudView = options.collectionType === "cloud";
   const showPlay = !options.hidePlayActions;
-  const canRemove = options.canRemove !== false;
   // 菜单项
   const items = computed<DropdownMenuItem[]>(() => {
+    const canRemove = unref(options.canRemove) !== false;
     const source = track.value?.source;
     const isLocal = source === "local";
     const isCue = !!track.value?.cuePath;
-    const showCloudRemove = isCloudView && track.value?.cloud === true;
-    const canAddToPlaylist = source === "local" || source === "netease";
+    const showCloudRemove =
+      isCloudView && track.value?.cloud === true && !!accounts.getCloud(source)?.isLoggedIn;
+    const canAddToPlaylist = accounts.supportsPlaylistAdd(source);
     const isOnline = !!getTrackShareUrl(track.value);
     const base: DropdownMenuItem[] = [
       { key: "play", label: t("songList.context.play"), icon: markRaw(IconPlay), show: showPlay },

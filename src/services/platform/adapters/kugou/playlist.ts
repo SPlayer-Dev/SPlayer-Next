@@ -1,7 +1,7 @@
 import type { KGSong } from "@shared/types/platform/kugou";
 import { publishPlaylist } from "../../shared/playlist";
 import type { TrackListOptions } from "../../resources";
-import { kugou as kgApi } from "@/apis/kugou";
+import { kugou as kgApi } from "./request";
 import { kgSongsToTracks } from "@shared/utils/platform/kugou";
 
 interface KGPlaylistDetailResponse {

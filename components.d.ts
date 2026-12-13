@@ -241,6 +241,7 @@ declare module 'vue' {
     NumberFieldInput: typeof import('reka-ui')['NumberFieldInput']
     NumberFieldRoot: typeof import('reka-ui')['NumberFieldRoot']
     PlatformAccount: typeof import('./src/components/settings/custom/PlatformAccount.vue')['default']
+    PlatformUnavailable: typeof import('./src/components/layout/PlatformUnavailable.vue')['default']
     PlayerBackground: typeof import('./src/components/player/FullPlayer/background/PlayerBackground.vue')['default']
     PlayerBar: typeof import('./src/components/player/PlayerBar.vue')['default']
     PlayerBarLyric: typeof import('./src/components/player/PlayerBarLyric.vue')['default']

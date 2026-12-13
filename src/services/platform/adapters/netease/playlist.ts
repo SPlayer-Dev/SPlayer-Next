@@ -1,8 +1,8 @@
 import type { TrackListOptions } from "../../resources";
 import type { Playlist, Track } from "@shared/types/player";
-import { netease as neteaseApi } from "@/apis/netease";
+import { netease as neteaseApi } from "./request";
 import { ensureOk, songsToTracks, toPlaylist } from "@/utils/format/netease";
-import { songsByIds } from "@/apis/song/netease";
+import { songsByIds } from "./track";
 
 /** song_detail 单批上限 */
 const SONG_DETAIL_BATCH = 500;
@@ -50,11 +50,11 @@ export const fetchPlaylist = async (
 /**
  * 新建歌单
  * @param name - 歌单名
- * @param privacy - 0 公开 / 10 私密
+ * @param isPrivate - 是否创建私密歌单
  * @returns 新建的歌单元数据
  */
-export const createPlaylist = async (name: string, privacy: 0 | 10 = 0): Promise<Playlist> => {
-  const body = ensureOk(await neteaseApi.playlist_create({ name, privacy }));
+export const createPlaylist = async (name: string, isPrivate = false): Promise<Playlist> => {
+  const body = ensureOk(await neteaseApi.playlist_create({ name, privacy: isPrivate ? 10 : 0 }));
   return toPlaylist(body.playlist);
 };
 

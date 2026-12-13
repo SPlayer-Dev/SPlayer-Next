@@ -2,7 +2,7 @@ import type { Track } from "@shared/types/player";
 import type { KGSongUrlResponse } from "@shared/types/platform/kugou";
 import { ErrorCode } from "@shared/types/errors";
 import { getQualityLevel, type QualityLevel } from "@/utils/quality";
-import { kugouCall } from "@/apis/kugou";
+import { kugouCall } from "@/services/platform/adapters/kugou/request";
 
 export type KugouPlayUrlResult =
   { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };

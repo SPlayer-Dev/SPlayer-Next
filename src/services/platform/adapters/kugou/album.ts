@@ -1,6 +1,6 @@
 import type { AlbumDetail } from "../../resources";
 import type { KGSong } from "@shared/types/platform/kugou";
-import { kugou as kgApi } from "@/apis/kugou";
+import { kugou as kgApi } from "./request";
 import { kgSongsToTracks } from "@shared/utils/platform/kugou";
 
 interface KGAlbumDetailResponse {
