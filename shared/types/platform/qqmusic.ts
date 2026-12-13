@@ -1,3 +1,26 @@
+import type { PlatformProfile } from "./index";
+
+/** QM 用户资料接口响应 */
+export type QMUserDetail =
+  | {
+      /** 已取得账号资料 */
+      code: 200;
+      /** 当前会话已登录 */
+      loggedIn: true;
+      /** 当前 UIN 对应的账号资料 */
+      profile: PlatformProfile;
+    }
+  | {
+      /** 缺少登录凭据或凭据已失效 */
+      code: 301;
+      /** 当前会话未登录 */
+      loggedIn: false;
+      /** 资料和会员接口是否均明确拒绝当前凭据 */
+      expired?: boolean;
+      /** 未登录原因 */
+      message: string;
+    };
+
 /** QM 接口归一化后供主进程与渲染层共用的数据结构 */
 export interface QMSong {
   id: string;

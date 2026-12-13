@@ -186,6 +186,7 @@ export const dispatchHostCall = async (
       case "api.call": {
         const platform = z.enum(["netease", "qqmusic", "kugou"]).parse(args[0]);
         const name = z.string().min(1).max(256).parse(args[1]);
+        if (name.startsWith("login_qr_")) throw new Error("插件不能操作宿主扫码登录");
         const params = z.record(z.string(), z.unknown()).parse(args[2] ?? {});
         // 业务接口完整复用，但不能把宿主登录态发送到插件指定的服务器。
         for (const key of ["cookie", "domain", "proxy", "headers"]) {

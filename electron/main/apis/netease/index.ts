@@ -17,12 +17,14 @@ import { modules } from "./modules";
 import { neteaseLog } from "@main/utils/logger";
 import { createOption, type Query } from "./core/option";
 import { DOMAIN } from "./core/config";
+import { createQrLogin } from "../shared/qr";
+
+const qrLogin = createQrLogin();
 
 /** 会更新登录凭据或网页 SDK 状态的接口 */
 const SESSION_MUTATING: ReadonlySet<string> = new Set([
   "login",
   "login_cellphone",
-  "login_qr_check",
   "login_refresh",
   "logout",
   "register_anonimous",
@@ -137,6 +139,7 @@ const loadSession = (): Record<string, string> => {
 
 /** 终止旧凭据的请求，网页会话也随账号切换 */
 const resetAccountRequests = (): void => {
+  qrLogin.cancel();
   accountController.abort(new Error("平台会话已变更，请求已取消"));
   accountController = new AbortController();
   resetWebClientSession();
@@ -244,6 +247,14 @@ export const callNetease = async (
   name: string,
   params: Record<string, unknown> = {},
 ): Promise<{ status: number; body: any }> => {
+  if (name === "login_qr_key") qrLogin.cancel();
+  if (name === "login_qr_cancel" || name === "login_qr_commit") {
+    const key = String(params.key ?? "");
+    if (name === "login_qr_cancel") qrLogin.cancel(key);
+    else qrLogin.commit(key);
+    return { status: 200, body: { code: 200 } };
+  }
+
   // 原始业务路径复用同一登录态与加密层，不接受完整 URL 或路径跳转
   const rawPath = /^\/api\/[a-zA-Z0-9_/-]+$/.test(name);
   const fn: NeteaseModule | undefined = Object.hasOwn(modules, name)
@@ -301,6 +312,8 @@ export const callNetease = async (
   }
 
   const requestSessionVersion = sessionVersion;
+  const stageLogin =
+    name === "login_qr_check" ? qrLogin.begin(String(params.key ?? "")) : undefined;
   const res = await fn(query, (uri, data, options) =>
     createRequest(uri, data, { ...options, signal }),
   ).catch((error: unknown) => {
@@ -309,6 +322,15 @@ export const callNetease = async (
     throw error;
   });
   signal.throwIfAborted();
+  if (stageLogin) {
+    const { cookie: _cookie, ...body } = res.body;
+    if (Number(body.code) === 803) {
+      const patch = parseSetCookie(res.cookie);
+      if (!patch.MUSIC_U) throw new Error("NCM 扫码响应缺少登录凭据");
+      stageLogin(() => mergeNeteaseCookies(patch));
+    }
+    return { status: res.status, body };
+  }
   /** 旧会话的响应不能覆盖登出或切换账号后的凭据与缓存 */
   if (requestSessionVersion !== sessionVersion) {
     return { status: res.status, body: res.body };

@@ -1,41 +1,56 @@
 <script setup lang="ts">
-import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
-import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
-import { neteaseQrLoginAdapter, syncNeteaseDeviceName } from "@/apis/login/netease";
+import { PLATFORM_SHORT_NAME, type Platform, type PlatformProfile } from "@shared/types/platform";
+import { getPlatformAdapter } from "@/services/platform";
 
-defineProps<{ open: boolean }>();
+const props = defineProps<{ open: boolean; platform: Platform; qrKey?: string }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 const cookieDialogOpen = defineModel<boolean>("cookieOpen", { default: false });
 const { t } = useI18n();
-const user = useUserStore();
-const adapter = neteaseQrLoginAdapter;
+const account = computed(() => getPlatformAdapter(props.platform).auth);
+const platformName = computed(() => PLATFORM_SHORT_NAME[props.platform]);
+const option = computed(() =>
+  account.value.qrLoginOptions?.find((item) => item.key === props.qrKey),
+);
+const qrAdapter = computed(() => option.value?.adapter ?? account.value.qrLogin);
 const qrDialogRef = useTemplateRef("qrDialogRef");
 const loading = ref(false);
 
-const finishLogin = async (): Promise<boolean> => {
-  const ok = await user.fetchStatus();
-  if (ok) {
-    toast.success(t("login.success"));
-    emit("update:open", false);
-    return true;
+/**
+ * 仅在凭据已确认时关闭弹窗，临时失败时允许重试
+ * @param confirmed - 扫码已确认的基础资料
+ * @returns 本次登录是否成功
+ */
+const finishLogin = async (confirmed?: PlatformProfile): Promise<boolean> => {
+  if (confirmed) {
+    void account.value.checkStatus(confirmed);
+  } else {
+    const result = await account.value.checkStatus();
+    if (result.state !== "authenticated") {
+      toast.error(t("settings.platformLogin.toast.loginFailed", { name: platformName.value }));
+      return false;
+    }
   }
-  toast.error(t("login.failed"));
-  return false;
+  toast.success(t("login.success"));
+  emit("update:open", false);
+  return true;
 };
 
-const handleQrSuccess = async (): Promise<void> => {
+/** 扫码确认失败时重新生成二维码 */
+const handleQrSuccess = async (confirmed?: PlatformProfile): Promise<void> => {
   loading.value = true;
   try {
-    if (!(await finishLogin())) void qrDialogRef.value?.refresh();
+    if (!(await finishLogin(confirmed))) void qrDialogRef.value?.refresh();
   } finally {
     loading.value = false;
   }
 };
 
+/** 经用户确认后打开当前平台的登录窗口 */
 const startAutoFetch = async (): Promise<void> => {
-  if (loading.value) return;
+  const openWebLogin = account.value.openWebLogin;
+  if (loading.value || !openWebLogin) return;
   const ok = await dialog.confirm({
     title: t("login.autoFetchTitle"),
     content: t("login.autoFetchTip"),
@@ -45,37 +60,31 @@ const startAutoFetch = async (): Promise<void> => {
   if (!ok) return;
   loading.value = true;
   try {
-    const result = await window.api.apis.openLoginWeb("netease");
+    const result = await openWebLogin();
     if (!result.ok) {
       if (result.error !== "canceled") toast.error(t("login.failed"));
       return;
     }
     if (!(await finishLogin())) void qrDialogRef.value?.refresh();
-    else void syncNeteaseDeviceName();
   } finally {
     loading.value = false;
   }
 };
 
-/** 打开 NCM Cookie 登录弹窗 */
+/** 打开当前平台 Cookie 登录弹窗 */
 const openManualCookie = (): void => {
   cookieDialogOpen.value = true;
 };
 
 /**
- * 保存 NCM Cookie 并刷新登录状态
+ * 保存当前平台 Cookie 并刷新登录状态
  * @param value - 用户输入的 Cookie
  * @returns 是否登录成功
  */
 const submitCookie = async (value: string): Promise<boolean> => {
-  if (!/MUSIC_U\s*=/i.test(value)) {
-    toast.error(t("login.cookieInvalid"));
-    return false;
-  }
   try {
-    const result = await window.api.apis.setCookie("netease", value);
-    if (!result.ok) {
-      toast.error(t("login.cookieInvalid"));
+    if (!(await account.value.setCookie?.(value))) {
+      toast.error(t("settings.platformLogin.toast.cookieInvalid"));
       return false;
     }
     return await finishLogin();
@@ -88,19 +97,24 @@ const submitCookie = async (value: string): Promise<boolean> => {
 
 <template>
   <QrLoginDialog
+    v-if="qrAdapter"
     ref="qrDialogRef"
     :open="open"
     :paused="loading || cookieDialogOpen"
-    :title="t('login.platformTitle', { name: PLATFORM_SHORT_NAME.netease })"
-    :adapter="adapter"
-    :auto-fetch="startAutoFetch"
-    :cookie-login="openManualCookie"
+    :title="t('login.platformTitle', { name: platformName })"
+    :adapter="qrAdapter"
+    :method="option ? t(option.labelKey) : undefined"
+    :auto-fetch="account.openWebLogin ? startAutoFetch : undefined"
+    :cookie-login="account.setCookie ? openManualCookie : undefined"
     @update:open="emit('update:open', $event)"
     @success="handleQrSuccess"
   />
   <LoginCookieDialog
+    v-if="account.setCookie"
     v-model:open="cookieDialogOpen"
-    platform="netease"
+    :platform="platform"
+    :hint-key="account.cookieHintKey"
+    :placeholder-key="account.cookiePlaceholderKey"
     :submit-cookie="submitCookie"
   />
 </template>

@@ -1,13 +1,13 @@
 import localforage from "localforage";
 import type { Album, Artist, Playlist, Track } from "@shared/types/player";
 import type { UserProfile, UserSubcount } from "@/types/user";
+import type { AccountStatus } from "@/services/platform";
 import { clearNeteaseSession, NeteaseApiError, onNeteaseAuthFailure } from "@/apis/netease";
-import { isExplicitNeteaseAuthFailure } from "@/apis/neteaseAuth";
 import {
   fetchLoginStatus,
   refreshLogin as refreshLoginApi,
   logoutNetease,
-} from "@/apis/login/netease";
+} from "@/services/platform/adapters/netease/session";
 import {
   fetchLikelist,
   fetchSubcount,
@@ -786,39 +786,37 @@ export const useUserStore = defineStore(
       }
     };
 
-    /** 校验 cookie 并同步最新 profile 与用户内容 */
-    const fetchStatus = async (reloadContent = true): Promise<boolean> => {
+    /**
+     * 校验 NCM 账号，区分游客、明确过期和临时无法校验
+     * @param reloadContent - 是否同步用户内容
+     * @returns 本次校验结果，不用缓存资料冒充登录成功
+     */
+    const checkStatus = async (reloadContent = true): Promise<AccountStatus<UserProfile>> => {
       const requestId = ++statusRequestId;
-      try {
-        const latest = await fetchLoginStatus();
-        if (requestId !== statusRequestId) return profile.value !== null;
-        if (latest) {
-          const previousUserId = profile.value?.userId;
-          profile.value = latest;
-          if (previousUserId && previousUserId !== latest.userId) clearContent();
-          if (reloadContent || previousUserId !== latest.userId) syncContent(latest.userId);
-          const lastRefresh = Math.max(lastRefreshAt.value, lastRefreshAttemptAt);
-          if (Date.now() - lastRefresh > REFRESH_INTERVAL_MS) void refresh();
-          return true;
-        }
+      const result = await fetchLoginStatus();
+      if (requestId !== statusRequestId) return { state: "unavailable" };
+      if (result.state === "authenticated") {
+        const previousUserId = profile.value?.userId;
+        const latest = result.profile;
+        profile.value = latest;
+        if (previousUserId && previousUserId !== latest.userId) clearContent();
+        if (reloadContent || previousUserId !== latest.userId) syncContent(latest.userId);
+        const lastRefresh = Math.max(lastRefreshAt.value, lastRefreshAttemptAt);
+        if (Date.now() - lastRefresh > REFRESH_INTERVAL_MS) void refresh();
+      } else if (result.state !== "unavailable") {
         await invalidateSession();
-        return false;
-      } catch (err) {
-        if (requestId !== statusRequestId) return profile.value !== null;
-        if (
-          err instanceof NeteaseApiError &&
-          isExplicitNeteaseAuthFailure({
-            status: err.status,
-            body: err.body,
-            message: err.message,
-          })
-        ) {
-          await invalidateSession();
-          return false;
-        }
-        /** 网络失败保留缓存的 profile，不强制登出（离线可用性） */
-        return profile.value !== null;
       }
+      return result;
+    };
+
+    /**
+     * 兼容现有播放校验，离线时允许使用已缓存的账号
+     * @param reloadContent - 是否同步用户内容
+     * @returns 当前是否仍有账号资料
+     */
+    const fetchStatus = async (reloadContent = true): Promise<boolean> => {
+      await checkStatus(reloadContent);
+      return profile.value !== null;
     };
 
     onNeteaseAuthFailure(() => {
@@ -839,6 +837,7 @@ export const useUserStore = defineStore(
       profile,
       lastRefreshAt,
       isLoggedIn,
+      checkStatus,
       fetchStatus,
       invalidateSession,
       logout,

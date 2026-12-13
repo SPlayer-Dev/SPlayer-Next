@@ -1,11 +1,8 @@
 /** 注册音源接口和会话管理的跨进程入口 */
 
 import { ipcMain } from "electron";
-import { clearNeteaseCookies, mergeNeteaseCookies } from "@main/apis/netease";
-import { cookieToJson } from "@main/apis/netease/core/cookie";
-import { clearQQMusicCookies, mergeQQMusicCookies } from "@main/apis/qqmusic";
-import { clearKugouSession, saveKugouLogin } from "@main/apis/kugou";
-import { openNeteaseLoginWindow } from "@main/window/login";
+import { getAuthHandler } from "@main/apis/auth";
+import { cookieToJson } from "@main/apis/shared/cookie";
 import { coreLog } from "@main/utils/logger";
 import type { ApiPlatform } from "@shared/types/apis";
 import { callPlatformApi } from "@main/services/platformApi";
@@ -16,27 +13,20 @@ import { callPlatformApi } from "@main/services/platformApi";
 export const registerApisIpc = (): void => {
   ipcMain.handle(
     "apis:call",
-    async (_evt, platform: ApiPlatform, name: string, params?: Record<string, unknown>) => {
-      return callPlatformApi(platform, name, params);
-    },
+    (_evt, platform: ApiPlatform, name: string, params?: Record<string, unknown>) =>
+      callPlatformApi(platform, name, params),
   );
 
   ipcMain.handle("apis:clearSession", (_evt, platform: ApiPlatform) => {
-    if (platform === "netease") clearNeteaseCookies();
-    if (platform === "qqmusic") clearQQMusicCookies();
-    if (platform === "kugou") clearKugouSession();
+    getAuthHandler(platform).clearSession();
   });
 
   /** 打开官方网页登录，成功后把 cookies 合并写入 session */
   ipcMain.handle("apis:openLoginWeb", async (_evt, platform: ApiPlatform) => {
     try {
-      if (platform === "netease") {
-        const cookies = await openNeteaseLoginWindow();
-        if (!cookies) return { ok: false, error: "canceled" };
-        mergeNeteaseCookies(cookies);
-        return { ok: true };
-      }
-      return { ok: false, error: "unsupported platform" };
+      const open = getAuthHandler(platform).openWebLogin;
+      if (!open) return { ok: false, error: "unsupported platform" };
+      return await open();
     } catch (err) {
       coreLog.warn(`[apis] openLoginWeb ${platform} failed:`, err);
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -45,32 +35,6 @@ export const registerApisIpc = (): void => {
 
   /** 手动写入 cookie 登录 */
   ipcMain.handle("apis:setCookie", (_evt, platform: ApiPlatform, raw: string) => {
-    const parsed = cookieToJson(raw);
-    if (platform === "netease") {
-      if (!parsed.MUSIC_U) return { ok: false, error: "missing MUSIC_U" };
-      mergeNeteaseCookies(parsed);
-      return { ok: true };
-    }
-    if (platform === "qqmusic") {
-      if (
-        !parsed.uin &&
-        !parsed.wxuin &&
-        !parsed.p_uin &&
-        !parsed.qm_keyst &&
-        !parsed.qqmusic_key
-      ) {
-        return { ok: false, error: "missing uin or key" };
-      }
-      mergeQQMusicCookies(parsed);
-      return { ok: true };
-    }
-    if (platform === "kugou") {
-      if (!parsed.token || !parsed.userid) {
-        return { ok: false, error: "missing token or userid" };
-      }
-      saveKugouLogin(parsed);
-      return { ok: true };
-    }
-    return { ok: false, error: "unsupported platform" };
+    return getAuthHandler(platform).setCookie(cookieToJson(raw));
   });
 };

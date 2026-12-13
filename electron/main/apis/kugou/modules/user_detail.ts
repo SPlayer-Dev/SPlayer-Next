@@ -1,4 +1,5 @@
 import type { KGModule } from "../core/types";
+import type { KGUserDetail } from "@shared/types/platform/kugou";
 import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
 import { kgGatewayRequest, KugouGatewayError } from "../core/request";
 import { rsaEncryptKugou } from "../core/crypto";
@@ -43,25 +44,42 @@ const fetchUserDetail = async (session: Record<string, string>): Promise<UserDet
  * 校验并续期已保存的 KG 登录，从过期 Token 恢复后重新校验账号
  * @returns 登录状态及账号资料
  */
-const userDetail: KGModule = async () => {
+const userDetail: KGModule = async (): Promise<KGUserDetail> => {
   const session = getSessionCookies("kugou");
   const concept = isKugouConceptMode();
-  const loggedOut = { code: 200, loggedIn: false };
+  const loggedOut = { code: 200, loggedIn: false } as const;
   if (!session.userid || !isSameKugouLogin(session, concept, session)) return loggedOut;
   let data;
   try {
     data = await fetchUserDetail(session);
   } catch (error) {
     if (!(error instanceof KugouGatewayError && error.sessionExpired)) throw error;
-    if (!(await refreshKugouSession(session, concept))) return loggedOut;
-    data = await fetchUserDetail(getSessionCookies("kugou"));
+    const expired = { ...loggedOut, expired: true };
+    const renewed = await refreshKugouSession(session, concept);
+    if (renewed === undefined || !isSameKugouLogin(session, concept, getSessionCookies("kugou"))) {
+      throw new Error("暂时无法校验 KG 登录状态");
+    }
+    if (!renewed) return expired;
+    try {
+      data = await fetchUserDetail(getSessionCookies("kugou"));
+    } catch (retryError) {
+      if (
+        retryError instanceof KugouGatewayError &&
+        retryError.sessionExpired &&
+        isSameKugouLogin(session, concept, getSessionCookies("kugou"))
+      )
+        return expired;
+      throw retryError;
+    }
   }
   const profileUser = Number(data.userid ?? data.user_id);
   const profileName = data.nickname ?? data.username ?? data.user_name;
-  if (profileUser > 0 ? profileUser !== Number(session.userid) : !profileName) return loggedOut;
+  if (profileUser > 0 ? profileUser !== Number(session.userid) : !profileName) {
+    throw new Error("无法确认 KG 账号资料");
+  }
 
   const latest = getSessionCookies("kugou");
-  if (!isSameKugouLogin(session, concept, latest)) return loggedOut;
+  if (!isSameKugouLogin(session, concept, latest)) throw new Error("KG 账号已切换");
   await refreshKugouSession(latest, concept, true);
   const nickname = data.nickname ?? data.username ?? data.user_name ?? session.nickname;
   const avatar = data.pic ?? data.userpic ?? data.user_pic ?? data.avatar ?? session.avatar;
@@ -77,7 +95,7 @@ const userDetail: KGModule = async () => {
     isVip = unionResp?.data?.busi_vip?.[0]?.is_vip === 1;
   }
   const current = getSessionCookies("kugou");
-  if (!isSameKugouLogin(session, concept, current)) return loggedOut;
+  if (!isSameKugouLogin(session, concept, current)) throw new Error("KG 账号已切换");
   const vipType = current.token === latest.token ? data.vip_type : current.vip_type;
   const nextSession: Record<string, string> = {
     ...current,

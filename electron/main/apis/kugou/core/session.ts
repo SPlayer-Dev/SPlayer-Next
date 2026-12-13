@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:
 import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
 import { isKugouConceptMode } from "./config";
 import { cryptoMd5, rsaEncryptKugou } from "./crypto";
-import { kgGatewayRequest } from "./request";
+import { kgGatewayRequest, KugouGatewayError } from "./request";
 
 const KUGOU_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -23,7 +23,7 @@ let pendingRefresh: {
   userId: string;
   loginAt: string | undefined;
   concept: boolean;
-  result: Promise<boolean>;
+  result: Promise<boolean | undefined>;
 } | null = null;
 
 /**
@@ -129,7 +129,7 @@ const renewSession = async (
       ...(concept ? { dev } : {}),
     },
   });
-  if (Number(response.status) !== 1) return false;
+  if (Number(response.status) !== 1) throw new Error("KG 续期响应异常");
   const data = response.data ?? {};
   const secret = data.secu_params ? decryptRefreshCredentials(data.secu_params, aesKey) : {};
   const latest = getSessionCookies("kugou");
@@ -154,13 +154,13 @@ const renewSession = async (
  * @param session - 触发续期的原会话
  * @param concept - 是否使用概念版协议
  * @param onlyIfStale - 主动续期是否受 24 小时间隔限制
- * @returns 当前登录是否已续期
+ * @returns 是否续期成功，网络或响应异常时返回 undefined
  */
 export const refreshKugouSession = (
   session: Record<string, string>,
   concept: boolean,
   onlyIfStale = false,
-): Promise<boolean> => {
+): Promise<boolean | undefined> => {
   const latest = getSessionCookies("kugou");
   if (!session.token || !session.userid || !isSameKugouLogin(session, concept, latest)) {
     return Promise.resolve(false);
@@ -181,7 +181,9 @@ export const refreshKugouSession = (
   // 记录尝试时间，避免上游暂不可用时每次切歌都等待续期
   saveSessionCookies("kugou", { ...latest, tokenRefreshAt: String(now) });
   const result = renewSession(latest, concept)
-    .catch(() => false)
+    .catch((error: unknown) =>
+      error instanceof KugouGatewayError && error.sessionExpired ? false : undefined,
+    )
     .finally(() => {
       if (pendingRefresh?.result === result) pendingRefresh = null;
     });

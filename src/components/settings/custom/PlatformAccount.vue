@@ -1,59 +1,31 @@
 <script setup lang="ts">
-import { useDataStore } from "@/stores/data";
-import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
-import { getPlatformAccountAdapter } from "@/apis/login/platform";
-import { PLATFORM_SHORT_NAME, type Platform, type PlatformProfile } from "@shared/types/platform";
+import { getPlatformAdapter } from "@/services/platform";
+import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
-const dataStore = useDataStore();
-const userStore = useUserStore();
-
 const props = defineProps<{ platform: Platform }>();
-const adapter = computed(() =>
-  props.platform === "netease" ? undefined : getPlatformAccountAdapter(props.platform),
-);
+const adapter = computed(() => getPlatformAdapter(props.platform).auth);
 const platformName = computed(() => PLATFORM_SHORT_NAME[props.platform]);
 
-const profile = computed(() => {
-  if (props.platform !== "netease") return dataStore.getPlatformProfile(props.platform);
-  const ncmProfile = userStore.profile;
-  return (
-    ncmProfile && {
-      userId: ncmProfile.userId,
-      nickname: ncmProfile.nickname,
-      avatarUrl: ncmProfile.avatarUrl,
-      isVip: !!ncmProfile.vipType,
-    }
-  );
-});
+const profile = computed(() => adapter.value.profile());
 const confirmOpen = ref(false);
 const cookieModalOpen = ref(false);
 const qrModalOpen = ref(false);
 const selectedQrKey = ref<string>("");
 
 const qrDropdownItems = computed<DropdownMenuItem[]>(() => {
-  if (!adapter.value?.qrLoginOptions) return [];
+  if (!adapter.value.qrLoginOptions) return [];
   return adapter.value.qrLoginOptions.map((opt) => ({
     key: opt.key,
     label: t(opt.labelKey),
   }));
 });
 
-const qrOption = computed(() =>
-  adapter.value?.qrLoginOptions?.find((option) => option.key === selectedQrKey.value),
-);
-
-const activeQrAdapter = computed(() => {
-  return (
-    qrOption.value?.adapter ?? adapter.value?.qrLoginOptions?.[0]?.adapter ?? adapter.value?.qrLogin
-  );
-});
-
-/** 打开 QM 所选扫码方式 */
+/** 打开所选的扫码授权方式 */
 const handleQrOptionSelect = (key: string): void => {
   selectedQrKey.value = key;
   qrModalOpen.value = true;
@@ -61,7 +33,7 @@ const handleQrOptionSelect = (key: string): void => {
 
 /** 打开当前平台的扫码登录弹窗 */
 const openSingleQrModal = (): void => {
-  if (adapter.value?.qrLoginOptions?.length) {
+  if (adapter.value.qrLoginOptions?.length) {
     selectedQrKey.value = adapter.value.qrLoginOptions[0].key;
   }
   qrModalOpen.value = true;
@@ -72,91 +44,13 @@ const openCookieModal = (): void => {
   cookieModalOpen.value = true;
 };
 
-/**
- * 刷新 QM 或 KG 登录状态，忽略旧账号的查询结果
- * @param keepProfileOnFailure - 查询失败时保留扫码已确认的资料
- */
-const refresh = async (keepProfileOnFailure = false): Promise<void> => {
-  const { platform } = props;
-  const account = adapter.value;
-  if (!account) return;
-  const current = dataStore.getPlatformProfile(platform);
-  const latest = await account.fetchProfile();
-  if ((latest || !keepProfileOnFailure) && current === dataStore.getPlatformProfile(platform)) {
-    dataStore.setPlatformProfile(platform, latest);
-  }
-};
-
-onMounted(() => void refresh());
+onMounted(() => void adapter.value.restore?.());
 
 /** 退出当前平台账号并同步共享登录状态 */
 const handleDisconnect = async (): Promise<void> => {
-  const { platform } = props;
-  const account = adapter.value;
   confirmOpen.value = false;
-  if (account) {
-    await account.logout();
-    dataStore.clearPlatformProfile(platform);
-  } else {
-    await userStore.logout();
-  }
+  await adapter.value.logout();
   toast.success(t("settings.platformLogin.toast.logoutDone", { name: platformName.value }));
-};
-
-/**
- * 保存平台 Cookie 并验证账号资料
- * @param value - 用户输入的 Cookie
- * @returns 是否登录成功
- */
-const submitCookie = async (value: string): Promise<boolean> => {
-  const { platform } = props;
-  const account = adapter.value;
-  if (!account?.setCookie) return false;
-  try {
-    const ok = await account.setCookie(value);
-    if (!ok) {
-      toast.error(t("settings.platformLogin.toast.cookieInvalid"));
-      return false;
-    }
-
-    const latest = await account.fetchProfile();
-    if (latest) {
-      dataStore.setPlatformProfile(platform, latest);
-      qrModalOpen.value = false;
-      toast.success(t("settings.platformLogin.toast.cookieSuccess", { name: platformName.value }));
-      return true;
-    }
-    await account.logout();
-    dataStore.clearPlatformProfile(platform);
-  } catch (err) {
-    console.error(err);
-  }
-  toast.error(t("settings.platformLogin.toast.cookieInvalid"));
-  return false;
-};
-
-/**
- * 使用扫码确认的资料完成登录，再补齐账号详情
- * @param qrProfile - KG 已提交凭据对应的基础资料
- */
-const handleQrSuccess = async (qrProfile?: PlatformProfile): Promise<void> => {
-  if (qrProfile) {
-    dataStore.setPlatformProfile(props.platform, qrProfile);
-    void refresh(true);
-  } else {
-    await refresh();
-  }
-  if (!profile.value) {
-    toast.error(t("settings.platformLogin.toast.loginFailed", { name: platformName.value }));
-    return;
-  }
-  qrModalOpen.value = false;
-  toast.success(
-    t("settings.platformLogin.toast.loginSuccess", {
-      name: platformName.value,
-      user: profile.value.nickname,
-    }),
-  );
 };
 </script>
 
@@ -194,9 +88,7 @@ const handleQrSuccess = async (qrProfile?: PlatformProfile): Promise<void> => {
         </div>
         <div class="text-sm text-on-surface-variant/70 mt-0.5 truncate">
           {{
-            profile
-              ? `${adapter?.userIdLabel ?? "ID"}: ${profile.userId}`
-              : t("settings.platformLogin.desc")
+            profile ? `${adapter.userIdLabel}: ${profile.userId}` : t("settings.platformLogin.desc")
           }}
         </div>
       </div>
@@ -216,12 +108,7 @@ const handleQrSuccess = async (qrProfile?: PlatformProfile): Promise<void> => {
         {{ t("settings.platformLogin.logout") }}
       </SButton>
       <template v-else>
-        <SButton
-          v-if="platform === 'netease' || adapter?.setCookie"
-          variant="secondary"
-          size="small"
-          @click="openCookieModal"
-        >
+        <SButton v-if="adapter.setCookie" variant="secondary" size="small" @click="openCookieModal">
           <template #icon>
             <IconLucideKey class="size-3.5" />
           </template>
@@ -247,7 +134,7 @@ const handleQrSuccess = async (qrProfile?: PlatformProfile): Promise<void> => {
 
         <!-- 单扫码方式按钮 -->
         <SButton
-          v-else-if="activeQrAdapter || platform === 'netease'"
+          v-else-if="adapter.qrLogin"
           variant="secondary"
           size="small"
           type="primary"
@@ -282,28 +169,11 @@ const handleQrSuccess = async (qrProfile?: PlatformProfile): Promise<void> => {
     </template>
   </SDialog>
 
-  <!-- 二维码登录弹窗 -->
   <LoginDialog
-    v-if="platform === 'netease'"
-    v-model:open="qrModalOpen"
-    v-model:cookie-open="cookieModalOpen"
-  />
-  <QrLoginDialog
-    v-else-if="activeQrAdapter"
     :key="selectedQrKey"
     v-model:open="qrModalOpen"
-    :paused="cookieModalOpen"
-    :title="t('login.platformTitle', { name: platformName })"
-    :method="qrOption ? t(qrOption.labelKey) : undefined"
-    :adapter="activeQrAdapter"
-    :cookie-login="adapter?.setCookie ? openCookieModal : undefined"
-    @success="handleQrSuccess"
-  />
-
-  <LoginCookieDialog
-    v-if="adapter?.setCookie"
-    v-model:open="cookieModalOpen"
+    v-model:cookie-open="cookieModalOpen"
     :platform="platform"
-    :submit-cookie="submitCookie"
+    :qr-key="selectedQrKey"
   />
 </template>

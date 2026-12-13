@@ -179,5 +179,5 @@ const handleLogout = async (): Promise<void> => {
     <template #icon><IconLucideUserRound /></template>
   </SButton>
 
-  <LoginDialog v-model:open="loginOpen" />
+  <LoginDialog v-model:open="loginOpen" platform="netease" />
 </template>

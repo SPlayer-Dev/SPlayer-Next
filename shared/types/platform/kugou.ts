@@ -1,3 +1,24 @@
+import type { PlatformProfile } from "./index";
+
+/** KG 用户资料接口响应，查询成功时仍需检查登录标记 */
+export type KGUserDetail = {
+  /** 资料查询完成，包含无可用会话的情况 */
+  code: 200;
+} & (
+  | {
+      /** 当前登录版本存在有效会话 */
+      loggedIn: true;
+      /** 当前登录版本对应的账号资料 */
+      profile: PlatformProfile;
+    }
+  | {
+      /** 当前登录版本没有可用会话 */
+      loggedIn: false;
+      /** 续期后是否仍能确认凭据已过期 */
+      expired?: boolean;
+    }
+);
+
 /** KG 接口归一化后供主进程与渲染层共用的数据结构 */
 export type Quality = "128k" | "320k" | "flac" | "flac24bit";
 
