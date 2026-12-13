@@ -1,15 +1,12 @@
-import type {
-  QMSong,
-  QMAlbumItem,
-  QMArtistItem,
-  QMPlaylistItem,
-} from "@shared/types/platform/qqmusic";
 import type { AudioQuality, Track, TrackFee } from "@shared/types/player";
-import type { CoverItem } from "@/types/artist";
+import type { QMSong } from "@shared/types/platform/qqmusic";
+import { trackQuality } from "./quality";
 
+/** 生成 QM 专辑封面地址 */
 export const qqAlbumCover = (mid: string, size = 300): string =>
   `https://y.gtimg.cn/music/photo_new/T002R${size}x${size}M000${mid}.jpg`;
 
+/** 生成 QM 歌手头像地址 */
 export const qqArtistCover = (mid: string, size = 300): string =>
   `https://y.gtimg.cn/music/photo_new/T001R${size}x${size}M000${mid}.jpg`;
 
@@ -30,23 +27,7 @@ const qqTrackFee = (song: QMSong): TrackFee => {
  * @returns 音质和对应文件大小
  */
 const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number } | undefined => {
-  const durationSeconds = song.duration / 1000;
-  const create = (
-    codec: string,
-    fileSize: number,
-    bitRate: number,
-    bitsPerSample: number,
-    sampleRate = 44100,
-  ) => ({
-    fileSize,
-    quality: {
-      codec,
-      sampleRate,
-      channels: 2,
-      bitsPerSample,
-      bitRate: bitRate || (durationSeconds > 0 ? Math.round((fileSize * 8) / durationSeconds) : 0),
-    },
-  });
+  const create = trackQuality(song.duration);
   if (song.sizeHiRes) {
     return create(
       "flac",
@@ -64,6 +45,7 @@ const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number
   return undefined;
 };
 
+/** 将 QM 的曲目、歌手和专辑 MID 保留到播放器模型 */
 export const qqSongToTrack = (song: QMSong): Track => {
   const cover = song.cover || (song.albumMid ? qqAlbumCover(song.albumMid) : undefined);
   const audio = qqTrackQuality(song);
@@ -93,29 +75,6 @@ export const qqSongToTrack = (song: QMSong): Track => {
   };
 };
 
+/** 批量转换 QM 歌曲 */
 export const qqSongsToTracks = (songs: QMSong[] | undefined): Track[] =>
   songs?.map(qqSongToTrack) ?? [];
-
-export const qqAlbumToCoverItem = (album: QMAlbumItem): CoverItem => ({
-  id: album.id,
-  title: album.name,
-  cover: album.cover,
-  subtitle: album.artist ?? "",
-  trackCount: album.trackCount ?? 0,
-});
-
-export const qqArtistToCoverItem = (artist: QMArtistItem): CoverItem => ({
-  id: artist.id,
-  title: artist.name,
-  cover: artist.cover,
-  subtitle: "",
-  trackCount: artist.albumCount ?? 0,
-});
-
-export const qqPlaylistToCoverItem = (playlist: QMPlaylistItem): CoverItem => ({
-  id: playlist.id,
-  title: playlist.name,
-  cover: playlist.cover,
-  subtitle: playlist.creator ?? "",
-  trackCount: playlist.trackCount ?? 0,
-});

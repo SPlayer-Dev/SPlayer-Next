@@ -3,7 +3,7 @@ import type { Track } from "@shared/types/player";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import type { TrackTags, TagEditRequest } from "@shared/types/tagEditor";
 import { useStatusStore } from "@/stores/status";
-import { searchSongs } from "@/apis/search";
+import { searchSongs } from "@/services/platform/search";
 import { rankTagCandidates, type RankedTagCandidate } from "@/utils/tagMatch";
 import * as player from "@/core/player";
 import { toast } from "@/composables/useToast";

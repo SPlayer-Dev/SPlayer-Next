@@ -1,12 +1,6 @@
 import type { AudioQuality, Track, TrackFee } from "@shared/types/player";
-import type { CoverItem } from "@/types/artist";
-
-import type {
-  KGSong,
-  KGAlbumItem,
-  KGArtistItem,
-  KGPlaylistItem,
-} from "@shared/types/platform/kugou";
+import type { KGSong } from "@shared/types/platform/kugou";
+import { trackQuality } from "./quality";
 
 /**
  * 将 KG 付费标识转换为应用层等级
@@ -46,24 +40,7 @@ const kgTrackQuality = (
   song: KGSong,
   durationMs: number,
 ): { quality: AudioQuality; fileSize: number } | undefined => {
-  const durationSeconds = durationMs > 0 ? durationMs / 1000 : 0;
-  const create = (
-    codec: string,
-    fileSize: number,
-    bitRate: number,
-    bitsPerSample: number,
-    sampleRate = 44100,
-  ) => ({
-    fileSize,
-    quality: {
-      codec,
-      sampleRate,
-      channels: 2,
-      bitsPerSample,
-      bitRate: bitRate || (durationSeconds > 0 ? Math.round((fileSize * 8) / durationSeconds) : 0),
-    },
-  });
-
+  const create = trackQuality(durationMs);
   const sizes = song.sizes;
   if (sizes?.flac24bit) return create("flac", sizes.flac24bit, 0, 24, 96000);
   if (sizes?.flac) return create("flac", sizes.flac, 0, 16);
@@ -82,15 +59,16 @@ export const kgSongToTrack = (song: KGSong): Track => {
   const audio = kgTrackQuality(song, durationMs);
   const albumId = Number(song.albumId) > 0 ? String(song.albumId) : undefined;
 
+  // KG 歌手详情支持按名称查询，部分搜索结果只返回歌手名
   const artists = song.artists?.length
     ? song.artists.map((a) => ({
-        id: a.id !== undefined ? String(a.id) : a.name || undefined,
+        id: Number(a.id) > 0 ? String(a.id) : a.name || undefined,
         name: a.name,
       }))
     : song.artist
       ? [
           {
-            id: song.artistId !== undefined ? String(song.artistId) : song.artist,
+            id: Number(song.artistId) > 0 ? String(song.artistId) : song.artist,
             name: song.artist,
           },
         ]
@@ -133,42 +111,3 @@ export const kgSongToTrack = (song: KGSong): Track => {
  */
 export const kgSongsToTracks = (songs: KGSong[] | undefined): Track[] =>
   songs?.map(kgSongToTrack) ?? [];
-
-/**
- * 将 KG 专辑转换为 CoverItem
- * @param album - KG 专辑
- * @returns CoverItem
- */
-export const kgAlbumToCoverItem = (album: KGAlbumItem): CoverItem => ({
-  id: album.id,
-  title: album.name,
-  cover: album.cover,
-  subtitle: album.artist ?? "",
-  trackCount: album.trackCount ?? 0,
-});
-
-/**
- * 将 KG 歌手转换为 CoverItem
- * @param artist - KG 歌手
- * @returns CoverItem
- */
-export const kgArtistToCoverItem = (artist: KGArtistItem): CoverItem => ({
-  id: artist.id,
-  title: artist.name,
-  cover: artist.cover,
-  subtitle: "",
-  trackCount: artist.albumCount ?? 0,
-});
-
-/**
- * 将 KG 歌单转换为 CoverItem
- * @param playlist - KG 歌单
- * @returns CoverItem
- */
-export const kgPlaylistToCoverItem = (playlist: KGPlaylistItem): CoverItem => ({
-  id: playlist.id,
-  title: playlist.name,
-  cover: playlist.cover,
-  subtitle: playlist.creator ?? "",
-  trackCount: playlist.trackCount ?? 0,
-});

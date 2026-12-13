@@ -2,6 +2,7 @@
 defineOptions({ name: "Favorites" });
 
 import type { CoverItem } from "@/types/artist";
+import { navigateToResource } from "@/utils/navigate";
 import { useUserStore } from "@/stores/user";
 import {
   albumsToCoverItems,
@@ -82,12 +83,9 @@ const countMeta = computed(() => {
   }
 });
 
+/** 收藏条目与搜索结果共用资源跳转和缺失标识校验 */
 const handleClick = (item: CoverItem): void => {
-  if (activeTab.value === "artist") {
-    router.push(`/artist/netease/${encodeURIComponent(item.id)}`);
-  } else {
-    router.push(`/collection/netease/${activeTab.value}/${encodeURIComponent(item.id)}`);
-  }
+  navigateToResource({ type: activeTab.value, source: "netease", id: item.id, name: item.title });
 };
 </script>
 

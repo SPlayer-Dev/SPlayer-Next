@@ -8,9 +8,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
-import { loadArtist as loadArtistService } from "@/services/artistLoader";
-import { fetchArtistSongs } from "@/apis/artist/netease";
-import { fetchQQMusicArtistSongs } from "@/apis/artist/qqmusic";
+import { loadArtist as loadArtistService, loadMoreArtistSongs } from "@/services/artistLoader";
 import { navigateToAlbum } from "@/utils/navigate";
 import SongList from "@/components/list/SongList.vue";
 import { formatTime } from "@/utils/time";
@@ -53,7 +51,7 @@ const error = ref("");
 let loadAbort: AbortController | null = null;
 let needsReload = false;
 /** 是否还有更多 */
-const hasMoreSongs = ref(false);
+const hasMoreSongs = computed(() => !!artist.value?.hasMoreSongs);
 const loadingMore = ref(false);
 
 /** 在线头像未到位时，用任一曲目的封面顶替 */
@@ -88,7 +86,7 @@ const loadArtist = async (): Promise<void> => {
   loading.value = true;
   artist.value = null;
   error.value = "";
-  hasMoreSongs.value = false;
+  loadingMore.value = false;
 
   try {
     await loadArtistService(source, id, {
@@ -98,13 +96,6 @@ const loadArtist = async (): Promise<void> => {
       onUpdate: (next) => {
         if (myAbort.signal.aborted) return;
         artist.value = next;
-        if (
-          next &&
-          ((source === "netease" && next.tracks.length >= 50) ||
-            (source === "qqmusic" && next.tracks.length < next.trackCount))
-        ) {
-          hasMoreSongs.value = true;
-        }
       },
     });
   } catch (err) {
@@ -115,35 +106,19 @@ const loadArtist = async (): Promise<void> => {
   }
 };
 
-/** 触底加载 */
+/** 触底时只向发起加载的歌手页面追加歌曲 */
 const onReachBottom = async (): Promise<void> => {
-  if (
-    (source !== "netease" && source !== "qqmusic") ||
-    !hasMoreSongs.value ||
-    loadingMore.value ||
-    !artist.value
-  )
-    return;
   const current = artist.value;
+  const signal = loadAbort?.signal;
+  if (!current?.hasMoreSongs || !signal || signal.aborted || loadingMore.value) return;
   loadingMore.value = true;
   try {
-    const { tracks, more } =
-      source === "qqmusic"
-        ? await fetchQQMusicArtistSongs(decodeURIComponent(id), current.tracks.length)
-        : await fetchArtistSongs(decodeURIComponent(id), current.tracks.length);
-    if (loadAbort?.signal.aborted || artist.value?.id !== current.id) return;
-    if (tracks.length === 0) {
-      hasMoreSongs.value = false;
-      return;
-    }
-    artist.value = {
-      ...current,
-      tracks: [...current.tracks, ...tracks],
-      trackCount: source === "qqmusic" ? current.trackCount : current.tracks.length + tracks.length,
-    };
-    hasMoreSongs.value = more;
+    const next = await loadMoreArtistSongs(current, signal);
+    if (!signal.aborted && artist.value === current) artist.value = next;
+  } catch (err) {
+    if (!signal.aborted) toast.error(err instanceof Error ? err.message : String(err));
   } finally {
-    loadingMore.value = false;
+    if (!signal.aborted) loadingMore.value = false;
   }
 };
 
@@ -303,7 +278,10 @@ const albumItems = computed<CoverItem[]>(() => {
               <div
                 class="overflow-hidden flex items-center gap-3 text-sm leading-none text-on-surface-variant/50"
               >
-                <span class="flex items-center gap-1">
+                <span
+                  class="flex items-center gap-1"
+                  :class="{ invisible: !artist && !preview?.trackCount }"
+                >
                   <IconLucideListMusic class="shrink-0" />
                   {{
                     t("common.totalSongs", {

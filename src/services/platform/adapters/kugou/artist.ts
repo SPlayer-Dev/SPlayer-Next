@@ -1,13 +1,19 @@
 import type { KGAlbumItem, KGArtistItem, KGSong } from "@shared/types/platform/kugou";
 import type { ArtistProfile } from "@/types/artist";
 import { kugou as kgApi } from "@/apis/kugou";
-import { kgAlbumToCoverItem, kgSongsToTracks } from "@/utils/format/kugou";
+import { albumToCoverItem } from "@/utils/format/coverItem";
+import { kgSongsToTracks } from "@shared/utils/platform/kugou";
 
 interface KGArtistDetailResponse {
+  /** 平台响应码 */
   code?: number;
+  /** 请求失败原因 */
   message?: string;
-  artist?: KGArtistItem & { intro?: string; avatar?: string };
+  /** 歌手信息 */
+  artist?: KGArtistItem & { /** 头像地址 */ avatar?: string };
+  /** 歌曲列表 */
   songs?: KGSong[];
+  /** 专辑列表 */
   albums?: KGAlbumItem[];
 }
 
@@ -25,7 +31,7 @@ export const fetchKugouArtist = async (
   if (body.code !== 200) throw new Error(body.message || `KG 歌手请求失败: ${body.code}`);
 
   const tracks = kgSongsToTracks(body.songs);
-  const albums = (body.albums ?? []).map(kgAlbumToCoverItem);
+  const albums = (body.albums ?? []).map(albumToCoverItem);
   const artistId = String(body.artist?.id ?? id);
 
   return {

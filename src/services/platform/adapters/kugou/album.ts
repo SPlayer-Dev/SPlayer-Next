@@ -1,19 +1,30 @@
+import type { AlbumDetail } from "../../resources";
 import type { KGSong } from "@shared/types/platform/kugou";
-import type { Album, Track } from "@shared/types/player";
 import { kugou as kgApi } from "@/apis/kugou";
-import { kgSongsToTracks } from "@/utils/format/kugou";
+import { kgSongsToTracks } from "@shared/utils/platform/kugou";
 
 interface KGAlbumDetailResponse {
+  /** 平台响应码 */
   code?: number;
+  /** 请求失败原因 */
   message?: string;
+  /** 平台原始标识 */
   id?: string | number;
+  /** 名称 */
   name?: string;
+  /** 封面缩略图 */
   cover?: string;
+  /** 原始封面 */
   coverOriginal?: string;
+  /** 歌手信息 */
   artist?: string;
+  /** 发行日期 */
   publishTime?: string;
+  /** 简介 */
   description?: string;
+  /** 曲目总数 */
   total?: number;
+  /** 歌曲列表 */
   songs?: KGSong[];
 }
 
@@ -23,10 +34,7 @@ interface KGAlbumDetailResponse {
  * @param fallbackName - 兜底名称
  * @returns 专辑元数据与 Track 列表
  */
-export const fetchKugouAlbum = async (
-  id: string,
-  fallbackName: string,
-): Promise<{ album: Album; tracks: Track[]; description?: string }> => {
+export const fetchKugouAlbum = async (id: string, fallbackName: string): Promise<AlbumDetail> => {
   const body = await kgApi.album<KGAlbumDetailResponse>({ id });
   if (body.code !== 200) throw new Error(body.message || `KG 专辑请求失败: ${body.code}`);
 

@@ -1,3 +1,4 @@
+import { loadLikedTracks } from "@/services/platform/liked";
 import type { Ref } from "vue";
 import type { UserProfile } from "@/types/user";
 import { netease } from "@/services/platform/adapters/netease";
@@ -14,7 +15,6 @@ const {
   fetchUserAlbums,
   fetchUserArtists,
   toggleLikeSong,
-  fetchPlaylist,
   createPlaylist: apiCreatePlaylist,
   deletePlaylist: apiDeletePlaylist,
   updatePlaylistName,
@@ -249,7 +249,9 @@ export const createLibrary = (
     try {
       const accumulated: Track[] = [];
       let trackIds: string[] = [];
-      await fetchPlaylist(playlistId, {
+      const userId = profile.value?.userId;
+      if (!userId) return;
+      await loadLikedTracks("netease", String(userId), playlistId, {
         signal: controller.signal,
         onTrackIds: (ids) => {
           trackIds = ids;

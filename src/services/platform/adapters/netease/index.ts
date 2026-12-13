@@ -1,3 +1,9 @@
+import { search } from "./search";
+import { fetchArtist, fetchArtistSongs } from "./artist";
+import { fetchAlbum } from "./album";
+import { fetchPlaylist } from "./playlist";
+import { suggest } from "./suggest";
+import { songsByIds } from "@/apis/song/netease";
 import { auth } from "./auth";
 import * as library from "./library";
 import * as cloud from "./cloud";
@@ -7,6 +13,13 @@ import * as recommend from "./recommend";
 export const netease = {
   id: "netease",
   auth,
+  search,
+  artist: { load: fetchArtist, songs: fetchArtistSongs },
+  album: fetchAlbum,
+  playlist: fetchPlaylist,
+  suggest,
+  /** 按联想或分享链接的 ID 读取曲目 */
+  track: async (id: string) => (await songsByIds([id]))[0],
   library,
   cloud,
   recommend,

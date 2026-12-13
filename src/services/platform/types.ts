@@ -1,4 +1,11 @@
-import type { Album, Artist, Playlist } from "@shared/types/player";
+import type {
+  AlbumDetail,
+  PlatformArtist,
+  PlatformSearch,
+  Suggestion,
+  TrackListOptions,
+} from "./resources";
+import type { Album, Artist, Playlist, Track } from "@shared/types/player";
 import type { LoginResult } from "@shared/types/apis";
 import type { Platform, PlatformProfile } from "@shared/types/platform";
 
@@ -112,6 +119,8 @@ export interface AccountPlaylist extends Playlist {
 export interface AccountLibrary {
   /** 获取自建及收藏歌单 */
   fetchUserPlaylists: (userId: string, signal: AbortSignal) => Promise<AccountPlaylist[]>;
+  /** 无实体歌单时按账号直接读取喜欢曲目 */
+  fetchLikedTracks: (userId: string, options: TrackListOptions) => Promise<void>;
   /** 获取喜欢的歌曲 ID */
   fetchLikelist: (userId: string) => Promise<string[]>;
   /** 获取收藏专辑 */
@@ -128,4 +137,16 @@ export interface PlatformAdapter {
   auth: PlatformAuth;
   /** 未接入个人资产的平台不声明此能力 */
   library?: Partial<AccountLibrary>;
+  /** 按分类声明的搜索能力 */
+  search: PlatformSearch;
+  /** 按关键词返回建议，不提供时仍可直接搜索 */
+  suggest?: (keyword: string) => Promise<Suggestion[]>;
+  /** 通过原始标识读取可播放的曲目 */
+  track?: (id: string) => Promise<Track | undefined>;
+  /** 歌手资料及分页能力 */
+  artist?: PlatformArtist;
+  /** 专辑详情和曲目 */
+  album?: (id: string, fallbackName: string) => Promise<AlbumDetail | null>;
+  /** 歌单元数据、完整曲目标识和有序曲目批次 */
+  playlist?: (id: string, options: TrackListOptions) => Promise<void>;
 }

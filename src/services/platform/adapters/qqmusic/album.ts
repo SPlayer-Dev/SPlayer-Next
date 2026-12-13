@@ -1,20 +1,28 @@
+import type { AlbumDetail } from "../../resources";
+import { completeAlbumTracks } from "../../shared/album";
 import type { QMSong } from "@shared/types/platform/qqmusic";
-import type { Album, Track } from "@shared/types/player";
+import type { Album } from "@shared/types/player";
 import { qqmusic as qmApi } from "@/apis/qqmusic";
-import { qqSongsToTracks } from "@/utils/format/qqmusic";
+import { qqSongsToTracks } from "@shared/utils/platform/qqmusic";
 
 interface AlbumResponse {
+  /** 平台响应码 */
   code?: number;
+  /** 请求失败原因 */
   message?: string;
+  /** 平台原始 MID */
   mid?: string;
+  /** 曲目总数 */
   total?: number;
+  /** 歌曲列表 */
   songs?: QMSong[];
 }
 
+/** 根据 QM 专辑 MID 获取完整曲目，并从曲目补齐专辑资料 */
 export const fetchQQMusicAlbum = async (
   mid: string,
   fallbackName: string,
-): Promise<{ album: Album; tracks: Track[] }> => {
+): Promise<AlbumDetail> => {
   const body = await qmApi.album<AlbumResponse>({ mid });
   if (body.code !== 200) throw new Error(body.message || `QM 专辑请求失败: ${body.code}`);
   const tracks = qqSongsToTracks(body.songs);
@@ -29,16 +37,6 @@ export const fetchQQMusicAlbum = async (
   };
   return {
     album,
-    tracks: tracks.map((track) => ({
-      ...track,
-      year: track.year ?? album.year,
-      album: track.album
-        ? {
-            ...track.album,
-            artist: track.album.artist ?? album.artist,
-            year: track.album.year ?? album.year,
-          }
-        : album,
-    })),
+    tracks: completeAlbumTracks(album, tracks),
   };
 };

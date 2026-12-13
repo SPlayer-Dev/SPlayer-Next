@@ -1,7 +1,6 @@
 import type { Album, Artist } from "@shared/types/player";
 import type { AccountPlaylist } from "../../types";
 import {
-  fetchPlaylist,
   createPlaylist,
   deletePlaylist,
   updatePlaylistName,
@@ -9,9 +8,9 @@ import {
   addToPlaylist,
   removeFromPlaylist,
   subscribePlaylist,
-} from "@/apis/playlist/netease";
-import { subscribeAlbum } from "@/apis/album/netease";
-import { subscribeArtist } from "@/apis/artist/netease";
+} from "./playlist";
+import { subscribeAlbum } from "./album";
+import { subscribeArtist } from "./artist";
 import type { UserSubcount } from "@/types/user";
 import { NeteaseApiError, netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, toAlbum, toArtist, toPlaylist, toSubcount } from "@/utils/format/netease";
@@ -144,7 +143,6 @@ export const needsSubscriptionCheck = (error: unknown): boolean =>
   error instanceof NeteaseApiError && error.status === 502;
 
 export {
-  fetchPlaylist,
   createPlaylist,
   deletePlaylist,
   updatePlaylistName,

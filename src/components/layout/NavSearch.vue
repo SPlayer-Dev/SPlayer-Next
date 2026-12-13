@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useDataStore } from "@/stores/data";
+import { isPlatform } from "@shared/types/platform";
 import { useStatusStore } from "@/stores/status";
 import { parseMusicLink } from "@/utils/link";
 import { dialog } from "@/composables/useDialog";
@@ -32,13 +33,24 @@ const trimmedQuery = computed(() => searchQuery.value.trim());
 const isCommand = computed(() => trimmedQuery.value.startsWith("/"));
 const commandKeyword = computed(() => trimmedQuery.value.slice(1).trim().toLowerCase());
 const { sections: commandSections } = useSearchCommands(commandKeyword, isCommand, close);
+const searchPlatform = computed(() => {
+  if (route.name === "search") {
+    const source = route.query.platform;
+    if (source === "plugin" || route.query.plugin) return null;
+    if (typeof source === "string" && isPlatform(source)) return source;
+  }
+  return isPlatform(status.searchPlatform) ? status.searchPlatform : "netease";
+});
+const parsedLink = computed(() => parseMusicLink(trimmedQuery.value));
+/** 弹窗关闭后停止联想，也避免将分享链接作为搜索词发给其他平台 */
+const suggestionQuery = computed(() =>
+  dialogOpen.value && !parsedLink.value ? trimmedQuery.value : "",
+);
 const { resultSections, playedSections, loadPlayedTracks, openResource } = useSearchResults(
-  trimmedQuery,
+  suggestionQuery,
+  searchPlatform,
   close,
 );
-
-/** 音乐链接检测 */
-const parsedLink = computed(() => parseMusicLink(trimmedQuery.value));
 
 /**
  * 提交关键词并保留当前搜索来源
@@ -54,17 +66,25 @@ const submit = (raw: string): void => {
       q: word,
       ...(route.name === "search"
         ? {
-            platform: route.query.platform,
+            platform: searchPlatform.value ?? "plugin",
             plugin: route.query.plugin,
             source: route.query.source,
           }
-        : {}),
+        : { platform: searchPlatform.value }),
     },
   });
   close();
 };
 
-const onSubmit = (): void => submit(trimmedQuery.value);
+/**
+ * 回车和粘贴搜索优先使用分享链接自己的平台
+ * @param word - 输入框内容或粘贴后的文本
+ */
+const onSubmit = (word = trimmedQuery.value): void => {
+  const link = parseMusicLink(word);
+  if (link) void openResource(link.type, link.id, link.source);
+  else submit(word);
+};
 
 /** 二次确认后清空搜索历史 */
 const onClearHistory = async (): Promise<void> => {
@@ -98,7 +118,7 @@ const quickSection = computed<SearchCommandSection>(() => {
         id: "quick",
         label: t("nav.searchGoto", { keyword: trimmedQuery.value }),
         arrow: true,
-        action: onSubmit,
+        action: () => submit(trimmedQuery.value),
       },
     ],
   };
@@ -266,7 +286,7 @@ watch(dialogOpen, (open) => {
           v-model="searchQuery"
           :placeholder="t('nav.searchCommandHint')"
           @keydown="onKeydown"
-          @search="submit"
+          @search="onSubmit"
         />
       </div>
       <div class="overflow-hidden transition-[height] duration-300 ease-out" :style="bodyStyle">

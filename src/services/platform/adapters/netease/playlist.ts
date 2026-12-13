@@ -1,3 +1,4 @@
+import type { TrackListOptions } from "../../resources";
 import type { Playlist, Track } from "@shared/types/player";
 import { netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, songsToTracks, toPlaylist } from "@/utils/format/netease";
@@ -6,61 +7,50 @@ import { songsByIds } from "@/apis/song/netease";
 /** song_detail 单批上限 */
 const SONG_DETAIL_BATCH = 500;
 
-/** fetchPlaylist 可选参数 */
-export interface FetchPlaylistOptions {
-  /** 元数据回调 */
-  onMeta?: (meta: Playlist) => void;
-  /** 全量曲目 ID 回调，包含未返回详情的歌曲 */
-  onTrackIds?: (ids: string[]) => void;
-  /** 曲目分批回调 */
-  onBatch?: (batch: Track[]) => void;
-  /** 中断信号 */
-  signal?: AbortSignal;
-}
-
 /**
- * 拉取歌单：元数据 + 全部曲目
- *
- * 1) `playlist/detail` 一次返回 元数据 + 前 ~1000 首完整 song + 全量 trackIds
- * 2) 若 trackIds 还有未覆盖的，按 500 一批走 `song/detail` 补尾
- *
- * @param playlistId 歌单 id
- * @param options 元数据/曲目回调与中断信号
+ * 按完整歌单顺序分批交付曲目，保留缺少详情的 ID 和重复出现的曲目
+ * @param playlistId - 歌单 ID
+ * @param options - 元数据、完整标识、曲目批次和取消信号
  */
 export const fetchPlaylist = async (
   playlistId: string,
-  options: FetchPlaylistOptions = {},
+  options: TrackListOptions = {},
 ): Promise<void> => {
-  if (options.signal?.aborted) return;
+  const { signal } = options;
+  if (signal?.aborted) return;
   const body = ensureOk(await neteaseApi.playlist_detail({ id: playlistId }));
-  if (options.signal?.aborted) return;
+  if (signal?.aborted) return;
   const raw = body?.playlist;
-  if (!raw) throw new Error("NCM歌单响应缺少 playlist");
-
+  if (!raw) throw new Error("NCM 歌单响应缺少 playlist");
   options.onMeta?.(toPlaylist(raw));
-  options.onTrackIds?.((raw.trackIds ?? []).map((item: { id: number }) => String(item.id)));
-
-  const firstBatch = songsToTracks(raw.tracks);
-  if (firstBatch.length > 0) options.onBatch?.(firstBatch);
-
-  const have = new Set(firstBatch.map((t) => Number(t.id)));
-  const missing: number[] = (raw.trackIds ?? [])
-    .map((item: { id: number }) => item.id)
-    .filter((tid: number) => !have.has(tid));
-
-  for (let i = 0; i < missing.length; i += SONG_DETAIL_BATCH) {
-    if (options.signal?.aborted) return;
-    const chunk = missing.slice(i, i + SONG_DETAIL_BATCH);
-    const batch = await songsByIds(chunk);
-    if (options.signal?.aborted) return;
-    if (batch.length > 0) options.onBatch?.(batch);
+  if (signal?.aborted) return;
+  const initial = songsToTracks(raw.tracks);
+  const ids: string[] = raw.trackIds?.length
+    ? raw.trackIds.map((item: { id: number }) => String(item.id))
+    : initial.map((track) => track.id);
+  options.onTrackIds?.(ids);
+  const known = new Map(initial.map((track) => [track.id, track]));
+  let start = 0;
+  while (start < ids.length && known.has(ids[start])) start++;
+  if (start && !signal?.aborted) options.onBatch?.(ids.slice(0, start).map((id) => known.get(id)!));
+  for (let offset = start; offset < ids.length; offset += SONG_DETAIL_BATCH) {
+    if (signal?.aborted) return;
+    const chunk = ids.slice(offset, offset + SONG_DETAIL_BATCH);
+    const missing = [...new Set(chunk.filter((id) => !known.has(id)))];
+    if (missing.length) {
+      const found = await songsByIds(missing);
+      if (signal?.aborted) return;
+      for (const track of found) known.set(track.id, track);
+    }
+    const tracks = chunk.map((id) => known.get(id)).filter((track): track is Track => !!track);
+    if (tracks.length) options.onBatch?.(tracks);
   }
 };
 
 /**
  * 新建歌单
- * @param name 歌单名
- * @param privacy 0 公开 / 10 私密
+ * @param name - 歌单名
+ * @param privacy - 0 公开 / 10 私密
  * @returns 新建的歌单元数据
  */
 export const createPlaylist = async (name: string, privacy: 0 | 10 = 0): Promise<Playlist> => {
@@ -70,7 +60,7 @@ export const createPlaylist = async (name: string, privacy: 0 | 10 = 0): Promise
 
 /**
  * 删除歌单
- * @param id 歌单 id
+ * @param id - 歌单 id
  */
 export const deletePlaylist = async (id: string): Promise<void> => {
   ensureOk(await neteaseApi.playlist_delete({ id }));
@@ -78,8 +68,8 @@ export const deletePlaylist = async (id: string): Promise<void> => {
 
 /**
  * 改歌单名
- * @param id 歌单 id
- * @param name 新名称
+ * @param id - 歌单 id
+ * @param name - 新名称
  */
 export const updatePlaylistName = async (id: string, name: string): Promise<void> => {
   ensureOk(await neteaseApi.playlist_name_update({ id, name }));
@@ -87,8 +77,8 @@ export const updatePlaylistName = async (id: string, name: string): Promise<void
 
 /**
  * 改歌单描述
- * @param id 歌单 id
- * @param desc 新描述（空字符串清空）
+ * @param id - 歌单 id
+ * @param desc - 新描述（空字符串清空）
  */
 export const updatePlaylistDesc = async (id: string, desc: string): Promise<void> => {
   ensureOk(await neteaseApi.playlist_desc_update({ id, desc }));
@@ -96,8 +86,8 @@ export const updatePlaylistDesc = async (id: string, desc: string): Promise<void
 
 /**
  * 把曲目加入歌单
- * @param playlistId 歌单 id
- * @param trackIds 曲目 id 列表
+ * @param playlistId - 歌单 id
+ * @param trackIds - 曲目 id 列表
  * @returns 实际加入条数
  */
 export const addToPlaylist = async (playlistId: string, trackIds: string[]): Promise<number> => {
@@ -114,8 +104,8 @@ export const addToPlaylist = async (playlistId: string, trackIds: string[]): Pro
 
 /**
  * 从歌单移除曲目
- * @param playlistId 歌单 id
- * @param trackIds 曲目 id 列表
+ * @param playlistId - 歌单 id
+ * @param trackIds - 曲目 id 列表
  */
 export const removeFromPlaylist = async (playlistId: string, trackIds: string[]): Promise<void> => {
   if (trackIds.length === 0) return;
@@ -130,8 +120,8 @@ export const removeFromPlaylist = async (playlistId: string, trackIds: string[])
 
 /**
  * 订阅 / 取消订阅他人歌单
- * @param id 歌单 id
- * @param subscribe true 订阅 / false 取消
+ * @param id - 歌单 id
+ * @param subscribe - true 订阅 / false 取消
  */
 export const subscribePlaylist = async (id: string, subscribe: boolean): Promise<void> => {
   ensureOk(await neteaseApi.playlist_subscribe({ id, t: subscribe ? 1 : 2 }));
@@ -139,7 +129,7 @@ export const subscribePlaylist = async (id: string, subscribe: boolean): Promise
 
 /**
  * 重排自建歌单顺序
- * @param ids 期望顺序的歌单 id 数组
+ * @param ids - 期望顺序的歌单 id 数组
  */
 export const reorderPlaylists = async (ids: string[]): Promise<void> => {
   ensureOk(await neteaseApi.playlist_order_update({ ids: JSON.stringify(ids) }));
