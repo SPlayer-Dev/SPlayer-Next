@@ -80,7 +80,7 @@ export const fetchCollections = async (
       accountRef: subscribed ? undefined : { userId, id: listId, revision: row.list_ver },
     });
   }
-  return { playlists, albums };
+  return { playlists, albums, version };
 };
 
 /**

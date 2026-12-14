@@ -44,7 +44,13 @@ export const fetchKugouPlaylist = async (id: string, options: TrackListOptions):
   if (options.signal?.aborted) return;
   const playlist = options.accountPlaylist;
   if (playlist?.id === id && playlist.accountRef) {
-    const { entries } = await readPersonalTracks(playlist.accountRef, options.signal);
+    const { entries, version } = await readPersonalTracks(playlist.accountRef, options.signal);
+    if (
+      playlist.liked &&
+      ((playlist.accountRef.revision !== undefined && version !== playlist.accountRef.revision) ||
+        (playlist.trackCount !== undefined && entries.length !== playlist.trackCount))
+    )
+      throw new Error("KG 喜欢歌单已更新，请刷新");
     const tracks = personalTracks(entries);
     publishPlaylist(
       { ...playlist, trackCount: entries.length, cover: playlist.cover || tracks[0]?.cover },

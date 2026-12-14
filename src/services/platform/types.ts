@@ -139,6 +139,8 @@ export interface AccountPlaylist extends Playlist {
 
 /** 同一列表接口返回的个人歌单和收藏专辑 */
 export interface AccountCollections {
+  /** 歌单和专辑的总版本，用于跳过未变化的缓存写入 */
+  version?: number;
   /** 含自建、喜欢和收藏歌单 */
   playlists: AccountPlaylist[];
   /** 专辑公开标识与账号内收藏编号分别保留 */

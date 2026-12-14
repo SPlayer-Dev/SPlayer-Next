@@ -1,14 +1,53 @@
-import type { CollectionLibrary } from "@/services/platform/types";
+import type { AccountCache } from "./cache";
+import type {
+  AccountCollections,
+  AccountPlaylist,
+  CollectionLibrary,
+} from "@/services/platform/types";
 import type { Track, Playlist } from "@shared/types/player";
 import type { LibraryState } from "@/stores/account/library";
+
+/** 当前账号的曲库缓存 */
+interface CollectionCache {
+  /** 歌单和专辑的总版本 */
+  version?: number;
+  /** 自建和收藏的歌单摘要 */
+  playlists: AccountPlaylist[];
+  /** 收藏的专辑 */
+  albums: AccountCollections["albums"];
+  /** 按喜欢歌单顺序排列的曲目 */
+  likedTracks: Track[];
+}
+
+/**
+ * 判断两份喜欢歌单能否复用同一份曲目
+ * @param previous - 已有快照的歌单
+ * @param current - 当前账号的歌单
+ * @returns 账号、歌单、版本和数量是否一致
+ */
+const samePlaylist = (previous: AccountPlaylist | undefined, current: AccountPlaylist): boolean =>
+  !!previous?.accountRef &&
+  previous.id === current.id &&
+  !!current.accountRef &&
+  previous.accountRef.userId === current.accountRef.userId &&
+  previous.accountRef.id === current.accountRef.id &&
+  Number.isSafeInteger(previous.accountRef.revision) &&
+  previous.accountRef.revision === current.accountRef.revision &&
+  Number.isSafeInteger(current.trackCount) &&
+  previous.trackCount === current.trackCount;
 
 /**
  * 按歌单版本同步个人曲库
  * @param adapter - 平台提供的业务接口
  * @param state - 当前账号的曲库状态
+ * @param cache - 当前平台的账号缓存
  * @returns 曲库操作、同步和清理方法
  */
-export const createCollectionLibrary = (adapter: CollectionLibrary, state: LibraryState) => {
+export const createCollectionLibrary = (
+  adapter: CollectionLibrary,
+  state: LibraryState,
+  cache: AccountCache,
+) => {
   const { isConfirmedLiked, getUserId, trackKeys, likedPlaylist, readLikedTracks, pendingLikes } =
     state;
   const {
@@ -33,6 +72,71 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
   let artistPending: Promise<void> | undefined;
   let pending: Promise<void> | undefined;
   let loaded = false;
+  let collectionVersion: number | undefined;
+  let hydration: Promise<void> | undefined;
+
+  /**
+   * 恢复当前账号的歌单、专辑和喜欢曲目
+   * @param userId - 当前账号 ID
+   * @returns 当前会话的缓存恢复任务
+   */
+  const hydrateContent = (userId: string): Promise<void> => {
+    if (hydration) return hydration;
+    const signal = session.value;
+    hydration = cache
+      .read<CollectionCache>(userId, "collections")
+      .then((saved) => {
+        if (signal.aborted || !saved) return;
+        const { playlists: items, albums: savedAlbums, likedTracks } = saved;
+        if (!Array.isArray(items) || !Array.isArray(savedAlbums) || !Array.isArray(likedTracks))
+          return;
+        const playlist = items.find((item) => item?.liked);
+        if (
+          !playlist?.id ||
+          playlist.accountRef?.userId !== userId ||
+          items.some(
+            (item) => !item?.id || (item.accountRef && item.accountRef.userId !== userId),
+          ) ||
+          likedTracks.length !== playlist.trackCount ||
+          !likedTracks.every((track) => track?.source === state.view.provider && track.id)
+        )
+          return;
+        collectionVersion = saved.version;
+        playlists.value = items;
+        albums.value = savedAlbums;
+        likedPlaylistTracks.value = likedTracks;
+        collectionState.value = "ready";
+        loaded = true;
+      })
+      .catch(() => console.warn("[account] 恢复曲库缓存失败"));
+    return hydration;
+  };
+
+  /** 一次保存歌单摘要和对应版本的喜欢曲目 */
+  const persistCollections = () => {
+    const userId = getUserId();
+    if (!userId) return;
+    const payload: CollectionCache = {
+      version: collectionVersion,
+      playlists: playlists.value,
+      albums: albums.value,
+      likedTracks: likedPlaylistTracks.value.map((track) => toRaw(track)),
+    };
+    void cache
+      .write(userId, "collections", payload)
+      .catch(() => console.warn("[account] 保存曲库缓存失败"));
+  };
+
+  /**
+   * 更新并缓存平台确认的喜欢列表
+   * @param tracks - 按歌单顺序排列的曲目
+   */
+  const applyLikedTracks = (tracks: Track[]) => {
+    likedPlaylistTracks.value = tracks;
+    loaded = true;
+    likedPlaylistFailed.value = false;
+    persistCollections();
+  };
 
   /**
    * 合并列表页和会话校验触发的同步，失败时保留同账号上次成功的结果
@@ -46,35 +150,51 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
     likedPlaylistLoading.value = true;
     likedPlaylistFailed.value = false;
     if (collectionState.value !== "ready") collectionState.value = "loading";
-    let received = false;
-    pending = fetchCollections(userId, signal)
-      .then(async ({ playlists: items, albums: nextAlbums }) => {
+    const restoring = hydrateContent(userId);
+    pending = Promise.all([restoring, fetchCollections(userId, signal)])
+      .then(async ([, { playlists: items, albums: nextAlbums, version }]) => {
         if (signal.aborted) return;
-        received = true;
+        const accountPlaylist = items.find((item) => item.liked);
+        if (!accountPlaylist?.id) {
+          // 未返回喜欢歌单时仍允许浏览其他收藏，保留上次确认的红心
+          if (!likedPlaylist.value) {
+            playlists.value = items;
+            albums.value = nextAlbums;
+            collectionState.value = "ready";
+          }
+          throw new Error("平台未返回喜欢歌单");
+        }
+        if (accountPlaylist.accountRef?.userId !== userId) throw new Error("账号已切换");
+        const changed = version === undefined || version !== collectionVersion;
+        collectionVersion = version;
+        const unchanged = loaded && samePlaylist(likedPlaylist.value, accountPlaylist);
+        if (
+          accountPlaylist.id !== likedPlaylistId.value ||
+          accountPlaylist.accountRef.id !== likedPlaylist.value?.accountRef?.id
+        ) {
+          likedPlaylistTracks.value = [];
+        }
+        playlists.value = items;
         albums.value = nextAlbums;
         collectionState.value = "ready";
-        const accountPlaylist = items.find((item) => item.liked);
-        const id = accountPlaylist?.id;
-        const revision = accountPlaylist?.accountRef?.revision;
-        const unchanged =
-          id === likedPlaylistId.value &&
-          revision !== undefined &&
-          revision === likedPlaylist.value?.accountRef?.revision;
-        if (id !== likedPlaylistId.value) likedPlaylistTracks.value = [];
-        playlists.value = items;
-        if (!id) throw new Error("平台未返回喜欢歌单");
-        if (!force && loaded && unchanged) return;
-        const { tracks } = await readLikedTracks(userId, id, signal, accountPlaylist);
-        if (signal.aborted) return;
-        likedPlaylistTracks.value = tracks;
-        loaded = true;
-      })
-      .catch(() => {
-        if (!signal.aborted) {
-          if (!received) collectionState.value = "failed";
-          likedPlaylistFailed.value = true;
-          loaded = false;
+        if (!force && unchanged) {
+          if (changed) persistCollections();
+          return;
         }
+        loaded = false;
+        const { tracks } = await readLikedTracks(
+          userId,
+          accountPlaylist.id,
+          signal,
+          accountPlaylist,
+        );
+        if (!signal.aborted) applyLikedTracks(tracks);
+      })
+      .catch(async () => {
+        await restoring;
+        if (signal.aborted) return;
+        if (collectionState.value !== "ready") collectionState.value = "failed";
+        likedPlaylistFailed.value = true;
       })
       .finally(() => {
         if (signal.aborted) return;
@@ -170,7 +290,6 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
     subscribed: boolean,
   ): Promise<void> => {
     /** 每次回读后重新查找收藏记录 */
-    /** 查询当前账号的收藏编号 */
     const find = () =>
       kind === "album"
         ? albums.value.find((item) => item.id === id)?.subscriptionId
@@ -193,7 +312,6 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
     id: string,
     data: Pick<Playlist, "name" | "description">,
   ): Promise<void> => {
-    /** 只匹配当前可编辑的歌单 */
     /** 查找可编辑的自建歌单 */
     const current = () =>
       playlists.value.find((item) => item.id === id && item.editable && !item.subscribed);
@@ -220,7 +338,6 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
    */
   const createPlaylist = async (name: string, privateList: boolean) => {
     let createdId: string | undefined;
-    /** 仅匹配本次创建的记录 */
     /** 按创建回执查找新歌单 */
     const find = () => playlists.value.find((p) => createdId && p.accountRef?.id === createdId);
     await applyChange(
@@ -283,7 +400,6 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
           revision !== undefined &&
           likedPlaylist.value === item
         ) {
-          likedPlaylistTracks.value = tracks;
           playlists.value = playlists.value.map((p) =>
             p === item
               ? {
@@ -293,8 +409,8 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
                 }
               : p,
           );
-          loaded = true;
-          likedPlaylistFailed.value = false;
+          collectionVersion = undefined;
+          applyLikedTracks(tracks);
         } else await syncPlaylists();
         return changed;
       } catch (error) {
@@ -319,6 +435,7 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
     const listId = likedPlaylistId.value;
     if (
       !listId ||
+      !loaded ||
       likedPlaylistLoading.value ||
       likedPlaylistFailed.value ||
       isLikePending(id, track.extId) ||
@@ -344,6 +461,8 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
   };
   /** 重置曲库同步状态 */
   const clearContent = (): void => {
+    hydration = undefined;
+    collectionVersion = undefined;
     queue = Promise.resolve();
     artistPending = undefined;
     collectionState.value = "loading";
@@ -423,6 +542,7 @@ export const createCollectionLibrary = (adapter: CollectionLibrary, state: Libra
   };
   return {
     actions,
+    hydrateContent,
     clearContent,
     /** 聚焦同步歌单摘要，按版本拉取喜欢曲目 */
     loadContent: async () => {

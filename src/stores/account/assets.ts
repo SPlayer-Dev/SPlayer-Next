@@ -43,7 +43,7 @@ export const createAccountAssets = (
     if (!library) return;
     if ("fetchLikelist" in library)
       return createIndexedLibrary(library, profile, level, state, cache);
-    if ("fetchCollections" in library) return createCollectionLibrary(library, state);
+    if ("fetchCollections" in library) return createCollectionLibrary(library, state, cache);
     return {
       actions: {},
       /**
