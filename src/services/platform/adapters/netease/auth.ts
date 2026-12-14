@@ -18,16 +18,6 @@ export const toProfile = (profile: UserProfile): PlatformProfile => ({
   isVip: !!profile.vipType,
 });
 
-/**
- * 为现有 NCM 页面恢复数字用户标识和扩展资料
- * @param profile - 账号中心保存的 NCM 资料
- * @returns NCM 用户资料
- */
-export const toUserProfile = (profile: PlatformProfile): UserProfile => ({
-  ...profile,
-  userId: Number(profile.userId),
-});
-
 const neteaseQr: QrLoginAdapter = {
   /** 用 NCM 返回的标识生成扫码链接 */
   async create(signal) {
@@ -66,6 +56,7 @@ const neteaseQr: QrLoginAdapter = {
 };
 
 export const auth: PlatformAuth = {
+  clearOnSignOut: true,
   userIdLabel: "ID",
   qrLogin: neteaseQr,
   cookieHintKey: "login.cookieHint",

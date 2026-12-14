@@ -1,7 +1,7 @@
 import i18n from "@/i18n";
 import type { Ref } from "vue";
-import type { UserProfile } from "@/types/user";
-import type { createCloud } from "./cloud";
+import type { CloudUpload } from "@/services/platform/types";
+import type { createCloud } from "./account/cloud";
 import type { CloudUploadProgress, CloudUploadResult, PickedSong } from "@shared/types/cloudUpload";
 
 /** 队列项状态 */
@@ -31,13 +31,16 @@ export interface UploadItem {
 const MAX_RETAINED = 200;
 
 /**
- * 将上传队列与当前 NCM 云盘绑定，跨页面保留任务，切换账号时释放
- * @param profile - 当前 NCM 账号
+ * 管理当前账号的云盘上传队列
+ * @param upload - 平台上传接口
+ * @param isLoggedIn - 当前账号登录状态
  * @param activeSession - 切换身份时取消的信号
  * @param cloud - 同一账号的云盘容量与刷新入口
+ * @returns 任务列表及队列操作
  */
 export const createCloudUpload = (
-  profile: Ref<UserProfile | null>,
+  upload: CloudUpload,
+  isLoggedIn: Ref<boolean>,
   activeSession: Ref<AbortSignal>,
   cloud: ReturnType<typeof createCloud>,
 ) => {
@@ -64,7 +67,7 @@ export const createCloudUpload = (
   /** 绑定主进程进度推送(按 uploadId 原地更新) */
   const bindProgress = (): void => {
     if (unsubscribe) return;
-    unsubscribe = window.api.cloud.onUploadProgress((progress: CloudUploadProgress) => {
+    unsubscribe = upload.onUploadProgress((progress: CloudUploadProgress) => {
       const item = items.value.find((it) => it.id === progress.uploadId);
       if (!item) return;
       if (progress.stage === "uploading") {
@@ -99,7 +102,7 @@ export const createCloudUpload = (
 
   /** 顺序逐首执行(并发=1) */
   const runQueue = async (): Promise<void> => {
-    if (running || !profile.value) return;
+    if (running || !isLoggedIn.value) return;
     const session = activeSession.value;
     running = true;
     let anySuccess = false;
@@ -110,7 +113,7 @@ export const createCloudUpload = (
         next.status = "reading";
         next.progress = 0;
         try {
-          const res: CloudUploadResult = await window.api.cloud.uploadSong(next.path, next.id);
+          const res: CloudUploadResult = await upload.uploadSong(next.path, next.id);
           if (session.aborted) return;
           if (res.success) {
             next.status = res.instant ? "instant" : "success";
@@ -139,9 +142,12 @@ export const createCloudUpload = (
     }
   };
 
-  /** 入队(预检容量,超出直接标错) */
+  /**
+   * 校验剩余容量并加入队列
+   * @param songs - 选中的本地歌曲
+   */
   const enqueue = (songs: PickedSong[]): void => {
-    if (!profile.value) return;
+    if (!isLoggedIn.value) return;
     bindProgress();
     const remainingBytes = Math.max(0, cloud.cloudMaxSize.value - cloud.cloudSize.value);
     let queuedBytes = items.value
@@ -170,7 +176,10 @@ export const createCloudUpload = (
     if (!session.aborted && songs.length > 0) enqueue(songs);
   };
 
-  /** 重试单首失败项 */
+  /**
+   * 重试失败的上传
+   * @param id - 任务 ID
+   */
   const retry = (id: string): void => {
     const item = items.value.find((it) => it.id === id);
     if (!item || item.status !== "error") return;
@@ -180,7 +189,10 @@ export const createCloudUpload = (
     void runQueue();
   };
 
-  /** 移除单项 */
+  /**
+   * 移除上传记录
+   * @param id - 任务 ID
+   */
   const remove = (id: string): void => {
     items.value = items.value.filter((item) => item.id !== id);
   };

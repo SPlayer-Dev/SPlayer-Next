@@ -1,5 +1,4 @@
 import { beijingCheckInDay } from "@shared/utils/platform/checkIn";
-import { useSettingsStore } from "@/stores/settings";
 import type { PlatformCheckIn } from "../../types";
 import { neteaseCall, NeteaseApiError } from "./request";
 
@@ -22,7 +21,7 @@ export const checkIn: PlatformCheckIn = {
   /** NCM 登录账号均可尝试签到 */
   available: () => true,
   /** 自动签到由常规设置控制 */
-  autoEnabled: () => useSettingsStore().system.system.neteaseAutoCheckIn === true,
+  autoSetting: "neteaseAutoCheckIn",
   day: beijingCheckInDay,
   /** 安卓端和网页端分别确认，换号或跨日不继续第二步 */
   async run(_userId, signal, claimed) {

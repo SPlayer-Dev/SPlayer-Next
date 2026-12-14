@@ -1,20 +1,11 @@
+import type { PlatformAdapter } from "@/services/platform/types";
 import type { Ref } from "vue";
-import type { UserProfile } from "@/types/user";
-import { netease } from "@/services/platform/adapters/netease";
-import type { AccountCache } from "../cache";
-import localforage from "localforage";
+import type { PlatformProfile } from "@shared/types/platform";
+import type { AccountCache } from "@/services/account/cache";
+
 import type { Track } from "@shared/types/player";
 /** 每日推荐归档保留天数 */
 const MAX_DAILY_ARCHIVE = 14;
-
-const cacheDb = localforage.createInstance({ name: "splayer", storeName: "data-cache" });
-
-/** 每日推荐逻辑日切换时刻：每日 6:00 更新，0-6 点仍算前一天 */
-const DAILY_REFRESH_HOUR = 6;
-
-/** 每日推荐逻辑日 key */
-const todayKey = (): string =>
-  new Date(Date.now() - DAILY_REFRESH_HOUR * 3600 * 1000).toDateString();
 
 /** 一天的每日推荐 */
 export interface DailyRecommendEntry {
@@ -26,12 +17,15 @@ export interface DailyRecommendEntry {
 
 /**
  * 按账号和逻辑日维护每日推荐
+ * @param adapter - 平台提供的业务接口
  * @param profile - 当前账号资料
  * @param session - 切换账号时取消的信号
  * @param cache - 当前平台的资源缓存
+ * @returns 今日推荐、历史归档和加载操作
  */
 export const createDaily = (
-  profile: Ref<UserProfile | null>,
+  adapter: NonNullable<PlatformAdapter["recommend"]>,
+  profile: Ref<PlatformProfile | null>,
   session: Ref<AbortSignal>,
   cache: AccountCache,
 ) => {
@@ -55,13 +49,13 @@ export const createDaily = (
   /** 用归档刷新今日 / 历史两个对外 ref */
   const syncDaily = (): void => {
     const head = dailyArchive[0];
-    const todayReady = head?.date === todayKey();
+    const todayReady = head?.date === adapter.todayKey();
     dailyRecommend.value = todayReady ? (head?.tracks ?? []) : [];
     dailyHistory.value = todayReady ? dailyArchive.slice(1) : dailyArchive;
   };
 
   /**
-   * 取每日推荐曲目：当天已有直接返回，否则按 IndexedDB → 网络 顺序获取
+   * 优先读取当日归档，缓存过期后请求最新推荐
    * 新一天的数据会把旧数据沉淀进历史归档（IndexedDB 持久化，保留近 14 天）
    * 逻辑日以 6:00 为界，失败返回空数组。各处可直接调用，已就绪时即时返回
    * @param force - 强制重新拉取并覆盖当天归档
@@ -70,9 +64,9 @@ export const createDaily = (
     const uid = profile.value?.userId ?? null;
     if (uid == null) return [];
     const version = session.value;
-    const cacheKey = `daily-recommend-archive:${uid}`;
+
     const head = dailyArchive[0];
-    if (!force && head?.date === todayKey() && head.tracks.length > 0) {
+    if (!force && head?.date === adapter.todayKey() && head.tracks.length > 0) {
       return dailyRecommend.value;
     }
     if (dailyRecommendLoading) return dailyRecommendLoading;
@@ -80,13 +74,7 @@ export const createDaily = (
       try {
         if (dailyArchive.length === 0) {
           const cached = await cache
-            .read<DailyRecommendEntry[]>(
-              uid,
-              "daily-recommend-archive",
-              Array.isArray,
-              cacheDb,
-              cacheKey,
-            )
+            .read<DailyRecommendEntry[]>(uid, "daily-recommend-archive", Array.isArray)
             .catch(() => null);
           if (version.aborted) return [];
           if (cached?.length) {
@@ -95,15 +83,19 @@ export const createDaily = (
           }
         }
         const cachedHead = dailyArchive[0];
-        if (!force && cachedHead?.date === todayKey() && cachedHead.tracks.length > 0) {
+        if (!force && cachedHead?.date === adapter.todayKey() && cachedHead.tracks.length > 0) {
           return dailyRecommend.value;
         }
-        const tracks = await netease.recommend.fetchDailySongs();
+        const tracks = await adapter.fetchDailySongs();
         if (version.aborted) return [];
         if (tracks.length > 0) {
           // 当天已在归档则覆盖，否则前插为新的一天
-          const rest = dailyArchive[0]?.date === todayKey() ? dailyArchive.slice(1) : dailyArchive;
-          dailyArchive = [{ date: todayKey(), tracks }, ...rest].slice(0, MAX_DAILY_ARCHIVE);
+          const rest =
+            dailyArchive[0]?.date === adapter.todayKey() ? dailyArchive.slice(1) : dailyArchive;
+          dailyArchive = [{ date: adapter.todayKey(), tracks }, ...rest].slice(
+            0,
+            MAX_DAILY_ARCHIVE,
+          );
           syncDaily();
           cache.write(uid, "daily-recommend-archive", dailyArchive).catch(() => {});
         }

@@ -1,12 +1,14 @@
+import type { PlatformDiscover } from "@/services/platform/types";
 import type { Ref } from "vue";
 import type { CoverItem } from "@/types/artist";
-import { netease } from "@/services/platform/adapters/netease";
 
 const CACHE_TTL = 30 * 60 * 1000;
-const { fetchRecommendPlaylists, fetchRadarPlaylists, fetchArtists, fetchNewAlbums } =
-  netease.discover;
-
-/** 包裹拉取：失败记日志并回退空数组，单区块失败不影响整体 */
+/**
+ * 独立处理各推荐区块的加载失败
+ * @param label - 区块名称
+ * @param task - 推荐请求
+ * @returns 推荐内容，加载失败时返回空列表
+ */
 const safe = (label: string, task: Promise<CoverItem[]>): Promise<CoverItem[]> =>
   task.catch((error) => {
     console.warn(`[home] ${label} failed:`, error);
@@ -15,10 +17,17 @@ const safe = (label: string, task: Promise<CoverItem[]>): Promise<CoverItem[]> =
 
 /**
  * 跨页面复用同一会话的首页推荐，注销后立即释放缓存
+ * @param adapter - 平台提供的业务接口
  * @param isLoggedIn - 是否使用个性化推荐
  * @param session - 当前账号的取消信号
+ * @returns 推荐内容及加载和清理操作
  */
-export const createDiscover = (isLoggedIn: Ref<boolean>, session: Ref<AbortSignal>) => {
+export const createDiscover = (
+  adapter: PlatformDiscover,
+  isLoggedIn: Ref<boolean>,
+  session: Ref<AbortSignal>,
+) => {
+  const { fetchRecommendPlaylists, fetchRadarPlaylists, fetchArtists, fetchNewAlbums } = adapter;
   let loadedAt = 0;
   let pending: Promise<void> | null = null;
   /** 推荐歌单 / 专属歌单 */

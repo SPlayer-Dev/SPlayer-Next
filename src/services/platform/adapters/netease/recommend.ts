@@ -48,3 +48,13 @@ export const submitFmTrash = async (songId: string, playedSec?: number): Promise
     ...(playedSec !== undefined ? { time: playedSec } : {}),
   });
 };
+
+/** 每日推荐逻辑日切换时刻：每日 6:00 更新，0-6 点仍算前一天 */
+const DAILY_REFRESH_HOUR = 6;
+
+/**
+ * 计算 NCM 每日推荐归档日期
+ * @returns 以本地时间 6 点为分界的日期
+ */
+export const todayKey = (): string =>
+  new Date(Date.now() - DAILY_REFRESH_HOUR * 3600 * 1000).toDateString();

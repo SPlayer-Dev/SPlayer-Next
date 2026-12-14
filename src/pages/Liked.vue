@@ -15,7 +15,10 @@ import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
 const { t } = useI18n();
 const library = useLibraryStore();
 const accounts = useAccountStore();
-const { activeLibrary: user, activeProviderId } = storeToRefs(accounts);
+const { activeProviderId } = storeToRefs(accounts);
+const user = computed(() =>
+  accounts.activeLibrary?.ensureLikedPlaylist ? accounts.activeLibrary : undefined,
+);
 const status = useStatusStore();
 
 /** 当前 tab */
@@ -53,7 +56,7 @@ watch(
     [tab.value, user.value?.isLoggedIn, user.value?.likedPlaylistId, user.value?.session] as const,
   ([nextTab, loggedIn, plId]) => {
     if (nextTab !== "online" || !loggedIn || !plId) return;
-    void user.value?.ensureLikedPlaylist();
+    void user.value?.ensureLikedPlaylist?.();
   },
   { immediate: true },
 );
@@ -111,7 +114,7 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => {
 
 const handleMoreMenu = (key: string): void => {
   if (key === "refresh") {
-    void user.value?.ensureLikedPlaylist(true);
+    void user.value?.ensureLikedPlaylist?.(true);
   } else if (key === "batch") {
     songListRef.value?.enterBatch();
   }
@@ -253,7 +256,7 @@ const handleMoreMenu = (key: string): void => {
         class="flex-1 flex flex-col items-center justify-center gap-3"
       >
         <span class="text-sm text-on-surface-variant">{{ t("liked.loadFailed") }}</span>
-        <SButton variant="secondary" @click="user.ensureLikedPlaylist(true)">
+        <SButton variant="secondary" @click="user.ensureLikedPlaylist?.(true)">
           {{ t("common.retry") }}
         </SButton>
       </div>

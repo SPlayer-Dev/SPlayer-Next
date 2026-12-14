@@ -1,5 +1,4 @@
 import { beijingCheckInDay } from "@shared/utils/platform/checkIn";
-import { useSettingsStore } from "@/stores/settings";
 import type { PlatformCheckIn } from "../../types";
 import { kugouCall } from "./request";
 
@@ -14,10 +13,14 @@ interface RewardResponse {
 }
 
 export const checkIn: PlatformCheckIn = {
-  /** 标准版凭据不能领取概念版权益 */
-  available: () => useSettingsStore().system.system.kugouLoginVersion === "concept",
+  /**
+   * 检查概念版权益是否可用
+   * @param settings - 登录版本设置
+   * @returns 当前版本能否领取权益
+   */
+  available: (settings) => settings.kugouLoginVersion === "concept",
   /** 读取平台级开关，换号时保留 */
-  autoEnabled: () => useSettingsStore().system.system.kugouAutoCheckIn === true,
+  autoSetting: "kugouAutoCheckIn",
   /** KG 按北京时间结算 */
   day: beijingCheckInDay,
   /** 已领取畅听权益也需要确认升级，禁止在会话变化后继续 */

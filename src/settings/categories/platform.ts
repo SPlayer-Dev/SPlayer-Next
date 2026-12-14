@@ -1,5 +1,4 @@
 import { useAccountStore } from "@/stores/account";
-import { getPlatformAdapter } from "@/services/platform";
 import type { SettingCategory, SettingItem } from "@/types/settings-schema";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
@@ -32,7 +31,7 @@ const autoCheckInItem = (platform: "netease" | "kugou"): SettingItem => {
     binding: { store: "settings", path: "system.system." + key },
     defaultValue: defaultSystemConfig.system[key],
     /** 仅显示当前登录版本支持的能力 */
-    visible: () => !!getPlatformAdapter(platform).checkIn?.available(),
+    visible: () => useAccountStore().canCheckIn(platform),
     /** 未登录时由下次登录校验触发 */
     action: (enabled) => {
       if (enabled === true) void useAccountStore().checkIn(platform, true);

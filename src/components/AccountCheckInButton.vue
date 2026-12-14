@@ -30,7 +30,7 @@ const handleCheckIn = async (): Promise<void> => {
 </script>
 <template>
   <SButton
-    v-if="checkIn?.available() && accounts.getProfile(platform)"
+    v-if="accounts.canCheckIn(platform) && accounts.getProfile(platform)"
     :disabled="checkedIn"
     variant="secondary"
     size="small"

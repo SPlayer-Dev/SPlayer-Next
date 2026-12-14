@@ -1,31 +1,11 @@
-import { loadLikedTracks } from "@/services/platform/liked";
+import type { IndexedLibrary } from "@/services/platform/types";
+import type { LibraryState } from "@/stores/account/library";
 import type { Ref } from "vue";
-import type { UserProfile } from "@/types/user";
-import { netease } from "@/services/platform/adapters/netease";
-import type { AccountCache } from "../cache";
-import type { Album, Artist, Playlist, Track } from "@shared/types/player";
+import type { PlatformProfile } from "@shared/types/platform";
+import type { AccountCache } from "./cache";
+import type { Playlist, Track } from "@shared/types/player";
 import type { UserSubcount } from "@/types/user";
 import type { AccountPlaylist } from "@/services/platform";
-
-const {
-  fetchLikelist,
-  fetchUserPlaylists,
-  fetchSubcount,
-  fetchUserLevel,
-  fetchUserAlbums,
-  fetchUserArtists,
-  toggleLikeSong,
-  createPlaylist: apiCreatePlaylist,
-  deletePlaylist: apiDeletePlaylist,
-  updatePlaylistName,
-  updatePlaylistDesc,
-  addToPlaylist,
-  removeFromPlaylist,
-  subscribePlaylist,
-  subscribeAlbum,
-  subscribeArtist,
-  needsSubscriptionCheck,
-} = netease.library;
 
 /** 「我喜欢的音乐」歌单曲目 */
 const LIKED_PLAYLIST_CACHE_KEY = "liked-playlist";
@@ -46,7 +26,7 @@ interface LikedPlaylistCache {
 
 interface LikedSongIdsCache {
   /** 所属用户 ID */
-  userId: number;
+  userId: string;
   /** 红心曲目 ID 列表 */
   ids: string[];
   /** 写入时间（毫秒） */
@@ -55,7 +35,7 @@ interface LikedSongIdsCache {
 
 interface PlaylistsCache {
   /** 所属用户 ID */
-  userId: number;
+  userId: string;
   /** 用户歌单列表 */
   playlists: AccountPlaylist[];
   /** 写入时间（毫秒） */
@@ -69,18 +49,41 @@ const EMPTY_SUBCOUNT: UserSubcount = {
 };
 
 /**
- * 管理 NCM 歌单、红心和收藏，所有异步写入以发起时的会话为准
+ * 同步独立红心索引和个人歌单
+ * @param adapter - 平台提供的业务接口
  * @param profile - 当前账号资料
- * @param level - 账号快照中的等级
- * @param session - 切换身份时取消的会话信号
- * @param cache - 当前平台的缓存
+ * @param level - 账号等级
+ * @param state - 当前账号的曲库状态
+ * @param cache - 账号缓存
+ * @returns 曲库读写、缓存恢复和清理方法
  */
-export const createLibrary = (
-  profile: Ref<UserProfile | null>,
+export const createIndexedLibrary = (
+  adapter: IndexedLibrary,
+  profile: Ref<PlatformProfile | null>,
   level: Ref<number | undefined>,
-  session: Ref<AbortSignal>,
+  state: LibraryState,
   cache: AccountCache,
 ) => {
+  const {
+    classifyPlaylists,
+    fetchLikelist,
+    fetchUserPlaylists,
+    fetchSubcount,
+    fetchUserLevel,
+    fetchUserAlbums,
+    fetchUserArtists,
+    toggleLikeSong,
+    createPlaylist: apiCreatePlaylist,
+    deletePlaylist: apiDeletePlaylist,
+    updatePlaylistName,
+    updatePlaylistDesc,
+    addToPlaylist,
+    removeFromPlaylist,
+    subscribePlaylist,
+    subscribeAlbum,
+    subscribeArtist,
+    needsSubscriptionCheck,
+  } = adapter;
   let confirmedLikedId: string | null = null;
   let contentRequestId = 0;
   let playlistRequestId = 0;
@@ -90,46 +93,24 @@ export const createLibrary = (
   let likedSongIdsVersion = 0;
   let likedPlaylistSongIds: string[] | null = null;
   let likedPlaylistSyncPromise: Promise<void> | null = null;
-  /** 仅保留在途曲目的原始状态，用于失败回滚和排除缓存中的临时状态 */
-  const pendingLikes = new Map<string, { wasLiked: boolean }>();
-  /** 全部歌单 */
-  const playlists = shallowRef<AccountPlaylist[]>([]);
-  /** 红心歌曲 id 集合 */
-  const likedSongIds = shallowRef<Set<string>>(new Set());
-  /** 收藏专辑 */
-  const albums = shallowRef<Album[]>([]);
-  /** 收藏歌手 */
-  const artists = shallowRef<Artist[]>([]);
+  const { independentIds: likedSongIds, pendingLikes, readLikedTracks } = state;
+  const {
+    session,
+    playlists,
+    albums,
+    artists,
+    likedPlaylistId,
+    likedPlaylistTracks,
+    likedPlaylistLoading,
+    likedPlaylistFailed,
+    subscribedPlaylists,
+  } = state.view;
   /** 订阅计数 */
   const subcount = ref<UserSubcount>(EMPTY_SUBCOUNT);
-  /** 「我喜欢的音乐」歌单 */
-  const likedPlaylistTracks = shallowRef<Track[]>([]);
-  /** 是否在拉取歌单曲目 */
-  const likedPlaylistLoading = ref(false);
   /** 当前 tracks 关联的 playlistId */
   let currentLikedPlaylistId: string | null = null;
   /** 进行中的拉取 */
   let likedPlaylistAbort: AbortController | null = null;
-
-  /** 「我喜欢的音乐」歌单 id */
-  const likedPlaylistId = computed<string | null>(() => createdPlaylists.value[0]?.id ?? null);
-
-  /** 新数据按每张歌单归类，旧缓存仍按自建歌单数划分 */
-  const playlistGroups = computed(() => {
-    const created: Playlist[] = [];
-    const subscribed: Playlist[] = [];
-    const createdCount = Math.max(1, subcount.value.createdPlaylistCount);
-    for (const [index, playlist] of playlists.value.entries()) {
-      const group = (playlist.subscribed ?? index >= createdCount) ? subscribed : created;
-      group.push(playlist);
-    }
-    return { created, subscribed };
-  });
-  const createdPlaylists = computed(() => playlistGroups.value.created);
-  const subscribedPlaylists = computed(() => playlistGroups.value.subscribed);
-
-  /** 是否红心 */
-  const isLiked = (trackId: string): boolean => likedSongIds.value.has(trackId);
 
   /** 持久化已完成的红心状态，在途曲目仍按原始状态保存 */
   const persistLikedSongIds = (): void => {
@@ -179,27 +160,23 @@ export const createLibrary = (
 
   /** 清理当前账号的歌单与收藏 */
   const clearContent = (): void => {
-    pendingLikes.clear();
     contentRequestId++;
     hydration = null;
     loading = null;
     likedSongIdsVersion++;
     likedPlaylistSongIds = null;
     likedPlaylistSyncPromise = null;
-    playlists.value = [];
-    likedSongIds.value = new Set();
-    albums.value = [];
-    artists.value = [];
 
     subcount.value = EMPTY_SUBCOUNT;
     likedPlaylistAbort?.abort();
-    likedPlaylistTracks.value = [];
-    likedPlaylistLoading.value = false;
     currentLikedPlaylistId = null;
 
     confirmedLikedId = null;
   };
-  /** 从缓存填充喜欢歌单 */
+  /**
+   * 恢复喜欢歌单缓存
+   * @param playlistId - 喜欢歌单 ID
+   */
   const hydrateLikedPlaylistFromCache = async (playlistId: string): Promise<void> => {
     try {
       const version = session.value;
@@ -239,7 +216,10 @@ export const createLibrary = (
     cache.write(userId, LIKED_PLAYLIST_CACHE_KEY, payload).catch(() => {});
   };
 
-  /** 拉取最新喜欢歌单曲目 */
+  /**
+   * 刷新喜欢歌单曲目
+   * @param playlistId - 喜欢歌单 ID
+   */
   const refreshLikedPlaylist = async (playlistId: string): Promise<void> => {
     likedPlaylistAbort?.abort();
     const controller = new AbortController();
@@ -247,26 +227,23 @@ export const createLibrary = (
     const likedVersion = likedSongIdsVersion;
     if (likedPlaylistTracks.value.length === 0) likedPlaylistLoading.value = true;
     try {
-      const accumulated: Track[] = [];
-      let trackIds: string[] = [];
       const userId = profile.value?.userId;
       if (!userId) return;
-      await loadLikedTracks("netease", String(userId), playlistId, {
-        signal: controller.signal,
-        onTrackIds: (ids) => {
-          trackIds = ids;
-        },
-        onBatch: (batch) => {
-          if (controller.signal.aborted || likedVersion !== likedSongIdsVersion) return;
-          accumulated.push(...batch);
-        },
-      });
+      const { tracks: accumulated, trackIds } = await readLikedTracks(
+        userId,
+        playlistId,
+        controller.signal,
+      );
       if (controller.signal.aborted || likedVersion !== likedSongIdsVersion) return;
+      likedPlaylistFailed.value = false;
       likedPlaylistTracks.value = accumulated;
       likedPlaylistSongIds = trackIds;
       persistLikedPlaylistCache(playlistId, accumulated);
     } catch (err) {
-      if (!controller.signal.aborted) console.warn("[user] refresh liked playlist failed:", err);
+      if (!controller.signal.aborted && likedVersion === likedSongIdsVersion) {
+        likedPlaylistFailed.value = true;
+        console.warn("[user] refresh liked playlist failed:", err);
+      }
     } finally {
       if (likedPlaylistAbort === controller) likedPlaylistLoading.value = false;
     }
@@ -293,7 +270,7 @@ export const createLibrary = (
           await hydrateLikedPlaylistFromCache(playlistId);
           if (requestId.aborted) return;
         }
-        const ids = await fetchLikelist(String(uid));
+        const ids = await fetchLikelist(uid);
         if (
           requestId !== session.value ||
           likedVersion !== likedSongIdsVersion ||
@@ -313,8 +290,11 @@ export const createLibrary = (
     return pending;
   };
 
-  /** 从缓存恢复轻量内容 */
-  const hydrateContentFromCache = async (userId: number): Promise<void> => {
+  /**
+   * 恢复红心索引和歌单摘要
+   * @param userId - 缓存所属账号 ID
+   */
+  const hydrateContentFromCache = async (userId: string): Promise<void> => {
     if (hydration) return hydration;
     hydration = (async () => {
       const version = session.value;
@@ -324,24 +304,32 @@ export const createLibrary = (
           cache.read<LikedSongIdsCache>(
             userId,
             LIKED_SONG_IDS_CACHE_KEY,
-            (value) => value.userId === userId,
+            (value) => String(value.userId) === userId,
           ),
           cache.read<PlaylistsCache>(
             userId,
             PLAYLISTS_CACHE_KEY,
-            (value) => value.userId === userId,
+            (value) => String(value.userId) === userId,
           ),
         ]);
         if (version !== session.value || profile.value?.userId !== userId) return;
         if (
-          cachedIds?.userId === userId &&
+          cachedIds &&
+          String(cachedIds.userId) === userId &&
           likedVersion === likedSongIdsVersion &&
           pendingLikes.size === 0
         ) {
           likedSongIds.value = new Set(cachedIds.ids);
         }
-        if (cachedPlaylists?.userId === userId && playlists.value.length === 0) {
-          playlists.value = cachedPlaylists.playlists;
+        if (
+          cachedPlaylists &&
+          String(cachedPlaylists.userId) === userId &&
+          playlists.value.length === 0
+        ) {
+          playlists.value = classifyPlaylists(
+            cachedPlaylists.playlists,
+            subcount.value.createdPlaylistCount,
+          );
         }
       } catch {
         if (!version.aborted) hydration = null;
@@ -351,8 +339,11 @@ export const createLibrary = (
     return hydration;
   };
 
-  /** 持久化同一账号的完整歌单快照 */
-  const persistPlaylists = (uid: number): void => {
+  /**
+   * 保存歌单摘要
+   * @param uid - 缓存所属账号 ID
+   */
+  const persistPlaylists = (uid: string): void => {
     const payload: PlaylistsCache = {
       userId: uid,
       playlists: playlists.value.map((item) => toRaw(item)),
@@ -366,11 +357,11 @@ export const createLibrary = (
    * @param uid - 用户 ID
    * @returns 最新列表，过期请求返回 undefined
    */
-  const fetchAndApplyPlaylists = async (uid: number): Promise<AccountPlaylist[] | undefined> => {
+  const fetchAndApplyPlaylists = async (uid: string): Promise<AccountPlaylist[] | undefined> => {
     const requestId = ++playlistRequestId;
     const version = session.value;
     const [list, sub] = await Promise.all([
-      fetchUserPlaylists(String(uid), version),
+      fetchUserPlaylists(uid, version),
       fetchSubcount().catch((err: unknown) => {
         console.warn("[user] fetchSubcount failed:", err);
         return undefined;
@@ -379,28 +370,27 @@ export const createLibrary = (
     if (requestId !== playlistRequestId || version !== session.value) return;
     if (profile.value?.userId !== uid) return;
     if (sub) subcount.value = sub;
-    playlists.value = list;
+    playlists.value = classifyPlaylists(list, subcount.value.createdPlaylistCount);
     confirmedLikedId = likedPlaylistId.value;
     persistPlaylists(uid);
     return list;
   };
 
   /**
-   * 全量拉取用户内容
-   * 并行发起，失败的子任务不会阻塞其他类目
+   * 同步个人曲库和账号等级
+   * @param uid - 当前账号 ID
    */
-  const loadContent = async (uid: number): Promise<void> => {
+  const loadContent = async (uid: string): Promise<void> => {
     if (!uid || profile.value?.userId !== uid) return;
     if (loading) return loading;
     const requestId = ++contentRequestId;
     loading = (async () => {
       const likedVersion = likedSongIdsVersion;
-      /** 缓存即时上屏，不阻塞后续网络 */
       await hydrateContentFromCache(uid);
       if (requestId !== contentRequestId || profile.value?.userId !== uid) return;
       const settled = await Promise.allSettled([
         fetchAndApplyPlaylists(uid),
-        fetchLikelist(String(uid)),
+        fetchLikelist(uid),
         fetchUserAlbums(session.value),
         fetchUserArtists(session.value),
         fetchUserLevel(),
@@ -508,7 +498,8 @@ export const createLibrary = (
   /**
    * 新建歌单
    * @param name - 歌单名称
-   * @param isPrivate - 是否创建私密歌单
+   * @param isPrivate - 是否仅自己可见
+   * @returns 新建的歌单
    */
   const createPlaylist = async (name: string, isPrivate = false): Promise<Playlist> => {
     const version = session.value;
@@ -645,7 +636,11 @@ export const createLibrary = (
     persistPlaylists(uid);
   };
 
-  /** 收藏 / 取消收藏专辑 */
+  /**
+   * 切换专辑收藏状态
+   * @param albumId - 专辑 ID
+   * @param subscribe - 目标收藏状态
+   */
   const toggleAlbumSubscribe = async (albumId: string, subscribe: boolean): Promise<void> => {
     const version = session.value;
     await subscribeAlbum(albumId, subscribe);
@@ -654,7 +649,11 @@ export const createLibrary = (
     if (!version.aborted) albums.value = result;
   };
 
-  /** 收藏 / 取消收藏歌手 */
+  /**
+   * 切换歌手收藏状态
+   * @param artistId - 歌手 ID
+   * @param subscribe - 目标收藏状态
+   */
   const toggleArtistSubscribe = async (artistId: string, subscribe: boolean): Promise<void> => {
     const version = session.value;
     await subscribeArtist(artistId, subscribe);
@@ -666,32 +665,21 @@ export const createLibrary = (
   };
 
   return {
-    hydrateContentFromCache,
-    playlists,
-    likedSongIds,
-    albums,
-    artists,
-    subcount,
-    likedPlaylistId,
-    likedPlaylistTracks,
-    likedPlaylistLoading,
-    createdPlaylists,
-    subscribedPlaylists,
-    isLiked,
+    hydrateContent: hydrateContentFromCache,
     loadContent,
-    toggleLike,
-    /** 当前曲目是否仍有待确认的红心写入 */
-    isLikePending: (trackId: string): boolean => pendingLikes.has(trackId),
-    ensureLikedPlaylist,
     clearContent,
-
-    createPlaylist,
-    deletePlaylist,
-    updatePlaylist,
-    addTracksToPlaylist,
-    removeTracksFromPlaylist,
-    togglePlaylistSubscribe,
-    toggleAlbumSubscribe,
-    toggleArtistSubscribe,
+    actions: {
+      subcount,
+      toggleLike,
+      ensureLikedPlaylist,
+      createPlaylist,
+      deletePlaylist,
+      updatePlaylist,
+      addTracksToPlaylist,
+      removeTracksFromPlaylist,
+      togglePlaylistSubscribe,
+      toggleAlbumSubscribe,
+      toggleArtistSubscribe,
+    },
   };
 };

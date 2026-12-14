@@ -1,3 +1,7 @@
+import type { SystemConfig } from "@shared/types/settings";
+import type { CoverItem } from "@/types/artist";
+import type { UserSubcount } from "@/types/user";
+import type { CloudUploadProgress, CloudUploadResult } from "@shared/types/cloudUpload";
 import type { QualityLevel } from "@/utils/quality";
 import type {
   AlbumDetail,
@@ -82,6 +86,8 @@ interface QrLoginOption {
 
 /** 可选登录方式由适配器提供，未实现的方法不展示入口 */
 export interface PlatformAuth {
+  /** 校验确认未登录时清理主进程残留会话 */
+  clearOnSignOut?: boolean;
   /** 账号卡片中用户标识的标签，如 ID 或 UIN */
   userIdLabel: string;
   /** 手动登录操作提示的翻译键 */
@@ -156,7 +162,7 @@ export interface SubscriptionTarget {
 }
 
 /** 平台已实现的个人资产读写能力 */
-export interface AccountLibrary {
+export interface CollectionLibrary {
   /** 统一同一平台不同接口的曲目标识 */
   trackKeys: (id: string, extId?: string) => string[];
   /** 创建歌单并返回账号内编号 */
@@ -190,16 +196,102 @@ export interface AccountLibrary {
     playlist: AccountPlaylist,
     data: Pick<Playlist, "name" | "description">,
   ) => Promise<void>;
-  /** 获取自建及收藏歌单 */
-  fetchUserPlaylists: (userId: string, signal: AbortSignal) => Promise<AccountPlaylist[]>;
-  /** 无实体歌单时按账号直接读取喜欢曲目 */
-  fetchLikedTracks: (userId: string, options: TrackListOptions) => Promise<void>;
-  /** 获取喜欢的歌曲 ID */
+  /** 获取收藏歌手 */
+  fetchUserArtists: (signal: AbortSignal, userId: string) => Promise<Artist[]>;
+}
+
+/** 独立提供红心索引和个人歌单的曲库 */
+export interface IndexedLibrary {
+  /** 标记喜欢歌单及收藏歌单 */
+  classifyPlaylists: (items: AccountPlaylist[], createdCount: number) => AccountPlaylist[];
+  /** 获取红心索引 */
   fetchLikelist: (userId: string) => Promise<string[]>;
+  /** 获取个人歌单 */
+  fetchUserPlaylists: (userId: string, signal: AbortSignal) => Promise<AccountPlaylist[]>;
+  /** 获取收藏统计 */
+  fetchSubcount: () => Promise<UserSubcount>;
+  /** 获取账号等级 */
+  fetchUserLevel: () => Promise<number | undefined>;
   /** 获取收藏专辑 */
   fetchUserAlbums: (signal: AbortSignal) => Promise<Album[]>;
   /** 获取收藏歌手 */
-  fetchUserArtists: (signal: AbortSignal, userId: string) => Promise<Artist[]>;
+  fetchUserArtists: (signal: AbortSignal) => Promise<Artist[]>;
+  /** 修改红心 */
+  toggleLikeSong: (id: string, like: boolean, userId: string) => Promise<void>;
+  /** 创建歌单 */
+  createPlaylist: (name: string, privateList: boolean) => Promise<Playlist>;
+  /** 删除歌单 */
+  deletePlaylist: (id: string) => Promise<void>;
+  /** 修改歌单名 */
+  updatePlaylistName: (id: string, name: string) => Promise<void>;
+  /** 修改歌单简介 */
+  updatePlaylistDesc: (id: string, description: string) => Promise<void>;
+  /** 添加曲目 */
+  addToPlaylist: (id: string, tracks: string[]) => Promise<number>;
+  /** 移除曲目 */
+  removeFromPlaylist: (id: string, tracks: string[]) => Promise<void>;
+  /** 切换歌单收藏 */
+  subscribePlaylist: (id: string, subscribe: boolean) => Promise<void>;
+  /** 切换专辑收藏 */
+  subscribeAlbum: (id: string, subscribe: boolean) => Promise<void>;
+  /** 切换歌手收藏 */
+  subscribeArtist: (id: string, subscribe: boolean) => Promise<void>;
+  /** 写入结果是否需要回读确认 */
+  needsSubscriptionCheck: (error: unknown) => boolean;
+}
+
+/** 平台提供的个人曲库读取方式 */
+export type AccountLibrary = (
+  IndexedLibrary | CollectionLibrary | Pick<IndexedLibrary, "fetchUserPlaylists">
+) & {
+  /** 无实体歌单时直接读取喜欢曲目 */
+  fetchLikedTracks?: (userId: string, options: TrackListOptions) => Promise<void>;
+};
+
+/** 云盘列表及容量 */
+export interface CloudPage {
+  /** 本页转换后的曲目 */
+  tracks: Track[];
+  /** 云盘总曲目数 */
+  count: number;
+  /** 已用容量（字节） */
+  size: number;
+  /** 总容量（字节） */
+  maxSize: number;
+  /** 下一页偏移，计入平台返回但无法转换的条目 */
+  nextOffset?: number;
+}
+
+/** 平台上传接口 */
+export interface CloudUpload {
+  /** 上传文件 */
+  uploadSong: (path: string, id: string) => Promise<CloudUploadResult>;
+  /** 订阅任务进度 */
+  onUploadProgress: (listener: (progress: CloudUploadProgress) => void) => () => void;
+}
+
+/** 云盘操作 */
+export interface PlatformCloud {
+  /** 读取云盘列表 */
+  fetchUserCloud: (offset: number, limit: number) => Promise<CloudPage>;
+  /** 删除云盘歌曲 */
+  deleteCloudSongs: (ids: string[]) => Promise<void>;
+  /** 纠正云盘匹配 */
+  matchCloudSong: (userId: string, id: string, matchedId: string) => Promise<void>;
+  /** 上传任务 */
+  upload?: CloudUpload;
+}
+
+/** 发现页推荐 */
+export interface PlatformDiscover {
+  /** 推荐歌单 */
+  fetchRecommendPlaylists: (loggedIn: boolean) => Promise<CoverItem[]>;
+  /** 雷达歌单 */
+  fetchRadarPlaylists: () => Promise<CoverItem[]>;
+  /** 推荐歌手 */
+  fetchArtists: () => Promise<CoverItem[]>;
+  /** 新碟上架 */
+  fetchNewAlbums: () => Promise<CoverItem[]>;
 }
 
 /** 签到结果，第一步成功后仍可能需要补签 */
@@ -208,9 +300,14 @@ export type CheckInResult = "done" | "already" | "partial" | "verify" | "failed"
 /** 由各平台定义适用条件、自然日边界和签到流程 */
 export interface PlatformCheckIn {
   /** 当前登录版本是否支持 */
-  available: () => boolean;
-  /** 平台设置中是否开启自动签到 */
-  autoEnabled?: () => boolean;
+  available: (
+    settings: Pick<
+      SystemConfig["system"],
+      Extract<keyof SystemConfig["system"], `${string}LoginVersion`>
+    >,
+  ) => boolean;
+  /** 自动签到开关的设置键 */
+  autoSetting?: Extract<keyof SystemConfig["system"], `${string}AutoCheckIn`>;
   /** 当前签到日期 */
   day: (date?: Date) => string;
   /** 只操作指定会话，已完成的步骤无需重复执行 */
@@ -228,7 +325,22 @@ export interface PlatformAdapter {
   /** 未声明时不提供签到入口 */
   checkIn?: PlatformCheckIn;
   /** 未接入个人资产的平台不声明此能力 */
-  library?: Partial<AccountLibrary>;
+  library?: AccountLibrary;
+  /** 个人云盘 */
+  cloud?: PlatformCloud;
+  /** 每日推荐 */
+  recommend?: {
+    /** 获取今日曲目 */
+    fetchDailySongs: () => Promise<Track[]>;
+    /** 推荐归档日期 */
+    todayKey: () => string;
+    /** 是否支持私人 FM */
+    fetchPersonalFm?: () => Promise<Track[]>;
+    /** 生成心动模式曲目 */
+    fetchHeartModeList?: (seedId: string, playlistId: string) => Promise<Track[]>;
+  };
+  /** 发现页推荐 */
+  discover?: PlatformDiscover;
   /** 按分类声明的搜索能力 */
   search: PlatformSearch;
   /** 按关键词返回建议，不提供时仍可直接搜索 */

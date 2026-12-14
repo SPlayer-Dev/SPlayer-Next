@@ -11,16 +11,19 @@ const MAX_USERS = 3;
  */
 export const createAccountCache = (platform: Platform) => {
   const index = `${platform}:users`;
-  let lastOwner: number | undefined;
+  let lastOwner: string | undefined;
   let pruning = Promise.resolve();
 
-  /** 依写入次序淘汰旧账号，清理失败时在下次写入重试 */
-  const retain = (userId: number): void => {
+  /**
+   * 按最近写入顺序淘汰旧账号
+   * @param userId - 本次写入的账号 ID
+   */
+  const retain = (userId: string): void => {
     if (lastOwner === userId) return;
     lastOwner = userId;
     pruning = pruning
       .then(async () => {
-        const previous = (await db.getItem<number[]>(index)) ?? [];
+        const previous = (await db.getItem<(string | number)[]>(index))?.map(String) ?? [];
         const users = [userId, ...previous.filter((id) => id !== userId)];
         if (users.length > MAX_USERS) {
           const prefixes = users.slice(MAX_USERS).map((id) => `${platform}:${id}:`);
@@ -44,7 +47,7 @@ export const createAccountCache = (platform: Platform) => {
    * @param resource - 资源名
    * @param payload - 已确认的资源快照
    */
-  const write = async <T>(userId: number, resource: string, payload: T): Promise<void> => {
+  const write = async <T>(userId: string, resource: string, payload: T): Promise<void> => {
     await db.setItem(`${platform}:${userId}:${resource}`, toRaw(payload));
     retain(userId);
   };
@@ -54,20 +57,22 @@ export const createAccountCache = (platform: Platform) => {
    * @param userId - 所属账号
    * @param resource - 资源名
    * @param owns - 校验旧记录是否归属当前账号
-   * @param legacyDb - 原存储空间
-   * @param legacyKey - 旧版资源键
    * @returns 已隔离的缓存或空值
    */
   const read = async <T>(
-    userId: number,
+    userId: string,
     resource: string,
     owns?: (value: T) => boolean,
-    legacyDb = db,
-    legacyKey = resource,
   ): Promise<T | null> => {
     const key = `${platform}:${userId}:${resource}`;
     const current = await db.getItem<T>(key);
-    if (current !== null || !owns) return current;
+    if (current !== null || !owns || platform !== "netease") return current;
+    // 旧版仅 NCM 写入未区分平台的账号缓存
+    const daily = resource === "daily-recommend-archive";
+    const legacyDb = daily
+      ? localforage.createInstance({ name: "splayer", storeName: "data-cache" })
+      : db;
+    const legacyKey = daily ? resource + ":" + userId : resource;
     const old = await legacyDb.getItem<T>(legacyKey);
     if (!old || !owns(old)) return null;
     const latest = await db.getItem<T>(key);

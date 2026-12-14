@@ -8,7 +8,7 @@ import type { UserProfile } from "@/types/user";
 import { toProfile } from "@/services/platform/adapters/netease/auth";
 
 /** 可供离线展示的账号信息，不含凭据 */
-interface AccountSnapshot {
+export interface AccountSnapshot {
   /** 平台返回的账号资料 */
   profile: PlatformProfile;
   /** 用户等级 */

@@ -1,69 +1,162 @@
-import type { AccountPlaylist } from "@/services/platform";
 import type { Platform } from "@shared/types/platform";
-import type { Album, Artist, Playlist, Track } from "@shared/types/player";
-import type { UserSubcount } from "@/types/user";
+import type { Artist, Track } from "@shared/types/player";
+import type {
+  AccountCollections,
+  AccountLibrary,
+  AccountPlaylist,
+} from "@/services/platform/types";
+import { loadLikedTracks } from "@/services/platform/liked";
 
-/** 页面可见的个人曲库，写入能力独立声明，不暴露平台缓存及会话重置入口 */
-export interface AccountLibraryView {
-  /** 登录提示与操作目标所属的平台 */
-  readonly provider: Platform;
-  /** 当前账号是否已登录 */
-  readonly isLoggedIn: boolean;
-  /** 身份变更时终止原操作 */
-  readonly session: AbortSignal;
-  /** 平台提供的收藏数量 */
-  readonly subcount?: UserSubcount;
-  /** 个人歌单列表 */
-  readonly playlists: AccountPlaylist[];
-  /** 由当前账号创建的歌单 */
-  readonly createdPlaylists: AccountPlaylist[];
-  /** 收藏的其他歌单 */
-  readonly subscribedPlaylists?: Playlist[];
-  /** 收藏的专辑 */
-  readonly albums?: Album[];
-  /** 关注的歌手 */
-  readonly artists?: Artist[];
-  /** 收藏分类的加载状态，已取得数据时不覆盖列表 */
-  favoritesState?: (kind: "playlist" | "album" | "artist") => "loading" | "failed" | "ready";
-  /** 重新读取失败的收藏分类 */
-  reloadFavorites?: (kind: "playlist" | "album" | "artist") => Promise<void>;
-  /** 喜欢列表对应的实体歌单，平台无此概念时为空 */
-  readonly likedPlaylistId: string | null;
-  /** 已加载的喜欢曲目 */
-  readonly likedPlaylistTracks: Track[];
-  /** 喜欢列表是否仍在加载 */
-  readonly likedPlaylistLoading: boolean;
-  /** 读取失败，可手动重试 */
-  readonly likedPlaylistFailed?: boolean;
-  /** 当前账号喜欢的曲目标识 */
-  readonly likedSongIds: ReadonlySet<string>;
-  /** 按曲目标识查询红心 */
-  isLiked: (id: string, extId?: string) => boolean;
-  /** 按需加载或强制刷新喜欢列表 */
-  ensureLikedPlaylist: (force?: boolean) => Promise<void>;
-  /** 检查是否已有红心写入在途 */
-  isLikePending?: (id: string, extId?: string) => boolean;
-  /** 切换红心并返回写入结果 */
-  toggleLike?: (id: string, track: Track) => Promise<boolean>;
-  /** 新建歌单 */
-  createPlaylist?: (name: string, isPrivate: boolean) => Promise<Playlist>;
-  /** 修改歌单资料 */
-  updatePlaylist?: (id: string, data: Pick<Playlist, "name" | "description">) => Promise<void>;
-  /** 删除自建歌单 */
-  deletePlaylist?: (id: string) => Promise<void>;
-  /** 向歌单添加曲目并返回新增数量 */
-  addTracksToPlaylist?: (id: string, trackIds: string[], tracks: Track[]) => Promise<number>;
-  /** 从歌单移除曲目 */
-  removeTracksFromPlaylist?: (id: string, trackIds: string[], tracks: Track[]) => Promise<void>;
-  /** 收藏或取消收藏歌单 */
-  togglePlaylistSubscribe?: (
-    playlist: Playlist & { id: string },
-    subscribed: boolean,
-  ) => Promise<void>;
-  /** 收藏或取消收藏专辑 */
-  toggleAlbumSubscribe?: (id: string, subscribed: boolean) => Promise<void>;
-  /** 歌手操作的展示语义，默认使用收藏 */
-  readonly artistAction?: "follow" | "favorite";
-  /** 关注或取消关注歌手 */
-  toggleArtistSubscribe?: (id: string, subscribed: boolean) => Promise<void>;
-}
+/**
+ * 创建指定平台的个人曲库状态
+ * @param provider - 平台标识
+ * @param getUserId - 读取当前账号 ID，未登录时返回 undefined
+ * @param adapter - 平台提供的个人曲库接口
+ * @returns 曲库视图、同步状态及会话管理方法
+ */
+export const createLibraryState = (
+  provider: Platform,
+  getUserId: () => string | undefined,
+  adapter: AccountLibrary | undefined,
+) => {
+  let controller = new AbortController();
+  const session = shallowRef(controller.signal);
+  const playlists = shallowRef<AccountPlaylist[]>([]);
+  const albums = shallowRef<AccountCollections["albums"]>([]);
+  const artists = shallowRef<Artist[]>([]);
+  const createdPlaylists = computed(() => playlists.value.filter((item) => !item.subscribed));
+  const subscribedPlaylists = computed(() => playlists.value.filter((item) => item.subscribed));
+  const likedPlaylist = computed(() => playlists.value.find((item) => item.liked));
+  const likedPlaylistId = computed(() => likedPlaylist.value?.id ?? null);
+  const likedPlaylistTracks = shallowRef<Track[]>([]);
+  const likedPlaylistLoading = ref(false);
+  const likedPlaylistFailed = ref(false);
+  const trackKeys =
+    adapter && "fetchCollections" in adapter ? adapter.trackKeys : (id: string) => [id];
+  // 支持单独获取喜欢 ID 的平台无需等待曲目详情
+  const independentIds = shallowRef(new Set<string>());
+  const likedSongIds =
+    adapter && "fetchLikelist" in adapter
+      ? independentIds
+      : computed(() => new Set(likedPlaylistTracks.value.map((track) => trackKeys(track.id)[0])));
+  const likedKeys =
+    adapter && "fetchCollections" in adapter
+      ? computed(
+          () =>
+            new Set(likedPlaylistTracks.value.flatMap((track) => trackKeys(track.id, track.extId))),
+        )
+      : likedSongIds;
+  /**
+   * 查询红心索引
+   * @param id - 曲目 ID
+   * @param extId - 平台提供的附加曲目标识
+   * @returns 曲目是否已加入喜欢列表
+   */
+  const isConfirmedLiked = (id: string, extId?: string) =>
+    trackKeys(id, extId).some((key) => likedKeys.value.has(key));
+  const pendingLikes = shallowReactive(
+    new Map<string, { /** 操作前的红心状态 */ wasLiked: boolean }>(),
+  );
+  /**
+   * 检查红心操作进度
+   * @param id - 曲目 ID
+   * @param extId - 平台提供的附加曲目标识
+   * @returns 是否有待确认的红心操作
+   */
+  const isLikePending = (id: string, extId?: string) =>
+    trackKeys(id, extId).some((key) => pendingLikes.has(key));
+
+  /**
+   * 获取页面显示的红心状态
+   * @param id - 曲目 ID
+   * @param extId - 平台提供的附加曲目标识
+   * @returns 操作期间返回目标状态，否则返回索引中的状态
+   */
+  const displayLiked = (id: string, extId?: string) => {
+    for (const key of trackKeys(id, extId)) {
+      const pending = pendingLikes.get(key);
+      if (pending) return !pending.wasLiked;
+    }
+    return isConfirmedLiked(id, extId);
+  };
+  /**
+   * 读取喜欢歌单的完整曲目
+   * @param userId - 账号 ID
+   * @param playlistId - 喜欢歌单 ID
+   * @param signal - 取消加载的信号
+   * @param accountPlaylist - 个人歌单摘要，包含账号内编号及版本
+   * @returns 曲目列表及平台提供的曲目 ID 列表
+   */
+  const readLikedTracks = async (
+    userId: string,
+    playlistId: string,
+    signal: AbortSignal,
+    accountPlaylist?: AccountPlaylist,
+  ) => {
+    const tracks: Track[] = [];
+    let trackIds: string[] = [];
+    await loadLikedTracks(provider, userId, playlistId, {
+      signal,
+      accountPlaylist,
+      onTrackIds: (ids) => {
+        trackIds = ids;
+      },
+      onBatch: (batch) => {
+        if (!signal.aborted) tracks.push(...batch);
+      },
+    });
+    signal.throwIfAborted();
+    return { tracks, trackIds };
+  };
+
+  /**
+   * 取消当前会话并重置曲库状态
+   * @param reset - 清理平台专属数据和任务
+   */
+  const clear = (reset: () => void) => {
+    controller.abort();
+    reset();
+    pendingLikes.clear();
+    playlists.value = [];
+    albums.value = [];
+    artists.value = [];
+    independentIds.value = new Set();
+    likedPlaylistTracks.value = [];
+    likedPlaylistLoading.value = false;
+    likedPlaylistFailed.value = false;
+    controller = new AbortController();
+    session.value = controller.signal;
+  };
+  onScopeDispose(() => controller.abort());
+  const view = {
+    provider,
+    session,
+    isLoggedIn: computed(() => !!getUserId()),
+    playlists,
+    createdPlaylists,
+    subscribedPlaylists,
+    albums,
+    artists,
+    likedPlaylistId,
+    likedPlaylistTracks,
+    likedPlaylistLoading,
+    likedPlaylistFailed,
+    likedSongIds,
+    isLiked: displayLiked,
+    isLikePending,
+  };
+  return {
+    view,
+    getUserId,
+    trackKeys,
+    likedPlaylist,
+    isConfirmedLiked,
+    independentIds,
+    pendingLikes,
+    readLikedTracks,
+    clear,
+  };
+};
+
+/** 单个平台的曲库状态与同步方法 */
+export type LibraryState = ReturnType<typeof createLibraryState>;

@@ -1,6 +1,7 @@
+import { useSettingsStore } from "./settings";
 import type { CheckInResult } from "@/services/platform/types";
-import { createOnlineLibrary } from "./account/onlineLibrary";
-import type { AccountLibraryView } from "./account/library";
+import { createAccountAssets } from "./account/assets";
+import type { AccountAssets } from "./account/types";
 import {
   ALL_PLATFORMS,
   isPlatform,
@@ -8,7 +9,7 @@ import {
   type PlatformProfile,
 } from "@shared/types/platform";
 import { getPlatformAdapter, type AccountStatus } from "@/services/platform";
-import { createNeteaseAssets } from "./account/netease";
+
 import { initialProvider, migrateSnapshots, type AccountSnapshots } from "./account/snapshots";
 
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -24,14 +25,20 @@ export const useAccountStore = defineStore(
     const signing = shallowReactive(new Map<Platform, AbortController>());
     const lastAttempts = new Map<Platform, number>();
 
-    /** 读取指定平台最近一次确认的资料 */
+    /**
+     * 读取指定平台最近一次确认的资料
+     * @param platform - 目标平台
+     * @returns 已确认的账号资料或空值
+     */
     const getProfile = (platform: Platform): PlatformProfile | null =>
       snapshots.value[platform]?.profile ?? null;
 
-    const assets = createNeteaseAssets(snapshots, () => reset("netease"));
     const unsubscribers = new Map<Platform, () => void>();
 
-    /** 仅重绑发生切换的平台，旧请求不能使新会话失效 */
+    /**
+     * 仅重绑发生切换的平台，旧请求不能使新会话失效
+     * @param platform - 目标平台
+     */
     const bindAuthFailure = (platform: Platform): void => {
       const subscribe = getPlatformAdapter(platform).auth.onAuthFailure;
       if (!subscribe) return;
@@ -46,7 +53,10 @@ export const useAccountStore = defineStore(
       );
     };
 
-    /** 作废单个平台的资料及在途校验，保留其他平台的状态 */
+    /**
+     * 作废单个平台的资料及在途校验，保留其他平台的状态
+     * @param platform - 目标平台
+     */
     const reset = (platform: Platform): void => {
       checks.delete(platform);
       lastAttempts.delete(platform);
@@ -57,7 +67,10 @@ export const useAccountStore = defineStore(
       providers[platform]?.clearContent();
     };
 
-    /** 服务端确认失效时立即释放内存，重复通知复用同一次清理 */
+    /**
+     * 服务端确认失效时立即释放内存，重复通知复用同一次清理
+     * @param platform - 目标平台
+     */
     const invalidateSession = (platform: Platform): Promise<void> => {
       const active = clearing.get(platform);
       if (active) return active;
@@ -69,7 +82,10 @@ export const useAccountStore = defineStore(
       return task;
     };
 
-    /** 仅在原账号仍有效时记录凭据续期时间 */
+    /**
+     * 仅在原账号仍有效时记录凭据续期时间
+     * @param platform - 目标平台
+     */
     const refresh = async (platform: Platform): Promise<void> => {
       const renew = getPlatformAdapter(platform).auth.refresh;
       const snapshot = snapshots.value[platform];
@@ -108,13 +124,16 @@ export const useAccountStore = defineStore(
             if (snapshot) snapshot.profile = result.profile;
             else snapshots.value[platform] = { profile: result.profile };
             if (changed || reloadContent)
-              void providers[platform]?.loadContent(result.profile.userId);
+              void providers[platform]?.loadContent?.(result.profile.userId);
             void refresh(platform);
             void checkIn(platform, true);
           } else if (result.state !== "unavailable") {
-            if (platform === "netease" && (previous || result.state === "expired")) {
+            if (
+              getPlatformAdapter(platform).auth.clearOnSignOut &&
+              (previous || result.state === "expired")
+            ) {
               await invalidateSession(platform).catch(() =>
-                console.warn("[account] 清理 NCM 会话失败"),
+                console.warn("[account] 清理平台会话失败", platform),
               );
             } else if (previous) reset(platform);
           }
@@ -131,6 +150,7 @@ export const useAccountStore = defineStore(
      * 凭据提交后开启新会话，扫码已确认的资料可立即展示
      * @param platform - 新会话所属平台
      * @param confirmed - 平台在扫码完成时确认的资料
+     * @returns 会话校验结果
      */
     const acceptLogin = (
       platform: Platform,
@@ -142,7 +162,10 @@ export const useAccountStore = defineStore(
       return checkStatus(platform);
     };
 
-    /** 服务端退出失败也清理本地凭据，期间若已换号则保留新会话 */
+    /**
+     * 服务端退出失败也清理本地凭据，期间若已换号则保留新会话
+     * @param platform - 目标平台
+     */
     const logout = async (platform: Platform): Promise<void> => {
       const snapshot = snapshots.value[platform];
       checks.delete(platform);
@@ -159,59 +182,56 @@ export const useAccountStore = defineStore(
 
     /** 离线启动先恢复轻量资源，不等待远端校验 */
     const restore = (): void => {
-      const uid = assets.profile.value?.userId;
-      if (uid) void assets.hydrateContentFromCache(uid);
-      for (const platform of ALL_PLATFORMS) void checkStatus(platform);
+      for (const platform of ALL_PLATFORMS) {
+        const uid = getProfile(platform)?.userId;
+        if (uid) void providers[platform]?.hydrateContent?.(uid);
+        void checkStatus(platform);
+      }
     };
 
-    const netease = reactive(assets);
-    // 个人资产仅注册已实现的平台，浏览平台与曲目实际来源分别取值
-    const providers: Partial<
-      Record<
-        Platform,
-        {
-          /** 登录校验通过后同步个人内容 */
-          loadContent: (userId: string) => Promise<void>;
-          /** 换号时清空会话内数据 */
-          clearContent: () => void;
-          /** 可独立接入只读曲库及各项写入能力 */
-          library?: AccountLibraryView;
-          /** 个人云盘及上传队列 */
-          cloud?: typeof assets.capabilities.cloud;
-          /** 个性化推荐和发现页内容 */
-          recommendations?: typeof assets.capabilities.recommendations;
-        }
-      >
-    > = {
-      netease: {
-        ...assets.capabilities,
-        clearContent: assets.clearContent,
-        /** NCM 历史缓存按数字账号分区 */
-        loadContent: (userId) => assets.loadContent(Number(userId)),
-      },
-    };
+    const providers: Partial<Record<Platform, AccountAssets>> = {};
     for (const platform of ALL_PLATFORMS) {
-      if (providers[platform]) continue;
-      const library = getPlatformAdapter(platform).library;
-      if (library?.fetchCollections)
-        providers[platform] = createOnlineLibrary(
-          platform,
-          () => getProfile(platform)?.userId,
-          library,
-        );
+      const adapter = getPlatformAdapter(platform);
+      if (adapter.library || adapter.cloud || adapter.recommend || adapter.discover)
+        providers[platform] = createAccountAssets(adapter, () => snapshots.value[platform]);
     }
 
-    /** 当前会话每日自动执行一次，手动补领只继续未完成的步骤 */
+    /**
+     * 检查当前登录方式是否支持签到
+     * @param platform - 目标平台
+     * @returns 是否可以显示签到入口
+     */
+    const canCheckIn = (platform: Platform): boolean =>
+      !!getPlatformAdapter(platform).checkIn?.available(useSettingsStore().system.system);
+
+    /**
+     * 执行签到并记录当前账号的完成状态
+     * @param platform - 目标平台
+     * @param automatic - 是否由自动签到触发
+     * @returns 签到结果，跳过任务时返回 undefined
+     */
     const checkIn = async (
       platform: Platform,
       automatic = false,
     ): Promise<CheckInResult | undefined> => {
       const snapshot = snapshots.value[platform];
       const action = getPlatformAdapter(platform).checkIn;
-      if (!snapshot || !action?.available() || signing.has(platform) || clearing.has(platform))
+      if (
+        !snapshot ||
+        !action ||
+        !canCheckIn(platform) ||
+        signing.has(platform) ||
+        clearing.has(platform)
+      )
         return;
       const day = action.day();
-      if (automatic && (!action.autoEnabled?.() || snapshot.attemptedDay === day)) return;
+      if (
+        automatic &&
+        (!action.autoSetting ||
+          !useSettingsStore().system.system[action.autoSetting] ||
+          snapshot.attemptedDay === day)
+      )
+        return;
       if (snapshot.completedDay === day) return "already";
       snapshot.attemptedDay = day;
       const controller = new AbortController();
@@ -232,28 +252,47 @@ export const useAccountStore = defineStore(
       }
     };
 
-    /** 校验曲目来源的登录态，临时失败时沿用可信快照 */
+    /**
+     * 校验曲目来源的登录态，临时失败时沿用可信快照
+     * @param platform - 目标平台
+     * @returns 当前是否有可用账号
+     */
     const validatePlayback = async (platform: Platform): Promise<boolean> => {
       await checkStatus(platform, false);
       return !!getProfile(platform);
     };
 
-    /** 按资源所属平台查询云盘能力 */
+    /**
+     * 按资源所属平台查询云盘能力
+     * @param source - 资源来源
+     * @returns 平台云盘或 undefined
+     */
     const getCloud = (source: string | undefined) =>
       isPlatform(source) ? providers[source]?.cloud : undefined;
 
     /**
      * 读取目标资源所属平台的个人曲库，未接入时不回退到其他账号
      * @param source - 资源原始来源
+     * @returns 对应账号的曲库或 undefined
      */
     const getLibrary = (source: string | undefined) =>
       isPlatform(source) ? providers[source]?.library : undefined;
 
-    /** 是否已接入添加到歌单，在线登录态在打开和提交时分别确认 */
+    /**
+     * 是否已接入添加到歌单，在线登录态在打开和提交时分别确认
+     * @param source - 资源来源
+     * @returns 是否支持添加曲目
+     */
     const supportsPlaylistAdd = (source: string | undefined): boolean =>
       source === "local" || !!getLibrary(source)?.addTracksToPlaylist;
 
-    /** 按资源来源和登录态检查是否能管理指定歌单 */
+    /**
+     * 按资源来源和登录态检查是否能管理指定歌单
+     * @param source - 资源来源
+     * @param id - 歌单 ID
+     * @param action - 目标操作
+     * @returns 当前账号是否允许该操作
+     */
     const canManagePlaylist = (
       source: string,
       id: string,
@@ -269,7 +308,10 @@ export const useAccountStore = defineStore(
       );
     };
 
-    /** 切换浏览平台，保留其他平台的会话和播放队列 */
+    /**
+     * 切换浏览平台，保留其他平台的会话和播放队列
+     * @param platform - 目标平台
+     */
     const selectPlatform = (platform: string): void => {
       if (isPlatform(platform)) activeProviderId.value = platform;
     };
@@ -281,6 +323,7 @@ export const useAccountStore = defineStore(
       return !!(library?.subscribedPlaylists || library?.albums || library?.artists);
     });
     const activeCloud = computed(() => getCloud(activeProviderId.value));
+    const activeDiscover = computed(() => providers[activeProviderId.value]?.discover);
     const activeRecommendations = computed(
       () => providers[activeProviderId.value]?.recommendations,
     );
@@ -293,6 +336,7 @@ export const useAccountStore = defineStore(
       activeLibrary,
       hasFavorites,
       activeCloud,
+      activeDiscover,
       activeRecommendations,
       getLibrary,
       getCloud,
@@ -301,10 +345,10 @@ export const useAccountStore = defineStore(
       supportsPlaylistAdd,
       selectPlatform,
       invalidateSession,
-      netease: computed(() => netease),
       getProfile,
       restore,
       checkStatus,
+      canCheckIn,
       checkIn,
       /** 正在执行签到的平台 */
       isCheckingIn: (platform: Platform) => signing.has(platform),

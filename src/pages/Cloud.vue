@@ -121,6 +121,7 @@ watch(
               {{ t("common.playAll") }}
             </SButton>
             <SButton
+              v-if="user.cloudUpload"
               variant="secondary"
               round
               :disabled="!user.isLoggedIn"

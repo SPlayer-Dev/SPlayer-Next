@@ -18,6 +18,22 @@ import { ensureOk, toAlbum, toArtist, toPlaylist, toSubcount } from "@/utils/for
 const PAGE_SIZE = 50;
 
 /**
+ * 标记 NCM 的收藏歌单和喜欢歌单
+ * @param items - 按平台顺序排列的歌单，首个自建歌单为喜欢歌单
+ * @param createdCount - 自建歌单数，用于兼容缺少收藏标记的旧缓存
+ * @returns 保留原始顺序的歌单列表
+ */
+export const classifyPlaylists = (items: AccountPlaylist[], createdCount: number) => {
+  let found = false;
+  return items.map((item, index) => {
+    const subscribed = item.subscribed ?? index >= Math.max(1, createdCount);
+    const liked = !found && !subscribed;
+    if (liked) found = true;
+    return { ...item, subscribed, liked };
+  });
+};
+
+/**
  * 通用分页直到拉完
  * @param fetcher - 第 N 页拉取函数（offset/limit），返回 `{ data, hasMore }`
  * @param signal - 换号或取消同步时停止翻页
@@ -122,9 +138,9 @@ export const fetchUserArtists = (signal: AbortSignal): Promise<Artist[]> =>
 export const toggleLikeSong = async (
   trackId: string,
   like: boolean,
-  uid: number,
+  uid: string,
 ): Promise<void> => {
-  ensureOk(await neteaseApi.song_like({ id: trackId, like, uid }));
+  ensureOk(await neteaseApi.song_like({ id: trackId, like, uid: Number(uid) }));
 };
 
 /** 用户等级 */

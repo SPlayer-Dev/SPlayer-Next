@@ -4,7 +4,7 @@ import { useAccountStore } from "@/stores/account";
 export const useHomeDiscover = () => {
   const { t } = useI18n();
   const accounts = useAccountStore();
-  const discover = computed(() => accounts.activeRecommendations?.discover);
+  const discover = computed(() => accounts.activeDiscover);
   const recommendPlaylists = computed(() => discover.value?.recommendPlaylists ?? []);
   const radarPlaylists = computed(() => discover.value?.radarPlaylists ?? []);
   const artists = computed(() => discover.value?.artists ?? []);
@@ -15,19 +15,19 @@ export const useHomeDiscover = () => {
 
   /** 推荐歌单标题 */
   const recommendTitle = computed(() =>
-    accounts.activeRecommendations?.isLoggedIn
+    accounts.activeDiscover?.isLoggedIn
       ? t("home.recommend.title")
       : t("home.recommend.titleGuest"),
   );
   /** 推荐歌单副标题 */
   const recommendSubtitle = computed(() =>
-    accounts.activeRecommendations?.isLoggedIn
+    accounts.activeDiscover?.isLoggedIn
       ? t("home.recommend.subtitle")
       : t("home.recommend.subtitleGuest"),
   );
 
   watch(
-    () => accounts.activeRecommendations?.session,
+    () => accounts.activeDiscover?.session,
     () => void load(),
   );
 

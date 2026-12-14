@@ -1,51 +1,36 @@
-import type { Platform } from "@shared/types/platform";
-import type { Track, Artist, Playlist } from "@shared/types/player";
-import type {
-  AccountLibrary,
-  AccountPlaylist,
-  AccountCollections,
-} from "@/services/platform/types";
-import { loadLikedTracks } from "@/services/platform/liked";
+import type { CollectionLibrary } from "@/services/platform/types";
+import type { Track, Playlist } from "@shared/types/player";
+import type { LibraryState } from "@/stores/account/library";
 
 /**
- * 在当前登录内同步歌单、专辑和歌手，按适配器能力开放操作
- * @param provider - 资源所属平台
- * @param getUserId - 当前账号标识
- * @param adapter - 当前平台的曲库接口
+ * 按歌单版本同步个人曲库
+ * @param adapter - 平台提供的业务接口
+ * @param state - 当前账号的曲库状态
+ * @returns 曲库操作、同步和清理方法
  */
-export const createOnlineLibrary = (
-  provider: Platform,
-  getUserId: () => string | undefined,
-  adapter: Partial<AccountLibrary>,
-) => {
+export const createCollectionLibrary = (adapter: CollectionLibrary, state: LibraryState) => {
+  const { isConfirmedLiked, getUserId, trackKeys, likedPlaylist, readLikedTracks, pendingLikes } =
+    state;
+  const {
+    session,
+    playlists,
+    albums,
+    artists,
+    likedPlaylistId,
+    likedPlaylistTracks,
+    likedPlaylistLoading,
+    likedPlaylistFailed,
+    isLikePending,
+  } = state.view;
+
   const { fetchCollections, fetchUserArtists, setSubscription, setArtistFollow, editPlaylist } =
     adapter;
-  if (!fetchCollections) return;
+
   type Category = "playlist" | "album" | "artist";
   type State = "loading" | "failed" | "ready";
   const collectionState = ref<State>("loading");
   const artistState = ref<State>("loading");
-  const albums = shallowRef<AccountCollections["albums"]>([]);
-  const artists = shallowRef<Artist[]>([]);
   let artistPending: Promise<void> | undefined;
-  let controller = new AbortController();
-  const session = shallowRef(controller.signal);
-  const playlists = shallowRef<AccountPlaylist[]>([]);
-  const likedPlaylist = computed(() => playlists.value.find((item) => item.liked));
-  const likedPlaylistId = computed(() => likedPlaylist.value?.id ?? null);
-  const likedPlaylistTracks = shallowRef<Track[]>([]);
-  const trackKeys = adapter.trackKeys ?? ((id: string) => [id]);
-  const likedSongIds = computed(
-    () => new Set(likedPlaylistTracks.value.map((track) => trackKeys(track.id)[0])),
-  );
-  const likedKeys = computed(
-    () => new Set(likedPlaylistTracks.value.flatMap((t) => trackKeys(t.id, t.extId))),
-  );
-  /** 各平台自行决定同一首歌的可用标识 */
-  const isLiked = (id: string, extId?: string) =>
-    trackKeys(id, extId).some((key) => likedKeys.value.has(key));
-  const likedPlaylistLoading = ref(false);
-  const likedPlaylistFailed = ref(false);
   let pending: Promise<void> | undefined;
   let loaded = false;
 
@@ -79,14 +64,7 @@ export const createOnlineLibrary = (
         playlists.value = items;
         if (!id) throw new Error("平台未返回喜欢歌单");
         if (!force && loaded && unchanged) return;
-        const tracks: Track[] = [];
-        await loadLikedTracks(provider, userId, id, {
-          signal,
-          accountPlaylist,
-          onBatch: (batch) => {
-            tracks.push(...batch);
-          },
-        });
+        const { tracks } = await readLikedTracks(userId, id, signal, accountPlaylist);
         if (signal.aborted) return;
         likedPlaylistTracks.value = tracks;
         loaded = true;
@@ -110,7 +88,7 @@ export const createOnlineLibrary = (
   const syncArtists = (): Promise<void> => {
     if (artistPending) return artistPending;
     const userId = getUserId();
-    if (!userId || !fetchUserArtists) return Promise.resolve();
+    if (!userId) return Promise.resolve();
     const signal = session.value;
     if (artistState.value !== "ready") artistState.value = "loading";
     artistPending = fetchUserArtists(signal, userId)
@@ -180,13 +158,19 @@ export const createOnlineLibrary = (
     }
   };
 
-  /** 同一资源同时保留公开详情标识和账号内的收藏编号 */
+  /**
+   * 更新歌单或专辑的收藏状态
+   * @param kind - 资源类型
+   * @param id - 资源公开 ID
+   * @param subscribed - 目标收藏状态
+   */
   const changeSubscription = (
     kind: "playlist" | "album",
     id: string,
     subscribed: boolean,
   ): Promise<void> => {
     /** 每次回读后重新查找收藏记录 */
+    /** 查询当前账号的收藏编号 */
     const find = () =>
       kind === "album"
         ? albums.value.find((item) => item.id === id)?.subscriptionId
@@ -195,17 +179,22 @@ export const createOnlineLibrary = (
       kind,
       id,
       (userId, signal) =>
-        setSubscription!({ userId, kind, id, subscribed, signal, subscriptionId: find() }),
+        setSubscription({ userId, kind, id, subscribed, signal, subscriptionId: find() }),
       () => !!find() === subscribed,
     );
   };
 
-  /** 修改当前账号的自建歌单并核对最新资料 */
+  /**
+   * 更新自建歌单资料
+   * @param id - 歌单 ID
+   * @param data - 新名称和简介
+   */
   const updatePlaylist = (
     id: string,
     data: Pick<Playlist, "name" | "description">,
   ): Promise<void> => {
     /** 只匹配当前可编辑的歌单 */
+    /** 查找可编辑的自建歌单 */
     const current = () =>
       playlists.value.find((item) => item.id === id && item.editable && !item.subscribed);
     return applyChange(
@@ -214,7 +203,7 @@ export const createOnlineLibrary = (
       async () => {
         const item = current();
         if (!item) throw new Error("歌单不可编辑");
-        await editPlaylist!(item, data);
+        await editPlaylist(item, data);
       },
       () => {
         const item = current();
@@ -223,36 +212,51 @@ export const createOnlineLibrary = (
     );
   };
 
-  /** 创建后按账号内编号回读，避免用名称猜测写入结果 */
+  /**
+   * 创建个人歌单
+   * @param name - 歌单名称
+   * @param privateList - 是否仅自己可见
+   * @returns 按账号内编号确认的新歌单
+   */
   const createPlaylist = async (name: string, privateList: boolean) => {
     let createdId: string | undefined;
     /** 仅匹配本次创建的记录 */
+    /** 按创建回执查找新歌单 */
     const find = () => playlists.value.find((p) => createdId && p.accountRef?.id === createdId);
     await applyChange(
       "playlist",
       "",
       async (uid) => {
-        createdId = await adapter.createPersonalPlaylist!(uid, name, privateList);
+        createdId = await adapter.createPersonalPlaylist(uid, name, privateList);
       },
       () => !!find(),
     );
     return find()!;
   };
-  /** 只允许删除已加载的可编辑歌单 */
+  /**
+   * 删除自建歌单
+   * @param id - 歌单 ID
+   */
   const deletePlaylist = async (id: string) => {
     const item = playlists.value.find((p) => p.id === id && p.editable);
     if (!item) throw new Error("歌单不可删除");
     await applyChange(
       "playlist",
       id,
-      () => adapter.deletePersonalPlaylist!(item),
+      () => adapter.deletePersonalPlaylist(item),
       () => !playlists.value.some((p) => p.id === id),
     );
   };
   /** 同一歌单串行修改，每次从最新版本开始 */
   let queue = Promise.resolve();
-  const hearts = reactive(new Set<string>());
-  /** 复用同版本的喜欢曲目，写入回执不完整时重新同步 */
+
+  /**
+   * 串行更新歌单曲目
+   * @param id - 歌单 ID
+   * @param changes - 待添加或移除的曲目
+   * @param add - true 表示添加，false 表示移除
+   * @returns 实际变更的曲目数
+   */
   const changeTracks = (id: string, changes: Track[], add: boolean) => {
     const signal = session.value;
     const task = queue.then(async () => {
@@ -262,7 +266,7 @@ export const createOnlineLibrary = (
       if (!item) throw new Error("歌单不可修改");
       const cached = item.liked && loaded ? likedPlaylistTracks.value : undefined;
       try {
-        const { changed, tracks, revision } = await adapter.changeTracks!(
+        const { changed, tracks, revision } = await adapter.changeTracks(
           item,
           changes,
           add,
@@ -305,10 +309,12 @@ export const createOnlineLibrary = (
     );
     return task;
   };
-  /** 同一歌曲的不同文件共用操作状态 */
-  const isLikePending = (id: string, extId?: string) =>
-    trackKeys(id, extId).some((key) => hearts.has(key));
-  /** 红心复用喜欢歌单写入，服务端确认后再通知界面 */
+  /**
+   * 通过喜欢歌单切换红心
+   * @param id - 曲目 ID
+   * @param track - 待操作的曲目
+   * @returns 服务端是否已确认目标状态
+   */
   const toggleLike = async (id: string, track: Track) => {
     const listId = likedPlaylistId.value;
     if (
@@ -320,107 +326,103 @@ export const createOnlineLibrary = (
     )
       return false;
     const signal = session.value;
-    const add = !isLiked(id, track.extId);
+    const add = !isConfirmedLiked(id, track.extId);
     const keys = trackKeys(id, track.extId);
-    for (const key of keys) hearts.add(key);
+    for (const key of keys) pendingLikes.set(key, { wasLiked: !add });
     try {
       await changeTracks(listId, [track], add);
-      return !signal.aborted && !likedPlaylistFailed.value && isLiked(id, track.extId) === add;
+      return (
+        !signal.aborted && !likedPlaylistFailed.value && isConfirmedLiked(id, track.extId) === add
+      );
     } catch {
       return false;
     } finally {
       if (!signal.aborted) {
-        for (const key of keys) hearts.delete(key);
+        for (const key of keys) pendingLikes.delete(key);
       }
     }
   };
-  /** 退出和换号同步撤销旧任务及其已发布的数据 */
+  /** 重置曲库同步状态 */
   const clearContent = (): void => {
-    controller.abort();
     queue = Promise.resolve();
-    hearts.clear();
-    controller = new AbortController();
-    session.value = controller.signal;
     artistPending = undefined;
-    albums.value = [];
-    artists.value = [];
     collectionState.value = "loading";
     artistState.value = "loading";
     writing.clear();
     pending = undefined;
     loaded = false;
-    playlists.value = [];
-    likedPlaylistTracks.value = [];
-    likedPlaylistLoading.value = false;
-    likedPlaylistFailed.value = false;
   };
-  onScopeDispose(() => controller.abort());
-
-  const library = reactive({
-    provider,
-    session,
-    isLoggedIn: computed(() => !!getUserId()),
-    playlists,
-    createdPlaylists: computed(() => playlists.value.filter((item) => !item.subscribed)),
-    subscribedPlaylists: computed(() => playlists.value.filter((item) => item.subscribed)),
-    albums,
-    artists: fetchUserArtists ? artists : undefined,
-    artistAction: setArtistFollow ? ("follow" as const) : undefined,
-    /** 返回当前分类独立的同步状态 */
+  const actions = {
+    artistAction: "follow" as const,
+    /**
+     * 查询收藏同步状态
+     * @param kind - 收藏分类
+     * @returns 当前分类的加载状态
+     */
     favoritesState: (kind: Category) =>
       kind === "artist" ? artistState.value : collectionState.value,
-    /** 仅重试失败的资源组 */
+    /**
+     * 重新加载收藏
+     * @param kind - 收藏分类
+     */
     reloadFavorites: (kind: Category) => (kind === "artist" ? syncArtists() : syncPlaylists()),
 
-    createPlaylist: adapter.createPersonalPlaylist ? createPlaylist : undefined,
-    deletePlaylist: adapter.deletePersonalPlaylist ? deletePlaylist : undefined,
-    toggleLike: adapter.changeTracks ? toggleLike : undefined,
-    /** 阻止同一首歌曲重复切换 */
-    isLikePending,
-    /** 添加时保留曲目资料 */
-    addTracksToPlaylist: adapter.changeTracks
-      ? (id: string, _ids: string[], tracks: Track[]) => changeTracks(id, tracks, true)
-      : undefined,
-    /** 仅移除指定曲目 */
-    removeTracksFromPlaylist: adapter.changeTracks
-      ? async (id: string, _ids: string[], tracks: Track[]) => {
-          await changeTracks(id, tracks, false);
-        }
-      : undefined,
-    updatePlaylist: editPlaylist ? updatePlaylist : undefined,
-    /** 歌单使用公开标识核对收藏状态 */
-    togglePlaylistSubscribe: setSubscription
-      ? (playlist: Playlist & { id: string }, next: boolean) =>
-          changeSubscription("playlist", playlist.id, next)
-      : undefined,
-    /** 专辑收藏与歌单共享同一份快照 */
-    toggleAlbumSubscribe: setSubscription
-      ? (id: string, next: boolean) => changeSubscription("album", id, next)
-      : undefined,
-    /** 以关注列表的回读结果确认歌手状态 */
-    toggleArtistSubscribe:
-      setArtistFollow && fetchUserArtists
-        ? (id: string, next: boolean) =>
-            applyChange(
-              "artist",
-              id,
-              (uid) => setArtistFollow(uid, id, next),
-              () => artists.value.some((item) => item.id === id) === next,
-            )
-        : undefined,
-    likedPlaylistId,
-    likedPlaylistTracks,
-    likedSongIds,
-    likedPlaylistLoading,
-    likedPlaylistFailed,
-    /** 在当前账号内查询对应的曲目标识 */
-    isLiked,
-    /** 首次查看时复用登录同步，手动刷新重新获取曲目 */
+    createPlaylist,
+    deletePlaylist,
+    toggleLike,
+    /**
+     * 向歌单添加曲目
+     * @param id - 歌单 ID
+     * @param _ids - 通用接口传入的曲目 ID，此处使用完整曲目
+     * @param tracks - 待添加的曲目
+     * @returns 新增曲目数
+     */
+    addTracksToPlaylist: (id: string, _ids: string[], tracks: Track[]) =>
+      changeTracks(id, tracks, true),
+    /**
+     * 从歌单移除曲目
+     * @param id - 歌单 ID
+     * @param _ids - 通用接口传入的曲目 ID，此处使用完整曲目
+     * @param tracks - 待移除的曲目
+     */
+    removeTracksFromPlaylist: async (id: string, _ids: string[], tracks: Track[]) => {
+      await changeTracks(id, tracks, false);
+    },
+    updatePlaylist,
+    /**
+     * 切换歌单收藏状态
+     * @param playlist - 目标歌单
+     * @param next - 目标收藏状态
+     */
+    togglePlaylistSubscribe: (playlist: Playlist & { id: string }, next: boolean) =>
+      changeSubscription("playlist", playlist.id, next),
+    /**
+     * 切换专辑收藏状态
+     * @param id - 专辑 ID
+     * @param next - 目标收藏状态
+     */
+    toggleAlbumSubscribe: (id: string, next: boolean) => changeSubscription("album", id, next),
+    /**
+     * 切换歌手关注状态
+     * @param id - 歌手 ID
+     * @param next - 目标关注状态
+     */
+    toggleArtistSubscribe: (id: string, next: boolean) =>
+      applyChange(
+        "artist",
+        id,
+        (uid) => setArtistFollow(uid, id, next),
+        () => artists.value.some((item) => item.id === id) === next,
+      ),
+    /**
+     * 加载喜欢列表
+     * @param force - 是否忽略已有数据并重新同步
+     */
     ensureLikedPlaylist: (force = false): Promise<void> =>
       pending ?? (loaded && !force ? Promise.resolve() : syncPlaylists(force)),
-  });
+  };
   return {
-    library,
+    actions,
     clearContent,
     /** 聚焦同步歌单摘要，按版本拉取喜欢曲目 */
     loadContent: async () => {

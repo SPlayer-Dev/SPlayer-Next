@@ -1,4 +1,4 @@
-import type { Track } from "@shared/types/player";
+import type { CloudPage, CloudUpload } from "../../types";
 import type { NeteaseSong } from "@shared/types/platform/netease";
 import { netease as neteaseApi } from "./request";
 import { ensureOk, songsToTracks } from "@/utils/format/netease";
@@ -18,19 +18,6 @@ interface UserCloudBody {
   maxSize?: number;
   /** 是否还有下一页 */
   hasMore?: boolean;
-}
-
-export interface CloudPage {
-  /** 本页转换后的曲目 */
-  tracks: Track[];
-  /** 云盘总曲目数 */
-  count: number;
-  /** 已用容量（字节） */
-  size: number;
-  /** 总容量（字节） */
-  maxSize: number;
-  /** 下一页偏移，计入平台返回但无法转换的条目 */
-  nextOffset?: number;
 }
 
 /**
@@ -74,9 +61,28 @@ export const deleteCloudSongs = async (ids: string[]): Promise<void> => {
  * @param asid - 目标匹配的歌曲 ID（0 表示取消匹配）
  */
 export const matchCloudSong = async (
-  uid: number,
+  uid: string,
   sid: string | number,
   asid: string | number,
 ): Promise<void> => {
-  ensureOk(await neteaseApi.cloud_match({ uid, sid: Number(sid), asid: Number(asid) }));
+  ensureOk(
+    await neteaseApi.cloud_match({ uid: Number(uid), sid: Number(sid), asid: Number(asid) }),
+  );
+};
+
+/** NCM 上传请求及主进程进度订阅 */
+export const upload: CloudUpload = {
+  /**
+   * 上传本地歌曲
+   * @param path - 文件路径
+   * @param id - 上传任务 ID
+   * @returns 上传结果
+   */
+  uploadSong: (path, id) => window.api.cloud.uploadSong(path, id),
+  /**
+   * 订阅上传进度
+   * @param listener - 任务进度回调
+   * @returns 取消订阅的方法
+   */
+  onUploadProgress: (listener) => window.api.cloud.onUploadProgress(listener),
 };

@@ -1,16 +1,15 @@
+import type { PlatformCloud } from "@/services/platform/types";
 import type { Ref } from "vue";
-import type { UserProfile } from "@/types/user";
-import { netease } from "@/services/platform/adapters/netease";
-import type { AccountCache } from "../cache";
+import type { PlatformProfile } from "@shared/types/platform";
+import type { AccountCache } from "@/services/account/cache";
 import type { Track } from "@shared/types/player";
 
-const { fetchUserCloud, deleteCloudSongs, matchCloudSong } = netease.cloud;
 /** 云盘曲目缓存 */
 const CLOUD_CACHE_KEY = "cloud-tracks";
 
 interface CloudCache {
   /** 所属用户 ID */
-  userId: number;
+  userId: string;
   /** 缓存曲目 */
   tracks: Track[];
   /** 云盘曲目总数 */
@@ -25,15 +24,19 @@ interface CloudCache {
 
 /**
  * 按当前会话管理云盘分页、匹配和删除
+ * @param adapter - 平台提供的业务接口
  * @param profile - 当前账号资料
  * @param session - 账号切换信号
  * @param cache - 账号资源缓存
+ * @returns 云盘列表、容量和管理操作
  */
 export const createCloud = (
-  profile: Ref<UserProfile | null>,
+  adapter: PlatformCloud,
+  profile: Ref<PlatformProfile | null>,
   session: Ref<AbortSignal>,
   cache: AccountCache,
 ) => {
+  const { fetchUserCloud, deleteCloudSongs, matchCloudSong } = adapter;
   /** 云盘曲目 */
   const cloudTracks = shallowRef<Track[]>([]);
   /** 云盘曲目总数（服务端返回，可能 > tracks.length 在拉取过程中） */
@@ -59,17 +62,20 @@ export const createCloud = (
     cloudLoading.value = false;
   };
 
-  /** 恢复云盘缓存 */
-  const hydrateCloudFromCache = async (userId: number): Promise<void> => {
+  /**
+   * 恢复云盘缓存
+   * @param userId - 缓存所属账号 ID
+   */
+  const hydrateCloudFromCache = async (userId: string): Promise<void> => {
     try {
       const version = session.value;
       const cached = await cache.read<CloudCache>(
         userId,
         CLOUD_CACHE_KEY,
-        (value) => value.userId === userId,
+        (value) => String(value.userId) === userId,
       );
       if (version.aborted || cloudTracks.value.length) return;
-      if (!cached || cached.userId !== userId || cached.tracks.length === 0) return;
+      if (!cached || String(cached.userId) !== userId || cached.tracks.length === 0) return;
       cloudTracks.value = cached.tracks;
       cloudCount.value = cached.count;
       cloudSize.value = cached.size;
