@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { searchTracks } from "@main/database";
-import type { Track } from "@shared/types/player";
+import type { QueueInsertPosition, Track } from "@shared/types/player";
 import type { OnlineSearchOptions, OnlineSearchResult } from "@shared/types/music";
 import { searchOnlineTracks } from "./onlineSearch";
 
@@ -24,6 +24,11 @@ export const trackSchema = z
     message: "Plugin tracks require their source metadata",
     path: ["plugin"],
   }) satisfies z.ZodType<Track>;
+
+export const queuePositionSchema = z.union([
+  z.enum(["next", "end"]),
+  z.strictObject({ beforeTrackId: z.string().min(1) }),
+]) satisfies z.ZodType<QueueInsertPosition>;
 
 export const queueQuerySchema = z.strictObject({
   offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0),

@@ -13,6 +13,9 @@ export type RepeatMode = "list" | "one";
 /** 随机模式 */
 export type ShuffleMode = "off" | "on";
 
+/** 批量入队位置，可按待播曲目的 ID 指定插入点 */
+export type QueueInsertPosition = "next" | "end" | { beforeTrackId: string };
+
 /** 歌曲来源：本地 / 流媒体 / 在线平台 / 插件 */
 export type TrackSource = "local" | "streaming" | "plugin" | Platform;
 
@@ -265,7 +268,7 @@ export type PlayerEvent =
   | { type: "setShuffle"; data: { mode: ShuffleMode } }
   | { type: "setRepeat"; data: { mode: RepeatMode } }
   | { type: "getQueue"; data: { requestId: string; offset: number; limit: number } }
-  | { type: "addToQueue"; data: { tracks: Track[]; position: "next" | "end" } }
+  | { type: "addToQueue"; data: { tracks: Track[]; position: QueueInsertPosition } }
   | { type: "toggleLike" }
   | { type: "fftData"; data: FftData }
   | { type: "error"; error: string }

@@ -12,6 +12,7 @@ import { getPlayer } from "@main/services/engine";
 import { sendToMain } from "@main/utils/broadcast";
 import { toMs } from "@main/utils/time";
 import type {
+  QueueInsertPosition,
   ShuffleMode,
   RepeatMode,
   Track,
@@ -128,7 +129,8 @@ export const playerControl = {
     sendToMain("player:event", { type: "setRepeat", data: { mode } }),
   playTrack: (track: Track): void =>
     sendToMain("player:event", { type: "playTrack", data: { track } }),
-  addToQueue: (tracks: Track[], position: "next" | "end"): void =>
+  /** 由主窗口按请求到达时的队列顺序定位插入点 */
+  addToQueue: (tracks: Track[], position: QueueInsertPosition): void =>
     sendToMain("player:event", { type: "addToQueue", data: { tracks, position } }),
   seek,
   setVolume: (volume: number): void => getPlayer().setVolume(volume),

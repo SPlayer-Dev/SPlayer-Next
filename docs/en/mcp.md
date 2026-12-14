@@ -41,7 +41,7 @@ Client configuration fields vary. Keep SPlayer-Next running while the client is 
 | `set_volume`                    | `volume`                               | Set volume from `0` to `1`                                        |
 | `set_play_mode`                 | `repeat?`, `shuffle?`                  | Configure repeat and shuffle                                      |
 | `play_track`                    | `track`                                | Request playback with a complete Track from search results        |
-| `add_to_queue`                  | `tracks`, `position?`                  | Add 1–50 complete Tracks at `next` or `end`                       |
+| `add_to_queue`                  | `tracks`, `position?`                  | Insert 1–50 complete Tracks into the playback queue               |
 | `search_library`                | `query`, `limit?`                      | Search the local library; default 20, max 100                     |
 | `search_online_songs`           | `platform`, `query`, `page?`, `limit?` | Search online sources; max 50 per page                            |
 | `get_random_tracks`             | `limit?`                               | Random tracks; default 10, max 50                                 |
@@ -61,6 +61,8 @@ Call `get_queue` with optional `offset` (default `0`) and `limit` (default `50`,
 ```
 
 The tool returns an error if the main window is unavailable or does not respond.
+
+`add_to_queue` defaults to `"next"` (after the current track). Set `position` to `"end"` to append, or pass `{ "beforeTrackId": "target-id" }` using an `id` from `get_queue`. The player inserts the batch before the first matching upcoming track and skips it if none matches. The returned `count` is the number submitted. Use `get_queue` to check the resulting queue.
 
 ## Resources
 
