@@ -12,33 +12,27 @@ const MAX_USERS = 3;
 export const createAccountCache = (platform: Platform) => {
   const index = `${platform}:users`;
   let lastOwner: string | undefined;
-  let pruning = Promise.resolve();
+  let writes = Promise.resolve();
 
   /**
    * 按最近写入顺序淘汰旧账号
    * @param userId - 本次写入的账号 ID
    */
-  const retain = (userId: string): void => {
+  const retain = async (userId: string): Promise<void> => {
     if (lastOwner === userId) return;
+    const previous = (await db.getItem<(string | number)[]>(index))?.map(String) ?? [];
+    const users = [userId, ...previous.filter((id) => id !== userId)];
+    if (users.length > MAX_USERS) {
+      const prefixes = users.slice(MAX_USERS).map((id) => `${platform}:${id}:`);
+      const keys = await db.keys();
+      await Promise.all(
+        keys
+          .filter((key) => prefixes.some((prefix) => key.startsWith(prefix)))
+          .map((key) => db.removeItem(key)),
+      );
+    }
+    await db.setItem(index, users.slice(0, MAX_USERS));
     lastOwner = userId;
-    pruning = pruning
-      .then(async () => {
-        const previous = (await db.getItem<(string | number)[]>(index))?.map(String) ?? [];
-        const users = [userId, ...previous.filter((id) => id !== userId)];
-        if (users.length > MAX_USERS) {
-          const prefixes = users.slice(MAX_USERS).map((id) => `${platform}:${id}:`);
-          const keys = await db.keys();
-          await Promise.all(
-            keys
-              .filter((key) => prefixes.some((prefix) => key.startsWith(prefix)))
-              .map((key) => db.removeItem(key)),
-          );
-        }
-        await db.setItem(index, users.slice(0, MAX_USERS));
-      })
-      .catch(() => {
-        lastOwner = undefined;
-      });
   };
 
   /**
@@ -47,9 +41,14 @@ export const createAccountCache = (platform: Platform) => {
    * @param resource - 资源名
    * @param payload - 已确认的资源快照
    */
-  const write = async <T>(userId: string, resource: string, payload: T): Promise<void> => {
-    await db.setItem(`${platform}:${userId}:${resource}`, toRaw(payload));
-    retain(userId);
+  const write = <T>(userId: string, resource: string, payload: T): Promise<void> => {
+    // 同平台写入和淘汰按序执行，避免切回旧账号时误删刚写入的缓存
+    const task = writes.then(async () => {
+      await db.setItem(`${platform}:${userId}:${resource}`, toRaw(payload));
+      await retain(userId);
+    });
+    writes = task.catch(() => {});
+    return task;
   };
 
   /**
@@ -65,6 +64,7 @@ export const createAccountCache = (platform: Platform) => {
     owns?: (value: T) => boolean,
   ): Promise<T | null> => {
     const key = `${platform}:${userId}:${resource}`;
+    await writes;
     const current = await db.getItem<T>(key);
     if (current !== null || !owns || platform !== "netease") return current;
     // 旧版仅 NCM 写入未区分平台的账号缓存
@@ -75,6 +75,7 @@ export const createAccountCache = (platform: Platform) => {
     const legacyKey = daily ? resource + ":" + userId : resource;
     const old = await legacyDb.getItem<T>(legacyKey);
     if (!old || !owns(old)) return null;
+    await writes;
     const latest = await db.getItem<T>(key);
     if (latest !== null) return latest;
     try {

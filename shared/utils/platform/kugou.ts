@@ -44,6 +44,19 @@ export const fillCover = (url: string | undefined, size = 300): string | undefin
 };
 
 /**
+ * 生成 KG 缩略图和播放器高清封面，仅改写已知图床中的尺寸段
+ * @param url - 带占位符或固定尺寸的封面地址
+ * @returns 300px 缩略图和 1080px 高清封面
+ */
+export const getCoverUrls = (url: string | undefined) => {
+  const template = url?.replace(
+    /^(https?:\/\/(?:[\w-]+\.)*(?:kugou|kgimg)\.com\/(?:stdmusic|mcommon|kugouicon|custom)\/)\d{1,4}(?=\/\d{8}\/)/i,
+    "$1{size}",
+  );
+  return { cover: fillCover(template, 300), coverOriginal: fillCover(template, 1080) };
+};
+
+/**
  * 将 KG 付费标识转换为应用层等级
  * 0: 免费
  * 1: VIP

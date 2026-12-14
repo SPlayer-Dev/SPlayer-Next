@@ -13,6 +13,7 @@ import {
   KG_SEARCH_URL,
   decodeName,
   fillCover,
+  getCoverUrls,
   formatSingerName,
 } from "../core/config";
 import { isExplicitLabel, stripExplicitLabel } from "@shared/utils/explicit";
@@ -193,8 +194,7 @@ const normalizeFromMobile = (raw: MobileSong): KGSong => {
     artists,
     album: decodeName(raw.album_name ?? ""),
     albumId: raw.album_id ?? "",
-    cover: fillCover(coverTpl, 300),
-    coverOriginal: fillCover(coverTpl, 480),
+    ...getCoverUrls(coverTpl),
     interval,
     duration: interval * 1000,
     qualities: Object.keys(hashes) as Quality[],

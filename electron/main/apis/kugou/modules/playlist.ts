@@ -1,4 +1,4 @@
-import { decodeName, fillCover } from "../core/config";
+import { decodeName, getCoverUrls } from "../core/config";
 import { fetchAllPages } from "../core/pagination";
 import { kgGatewayRequest, kgRequest } from "../core/request";
 import { normalizeKGSong } from "../core/song";
@@ -138,8 +138,7 @@ const playlist: KGModule = async (params) => {
     name: decodeName(info?.name),
     description: info?.intro,
     creator: decodeName(info?.list_create_username),
-    cover: fillCover(info?.pic, 300),
-    coverOriginal: fillCover(info?.pic, 480),
+    ...getCoverUrls(info?.pic),
     total,
     songs,
   };

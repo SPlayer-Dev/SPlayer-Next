@@ -1,5 +1,5 @@
 import { decodeName } from "@shared/utils/platform/kugou";
-export { decodeName, fillCover, secureUrl } from "@shared/utils/platform/kugou";
+export { decodeName, fillCover, getCoverUrls, secureUrl } from "@shared/utils/platform/kugou";
 import { store } from "@main/store";
 
 /**
