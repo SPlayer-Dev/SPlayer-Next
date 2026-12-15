@@ -1,3 +1,5 @@
+import type { TtmlPlatform } from "@shared/types/lyrics";
+import type { LyricFormat } from "lyric-kit";
 import type { ErrorCode } from "@shared/types/errors";
 import type { SystemConfig } from "@shared/types/settings";
 import type { CoverItem } from "@/types/artist";
@@ -344,6 +346,30 @@ export type PlatformPlaybackResult =
       errorCode: ErrorCode;
     };
 
+/** 官方下载地址及文件信息 */
+export interface DownloadSource {
+  /** 完整音频的下载地址 */
+  url: string;
+  /** 文件格式，用于确定扩展名 */
+  format?: string;
+  /** 文件大小（字节） */
+  size?: number;
+}
+
+/** 平台歌词查询能力 */
+export interface PlatformLyric {
+  /** 可返回的主歌词格式，用于判断是否值得升级 */
+  formats: readonly LyricFormat[];
+  /** AMLL TTML DB 支持的平台索引 */
+  ttml?: TtmlPlatform;
+  /**
+   * 平台歌词接口使用不同于曲目主键的标识时提供
+   * @param track - 原平台曲目
+   * @returns 歌词查询标识
+   */
+  lookupId?: (track: Track) => string;
+}
+
 /** 在线平台音源能力 */
 export interface PlatformPlayback {
   /** 插件音源协议中的平台标识 */
@@ -377,6 +403,20 @@ export interface PlatformAdapter {
   id: Platform;
   /** 官方音源及音质能力 */
   playback: PlatformPlayback;
+  /**
+   * 专用下载接口，未声明时复用本平台播放地址并排除试听
+   * @param track - 待下载歌曲
+   * @param level - 下载音质
+   * @param usePlayback - 是否仅使用播放接口
+   * @returns 下载地址及文件信息，无可用地址时返回 null
+   */
+  download?: (
+    track: Track,
+    level: QualityLevel,
+    usePlayback: boolean,
+  ) => Promise<DownloadSource | null>;
+  /** 在线歌词格式及查询标识 */
+  lyric: PlatformLyric;
   /** 当前平台的登录方式与会话操作 */
   auth: PlatformAuth;
   /** 未声明时不提供签到入口 */

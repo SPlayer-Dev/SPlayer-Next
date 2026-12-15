@@ -190,7 +190,7 @@ export const resolveByPlugin = async (
  * @param track - 待播放歌曲
  * @param level - 请求音质
  */
-const resolveOfficial = (source: Platform, track: Track, level: QualityLevel) => {
+export const resolveOfficial = (source: Platform, track: Track, level: QualityLevel) => {
   const accounts = useAccountStore();
   return getPlatformAdapter(source).playback.resolveUrl(track, level, {
     authenticated: !!accounts.getProfile(source),

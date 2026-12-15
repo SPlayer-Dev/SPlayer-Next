@@ -1,4 +1,8 @@
-import type { PlatformPlaybackResult, PlaybackSession } from "@/services/platform/types";
+import type {
+  DownloadSource,
+  PlatformPlaybackResult,
+  PlaybackSession,
+} from "@/services/platform/types";
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
 import type { QualityLevel } from "@/utils/quality";
@@ -92,20 +96,16 @@ export const resolveNeteaseUrl = async (
   return result;
 };
 
-/** 下载源（带格式与体积） */
-export interface NeteaseDownloadSource {
-  url: string;
-  /** 文件格式（flac/mp3 等） */
-  format?: string;
-  /** 体积（字节） */
-  size?: number;
-}
-
-/** 官方下载接口（客户端下载，占用每日下载次数）；data 为单对象 */
+/**
+ * 调用 NCM 官方下载接口，会占用每日下载次数
+ * @param id - 歌曲 ID
+ * @param level - NCM 音质档位
+ * @returns 下载文件信息，未取得地址时返回 null
+ */
 const fetchNeteaseDownloadSource = async (
   id: string,
   level: string,
-): Promise<NeteaseDownloadSource | null> => {
+): Promise<DownloadSource | null> => {
   try {
     const body = await neteaseApi.song_download_url({ id, level });
     const item = body?.data;
@@ -116,11 +116,16 @@ const fetchNeteaseDownloadSource = async (
   }
 };
 
-/** 播放接口（不占用下载次数）；data 为数组、可能是试听片段 */
+/**
+ * 从 NCM 播放接口获取完整音频，排除试听片段
+ * @param id - 歌曲 ID
+ * @param level - NCM 音质档位
+ * @returns 完整音频文件信息，无法下载时返回 null
+ */
 const fetchNeteasePlaySource = async (
   id: string,
   level: string,
-): Promise<NeteaseDownloadSource | null> => {
+): Promise<DownloadSource | null> => {
   try {
     const body = await neteaseApi.song_url({ id, level });
     const item = body?.data?.[0];
@@ -144,7 +149,7 @@ export const resolveNeteaseDownloadUrl = async (
   track: Track,
   songLevel: QualityLevel,
   usePlayback = false,
-): Promise<NeteaseDownloadSource | null> => {
+): Promise<DownloadSource | null> => {
   const level = NETEASE_LEVEL[songLevel];
   if (!usePlayback) {
     const downloaded = await fetchNeteaseDownloadSource(track.id, level);

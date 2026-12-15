@@ -16,7 +16,12 @@ import { buildFingerprint, getMatchedId, setMatchedId } from "@main/database/lyr
 import { coreLog } from "@main/utils/logger";
 import type { LyricMatchResult } from "@shared/types/lyrics";
 import type { Track } from "@shared/types/player";
-import { buildLyricSearchKeyword, pickBestCandidate, type LyricCandidate } from "./utils";
+import {
+  buildLyricSearchKeyword,
+  pickBestCandidate,
+  type LyricCandidate,
+  type LyricLookupOptions,
+} from "./utils";
 
 interface LyricResponse {
   code: number;
@@ -91,8 +96,16 @@ const fetchLyric = async (args: {
   });
 };
 
-/** 按 KG 的 hash 直取，没有 track 时精度受限 */
-export const getByPlatformId = (hash: string, track?: Track): Promise<LyricMatchResult | null> =>
+/**
+ * 按 KG 文件哈希查询歌词
+ * @param hash - 文件哈希
+ * @param options - 可辅助匹配的曲目信息
+ * @returns 匹配的歌词或 null
+ */
+export const getByPlatformId = (
+  hash: string,
+  { track }: LyricLookupOptions = {},
+): Promise<LyricMatchResult | null> =>
   fetchLyric({ hash, name: track?.title, durationMs: track?.duration });
 
 /**
@@ -102,7 +115,7 @@ export const getByPlatformId = (hash: string, track?: Track): Promise<LyricMatch
  */
 export const searchCandidates = async (
   keyword: string,
-): Promise<LyricCandidate<{ hash: string }>[]> => {
+): Promise<LyricCandidate<{ id: string }>[]> => {
   const body = await callKugou<SearchResponse>("search", { keywords: keyword, limit: 25 });
   if (body.code !== 200) throw new Error(`search code=${body.code}`);
   return (body.songs ?? []).map((song) => ({
@@ -110,7 +123,7 @@ export const searchCandidates = async (
     artist: song.artist,
     album: song.album,
     duration: song.duration,
-    extra: { hash: song.hash },
+    extra: { id: song.hash },
   }));
 };
 
@@ -129,7 +142,7 @@ export const getByQuery = async (track: Track): Promise<LyricMatchResult | null>
   const keyword = buildLyricSearchKeyword(track);
   if (!keyword) return null;
 
-  let candidates: LyricCandidate<{ hash: string }>[];
+  let candidates: LyricCandidate<{ id: string }>[];
   try {
     candidates = await searchCandidates(keyword);
   } catch (err) {
@@ -142,9 +155,9 @@ export const getByQuery = async (track: Track): Promise<LyricMatchResult | null>
     `[lyric:kugou] fuzzy "${keyword}" → ${candidates.length} hits, best=${best?.name ?? "none"}`,
   );
   if (!best) return null;
-  setMatchedId(fingerprint, "kugou", best.extra.hash);
+  setMatchedId(fingerprint, "kugou", best.extra.id);
   return fetchLyric({
-    hash: best.extra.hash,
+    hash: best.extra.id,
     name: best.name,
     durationMs: best.duration,
   });

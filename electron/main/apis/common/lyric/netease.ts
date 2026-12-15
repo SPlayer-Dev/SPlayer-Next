@@ -15,7 +15,12 @@ import { coreLog } from "@main/utils/logger";
 import type { LyricMatchResult } from "@shared/types/lyrics";
 import type { Track } from "@shared/types/player";
 import { prefetchTTML } from "./ttml";
-import { buildLyricSearchKeyword, pickBestCandidate, type LyricCandidate } from "./utils";
+import {
+  buildLyricSearchKeyword,
+  pickBestCandidate,
+  type LyricCandidate,
+  type LyricLookupOptions,
+} from "./utils";
 
 /** 主歌词：yrc 优先，其次 lrc */
 const pickMain = (
@@ -45,12 +50,13 @@ const pickSub = (
 
 /**
  * 按 id 直取歌词
- * @param id 歌曲 id
- * @param prefetch 是否预热 TTML，手动选择的歌词不做 TTML 升级，不需要预热
+ * @param id - NCM 歌曲 ID
+ * @param options - TTML 预热选项
+ * @returns 匹配的歌词或 null
  */
 export const getByPlatformId = async (
   id: string,
-  prefetch = true,
+  { prefetch = true }: LyricLookupOptions = {},
 ): Promise<LyricMatchResult | null> => {
   if (prefetch) prefetchTTML("netease", [id]);
   const result = await withLyricCache("netease", id, async () => {

@@ -15,6 +15,14 @@ import {
 import type { LyricCandidateTag } from "@shared/types/lyrics";
 import type { Track } from "@shared/types/player";
 
+/** 按歌曲标识直取歌词时的附加信息 */
+export interface LyricLookupOptions {
+  /** KG 用于辅助匹配的歌名和时长 */
+  track?: Track;
+  /** 手动匹配时关闭 TTML 预热 */
+  prefetch?: boolean;
+}
+
 /** 归一化后的候选项 */
 export interface LyricCandidate<Extra = unknown> {
   name: string;

@@ -21,6 +21,7 @@ vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
 vi.mock("@/stores/account", () => ({ useAccountStore: () => ({ getProfile: () => null }) }));
 vi.mock("@/services/platform/adapters/netease/playback", () => ({
   resolveNeteaseUrl: mocks.netease,
+  resolveNeteaseDownloadUrl: vi.fn(),
 }));
 vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({
   resolveQQMusicUrl: mocks.qqmusic,

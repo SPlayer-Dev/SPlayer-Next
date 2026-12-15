@@ -18,6 +18,7 @@ export const kugou = {
     /** KG 同一哈希可能关联不同专辑曲目 */
     cacheKey: (track, level) => `o:kugou:v2:${track.id}:${track.extId ?? ""}:${level}`,
   },
+  lyric: { formats: ["krc", "lrc"] },
   auth,
   checkIn,
   library,

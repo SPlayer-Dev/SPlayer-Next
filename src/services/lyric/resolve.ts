@@ -3,7 +3,8 @@ import type { LyricFormat, LyricInput } from "lyric-kit";
 import type { LyricData, LyricManualMatch, LyricMatchResult } from "@shared/types/lyrics";
 
 import type { Platform } from "@shared/types/platform";
-import { isPlatform } from "@shared/types/platform";
+import { getPlatformAdapter } from "@/services/platform/registry";
+import { ALL_PLATFORMS, isPlatform } from "@shared/types/platform";
 import { detectFormat, hasWordTiming } from "lyric-kit";
 import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
@@ -15,9 +16,6 @@ import {
   requestTTMLSearch,
 } from "./request";
 import { parseMainLines, verifyCandidate } from "./verify";
-
-/** 支持 AMLL TTML DB 的平台列表 */
-const TTML_PLATFORMS = ["netease", "qqmusic"] as const;
 
 /** 单个平台返回的在线歌词 */
 export interface OnlineResult {
@@ -77,13 +75,6 @@ export const embeddedLyricFromDetail = (detail: TrackDetail | null): LocalLyric 
   };
 };
 
-/** 平台主格式可达列表 */
-const PLATFORM_MAIN_FORMATS: Record<Platform, LyricFormat[]> = {
-  netease: ["yrc", "lrc"],
-  qqmusic: ["qrc", "lrc"],
-  kugou: ["krc", "lrc"],
-};
-
 /**
  * 判断在指定平台是否能拿到比本地更优的主格式
  * @param platform - 平台
@@ -97,7 +88,7 @@ const platformCanUpgrade = (
 ): boolean => {
   const localIdx = formatOrder.indexOf(localFormat);
   if (localIdx === -1) return true;
-  for (const format of PLATFORM_MAIN_FORMATS[platform] ?? []) {
+  for (const format of getPlatformAdapter(platform).lyric.formats) {
     const idx = formatOrder.indexOf(format);
     if (idx !== -1 && idx < localIdx) return true;
   }
@@ -218,7 +209,7 @@ const resolveVerifiedOnline = async (
   let committed = own;
   const pending = new Set(others);
   const canBeatBest = (platform: Platform): boolean =>
-    PLATFORM_MAIN_FORMATS[platform].some((format) => formatRank(format) < bestRank);
+    getPlatformAdapter(platform).lyric.formats.some((format) => formatRank(format) < bestRank);
 
   const evaluate = async (platform: Platform): Promise<void> => {
     const result = await (requests.get(platform) ?? resolvePlatformLyric(platform, track));
@@ -353,8 +344,11 @@ export const resolveTTMLOverlay = async (
 ): Promise<ResolvedLyric | null> => {
   if (track.source === "plugin") return null;
   if (!shouldTryTTMLByFormat(baseline?.format ?? null)) return null;
+  const platforms = ALL_PLATFORMS.flatMap(
+    (platform) => getPlatformAdapter(platform).lyric.ttml ?? [],
+  );
   const candidates = await Promise.all(
-    TTML_PLATFORMS.map(async (platform) => ({
+    platforms.map(async (platform) => ({
       platform,
       response: await requestTTMLOverlay(track, platform),
     })),

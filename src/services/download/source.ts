@@ -2,19 +2,9 @@ import type { Track } from "@shared/types/player";
 import type { QualityLevel } from "@/utils/quality";
 import { isPlatform } from "@shared/types/platform";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
-import { resolveByPlugin } from "@/services/audioSource";
-import { resolveNeteaseDownloadUrl } from "@/services/platform/adapters/netease/playback";
-import { resolveQQMusicUrl } from "@/services/platform/adapters/qqmusic/playback";
-import { resolveKugouUrl } from "@/services/platform/adapters/kugou/playback";
-
-/** 下载源解析结果 */
-export interface DownloadSource {
-  url: string;
-  /** 已知格式（flac/mp3 等），用于扩展名 */
-  format?: string;
-  /** 已知体积（字节） */
-  size?: number;
-}
+import { resolveByPlugin, resolveOfficial } from "@/services/audioSource";
+import { getPlatformAdapter } from "@/services/platform/registry";
+import type { DownloadSource } from "@/services/platform/types";
 
 /**
  * 按下载音质解析歌曲下载地址
@@ -36,28 +26,19 @@ export const resolveDownloadSource = async (
       return null;
     }
   }
-  // 官方接口
-  if (track.source === "netease") {
-    try {
-      const resolved = await resolveNeteaseDownloadUrl(track, level, usePlaybackForDownload);
+  if (!isPlatform(track.source)) return null;
+  const { download } = getPlatformAdapter(track.source);
+  try {
+    if (download) {
+      const resolved = await download(track, level, usePlaybackForDownload);
       if (resolved) return resolved;
-    } catch {
-      // 官方失败回落插件
+    } else {
+      const resolved = await resolveOfficial(track.source, track, level);
+      if (resolved.available && !resolved.isTrial) return { url: resolved.url };
     }
+  } catch {
+    // 官方接口失败时继续尝试插件
   }
-  // 官方播放直链
-  if (track.source === "qqmusic") {
-    const resolved = await resolveQQMusicUrl(track, level);
-    if (resolved.available) return { url: resolved.url };
-  }
-  if (track.source === "kugou") {
-    const resolved = await resolveKugouUrl(track, level);
-    if (resolved.available && !resolved.isTrial) return { url: resolved.url };
-  }
-  // 其他播放源走插件
-  if (isPlatform(track.source)) {
-    const res = await resolveByPlugin(track, level);
-    if (res.ok && !res.isTrial) return { url: res.url };
-  }
-  return null;
+  const res = await resolveByPlugin(track, level);
+  return res.ok && !res.isTrial ? { url: res.url } : null;
 };
