@@ -1,17 +1,21 @@
 //! NAPI 边界错误分类。
 //!
-//! 分类只读取显式业务标记和稳定的错误类型，不依赖第三方错误文案。
+//! 在 FFmpeg 将输入错误压成 EIO 前保留传输层原因。
 
 use std::io::ErrorKind;
 
-use ffmpeg_audio::error::HttpError;
 use ffmpeg_audio::AudioError;
+use ffmpeg_audio::error::HttpError;
 use thiserror::Error;
 
 /// 原生层内部使用的稳定错误类别
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioErrorKind {
     NetworkUnreachable,
+    NetworkTimeout,
+    HttpStatus(u16),
+    RangeUnavailable,
+    SourceReadFailed,
     SourceNotFound,
     DecodeFailed,
     Device,
@@ -37,49 +41,22 @@ impl<T> AudioResultExt<T> for anyhow::Result<T> {
     }
 }
 
-/// 暴露给 JS 侧的错误分类
-#[derive(Error, Debug)]
-pub enum AudioEngineError {
-    #[error("network unreachable: {0}")]
-    NetworkUnreachable(String),
-
-    #[error("source not found: {0}")]
-    SourceNotFound(String),
-
-    #[error("decode failed: {0}")]
-    DecodeFailed(String),
-
-    #[error("audio device error: {0}")]
-    Device(String),
-
-    #[error("operation cancelled")]
-    Cancelled,
-
-    #[error("{0}")]
-    Other(String),
-}
-
-impl AudioEngineError {
-    /// 错误码，给 JS 侧用于分支判断
-    pub fn code(&self) -> &'static str {
+impl AudioErrorKind {
+    /// 为 NAPI 错误附加稳定标签，保留底层错误链供日志诊断
+    pub fn napi_reason(self, message: impl std::fmt::Display) -> String {
         match self {
-            Self::NetworkUnreachable(_) => "NetworkUnreachable",
-            Self::SourceNotFound(_) => "SourceNotFound",
-            Self::DecodeFailed(_) => "DecodeFailed",
-            Self::Device(_) => "Device",
-            Self::Cancelled => "Cancelled",
-            Self::Other(_) => "Other",
+            Self::HttpStatus(status) => format!("[HttpStatus:{status}] {message}"),
+            kind => format!("[{kind:?}] {message}"),
         }
     }
 
     /// 从显式标记或错误源类型取得稳定分类
     pub fn classify(error: &anyhow::Error) -> Self {
-        let kind = error
+        error
             .downcast_ref::<AudioErrorContext>()
             .map(|context| context.kind)
             .or_else(|| error.chain().find_map(Self::classify_source))
-            .unwrap_or(AudioErrorKind::Other);
-        Self::from_kind(kind, format!("{error:#}"))
+            .unwrap_or(Self::Other)
     }
 
     fn classify_source(source: &(dyn std::error::Error + 'static)) -> Option<AudioErrorKind> {
@@ -87,20 +64,7 @@ impl AudioEngineError {
             return Some(context.kind);
         }
         if let Some(error) = source.downcast_ref::<std::io::Error>() {
-            return Some(match error.kind() {
-                ErrorKind::NotFound => AudioErrorKind::SourceNotFound,
-                ErrorKind::Interrupted => AudioErrorKind::Cancelled,
-                ErrorKind::TimedOut
-                | ErrorKind::ConnectionRefused
-                | ErrorKind::ConnectionReset
-                | ErrorKind::ConnectionAborted
-                | ErrorKind::NotConnected
-                | ErrorKind::AddrNotAvailable => AudioErrorKind::NetworkUnreachable,
-                // 裸 BrokenPipe 多为本地文件读取中断，属于数据源故障；
-                // 设备流错误会由输出模块边界显式标记为 Device，不会落入这里
-                ErrorKind::BrokenPipe => AudioErrorKind::DecodeFailed,
-                _ => return None,
-            });
+            return AudioErrorKind::from_io(error);
         }
         if let Some(error) = source.downcast_ref::<AudioError>() {
             return Some(Self::classify_audio_error(error));
@@ -113,28 +77,19 @@ impl AudioEngineError {
 
     fn classify_audio_error(error: &AudioError) -> AudioErrorKind {
         match error {
-            AudioError::Http(HttpError::Status(404 | 410)) => AudioErrorKind::SourceNotFound,
+            AudioError::Http(HttpError::Status(status)) => AudioErrorKind::HttpStatus(*status),
             AudioError::Http(HttpError::Cancelled) => AudioErrorKind::Cancelled,
-            AudioError::Http(HttpError::Timeout | HttpError::Transport(_)) => {
-                AudioErrorKind::NetworkUnreachable
+            AudioError::Http(HttpError::Timeout) => AudioErrorKind::NetworkTimeout,
+            AudioError::Http(HttpError::Transport(_)) => AudioErrorKind::NetworkUnreachable,
+            AudioError::Http(HttpError::UnsupportedRange | HttpError::InvalidContentRange(_)) => {
+                AudioErrorKind::RangeUnavailable
             }
-            AudioError::Http(_)
-            | AudioError::FFmpeg(_, _)
-            | AudioError::FormatMismatch
-            | AudioError::InvalidData(_) => AudioErrorKind::DecodeFailed,
-            AudioError::Io(error) => match error.kind() {
-                ErrorKind::NotFound => AudioErrorKind::SourceNotFound,
-                ErrorKind::Interrupted => AudioErrorKind::Cancelled,
-                ErrorKind::TimedOut
-                | ErrorKind::ConnectionRefused
-                | ErrorKind::ConnectionReset
-                | ErrorKind::ConnectionAborted
-                | ErrorKind::NotConnected
-                | ErrorKind::AddrNotAvailable => AudioErrorKind::NetworkUnreachable,
-                // 与裸 io::Error 同理由：BrokenPipe 归为数据源故障，设备错误不走此路径
-                ErrorKind::BrokenPipe => AudioErrorKind::DecodeFailed,
-                _ => AudioErrorKind::DecodeFailed,
-            },
+            AudioError::FFmpeg(_, _) | AudioError::FormatMismatch | AudioError::InvalidData(_) => {
+                AudioErrorKind::DecodeFailed
+            }
+            AudioError::Io(error) => {
+                AudioErrorKind::from_io(error).unwrap_or(AudioErrorKind::SourceReadFailed)
+            }
             AudioError::Eof
             | AudioError::Eagain
             | AudioError::InvalidParameter(_)
@@ -142,15 +97,49 @@ impl AudioEngineError {
         }
     }
 
-    fn from_kind(kind: AudioErrorKind, message: String) -> Self {
-        match kind {
-            AudioErrorKind::NetworkUnreachable => Self::NetworkUnreachable(message),
-            AudioErrorKind::SourceNotFound => Self::SourceNotFound(message),
-            AudioErrorKind::DecodeFailed => Self::DecodeFailed(message),
-            AudioErrorKind::Device => Self::Device(message),
-            AudioErrorKind::Cancelled => Self::Cancelled,
-            AudioErrorKind::Other => Self::Other(message),
+    /// 在当前 ffmpeg_audio 的 Read/Seek 边界识别仍可得到的 HTTP 和 IO 失败
+    fn from_io(error: &std::io::Error) -> Option<Self> {
+        match error.kind() {
+            ErrorKind::NotFound => return Some(Self::SourceNotFound),
+            ErrorKind::Interrupted => return Some(Self::Cancelled),
+            ErrorKind::TimedOut => return Some(Self::NetworkTimeout),
+            ErrorKind::ConnectionRefused
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::NotConnected
+            | ErrorKind::AddrNotAvailable => return Some(Self::NetworkUnreachable),
+            ErrorKind::BrokenPipe => return Some(Self::DecodeFailed),
+            _ => {}
         }
+        // 当前锁定的 ffmpeg_audio 把 HttpError 转成 std::io::Error 时只保留了文案
+        let text = error.to_string();
+        if let Some(status) = text
+            .strip_prefix("HTTP error: HTTP error status: ")
+            .and_then(|status| status.parse().ok())
+        {
+            return Some(Self::HttpStatus(status));
+        }
+        if text == "HTTP error: Server does not support Range requests"
+            || text.starts_with("HTTP error: Invalid Content-Range:")
+        {
+            return Some(Self::RangeUnavailable);
+        }
+        if text == "HTTP reconnect timeout" {
+            return Some(Self::NetworkTimeout);
+        }
+        if text.starts_with("HTTP error: Transport error:") {
+            return Some(Self::NetworkUnreachable);
+        }
+        None
+    }
+
+    /// 按实际输入类型为无法细分的 IO 失败保留恢复范围
+    pub fn input_error(error: &std::io::Error, remote: bool) -> Self {
+        Self::from_io(error).unwrap_or(if remote {
+            Self::NetworkUnreachable
+        } else {
+            Self::SourceReadFailed
+        })
     }
 }
 

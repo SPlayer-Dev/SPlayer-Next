@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
 use anyhow::Result;
@@ -9,7 +9,7 @@ use tracing::{debug, info};
 
 use crate::decoder;
 use crate::decoder::buffer::Shared;
-use crate::dsp::equalizer::{Equalizer, EQ_BAND_COUNT};
+use crate::dsp::equalizer::{EQ_BAND_COUNT, Equalizer};
 use crate::dsp::fft::FftAnalyzer;
 use crate::dsp::tempo::StretchProcessor;
 use crate::output::playback::PlaybackHandle;
@@ -21,6 +21,7 @@ mod events;
 pub(crate) mod preload;
 mod transition;
 
+pub use crossfade::AutoMixSettings;
 #[cfg(test)]
 use events::playback_completion_event;
 pub use events::{EventEmitter, PlayerEvent, PlayerState};
@@ -80,6 +81,7 @@ pub struct InnerPlayer {
     /// commit_loaded 比对 token 与最新值，不一致则该次加载已被新加载取代，需丢弃
     /// 用于防止快速切歌时旧 IO 完成后覆盖新音频的竞态
     load_token: Arc<AtomicU64>,
+    pause_revision: u64,
     /// 当前输出流代次；错误回调仅允许上报与此值一致的输出，避免旧流销毁后的迟到事件重建新流
     output_generation: Arc<AtomicU64>,
     /// 当前音频源的原始采样率
@@ -112,9 +114,13 @@ impl InnerPlayer {
             return std::sync::Arc::new(|| {});
         };
         let active_generation = Arc::clone(&self.output_generation);
+        let load_token = Arc::clone(&self.load_token);
         std::sync::Arc::new(move || {
             if active_generation.load(Ordering::Acquire) == generation {
-                cb(PlayerEvent::OutputFailed);
+                cb(
+                    PlayerEvent::OutputFailed,
+                    load_token.load(Ordering::Acquire),
+                );
             }
         })
     }
@@ -125,11 +131,15 @@ impl InnerPlayer {
             return std::sync::Arc::new(|_| {});
         };
         let active_generation = Arc::clone(&self.output_generation);
+        let load_token = Arc::clone(&self.load_token);
         std::sync::Arc::new(move |reason: &str| {
             if active_generation.load(Ordering::Acquire) == generation {
-                cb(PlayerEvent::OutputFallback {
-                    reason: reason.to_string(),
-                });
+                cb(
+                    PlayerEvent::OutputFallback {
+                        reason: reason.to_string(),
+                    },
+                    load_token.load(Ordering::Acquire),
+                );
             }
         })
     }
@@ -181,6 +191,7 @@ impl InnerPlayer {
                 initial_rate,
             ))),
             load_token: Arc::new(AtomicU64::new(0)),
+            pause_revision: 0,
             output_generation: Arc::new(AtomicU64::new(0)),
             original_sample_rate: decoder::DEFAULT_TARGET_SAMPLE_RATE,
             original_bits: 16,
@@ -222,11 +233,14 @@ impl InnerPlayer {
     /// 发射事件
     fn emit(&self, event: PlayerEvent) {
         if let Some(cb) = &self.event_callback {
-            cb(event);
+            cb(event, self.playback_generation());
         }
     }
 
     /// 向应用推送实际输出回调的交叉过渡状态
+    /// @param active - 过渡是否已实际开始
+    /// @param reason - 交接点来源
+    /// @param fade_seconds - 计划混音时长，单位为秒
     pub fn emit_transition_state(
         &self,
         active: bool,
@@ -235,14 +249,29 @@ impl InnerPlayer {
     ) {
         self.emit(PlayerEvent::TransitionChanged {
             active,
+            mode: self
+                .transition_dsp
+                .as_ref()
+                .map_or("crossfade", |dsp| dsp.kind.label())
+                .to_string(),
             reason: reason.map(str::to_owned),
             fade_seconds,
         });
     }
 
-    /// 对外发 SourceError：供 NAPI 绑定层在远端源重开失败时通知 JS 重新解析
-    pub fn emit_source_error(&self) {
-        self.emit(PlayerEvent::SourceError);
+    /// 获取当前加载或定位代次，供事件接收端丢弃迟到通知
+    pub fn playback_generation(&self) -> u64 {
+        self.load_token.load(Ordering::Acquire)
+    }
+
+    /// 获取暂停代次，异步加载提交时尊重期间收到的暂停请求
+    pub fn pause_revision(&self) -> u64 {
+        self.pause_revision
+    }
+
+    /// 输出重建需要重新打开音源却失败时上报实际失败原因及原位置
+    pub fn emit_source_error(&self, reason: String, position: f64) {
+        self.emit(PlayerEvent::SourceError { reason, position });
     }
 
     /// 设置封面缓存目录
@@ -311,6 +340,7 @@ impl InnerPlayer {
 
     /// 暂停播放（非阻塞渐出，渐出完成后 sink.pause）
     pub fn pause(&mut self) {
+        self.pause_revision = self.pause_revision.wrapping_add(1);
         if self.state != PlayerState::Playing {
             return;
         }
@@ -341,6 +371,7 @@ impl InnerPlayer {
 
     /// 立即暂停播放，用于切换输出设备前阻止短暂串音
     pub fn pause_immediately(&mut self) {
+        self.pause_revision = self.pause_revision.wrapping_add(1);
         if self.state != PlayerState::Playing {
             return;
         }
@@ -530,7 +561,9 @@ impl InnerPlayer {
     }
 
     /// 设置播放速度（自动 clamp 到 [0.5, 2.0]）
+    /// @param speed - 用户播放倍率，调整时撤回自动混音
     pub fn set_speed(&mut self, speed: f32) {
+        self.cancel_automix();
         self.tempo.lock().set_speed(speed);
         if let Some(next) = &self.transition_dsp {
             next.tempo.lock().set_speed(speed);
@@ -542,7 +575,9 @@ impl InnerPlayer {
 
     /// 设置音调偏移（半音，自动 clamp 到 [-12, 12]）
     /// sync=ON 时立即下发；sync=OFF 时只更新内部值，不影响声音
+    /// @param semitones - 用户音调偏移
     pub fn set_pitch(&mut self, semitones: i8) {
+        self.cancel_automix();
         self.tempo.lock().set_pitch(semitones);
         if let Some(next) = &self.transition_dsp {
             next.tempo.lock().set_pitch(semitones);
@@ -550,7 +585,9 @@ impl InnerPlayer {
     }
 
     /// 设置"音调同步"开关（true = 变速保音调，默认）
+    /// @param sync - 是否在用户变速时保持音调
     pub fn set_pitch_sync(&mut self, sync: bool) {
+        self.cancel_automix();
         self.tempo.lock().set_pitch_sync(sync);
         if let Some(next) = &self.transition_dsp {
             next.tempo.lock().set_pitch_sync(sync);

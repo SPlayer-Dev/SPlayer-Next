@@ -79,13 +79,23 @@ const album: KGModule = async (params) => {
 
   const detail = detailResponse.data[0];
   if (!detail) throw new Error("KG 专辑不存在或不可访问");
-  const songs = result.items.map((song) =>
-    normalizeKGSong(song, {
+  const rawYear = detail.publish_date ? parseInt(detail.publish_date.slice(0, 4), 10) : NaN;
+  const year = Number.isFinite(rawYear) && rawYear >= 1800 && rawYear <= 9999 ? rawYear : undefined;
+  const albumArtist = decodeName(detail.author_name) || undefined;
+  const discTrackCounters = new Map<number, number>();
+  const songs = result.items.map((song) => {
+    const discKey = song.extend?.disc || 1;
+    const track = (discTrackCounters.get(discKey) ?? 0) + 1;
+    discTrackCounters.set(discKey, track);
+    return normalizeKGSong(song, {
       albumId: id,
       albumName: detail.album_name,
+      albumArtist,
       cover: detail.sizable_cover,
-    }),
-  );
+      year,
+      track,
+    });
+  });
 
   return {
     code: 200,

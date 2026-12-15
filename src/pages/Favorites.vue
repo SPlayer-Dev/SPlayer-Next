@@ -23,16 +23,19 @@ type FavTab = "playlist" | "album" | "artist";
 
 const TAB_KEYS: readonly FavTab[] = ["playlist", "album", "artist"];
 
-/** 当前 tab */
-const activeTab = computed<FavTab>(() => {
+/** 离开收藏页时保留标签和网格实例 */
+const activeTab = computed<FavTab>((previous) => {
+  if (route.name !== "favorites") return previous ?? "playlist";
   const tab = route.query.tab;
   return typeof tab === "string" && (TAB_KEYS as readonly string[]).includes(tab)
     ? (tab as FavTab)
     : "playlist";
 });
 
-const onTabSwitch = (key: string): void => {
-  router.replace({ query: { ...route.query, tab: key } });
+/** 仅在收藏路由内切换标签 */
+const onTabSwitch = (tab: string): void => {
+  if (route.name !== "favorites") return;
+  router.replace({ query: { ...route.query, tab } });
 };
 
 const tabs = computed(() => [

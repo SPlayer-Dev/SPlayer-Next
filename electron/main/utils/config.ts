@@ -2,7 +2,7 @@ import { is } from "@electron-toolkit/utils";
 import { app } from "electron";
 import path from "node:path";
 import { store } from "@main/store";
-import { defaultCacheDir } from "./paths";
+import { defaultCacheDir, isPortableMode } from "./paths";
 
 /**
  * 是否为开发环境
@@ -18,7 +18,7 @@ export const isMac = process.platform === "darwin";
 export const isLinux = process.platform === "linux";
 
 /** 是否为便携版 */
-export const isPortable = !!process.env.PORTABLE_EXECUTABLE_DIR;
+export const isPortable = isPortableMode;
 
 /**
  * 是否为 AppX/MSIX 安装包
@@ -49,6 +49,9 @@ export const getBackgroundsDir = (): string => path.join(getAppCacheDir(), "back
 
 /** 当前生效的歌曲缓存目录 */
 export const getSongCacheDir = (): string => path.join(getAppCacheDir(), "songs");
+
+/** 当前生效的动态封面目录 */
+export const getMotionCoverCacheDir = (): string => path.join(getAppCacheDir(), "motion-covers");
 
 /** 当前生效的下载目录（默认：系统音乐目录下的软件名子目录） */
 export const getDownloadDir = (): string =>

@@ -14,6 +14,34 @@ const desktopLyricSection: SettingSection = {
       defaultValue: false,
     },
     {
+      key: "desktopLyricOrientation",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopLyric.orientation" },
+      options: [
+        { value: "horizontal", labelKey: "settings.desktopLyricOrientation.horizontal" },
+        { value: "vertical", labelKey: "settings.desktopLyricOrientation.vertical" },
+      ],
+      defaultValue: "horizontal",
+    },
+    {
+      key: "desktopLyricAlign",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopLyric.align" },
+      get options() {
+        const vertical = useSettingsStore().system.desktopLyric.orientation === "vertical";
+        return [
+          { value: "left", labelKey: `settings.desktopLyricAlign.${vertical ? "top" : "left"}` },
+          { value: "center", labelKey: "settings.desktopLyricAlign.center" },
+          {
+            value: "right",
+            labelKey: `settings.desktopLyricAlign.${vertical ? "bottom" : "right"}`,
+          },
+          { value: "justify", labelKey: "settings.desktopLyricAlign.justify" },
+        ];
+      },
+      defaultValue: "center",
+    },
+    {
       key: "desktopLyricFontSize",
       type: "select",
       binding: { store: "settings", path: "system.desktopLyric.fontSize" },
@@ -40,27 +68,9 @@ const desktopLyricSection: SettingSection = {
       defaultValue: true,
     },
     {
-      key: "desktopLyricAlign",
-      type: "select",
-      binding: { store: "settings", path: "system.desktopLyric.align" },
-      options: [
-        { value: "left", labelKey: "settings.desktopLyricAlign.left" },
-        { value: "center", labelKey: "settings.desktopLyricAlign.center" },
-        { value: "right", labelKey: "settings.desktopLyricAlign.right" },
-        { value: "justify", labelKey: "settings.desktopLyricAlign.justify" },
-      ],
-      defaultValue: "center",
-    },
-    {
       key: "desktopLyricWordByWord",
       type: "switch",
       binding: { store: "settings", path: "system.desktopLyric.wordByWord" },
-      defaultValue: true,
-    },
-    {
-      key: "desktopLyricAutoGenerateWordByWord",
-      type: "switch",
-      binding: { store: "settings", path: "system.desktopLyric.autoGenerateWordByWord" },
       defaultValue: true,
     },
     {

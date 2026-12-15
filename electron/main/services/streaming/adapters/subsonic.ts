@@ -20,6 +20,13 @@ interface SubsonicSong {
   artistId?: string;
   album?: string;
   albumId?: string;
+  albumArtist?: string;
+  displayAlbumArtist?: string;
+  track?: number;
+  discNumber?: number;
+  year?: number;
+  genre?: string;
+  genres?: { name?: string }[];
   duration?: number;
   bitRate?: number;
   samplingRate?: number;
@@ -30,6 +37,8 @@ interface SubsonicSong {
   coverArt?: string;
   artists?: { id?: string; name: string }[];
   displayArtist?: string;
+  /** OpenSubsonic 露骨内容状态（explicit / clean / 空） */
+  explicitStatus?: string;
 }
 
 interface SubsonicAlbum {
@@ -40,6 +49,8 @@ interface SubsonicAlbum {
   songCount?: number;
   year?: number;
   displayArtist?: string;
+  /** OpenSubsonic 扩展的碟片名称 */
+  discTitles?: { disc: number; title: string }[];
   song?: SubsonicSong[];
 }
 
@@ -164,6 +175,15 @@ const toTrack = (config: StreamingRuntimeConfig, song: SubsonicSong): Track => {
           },
         ]
       : [];
+  const year = song.year && song.year > 0 ? song.year : undefined;
+  const genre =
+    song.genre?.trim() ||
+    song.genres
+      ?.map((item) => item.name?.trim())
+      .filter(Boolean)
+      .join(" / ") ||
+    undefined;
+  const albumArtist = (song.displayAlbumArtist ?? song.albumArtist)?.trim() || undefined;
   return {
     id: `${config.id}:${song.id}`,
     source: "streaming",
@@ -173,11 +193,18 @@ const toTrack = (config: StreamingRuntimeConfig, song: SubsonicSong): Track => {
     favorite: Boolean(song.starred),
     title: song.title || "",
     artists,
-    album: song.album ? { id: song.albumId, name: song.album, serverId: config.id } : undefined,
+    album: song.album
+      ? { id: song.albumId, name: song.album, serverId: config.id, artist: albumArtist, year }
+      : undefined,
+    disc: song.discNumber && song.discNumber > 0 ? song.discNumber : undefined,
+    track: song.track && song.track > 0 ? song.track : undefined,
+    year,
+    genre,
     duration: Math.round((song.duration ?? 0) * 1000),
     cover: coverUrl(config, song.coverArt, 300),
     coverOriginal: coverUrl(config, song.coverArt, 1500),
     fileSize: song.size,
+    explicit: song.explicitStatus === "explicit" ? true : undefined,
     quality: {
       sampleRate: song.samplingRate ?? 0,
       channels: song.channelCount ?? 2,
@@ -435,7 +462,14 @@ export const subsonicAdapter: StreamingAdapter = {
    */
   async getAlbumSongs(config, albumId) {
     const result = await callApi<{ album?: SubsonicAlbum }>(config, "getAlbum", { id: albumId });
-    return (result.album?.song ?? []).map((song) => toTrack(config, song));
+    const discTitles = new Map(
+      result.album?.discTitles?.map((disc) => [disc.disc, disc.title.trim()]),
+    );
+    return (result.album?.song ?? []).map((song) => {
+      const track = toTrack(config, song);
+      const discTitle = track.disc && discTitles.get(track.disc);
+      return discTitle ? { ...track, discTitle } : track;
+    });
   },
 
   /**

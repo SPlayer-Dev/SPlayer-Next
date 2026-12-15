@@ -1,106 +1,25 @@
 import type { LyricLine } from "lyric-kit";
 
-import type { DesktopLyricAlign, DesktopLyricSettings } from "@shared/types/settings";
+import type { DesktopLyricAlign } from "@shared/types/settings";
+
+/** 超长文本的滚动方式 */
+export type LyricScrollMode = "lyric" | "marquee";
+
+/** 沿文字排版方向的对齐方式 */
+export type LyricTextAlign = "start" | "center" | "end";
 
 /** 待渲染行的数据载体 */
 export interface DisplayItem {
   key: string;
   index: number;
   line: LyricLine;
-  align: DesktopLyricAlign;
-  scrollEnabled?: boolean;
+  align: LyricTextAlign;
+  scrollMode?: LyricScrollMode;
   isPlaceholder?: boolean;
   isNext?: boolean;
+  /** 决定滚动进度的歌词行，翻译行指向对应的原文行 */
+  timingLine?: LyricLine;
 }
-
-/** 超长文本的横向滚动范围 */
-export interface HorizontalScrollRange {
-  /** 将文本开头对齐容器左侧所需的平移量 */
-  startOffset: number;
-  /** 从文本开头滚动到末尾的距离 */
-  distance: number;
-}
-
-/**
- * 计算超长文本在不同对齐方式下的滚动范围
- * @param containerWidth - 可见容器宽度
- * @param contentWidth - 完整内容宽度
- * @param contentLeft - 内容未平移时相对容器的左偏移
- * @returns 滚动起点与距离
- */
-export const computeHorizontalScrollRange = (
-  containerWidth: number,
-  contentWidth: number,
-  contentLeft: number,
-): HorizontalScrollRange => {
-  const distance = contentWidth - containerWidth;
-  if (distance <= 0.5) return { startOffset: 0, distance: 0 };
-  return { startOffset: contentLeft === 0 ? 0 : -contentLeft, distance };
-};
-
-/**
- * 从元素布局尺寸读取横向滚动范围，避免祖先 transform 缩放测量结果
- * @param container - 可见容器
- * @param content - 完整内容元素
- * @returns 滚动起点与距离
- */
-export const measureHorizontalScrollRange = (
-  container: Pick<HTMLElement, "clientWidth">,
-  content: Pick<HTMLElement, "scrollWidth" | "offsetLeft">,
-): HorizontalScrollRange =>
-  computeHorizontalScrollRange(container.clientWidth, content.scrollWidth, content.offsetLeft);
-
-/** 横向滚动开始前的停留比例 */
-const HORIZONTAL_SCROLL_START_RATIO = 0.3;
-/** 长歌词滚动结束后保留的最大停留时间 */
-const HORIZONTAL_SCROLL_END_MARGIN_MS = 2000;
-/** 短歌词滚动结束后保留的时长比例 */
-const HORIZONTAL_SCROLL_END_MARGIN_RATIO = 0.2;
-/** 短歌词也能展示连续滚动过程的最小时长 */
-const MIN_HORIZONTAL_SCROLL_DURATION_MS = 1200;
-
-export interface HorizontalScrollOffsetOptions {
-  currentMs: number;
-  activatedAtMs: number;
-  lineStartTime: number;
-  lineEndTime: number;
-  startOffset: number;
-  distance: number;
-}
-
-/**
- * 计算当前帧的横向滚动偏移
- * @param options - 歌词时间轴与滚动范围
- * @returns 当前横向偏移像素
- */
-export const computeHorizontalScrollOffset = (options: HorizontalScrollOffsetOptions): number => {
-  const { currentMs, activatedAtMs, lineStartTime, lineEndTime, startOffset, distance } = options;
-  if (distance <= 0) return startOffset;
-
-  const scrollStartTime = Math.max(lineStartTime, activatedAtMs);
-  const naturalDuration = Math.max(0, lineEndTime - scrollStartTime);
-  const duration = Math.max(MIN_HORIZONTAL_SCROLL_DURATION_MS, naturalDuration);
-  const endMargin = Math.min(
-    HORIZONTAL_SCROLL_END_MARGIN_MS,
-    duration * HORIZONTAL_SCROLL_END_MARGIN_RATIO,
-  );
-  const motionDuration = Math.max(1, duration - endMargin);
-  const progress = Math.max(0, Math.min(1, (currentMs - scrollStartTime) / motionDuration));
-  if (progress <= HORIZONTAL_SCROLL_START_RATIO) return startOffset;
-
-  const ratio = (progress - HORIZONTAL_SCROLL_START_RATIO) / (1 - HORIZONTAL_SCROLL_START_RATIO);
-  return startOffset - distance * ratio;
-};
-
-/**
- * 是否带真实逐字时间
- * @param line 歌词行
- */
-export const hasRealWordTiming = (line: LyricLine): boolean => {
-  if (line.words.length <= 1) return false;
-  const first = line.words[0];
-  return first.endTime > first.startTime;
-};
 
 /**
  * 构造占位歌词行
@@ -117,13 +36,15 @@ export const makePlaceholderLine = (text: string): LyricLine => ({
 });
 
 /**
- * 行索引对应的 absolute top
- * @param index 行索引
- * @param fontSize 主字号 px
+ * 计算横排行偏移，或将竖排双列分布在中心线两侧
+ * @param index - 显示行索引
+ * @param fontSize - 主字号
+ * @param centeredPair - 是否为竖排双列
+ * @returns 行在排列轴上的偏移
  */
-export const getLineTop = (index: number, fontSize: number): string => {
-  if (index === 0) return "0px";
-  return `${Math.round(fontSize * 1.6)}px`;
+export const getLineOffset = (index: number, fontSize: number, centeredPair: boolean): string => {
+  const gap = Math.round(fontSize * 1.6);
+  return `${(centeredPair ? index - 0.5 : index) * gap}px`;
 };
 
 /** 字号下限（与设置 schema 一致） */
@@ -147,26 +68,19 @@ export const computeWindowHeight = (fontSize: number): number => {
 };
 
 /**
- * 解析行对齐方式，justify 时按 index 奇偶切左右
- * @param index 行索引
- * @param baseAlign 配置的基础对齐
+ * 沿文字排版方向对齐，两端对齐时按歌词行交替
+ * @param index - 歌词行索引，歌曲信息和占位文本传 null
+ * @param baseAlign - 已保存的对齐设置
+ * @returns 该行的文字对齐方式
  */
-export const resolveAlign = (index: number, baseAlign: DesktopLyricAlign): DesktopLyricAlign => {
-  if (baseAlign !== "justify") return baseAlign;
-  return index % 2 === 0 ? "left" : "right";
-};
-
-/**
- * 判定是否逐字渲染
- * @param config 逐字相关配置
- * @param item 待渲染项
- */
-export const resolveWordByWord = (
-  config: Pick<DesktopLyricSettings, "wordByWord" | "autoGenerateWordByWord">,
-  item: DisplayItem,
-): boolean => {
-  if (!config.wordByWord) return false;
-  if (item.isPlaceholder) return false;
-  if (config.autoGenerateWordByWord) return true;
-  return hasRealWordTiming(item.line);
+export const resolveAlign = (
+  index: number | null,
+  baseAlign: DesktopLyricAlign,
+): LyricTextAlign => {
+  if (baseAlign === "justify") {
+    if (index === null) return "center";
+    return index % 2 === 0 ? "start" : "end";
+  }
+  if (baseAlign === "center") return "center";
+  return baseAlign === "left" ? "start" : "end";
 };

@@ -1,14 +1,20 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crossbeam_queue::ArrayQueue;
 use ffmpeg_audio::HttpCancelHandle;
 use parking_lot::{Condvar, Mutex};
 
+use crate::error::AudioErrorKind;
+
 /// 解码后的 PCM 音频数据块
 pub struct AudioChunk {
+    /// 解码块实际使用的响度增益，声部在后台沿用相同值
+    pub normalization_gain: f32,
+    /// 与主路使用相同处理时序的鼓、贝斯和人声，普通播放不分配
+    pub stem_samples: Option<Box<[Vec<f32>; 3]>>,
     /// 交错排列的 f32 播放样本（L R L R ...）
     pub player_samples: Vec<f32>,
     /// 交错排列的 f32 FFT 样本（L R L R ...）
@@ -26,6 +32,7 @@ pub enum PopResult {
 
 /// 解码线程与播放迭代器之间的共享状态
 pub struct Shared {
+    stems: Mutex<Option<Arc<super::stems::StemWindow>>>,
     decoded_buffer: Mutex<VecDeque<AudioChunk>>,
     decoded_capacity: AtomicUsize,
     preloading: AtomicBool,
@@ -51,7 +58,7 @@ pub struct Shared {
     /// 比 is_done() 更准确：is_done 只表示缓冲区空，all_consumed 表示输出回调已消费完
     all_consumed: AtomicBool,
     /// 解码线程因读取失败（网络中断 / URL 失效）中止，区别于正常 EOF
-    decode_failed: AtomicBool,
+    decode_failure: Mutex<Option<AudioErrorKind>>,
     /// 音量归一化增益因子（线性值，1.0 = 无增益）
     /// 使用 AtomicU32 + f32::to_bits/from_bits 实现原子 f32
     normalization_gain: AtomicU32,
@@ -73,12 +80,29 @@ const OUTPUT_BUFFER_MS: u64 = 100;
 const BUFFER_POOL_CAPACITY: usize = FRAME_BUFFER_CAPACITY + OUTPUT_BUFFER_CAPACITY + 4;
 
 impl Shared {
+    /// 替换当前解码会话唯一的有限分离窗口
+    /// @param window - 已在控制线程载入的只读数据
+    pub fn set_stems(&self, window: Option<Arc<super::stems::StemWindow>>) {
+        *self.stems.lock() = window;
+    }
+
+    /// 获取当前解码块所用的分离窗口
+    /// @returns 当前会话的只读窗口
+    pub fn stems(&self) -> Option<Arc<super::stems::StemWindow>> {
+        self.stems.lock().clone()
+    }
+
+    /// 为单个解码会话创建固定格式的有限缓冲
+    /// @param sample_rate - 输出采样率
+    /// @param channels - 输出声道数
+    /// @returns 可在解码、处理与输出线程共享的会话
     pub fn new(sample_rate: u32, channels: u16) -> Arc<Self> {
         assert!(
             sample_rate > 0 && channels > 0,
             "sample_rate/channels 必须为正"
         );
         Arc::new(Self {
+            stems: Mutex::new(None),
             decoded_buffer: Mutex::new(VecDeque::with_capacity(FRAME_BUFFER_CAPACITY)),
             decoded_capacity: AtomicUsize::new(FRAME_BUFFER_CAPACITY),
             preloading: AtomicBool::new(false),
@@ -98,7 +122,7 @@ impl Shared {
             sample_rate,
             channels,
             all_consumed: AtomicBool::new(false),
-            decode_failed: AtomicBool::new(false),
+            decode_failure: Mutex::new(None),
             normalization_gain: AtomicU32::new(1.0_f32.to_bits()),
             normalization_enabled: AtomicBool::new(false),
             cancel_handle: Mutex::new(None),
@@ -224,12 +248,22 @@ impl Shared {
 
     /// 标记解码因读取失败中止（网络中断 / URL 失效）
     pub fn mark_decode_failed(&self) {
-        self.decode_failed.store(true, Ordering::Release);
+        self.mark_decode_failure(AudioErrorKind::DecodeFailed);
+    }
+
+    /// 保留第一个明确的输入或解码故障，避免 DSP 收尾覆盖原始原因
+    pub fn mark_decode_failure(&self, kind: AudioErrorKind) {
+        self.decode_failure.lock().get_or_insert(kind);
+    }
+
+    /// 获取解码线程结束时记录的故障原因
+    pub fn decode_failure(&self) -> Option<AudioErrorKind> {
+        *self.decode_failure.lock()
     }
 
     /// 解码是否因读取失败中止
     pub fn is_decode_failed(&self) -> bool {
-        self.decode_failed.load(Ordering::Acquire)
+        self.decode_failure().is_some()
     }
 
     /// 基于实际消费采样数的精确播放位置（秒）
@@ -379,6 +413,7 @@ impl Shared {
 
     /// 清空缓冲区并释放内存（stop 后调用，避免 AudioChunk 在 Arc 引用存活期间持续占用内存）
     pub fn drain_buffer(&self) {
+        self.set_stems(None);
         // 控制线程等待生产者退出发布区，避免停止后仍留下最后一块
         let _output_guard = self.output_wait.lock();
         let mut decoded = self.decoded_buffer.lock();

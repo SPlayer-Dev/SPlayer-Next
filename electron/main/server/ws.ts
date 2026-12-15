@@ -6,7 +6,7 @@
  *   - player 事件：`{ kind: "event", type, data }`（由 wsBroadcast 推）
  *   - 命令 ack：`{ kind: "ack", op }` / `{ kind: "error", op, error }`
  *
- * Client → Server：`{ op: "play" | "pause" | "stop" | "next" | "prev" | "seek" | "setVolume", ... }`
+ * Client → Server：`{ op: "play" | "pause" | "stop" | "next" | "prev" | "toggleLike" | "seek" | "setVolume", ... }`
  */
 
 import type { WSContext } from "hono/ws";
@@ -45,6 +45,9 @@ const dispatchCommand = async (ws: WSContext, msg: ClientMessage): Promise<void>
         return ack(ws, msg.op);
       case "prev":
         playerControl.prev();
+        return ack(ws, msg.op);
+      case "toggleLike":
+        playerControl.toggleLike();
         return ack(ws, msg.op);
       case "seek": {
         const positionMs = Number(msg.positionMs);

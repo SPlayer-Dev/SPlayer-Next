@@ -32,6 +32,7 @@ AI 使用的 [MCP 接口](/mcp)拥有独立开关、端口与服务生命周期�
 | `POST` | `/api/stop`        | 停止                   |
 | `POST` | `/api/next`        | 下一曲                 |
 | `POST` | `/api/prev`        | 上一曲                 |
+| `POST` | `/api/toggle-like` | 切换当前曲目喜欢状态   |
 | `POST` | `/api/seek`        | 跳转到指定位置         |
 | `POST` | `/api/volume`      | 设置音量               |
 
@@ -121,7 +122,7 @@ GET /api/volume
 GET /api/now-playing
 ```
 
-返回适合频繁轮询的轻量快照，不包含完整歌词正文。`lyricAvailable` 表示当前是否有
+返回适合频繁轮询的轻量快照，不包含完整歌词正文。`liked` 表示当前曲目是否已喜欢，`lyricAvailable` 表示当前是否有
 歌词，`lyricLineCount` 表示歌词行数。需要歌词时单独请求 `/api/lyrics`。
 
 ### 获取当前歌词
@@ -171,6 +172,16 @@ POST /api/next
 
 ```
 POST /api/prev
+```
+
+**响应**：`{ "ok": true }`
+
+### 切换喜欢状态
+
+切换当前播放曲目的喜欢 / 收藏状态。
+
+```
+POST /api/toggle-like
 ```
 
 **响应**：`{ "ok": true }`

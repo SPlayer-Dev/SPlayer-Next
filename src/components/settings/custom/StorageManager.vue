@@ -4,6 +4,7 @@ import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useSettingsStore } from "@/stores/settings";
+import { useThemeStore } from "@/stores/theme";
 import { APP_VERSION } from "@/utils/config";
 
 defineOptions({ inheritAttrs: false });
@@ -30,8 +31,8 @@ const running = ref<ActionKey | null>(null);
 
 /** 备份文件标识：恢复时用以辨识是否本应用导出的 JSON */
 const BACKUP_TYPE = "splayer-settings";
-/** 渲染端 settings store 持久化到 localStorage 的 key（与 pinia store id 同名） */
-const SETTINGS_STORE_KEY = "settings";
+/** 用 store ID 定位渲染端偏好的持久化数据 */
+const preferenceStores = { settings: useSettingsStore(), theme: useThemeStore() };
 
 interface BackupPayload {
   type: typeof BACKUP_TYPE;
@@ -39,27 +40,33 @@ interface BackupPayload {
   appVersion: string;
   exportedAt: number;
   /** 主进程 SystemConfig */
-  main: unknown;
-  /** 渲染端 settings store 持久化 state */
-  renderer: { settings?: unknown };
+  main: object;
+  /** 渲染端持久化的设置和主题 */
+  renderer: { settings?: unknown; theme?: unknown };
 }
 
-/** 校验是否本应用导出的备份 */
+/**
+ * 识别本应用导出的备份，主进程会补全并迁移旧版配置
+ * @param data - 从文件读入的内容
+ * @returns 是否具有可恢复的配置对象
+ */
 const isBackupPayload = (data: unknown): data is BackupPayload => {
   if (!data || typeof data !== "object") return false;
   const obj = data as Record<string, unknown>;
-  return obj.type === BACKUP_TYPE && "main" in obj;
+  const main = obj.main;
+  return obj.type === BACKUP_TYPE && !!main && typeof main === "object" && !Array.isArray(main);
 };
 
-/** 读取 localStorage 中已持久化的 settings state */
-const readPersistedSettings = (): unknown => {
-  const raw = localStorage.getItem(SETTINGS_STORE_KEY);
-  if (raw === null) return undefined;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
+/**
+ * 导出当前偏好，避免读取到订阅尚未写入的旧值
+ * @param store - 要导出的偏好 store
+ * @returns 持久化后的偏好
+ */
+const readPreferences = (
+  store: (typeof preferenceStores)[keyof typeof preferenceStores],
+): unknown => {
+  store.$persist();
+  return JSON.parse(localStorage.getItem(store.$id) ?? "null");
 };
 
 /** 备份 */
@@ -70,7 +77,10 @@ const handleBackup = async (): Promise<void> => {
     appVersion: APP_VERSION,
     exportedAt: Date.now(),
     main,
-    renderer: { settings: readPersistedSettings() },
+    renderer: {
+      settings: readPreferences(preferenceStores.settings),
+      theme: readPreferences(preferenceStores.theme),
+    },
   };
   const result = await window.api.config.exportToFile(payload);
   if (!result.ok) {
@@ -99,57 +109,62 @@ const handleRestore = async (): Promise<void> => {
   });
   if (!confirmed) return;
 
-  await window.api.config.replaceAll(picked.data.main);
-  const settingsState = picked.data.renderer?.settings;
-  if (settingsState !== undefined) {
-    localStorage.setItem(SETTINGS_STORE_KEY, JSON.stringify(settingsState));
+  await preferenceStores.settings.restoreSystem(picked.data.main);
+  for (const key of ["settings", "theme"] as const) {
+    const preferences = picked.data.renderer?.[key];
+    if (!preferences || typeof preferences !== "object" || Array.isArray(preferences)) continue;
+    const store = preferenceStores[key];
+    store.$reset();
+    localStorage.setItem(store.$id, JSON.stringify(preferences));
+    store.$hydrate();
+    store.$persist();
   }
   await window.api.system.relaunch();
 };
 
-/** 重置设置 */
-const handleResetSettings = async (): Promise<void> => {
+/**
+ * 持久化默认偏好后重启，让启动时读取的配置一并生效
+ * @param key - 重置设置或清除全部数据
+ */
+const handleReset = async (key: "resetSettings" | "resetAll"): Promise<void> => {
   const confirmed = await dialog.confirm({
-    title: t("settings.resetSettings.confirmTitle"),
-    content: t("settings.resetSettings.confirmDesc"),
-    type: "warning",
+    title: t(`settings.${key}.confirmTitle`),
+    content: t(`settings.${key}.confirmDesc`),
+    type: key === "resetAll" ? "error" : "warning",
   });
   if (!confirmed) return;
-  const settingsStore = useSettingsStore();
-  settingsStore.$reset();
-  await window.api.config.reset();
-  toast.success(t("settings.resetSettings.done"));
+  await preferenceStores.settings.resetSystem();
+  if (key === "resetAll") {
+    await Promise.all(
+      ["playlists", "queue", "library"].map((name) =>
+        localforage.createInstance({ name: "splayer", storeName: name }).clear(),
+      ),
+    );
+    await usePlaylistStore().clear();
+  }
+  for (const store of Object.values(preferenceStores)) {
+    store.$reset();
+    store.$persist();
+  }
+  await window.api.system.relaunch();
 };
 
-/** 清除全部数据 */
-const handleResetAll = async (): Promise<void> => {
-  const confirmed = await dialog.confirm({
-    title: t("settings.resetAll.confirmTitle"),
-    content: t("settings.resetAll.confirmDesc"),
-    type: "error",
-  });
-  if (!confirmed) return;
-  const stores = ["playlists", "queue", "library"];
-  await Promise.all(
-    stores.map((name) => localforage.createInstance({ name: "splayer", storeName: name }).clear()),
-  );
-  const settingsStore = useSettingsStore();
-  settingsStore.$reset();
-  await window.api.config.reset();
-  const playlistStore = usePlaylistStore();
-  await playlistStore.clear();
-  toast.success(t("settings.resetAll.done"));
-};
-
-/** 按 key 分发并互斥执行 */
+/**
+ * 互斥执行存储操作，失败时保留界面并显示反馈
+ * @param key - 用户选择的操作
+ */
 const runAction = async (key: ActionKey): Promise<void> => {
   if (running.value) return;
   running.value = key;
   try {
     if (key === "backup") await handleBackup();
     else if (key === "restore") await handleRestore();
-    else if (key === "resetSettings") await handleResetSettings();
-    else await handleResetAll();
+    else await handleReset(key);
+  } catch (error) {
+    console.error("[settings] storage action failed", key, error);
+    const message =
+      key === "backup" || key === "restore" ? `settings.${key}.failed` : "settings.saveFailed";
+    toast.error(t(message));
   } finally {
     running.value = null;
   }

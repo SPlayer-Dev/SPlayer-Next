@@ -87,6 +87,29 @@ impl InnerPlayer {
         }
     }
 
+    /// 取消指定备用代次及其在途交接，同时释放为该次交接安装的当前曲声部
+    /// @param id - 需要取消的备用槽位标识
+    pub(crate) fn cancel_prepared(&mut self, id: &str) {
+        let matches_prepared = self.preload.id.as_deref() == Some(id);
+        let matches_transition = self
+            .transition_dsp
+            .as_ref()
+            .is_some_and(|transition| transition.id == id);
+        if matches_prepared {
+            self.preload.clear();
+        }
+        if matches_prepared || matches_transition {
+            if let Some(shared) = &self.shared {
+                shared.set_stems(None);
+            }
+        }
+        if matches_transition {
+            if let Some(playback) = &self.playback {
+                playback.cancel_transition();
+            }
+        }
+    }
+
     /// 取出标识、音源与配置均匹配的备用资源，同时使其他预载失效
     pub(crate) fn take_prepared(
         &mut self,

@@ -17,7 +17,8 @@ const META_KEY = "__configVersion";
 /** 读取配置文件 */
 const readFile = (): Record<string, unknown> => {
   try {
-    return JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    const raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   } catch {
     return {};
   }
@@ -29,41 +30,49 @@ let flushTimer: NodeJS.Timeout | null = null;
 
 /** 同步写盘的内部实现 */
 const writeNow = (config: SystemConfig): void => {
-  try {
-    const dir = path.dirname(configPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    atomicWriteSync(configPath, JSON.stringify(config, null, 2));
-  } catch {}
+  const dir = path.dirname(configPath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  atomicWriteSync(configPath, JSON.stringify(config, null, 2));
 };
 
-/** 立即写盘 */
-const flushImmediate = (config: SystemConfig): void => {
+/** 取消等待中的后台写盘 */
+const cancelFlush = (): void => {
   if (flushTimer !== null) {
     clearTimeout(flushTimer);
     flushTimer = null;
   }
+};
+
+/**
+ * 立即写盘并取消已被覆盖的后台写入
+ * @param config - 待写入的配置
+ */
+const flushImmediate = (config: SystemConfig): void => {
   writeNow(config);
+  cancelFlush();
 };
 
 /**
  * 将配置写入磁盘
- * @param config 配置对象
+ * @param config - 等待写入的配置
  */
 const flush = (config: SystemConfig): void => {
-  if (flushTimer !== null) clearTimeout(flushTimer);
+  cancelFlush();
   flushTimer = setTimeout(() => {
     flushTimer = null;
-    writeNow(config);
+    try {
+      writeNow(config);
+    } catch {}
   }, FLUSH_DEBOUNCE_MS);
 };
 
 /**
- * 加载配置、执行迁移、回写磁盘
- * @returns 配置对象
+ * 合并默认值并迁移旧配置，供启动和恢复备份使用
+ * @param raw - 读入的配置
+ * @returns 补全并迁移后的配置
  */
-const init = (): SystemConfig => {
-  const raw = readFile();
-  const data = deepMerge(defaultSystemConfig, raw);
+const loadConfig = (raw: Record<string, unknown>): SystemConfig => {
+  const data = deepMerge(structuredClone(defaultSystemConfig), raw);
 
   let currentVersion: number = (raw[META_KEY] as number) ?? 0;
   const pending = migrations
@@ -77,17 +86,29 @@ const init = (): SystemConfig => {
     (data as unknown as Record<string, unknown>)[META_KEY] = currentVersion;
   }
 
-  // 初始化立即落盘
-  flushImmediate(data);
   return data;
 };
 
 /** 配置存储 */
-let data: SystemConfig = init();
+let data = loadConfig(readFile());
+try {
+  flushImmediate(data);
+} catch {}
 
 app.on("before-quit", () => {
-  flushImmediate(data);
+  try {
+    flushImmediate(data);
+  } catch {}
 });
+
+/**
+ * 先原子写盘，再替换供 IPC 和服务读取的配置
+ * @param next - 待提交的配置
+ */
+const commit = (next: SystemConfig): void => {
+  flushImmediate(next);
+  data = next;
+};
 
 /** 配置存储 */
 export const store = {
@@ -119,17 +140,41 @@ export const store = {
     flush(data);
   },
 
-  /** 清空配置 */
-  clear(): void {
-    data = structuredClone(defaultSystemConfig);
-    flush(data);
+  /**
+   * 持久化界面提交的单项配置
+   * @param keyPath - 配置键路径
+   * @param value - 待保存的值
+   */
+  setAndFlush(keyPath: string, value: unknown): void {
+    const defaultValue = getByPath(defaultSystemConfig, keyPath);
+    if (
+      typeof defaultValue === "number" &&
+      (typeof value !== "number" || !Number.isFinite(value))
+    ) {
+      throw new Error(`无效的数值设置: ${keyPath}`);
+    }
+    const next = structuredClone(data);
+    setByPath(next, keyPath, value);
+    commit(next);
   },
 
-  /** 用导入的配置替换当前配置 */
+  /** 恢复默认配置，保留首次引导和协议同意记录 */
+  clear(): void {
+    const next = loadConfig({});
+    next.system.onboardingCompleted = data.system.onboardingCompleted;
+    next.system.agreedAgreementVersion = data.system.agreedAgreementVersion;
+    commit(next);
+  },
+
+  /**
+   * 迁移并持久化导入的配置
+   * @param input - 备份中的主进程配置
+   */
   replaceAll(input: unknown): void {
-    const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-    data = deepMerge(defaultSystemConfig, raw);
-    flushImmediate(data);
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new Error("无效的配置备份");
+    }
+    commit(loadConfig(input as Record<string, unknown>));
   },
 
   /** 立即将设置写入磁盘 */

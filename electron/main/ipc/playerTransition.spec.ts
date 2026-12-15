@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   transition: vi.fn(),
   load: vi.fn(),
   stop: vi.fn(),
+  pauseImmediately: vi.fn(),
   seek: vi.fn(),
   metadata: vi.fn(),
   prepareTransition: vi.fn(),
@@ -31,11 +32,14 @@ vi.mock("@main/services/engine", () => {
     transitionToPrepared: mocks.transition,
     load: mocks.load,
     stop: mocks.stop,
+    pauseImmediately: mocks.pauseImmediately,
+    setOutputDevice: vi.fn(),
     seek: mocks.seek,
     getDuration: () => 10,
     getPosition: () => 5,
     getSpeed: () => 1,
     getVolume: () => 1,
+    getPlaybackGeneration: () => 1,
     getCoverRaw: () => null,
     getStatus: () => ({ state: "playing" }),
   };
@@ -68,11 +72,6 @@ vi.mock("@main/services/media", () => ({
   },
 }));
 vi.mock("@main/services/nowPlaying", () => ({ prepareTransition: mocks.prepareTransition }));
-vi.mock("@main/services/device", () => ({
-  cancelPendingReinit: vi.fn(),
-  startDeviceMonitoring: vi.fn(),
-  stopDeviceMonitoring: vi.fn(),
-}));
 vi.mock("@main/utils/broadcast", () => ({ sendToMain: vi.fn() }));
 vi.mock("@main/server/broadcast", () => ({ wsBroadcast: vi.fn() }));
 vi.mock("@main/utils/encoding", () => ({}));
@@ -142,6 +141,15 @@ describe("交接响应的主进程竞态保护", () => {
     registerPlayerIpc();
   });
 
+  it("按设置切换设备时立即暂停并通知正在换源的播放器", async () => {
+    const { sendToMain } = await import("@main/utils/broadcast");
+    expect(await invoke("player:setOutputDevice", "speakers", false)).toEqual({ success: true });
+    expect(sendToMain).not.toHaveBeenCalled();
+    expect(await invoke("player:setOutputDevice", "headphones", true)).toEqual({ success: true });
+    expect(mocks.pauseImmediately).toHaveBeenCalledOnce();
+    expect(sendToMain).toHaveBeenCalledWith("player:event", { type: "pause" });
+  });
+
   it.each(["停止", "跳转", "重置", "加载新曲", "系统停止", "系统跳转"])(
     "%s 后不提交迟到的交接元数据",
     async (action) => {
@@ -204,6 +212,62 @@ describe("交接响应的主进程竞态保护", () => {
     expect(mocks.prepareTransition).toHaveBeenCalledOnce();
   });
 
+  it("Gapless 普通音频不把元数据时长写成解码终点", async () => {
+    mocks.transition.mockResolvedValueOnce(meta);
+    await invoke(
+      "player:transitionPrepared",
+      "slot",
+      "next.wav",
+      5000,
+      "standard",
+      options,
+      "gapless",
+    );
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "slot",
+      "next.wav",
+      5,
+      "standard",
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  });
+
+  it("Gapless CUE 分轨保留显式解码终点", async () => {
+    await invoke("player:load", "current.wav", {
+      meta: {
+        id: "current",
+        title: "Current",
+        source: "local",
+        artists: [],
+        cueStartMs: 0,
+        cueEndMs: 8000,
+      },
+    });
+    mocks.transition.mockResolvedValueOnce(meta);
+    await invoke(
+      "player:transitionPrepared",
+      "slot",
+      "next.wav",
+      3000,
+      "standard",
+      options,
+      "gapless",
+    );
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "slot",
+      "next.wav",
+      3,
+      "standard",
+      undefined,
+      8,
+      undefined,
+      true,
+    );
+  });
+
   it("流媒体加载由主进程解析地址，解码成功后才绑定播放会话", async () => {
     mocks.streamingPrepare.mockResolvedValueOnce({
       url: "https://server/audio",
@@ -221,7 +285,7 @@ describe("交接响应的主进程竞态保护", () => {
     expect(await invoke("player:load", "streaming://server/song", { meta: track })).toMatchObject({
       success: true,
     });
-    expect(mocks.load).toHaveBeenCalledWith("https://server/audio", true, undefined);
+    expect(mocks.load).toHaveBeenCalledWith("https://server/audio", true, undefined, undefined);
     expect(mocks.streamingStart).toHaveBeenCalledWith(
       track,
       { url: "https://server/audio", sessionId: "new-play" },
@@ -261,12 +325,25 @@ describe("交接响应的主进程竞态保护", () => {
     ["[NetworkUnreachable] connection refused", "NETWORK_ERROR"],
     ["[Device] output unavailable", "DEVICE_NOT_FOUND"],
     ["[Cancelled] superseded", "LOAD_SUPERSEDED"],
-    ["unclassified remote error", "NETWORK_ERROR"],
+    ["[HttpStatus:403] rejected by CDN", "PLAYBACK_FAILED"],
+    ["[NetworkTimeout] reconnect exhausted", "NETWORK_TIMEOUT"],
+    ["unclassified remote error", "UNKNOWN"],
   ])("远程音源保留原生错误分类 %s", async (message, error) => {
     mocks.load.mockRejectedValueOnce(new Error(message));
-    expect(await invoke("player:load", "https://music/song.flac", {})).toEqual({
+    expect(await invoke("player:load", "https://music/song.flac", {})).toMatchObject({
       success: false,
       error,
     });
+  });
+
+  it("已知地址过期时定位直接要求换址，不调用旧音源", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    await invoke("player:load", "https://music/song.flac", { refreshAt: 2000 });
+    clock.mockReturnValue(2000);
+    expect(await invoke("player:seek", 0, true)).toMatchObject({
+      success: false,
+      error: "MEDIA_URL_EXPIRED",
+    });
+    expect(mocks.seek).not.toHaveBeenCalled();
   });
 });

@@ -86,7 +86,7 @@ describe("normalizeLxMusicInfo", () => {
     assert.equal(info.songmid, "123456");
   });
 
-  it("非咪咕源无 copyrightId 时不应挂载空串 copyrightId", () => {
+  it("非 mg 源无 copyrightId 时不应挂载空串 copyrightId", () => {
     const raw = {
       songmid: "208902",
       name: "红色高跟鞋",

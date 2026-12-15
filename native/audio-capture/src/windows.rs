@@ -108,11 +108,8 @@ unsafe impl Send for WindowsBackend {}
 unsafe impl Sync for WindowsBackend {}
 
 impl CaptureBackend for WindowsBackend {
-    fn sample_rate(&self) -> u32 {
-        self.format.sample_rate
-    }
-
     fn run(&self, sink: &mut CaptureSink) -> Result<(), BackendError> {
+        sink.set_sample_rate(self.format.sample_rate);
         unsafe { self.audio_client.Start() }
             .map_err(|e| BackendError::CaptureFailed(format!("启动采集失败: {e}")))?;
         let result = self.capture_loop(sink);
@@ -393,6 +390,6 @@ pub fn open_backend(
         cancel_event,
         cancelled,
         format,
-        duration_ms: config.duration_ms.clamp(3_000, 12_000),
+        duration_ms: config.duration_ms,
     }))
 }

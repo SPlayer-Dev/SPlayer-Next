@@ -4,6 +4,7 @@ import type { RecognitionCandidate } from "@shared/types/recognition";
 import { songsByIds as getNeteaseSongsByIds } from "@/apis/song/netease";
 import { toast } from "@/composables/useToast";
 import { useRecognitionSession } from "@/composables/useRecognitionSession";
+import { isMac } from "@/utils/config";
 import * as player from "@/core/player";
 import { withPicSize } from "@/utils/format/netease";
 import IconLucideArrowLeft from "~icons/lucide/arrow-left";
@@ -29,7 +30,10 @@ watch(candidates, () => {
 
 watch(phase, (value) => {
   if (value === "error") {
-    toast.error(t(`recognition.error.${error.value?.code ?? "unknown"}`));
+    const code = error.value?.code ?? "unknown";
+    const key =
+      isMac && source.value === "system" && code === "silent-input" ? "silent-system-mac" : code;
+    toast.error(t(`recognition.error.${key}`, { source: t(`recognition.source.${source.value}`) }));
     session.reset();
     return;
   }

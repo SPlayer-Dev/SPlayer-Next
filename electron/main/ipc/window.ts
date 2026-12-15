@@ -8,6 +8,7 @@ import {
   closeDesktopLyricWindow,
   getDesktopLyricWindow,
   applyDesktopLyricHeight,
+  applyDesktopLyricLayout,
   applyDesktopLyricUnlockButtonBounds,
   moveDesktopLyricWindow,
   saveDesktopLyricState,
@@ -73,6 +74,14 @@ export const registerWindowIpc = (onStartupComplete: () => void): void => {
   ipcMain.handle("desktopLyric:setHeight", (_event, height: number) => {
     applyDesktopLyricHeight(height);
   });
+
+  // 根据横竖排方向更新桌面歌词锁定边尺寸
+  ipcMain.handle(
+    "desktopLyric:setLayout",
+    (_event, orientation: "horizontal" | "vertical", fixedSize: number) => {
+      applyDesktopLyricLayout(orientation, fixedSize);
+    },
+  );
 
   // 更新锁定态下唯一可交互的解锁按钮区域
   ipcMain.on("desktopLyric:setUnlockButtonBounds", (_event, bounds) => {

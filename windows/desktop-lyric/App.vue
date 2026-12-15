@@ -4,10 +4,9 @@ import type { DesktopLyricSettings } from "@shared/types/settings";
 import LyricLine from "./components/LyricLine.vue";
 import {
   makePlaceholderLine,
-  getLineTop,
+  getLineOffset,
   computeWindowHeight,
   resolveAlign,
-  resolveWordByWord,
   type DisplayItem,
 } from "./utils";
 import { pickPrimaryIndex } from "lyric-kit";
@@ -18,6 +17,7 @@ import { formatArtists } from "@shared/utils/track";
 import { isLinux } from "@/utils/config";
 
 const config = reactive<DesktopLyricSettings>({
+  orientation: "horizontal",
   fontSize: 24,
   fontWeight: 600,
   fontFamily: "",
@@ -25,7 +25,6 @@ const config = reactive<DesktopLyricSettings>({
   doubleLine: true,
   align: "center",
   wordByWord: true,
-  autoGenerateWordByWord: true,
   playedColor: "#ffffff",
   unplayedColor: "#7d7d7d",
   strokeColor: "rgba(0, 0, 0, 0.5)",
@@ -39,7 +38,7 @@ const config = reactive<DesktopLyricSettings>({
   useCSSDrag: false,
 });
 
-const { track, lyric, playing, primaryIndex } = useNowPlayingSync({
+const { track, lyric, wordTimed, playing, primaryIndex } = useNowPlayingSync({
   pickIndex: pickPrimaryIndex,
   logTag: "desktop-lyric",
 });
@@ -47,22 +46,31 @@ const cssDragEnabled = computed(() => config.useCSSDrag && isLinux);
 const { onRootPointerDown } = useDragWindow(() => config.locked || cssDragEnabled.value);
 const { isHovered } = useHoverState();
 const lockButton = ref<HTMLButtonElement | null>(null);
+const isVertical = computed(() => config.orientation === "vertical");
+/** 歌曲信息和占位文本的对齐方式 */
+const infoAlign = computed(() => resolveAlign(null, config.align));
 
 /**
  * 占位行
  * @param key - 唯一键
  * @param mainText - 主行文本
  * @param subText - 副行文本（可选）
+ * @param scrollTitle - 是否循环滚动超长歌曲名
  * @returns 显示项数组
  */
-const placeholder = (key: string, mainText: string, subText?: string): DisplayItem[] => {
-  const align = config.align === "justify" ? "center" : config.align;
+const placeholder = (
+  key: string,
+  mainText: string,
+  subText?: string,
+  scrollTitle = false,
+): DisplayItem[] => {
   const items: DisplayItem[] = [
     {
       key,
       index: -1,
       line: makePlaceholderLine(mainText),
-      align,
+      align: infoAlign.value,
+      scrollMode: scrollTitle ? "marquee" : undefined,
       isPlaceholder: true,
     },
   ];
@@ -71,7 +79,7 @@ const placeholder = (key: string, mainText: string, subText?: string): DisplayIt
       key: `${key}-sub`,
       index: -1,
       line: makePlaceholderLine(subText),
-      align,
+      align: infoAlign.value,
       isPlaceholder: true,
       isNext: true,
     });
@@ -88,29 +96,24 @@ const displayItems = computed<DisplayItem[]>(() => {
   const cur = track.value;
   // 无曲目
   if (!cur) return placeholder("ph-idle", "SPlayer Next Desktop Lyric");
-  // 占位歌曲信息
-  const trackKey = cur.id ?? cur.title;
-  const subText = artistsText.value || undefined;
-  if (lines.length === 0) {
-    return placeholder(`ph-meta-${trackKey}`, cur.title, subText);
-  }
-  // 获取当前主行索引
   const primary = primaryIndex.value;
-  if (primary < 0) {
-    return placeholder(`ph-title-${trackKey}`, cur.title, subText);
+  const current = lines[primary];
+  if (!current) {
+    return placeholder(`ph-title-${cur.id ?? ""}-${cur.title}`, cur.title, artistsText.value, true);
   }
+  const lineAlign = resolveAlign(primary, config.align);
+
   // 显示主行
   const items: DisplayItem[] = [
     {
       key: `m-${primary}`,
       index: primary,
-      line: lines[primary],
-      align: resolveAlign(primary, config.align),
-      scrollEnabled: true,
+      line: current,
+      align: lineAlign,
+      scrollMode: "lyric",
     },
   ];
   // 显示翻译行
-  const current = lines[primary];
   if (config.showTranslation && current.translatedLyric) {
     items.push({
       key: `t-${primary}`,
@@ -120,10 +123,11 @@ const displayItems = computed<DisplayItem[]>(() => {
         startTime: current.startTime,
         endTime: current.endTime,
       },
-      align: resolveAlign(primary, config.align),
-      scrollEnabled: true,
+      align: lineAlign,
+      scrollMode: "lyric",
       isPlaceholder: true,
       isNext: true,
+      timingLine: current,
     });
     return items;
   }
@@ -136,7 +140,7 @@ const displayItems = computed<DisplayItem[]>(() => {
         index: nextIdx,
         line: lines[nextIdx],
         align: resolveAlign(nextIdx, config.align),
-        scrollEnabled: true,
+        scrollMode: "lyric",
         isNext: true,
       });
     }
@@ -151,26 +155,28 @@ const rootStyle = computed(() => ({
   "--dl-stroke": config.strokeColor,
   "--dl-mask": config.backgroundMaskColor,
   "--dl-mask-pad-x": `${config.fontSize * 0.4}px`,
-  "--dl-anim": config.animation ? "0.4s" : "0s",
+  "--dl-anim": !config.animation ? "0s" : isVertical.value ? "0.28s" : "0.4s",
   fontFamily: config.fontFamily || undefined,
   "-webkit-app-region": !config.locked && cssDragEnabled.value ? "drag" : "no-drag",
 }));
 
-/** 常驻信息文字对齐 */
-const persistentTextAlign = computed<"left" | "center" | "right">(() =>
-  config.align === "justify" ? "center" : config.align,
-);
-
-/** 窗口高度锁定到当前字号对应值 */
-const pushWindowHeight = (): void => {
+/** 窗口锁定边尺寸同步到当前方向与字号 */
+const pushWindowLayout = async (): Promise<void> => {
   const target = computeWindowHeight(config.fontSize);
-  window.api.desktopLyric.setHeight(target).catch((error) => {
-    console.error("[desktop-lyric] setHeight failed", error);
-  });
+  try {
+    await window.api.desktopLyric.setLayout(config.orientation, target);
+    await nextTick();
+    reportUnlockButtonBounds();
+  } catch (error) {
+    console.error("[desktop-lyric] setLayout failed", error);
+  }
 };
 
-// 监听字体大小变化，更新窗口高度
-watch(() => config.fontSize, pushWindowHeight);
+// 监听字号或排列方向变化，更新窗口尺寸与布局
+watch(
+  () => [config.fontSize, config.orientation],
+  () => void pushWindowLayout(),
+);
 
 /** 顶栏按钮 */
 const onHeaderAction = (
@@ -223,8 +229,10 @@ onMounted(async () => {
   } catch (error) {
     console.error("[desktop-lyric] load config failed", error);
   }
-  pushWindowHeight();
-  unsubConfig = window.api.desktopLyric.onConfigChange((next) => Object.assign(config, next));
+  await pushWindowLayout();
+  unsubConfig = window.api.desktopLyric.onConfigChange((next) => {
+    Object.assign(config, next);
+  });
   await nextTick();
   reportUnlockButtonBounds();
   window.addEventListener("resize", reportUnlockButtonBounds);
@@ -240,7 +248,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="root"
-    :class="{ hovered: isHovered, locked: config.locked }"
+    :class="{ hovered: isHovered, locked: config.locked, vertical: isVertical }"
     :style="rootStyle"
     @pointerdown="onRootPointerDown"
   >
@@ -248,7 +256,7 @@ onBeforeUnmount(() => {
       v-if="track && config.alwaysShowSongInfo"
       class="persistent-info"
       :class="{ hidden: isHovered }"
-      :style="{ textAlign: persistentTextAlign }"
+      :style="{ textAlign: infoAlign }"
     >
       <div class="info-box" :class="{ 'has-mask': config.backgroundMask }">
         <div class="name">{{ track.title }}</div>
@@ -309,6 +317,7 @@ onBeforeUnmount(() => {
     </div>
     <component
       :is="config.animation ? TransitionGroup : 'div'"
+      :key="config.orientation"
       tag="div"
       name="dl-line"
       class="stage"
@@ -320,13 +329,18 @@ onBeforeUnmount(() => {
         :font-size="config.fontSize"
         :font-weight="config.fontWeight"
         :align="item.align"
-        :word-by-word="resolveWordByWord(config, item)"
-        :scroll-enabled="!!item.scrollEnabled"
+        :word-by-word="config.wordByWord && wordTimed && !item.isPlaceholder"
+        :scroll-mode="item.scrollMode"
+        :timing-line="item.timingLine"
         :is-next="!!item.isNext"
         :background-mask="config.backgroundMask"
+        :vertical="isVertical"
         :style="{
-          '--dl-y': getLineTop(index, config.fontSize),
-          '--dl-scale': item.isNext ? 0.8 : 1,
+          '--dl-offset': getLineOffset(
+            index,
+            config.fontSize,
+            isVertical && displayItems.length > 1,
+          ),
         }"
       />
     </component>
@@ -513,7 +527,7 @@ onBeforeUnmount(() => {
 }
 .song-artist {
   font-size: 11px;
-  margin-top: 2px;
+  margin-block-start: 2px;
   color: rgba(255, 255, 255, 0.7);
   white-space: nowrap;
   overflow: hidden;
@@ -526,12 +540,69 @@ onBeforeUnmount(() => {
   position: relative;
   pointer-events: none;
 }
-.dl-line-enter-from {
-  opacity: 0;
-  transform: translate3d(0, var(--dl-y, 0px), 0) translateY(100%) scale(var(--dl-scale, 1));
-}
+.dl-line-enter-from,
 .dl-line-leave-to {
   opacity: 0;
-  transform: translate3d(0, var(--dl-y, 0px), 0) translateY(-100%) scale(var(--dl-scale, 1));
+}
+.dl-line-enter-from {
+  translate: 0 100%;
+}
+.dl-line-leave-to {
+  translate: 0 -100%;
+}
+.root.vertical {
+  flex-direction: row;
+
+  .header {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 100%;
+    grid-template: minmax(0, 1fr) auto minmax(0, 1fr) / 1fr;
+    align-items: stretch;
+    padding: 12px 0;
+  }
+
+  .header-section {
+    flex-direction: column;
+  }
+
+  .header-btn {
+    flex-shrink: 0;
+  }
+
+  .song-info {
+    min-height: 0;
+    writing-mode: vertical-rl;
+  }
+
+  .persistent-info {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    width: 48px;
+    height: 100%;
+    line-height: 48px;
+    padding: 24px 0;
+    writing-mode: vertical-rl;
+  }
+
+  .info-box.has-mask {
+    padding: var(--dl-mask-pad-x, 10px) 4px;
+  }
+
+  .stage {
+    height: 100%;
+    min-width: 0;
+    min-height: auto;
+  }
+
+  .dl-line-enter-from {
+    translate: 0.5em 0;
+  }
+
+  .dl-line-leave-to {
+    translate: -0.5em 0;
+  }
 }
 </style>

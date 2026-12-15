@@ -32,19 +32,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// 请求的采集分片大小（字节），8 kHz f32 单声道下约 1024 帧
 const FRAG_SIZE_BYTES: u32 = 4096;
 
-/// Linux 无 COM，返回空守卫（仅满足 init_com 的签名）
-pub struct NoopComGuard;
-
-impl Drop for NoopComGuard {
-    fn drop(&mut self) {}
-}
-
 pub fn platform_supported() -> bool {
     true
-}
-
-pub fn init_com() -> Result<NoopComGuard, BackendError> {
-    Ok(NoopComGuard)
 }
 
 /// Linux 采集后端：不持有跨线程共享状态，cancel 仅翻转原子标记，
@@ -56,10 +45,6 @@ pub struct LinuxBackend {
 }
 
 impl CaptureBackend for LinuxBackend {
-    fn sample_rate(&self) -> u32 {
-        TARGET_SAMPLE_RATE
-    }
-
     fn run(&self, sink: &mut CaptureSink) -> Result<(), BackendError> {
         let mut mainloop = Mainloop::new()
             .ok_or_else(|| BackendError::CaptureFailed("创建事件循环失败".into()))?;
@@ -154,7 +139,7 @@ pub fn open_backend(
     Ok(Arc::new(LinuxBackend {
         source: config.source,
         cancelled,
-        duration_ms: config.duration_ms.clamp(3_000, 12_000),
+        duration_ms: config.duration_ms,
     }))
 }
 

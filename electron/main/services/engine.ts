@@ -1,6 +1,7 @@
 import { loadNativeModule } from "@main/utils/nativeLoader";
 import { getCoverCacheDir, isDev } from "@main/utils/config";
 import { playerLog, nativeLogsDir } from "@main/utils/logger";
+import { getNetworkProxyUrl } from "@main/utils/proxy";
 
 type AudioEngineModule = typeof import("@splayer/audio-engine");
 type PlayerInstance = InstanceType<AudioEngineModule["AudioPlayer"]>;
@@ -30,8 +31,14 @@ export const getEngine = (): AudioEngineModule => {
       throw new Error("Failed to load audio-engine.node");
     }
     audioEngine.initLogger(nativeLogsDir, isDev);
+    syncEngineProxy();
   }
   return audioEngine;
+};
+
+/** 同步新音频流的代理设置，reqwest 使用 socks5h 让代理解析目标域名 */
+export const syncEngineProxy = (): void => {
+  audioEngine?.setHttpProxy(getNetworkProxyUrl()?.replace(/^socks5:/, "socks5h:") ?? null);
 };
 
 /**
@@ -74,6 +81,14 @@ export const resetPlayer = (): void => {
   }
   playerLog.warn("销毁播放器实例，将在下次操作时重建");
   playerInstance = null;
+};
+
+/**
+ * 将已保存的渐变时长应用到当前实例
+ * @param durationMs - 渐变时长，0 表示关闭
+ */
+export const setFadeDuration = (durationMs: number): void => {
+  playerInstance?.setFadeDuration(durationMs);
 };
 
 /** 同步音量均衡设置到播放器 */

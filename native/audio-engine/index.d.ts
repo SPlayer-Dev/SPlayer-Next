@@ -95,6 +95,8 @@ export declare class AudioPlayer {
   setExclusiveMode(enabled: boolean): Promise<void>
   /** 注册事件回调，Rust 侧会在状态变化、位置更新、播放结束时主动调用 */
   onEvent(callback: (event: JsPlayerEvent) => void): void
+  /** 获取当前播放代次，校验原生队列里等待推送的事件 */
+  getPlaybackGeneration(): number
   /** 当前平台是否支持原生音频设备监听 */
   supportsDeviceWatcher(): boolean
   /**
@@ -110,19 +112,29 @@ export declare class AudioPlayer {
    * @param source - 音频文件路径或网络地址
    * @param autoPlay - 是否自动播放，false 时加载后立即暂停
    * @param preparedId - 待消费的预载任务标识，未命中或不兼容时执行普通加载
+   * @param startPosition - 指定解码起点，单位为秒
    * @returns 音频元信息，复用预载时额外返回预载起点
    */
-  load(source: string, autoPlay?: boolean, preparedId?: string | undefined | null): Promise<JsMusicMetadata>
+  load(source: string, autoPlay?: boolean, preparedId?: string | undefined | null, startPosition?: number | undefined | null): Promise<JsMusicMetadata>
   /** 设置封面缓存目录（在 load 前调用一次即可） */
   setCoverCacheDir(dir: string): void
+  /**
+   * 在后台安装仍属于当前音源的分离窗口
+   * @param id - 当前备用槽位代次
+   * @param source - 当前音源身份
+   * @param window - 分析进程生成的有限窗口
+   * @returns 当前加载代次仍有效且成功安装时为 true
+   */
+  installAutoMixStems(id: string, source: string, window: JsAutoMixStemWindow): Promise<boolean>
   /**
    * 在独立槽位中打开本地文件并提前解码，不改变当前歌曲或占用第二条输出流
    * @param id - 用于取消和消费预载资源的任务标识
    * @param source - 本地音频文件或已完成下载的缓存文件路径
    * @param startPosition - 预载起点，单位为秒，默认为 0
+   * @param stems - 下一曲首部的有限分离窗口
    * @returns 当前任务仍有效且音频已准备就绪时返回 true，否则返回 false
    */
-  prepareNext(id: string, source: string, startPosition?: number | undefined | null): Promise<boolean>
+  prepareNext(id: string, source: string, startPosition?: number | undefined | null, stems?: JsAutoMixStemWindow | undefined | null): Promise<boolean>
   /**
    * 仅取消指定预载代次，避免迟到的取消操作清除新的下一曲
    * @param id - 要取消的预载任务标识
@@ -143,22 +155,45 @@ export declare class AudioPlayer {
    */
   analyzeTail(startSeconds: number, endSeconds: number): Promise<number | null>
   /**
-   * 在当前输出流中交叉切换到已准备的下一曲
+   * 在当前输出流中切换到已准备的下一曲
    * @param id - 预载槽位标识
    * @param source - 预载音源路径
    * @param remainingSeconds - 当前曲目距离有效结束的墙钟秒数
    * @param preference - 曲尾交接时机与淡化时长偏好
    * @param nextEndSeconds - 下一曲的 CUE 结束位置
    * @param currentEndSeconds - 当前曲目的 CUE 结束位置
+   * @param automix - 已验证的对拍交接计划，省略时使用交叉过渡
+   * @param gapless - 是否在源音频结束时直接接续
    * @returns 成功交接时返回下一曲元信息，槽位失效时返回空值
    */
-  transitionToPrepared(id: string, source: string, remainingSeconds: number, preference: string, nextEndSeconds?: number | undefined | null, currentEndSeconds?: number | undefined | null): Promise<JsMusicMetadata | null>
+  transitionToPrepared(id: string, source: string, remainingSeconds: number, preference: string, nextEndSeconds?: number | undefined | null, currentEndSeconds?: number | undefined | null, automix?: JsAutoMixPlan | undefined | null, gapless?: boolean | undefined | null): Promise<JsMusicMetadata | null>
   /** 创建新的播放器实例 */
   constructor()
 }
 
+/**
+ * 在分析进程的后台线程提取有限窗口的模型输入
+ * @param source - 本地或完整缓存的音频路径
+ * @param startSeconds - 曲目或 CUE 起点，单位为秒
+ * @param endSeconds - 曲目或 CUE 终点，单位为秒
+ * @param tail - 是否读取尾部窗口
+ * @returns 节拍模型输入和源时间范围
+ */
+export declare function analyzeAutoMix(source: string, startSeconds: number, endSeconds: number | undefined | null, tail: boolean): Promise<JsAutoMixFeatures>
+
 /** 取消正在进行的扫描任务 */
 export declare function cancelScan(): void
+
+/**
+ * 后台导出分离窗口，PCM 通过任务临时文件传递
+ * @param source - 本地或完整缓存音源
+ * @param startSeconds - 曲目起点秒数
+ * @param endSeconds - 曲目终点秒数
+ * @param tail - 是否读取曲尾
+ * @param target - 任务内的 PCM 输出路径
+ * @returns 44100 Hz 双声道帧数
+ */
+export declare function exportAutoMixWindow(source: string, startSeconds: number, endSeconds: number | undefined | null, tail: boolean, target: string): Promise<number>
 
 /** 已有文件记录，用于增量扫描比对 */
 export interface FileRecord {
@@ -210,6 +245,41 @@ export interface JsAudioStreamInfo {
   isLimiterActive: boolean
 }
 
+/** 相对于混音起点的单个声部交接区间 */
+export interface JsAutoMixEnvelope {
+  startSeconds: number
+  endSeconds: number
+}
+
+export interface JsAutoMixFeatures {
+  startSeconds: number
+  endSeconds: number
+  firstAudibleSeconds: number
+  lastAudibleSeconds: number
+  mel: Float32Array
+  /** 每一百毫秒的双声道均方根电平，用于区分主体与残响 */
+  levels: Float32Array
+  /** 每一百毫秒的十二维音级能量，仅用于重叠窗口的和声兼容性比较 */
+  chroma: Float32Array
+}
+
+/** 由主进程根据模型分析结果提交的自动混音计划 */
+export interface JsAutoMixPlan {
+  outStartSeconds: number
+  inStartSeconds: number
+  durationSeconds: number
+  outgoingRate: number
+  levelRatio: number
+  envelopes: Array<JsAutoMixEnvelope>
+}
+
+/** 分析进程生成的有限声部窗口，路径不暴露给渲染进程 */
+export interface JsAutoMixStemWindow {
+  path: string
+  startSeconds: number
+  frames: number
+}
+
 /** 一条外部歌词，返回给 JS 侧（仅格式和路径，内容按需加载） */
 export interface JsExternalLyric {
   /** 格式（如 "lrc", "ttml", "yrc", "qrc"） */
@@ -259,6 +329,8 @@ export interface JsMusicMetadata {
 export interface JsPlayerEvent {
   /** 事件类型："stateChanged" | "ended" | "sourceError" | "position" | "transitionChanged" | "fftData" | "outputStalled" | "outputFailed" | "outputFallback" */
   type: string
+  /** 由事件生产者捕获的播放代次 */
+  generation: number
   /** 状态（仅 stateChanged 时有值） */
   state?: string
   /** 位置（秒，仅 position 时有值） */
@@ -267,6 +339,8 @@ export interface JsPlayerEvent {
   duration?: number
   /** 实际交叉淡化状态（仅 transitionChanged 时有值） */
   transitionActive?: boolean
+  /** 当前过渡模式，仅 transitionChanged 时有值 */
+  transitionMode?: string
   /** 交接点来源（仅 transitionChanged 开始时有值） */
   transitionReason?: string
   /** 计划交叉淡化时长（秒，仅 transitionChanged 开始时有值） */
@@ -396,6 +470,9 @@ export declare function readTrackTags(path: string): Promise<JsTrackTags>
  * 每处理约 20 个文件回调一次 progress 事件，完成后回调 done 事件。
  */
 export declare function scanDirs(dirs: Array<string>, callback: (event: JsScanEvent) => void, coverCacheDir?: string | undefined | null, incrementalData?: Array<FileRecord> | undefined | null): void
+
+/** 设置网络音频代理（http/https/socks5），为空时直连；对之后打开的音频流生效 */
+export declare function setHttpProxy(proxyUrl?: string | undefined | null): void
 
 /**
  * 批量写入标签（异步），逐项返回结果，单项失败不中断整批。

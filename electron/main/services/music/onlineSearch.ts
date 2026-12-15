@@ -11,6 +11,9 @@ import type { OnlineSearchResult } from "@shared/types/music";
 const sizedNeteaseCover = (url: string | undefined, size: number): string | undefined =>
   url ? `${url}${url.includes("?param=") ? "" : `?param=${size}y${size}`}` : undefined;
 
+/** NCM mark 位标识中的脏标（1 << 20），与渲染层 netease.ts 保持一致 */
+const NETEASE_EXPLICIT_MARK = 1 << 20;
+
 /**
  * 将 NCM 搜索歌曲转换为共用的轻量歌曲
  * @param song - NCM 歌曲
@@ -36,6 +39,7 @@ const neteaseToTrack = (song: NeteaseSong): Track => {
     cover,
     coverOriginal: sizedNeteaseCover(album?.picUrl, 1024),
     fee: song.fee,
+    explicit: song.mark != null && (song.mark & NETEASE_EXPLICIT_MARK) !== 0 ? true : undefined,
   };
 };
 
@@ -59,6 +63,7 @@ const qqMusicToTrack = (song: QMSong): Track => {
     duration: song.duration ?? 0,
     cover,
     coverOriginal: song.albumMid ? qqCover(song.albumMid, 800) : undefined,
+    explicit: song.explicit || undefined,
   };
 };
 
@@ -76,6 +81,7 @@ const kugouToTrack = (song: KGSong): Track => ({
   duration: song.duration ?? 0,
   cover: song.cover,
   coverOriginal: song.coverOriginal,
+  explicit: song.explicit || undefined,
 });
 
 /**
@@ -124,7 +130,7 @@ export const searchOnlineTracks = async (
       offset: (page - 1) * limit,
       limit,
     });
-    if (body?.code !== 200) throw new Error(body?.message ?? body?.msg ?? "Netease search failed");
+    if (body?.code !== 200) throw new Error(body?.message ?? body?.msg ?? "NCM search failed");
     const songs = (body?.result?.songs ?? []) as NeteaseSong[];
     return result(
       platform,
@@ -142,7 +148,7 @@ export const searchOnlineTracks = async (
       page,
       limit,
     })) as { code?: number; message?: string; total?: number; songs?: QMSong[] };
-    if (body.code !== 200) throw new Error(body.message ?? "QQ Music search failed");
+    if (body.code !== 200) throw new Error(body.message ?? "QM search failed");
     const songs = body.songs ?? [];
     return result(platform, page, limit, body.total ?? songs.length, songs.map(qqMusicToTrack));
   }
@@ -153,7 +159,7 @@ export const searchOnlineTracks = async (
     total?: number;
     songs?: KGSong[];
   };
-  if (body.code !== 200) throw new Error(body.message ?? "Kugou search failed");
+  if (body.code !== 200) throw new Error(body.message ?? "KG search failed");
   const songs = body.songs ?? [];
   return result(platform, page, limit, body.total ?? songs.length, songs.map(kugouToTrack));
 };
