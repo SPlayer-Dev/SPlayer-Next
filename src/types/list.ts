@@ -4,6 +4,7 @@ export type SortField =
   | "title"
   | "artist"
   | "album"
+  | "date"
   | "path"
   | "duration"
   | "size"

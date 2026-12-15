@@ -59,6 +59,8 @@ pub struct Tags {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub track: Option<u16>,
+    pub date: Option<String>,
+    pub genre: Option<String>,
     pub comment: Option<String>,
 }
 
@@ -80,12 +82,24 @@ pub fn extract_tags(dict: &HashMap<String, String>) -> Tags {
         .map(ToString::to_string);
     let album = dict_get(dict, "album").map(ToString::to_string);
     let track = dict_get(dict, "track").and_then(parse_track_number);
-    let comment = dict_get(dict, "comment").map(ToString::to_string);
+    let date = dict_get(dict, "date")
+        .or_else(|| dict_get(dict, "tdrc"))
+        .or_else(|| dict_get(dict, "tyer"))
+        .or_else(|| dict_get(dict, "year"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let genre = dict_get(dict, "genre").map(ToString::to_string);
+    let comment = dict_get(dict, "comment")
+        .or_else(|| dict_get(dict, "description"))
+        .map(ToString::to_string);
     Tags {
         title,
         artist,
         album,
         track,
+        date,
+        genre,
         comment,
     }
 }

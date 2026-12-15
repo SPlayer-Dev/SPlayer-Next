@@ -5,9 +5,16 @@ import type {
   PlaylistType,
   PlaylistSummary,
   PlaylistUpdateInput,
+  SmartPlaylistRules,
 } from "@shared/types/playlist";
 import { getDb } from "@main/database";
 import { getTracksByIds } from "@main/database/queries";
+import {
+  getSmartPlaylistSummaryMeta,
+  normalizeSmartPlaylistRules,
+  parseSmartPlaylistRules,
+  querySmartPlaylistTracks,
+} from "@main/database/smartPlaylist";
 
 interface PlaylistRow {
   id: string;
@@ -15,6 +22,7 @@ interface PlaylistRow {
   title: string;
   description: string | null;
   cover: string | null;
+  rules_json: string | null;
   track_count: number;
   created_at: number;
   updated_at: number;
@@ -23,15 +31,20 @@ interface PlaylistRow {
 /**
  * 转换数据库歌单记录
  * @param row - 数据库查询结果
+ * @param smartMeta - 智能歌单实时统计结果，传入时覆盖曲目数与默认封面
  * @returns renderer 可用的歌单列表项
  */
-const toSummary = (row: PlaylistRow): PlaylistSummary => ({
+const toSummary = (
+  row: PlaylistRow,
+  smartMeta?: { rules: SmartPlaylistRules; trackCount: number; cover?: string },
+): PlaylistSummary => ({
   id: row.id,
   type: row.type,
   title: row.title,
   description: row.description ?? undefined,
-  cover: row.cover ?? undefined,
-  trackCount: row.track_count,
+  cover: row.cover ?? smartMeta?.cover ?? undefined,
+  rules: smartMeta?.rules,
+  trackCount: smartMeta ? smartMeta.trackCount : row.track_count,
   createTime: row.created_at,
   updateTime: row.updated_at,
 });
@@ -43,6 +56,7 @@ const SELECT_PLAYLIST = `
     p.title,
     p.description,
     p.cover,
+    p.rules_json,
     p.created_at,
     p.updated_at,
     COUNT(pt.track_id) AS track_count
@@ -50,14 +64,22 @@ const SELECT_PLAYLIST = `
   LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
 `;
 
+/** 将原始歌单行转换为摘要（智能歌单实时计算曲目数和封面） */
+const hydrateSummary = (row: PlaylistRow): PlaylistSummary => {
+  if (row.type !== "smart") return toSummary(row);
+  const rules = parseSmartPlaylistRules(row.rules_json);
+  const meta = getSmartPlaylistSummaryMeta(rules);
+  return toSummary(row, { rules, trackCount: meta.trackCount, cover: meta.cover });
+};
+
 /** 获取全部歌单列表 */
 export const getPlaylists = (): PlaylistSummary[] => {
   const rows = getDb()
     .prepare(
-      `${SELECT_PLAYLIST} WHERE p.type = 'local' GROUP BY p.id ORDER BY p.created_at DESC, p.id`,
+      `${SELECT_PLAYLIST} WHERE p.type IN ('local', 'smart') GROUP BY p.id ORDER BY p.created_at DESC, p.id`,
     )
     .all() as PlaylistRow[];
-  return rows.map(toSummary);
+  return rows.map(hydrateSummary);
 };
 
 /**
@@ -67,9 +89,18 @@ export const getPlaylists = (): PlaylistSummary[] => {
  */
 export const getPlaylist = (id: string): PlaylistDetail | null => {
   const row = getDb()
-    .prepare(`${SELECT_PLAYLIST} WHERE p.id = ? AND p.type = 'local' GROUP BY p.id`)
+    .prepare(`${SELECT_PLAYLIST} WHERE p.id = ? AND p.type IN ('local', 'smart') GROUP BY p.id`)
     .get(id) as PlaylistRow | undefined;
   if (!row) return null;
+  if (row.type === "smart") {
+    const rules = parseSmartPlaylistRules(row.rules_json);
+    const tracks = querySmartPlaylistTracks(rules);
+    const cover = tracks.find((track) => track.cover)?.cover;
+    return {
+      ...toSummary(row, { rules, trackCount: tracks.length, cover }),
+      tracks,
+    };
+  }
   const trackIds = getDb()
     .prepare(
       `SELECT pt.track_id
@@ -98,17 +129,22 @@ export const getPlaylist = (id: string): PlaylistDetail | null => {
 export const createPlaylist = (input: PlaylistCreateInput): PlaylistSummary => {
   const title = input.title.trim();
   if (!title) throw new Error("歌单名称不能为空");
-  if (input.type !== "local") throw new Error("歌单类型无效");
+  if (input.type !== "local" && input.type !== "smart") throw new Error("歌单类型无效");
+  const rulesJson =
+    input.type === "smart" ? JSON.stringify(normalizeSmartPlaylistRules(input.rules)) : null;
   const now = Date.now();
   const id = `pl_${crypto.randomUUID()}`;
   getDb()
     .prepare(
       `INSERT INTO playlists
-        (id, type, title, description, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+        (id, type, title, description, rules_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(id, input.type, title, input.description?.trim() || null, now, now);
-  return getPlaylists().find((playlist) => playlist.id === id)!;
+    .run(id, input.type, title, input.description?.trim() || null, rulesJson, now, now);
+  const row = getDb()
+    .prepare(`${SELECT_PLAYLIST} WHERE p.id = ? GROUP BY p.id`)
+    .get(id) as PlaylistRow;
+  return hydrateSummary(row);
 };
 
 /**
@@ -118,24 +154,33 @@ export const createPlaylist = (input: PlaylistCreateInput): PlaylistSummary => {
  * @returns 更新后的歌单
  */
 export const updatePlaylist = (id: string, input: PlaylistUpdateInput): PlaylistSummary | null => {
-  const current = getPlaylists().find((playlist) => playlist.id === id);
+  const current = getDb()
+    .prepare(`${SELECT_PLAYLIST} WHERE p.id = ? AND p.type IN ('local', 'smart') GROUP BY p.id`)
+    .get(id) as PlaylistRow | undefined;
   if (!current) return null;
   const title = input.title?.trim() ?? current.title;
   if (!title) throw new Error("歌单名称不能为空");
+  const rulesJson =
+    current.type === "smart" && input.rules !== undefined
+      ? JSON.stringify(normalizeSmartPlaylistRules(input.rules))
+      : current.rules_json;
   getDb()
     .prepare(
       `UPDATE playlists
-       SET title = ?, description = ?, cover = ?, updated_at = ?
+       SET title = ?, description = ?, cover = ?, rules_json = ?, updated_at = ?
        WHERE id = ?`,
     )
     .run(
       title,
-      input.description === undefined ? (current.description ?? null) : input.description || null,
-      input.cover === undefined ? (current.cover ?? null) : input.cover || null,
+      input.description === undefined ? current.description : input.description.trim() || null,
+      input.cover === undefined ? current.cover : input.cover || null,
+      rulesJson,
       Date.now(),
       id,
     );
-  return getPlaylists().find((playlist) => playlist.id === id) ?? null;
+  const updated = getDb().prepare(`${SELECT_PLAYLIST} WHERE p.id = ? GROUP BY p.id`).get(id) as
+    PlaylistRow | undefined;
+  return updated ? hydrateSummary(updated) : null;
 };
 
 /**

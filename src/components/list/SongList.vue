@@ -172,6 +172,7 @@ const sortFieldLabelKeyMap: Record<SortField, string> = {
   title: "songList.sort.byTitle",
   artist: "songList.sort.byArtist",
   album: "songList.sort.byAlbum",
+  date: "songList.sort.byDate",
   path: "songList.sort.byPath",
   duration: "songList.sort.byDuration",
   size: "songList.sort.bySize",
@@ -248,6 +249,38 @@ const sortedItems = computed(() => {
     return byPath !== 0 ? byPath : textCollator.compare(a.id, b.id);
   };
 
+  /**
+   * 常规排序键相等时的稳定兜底比较（按标题与 ID）
+   * @param a - 左侧曲目
+   * @param b - 右侧曲目
+   * @returns 比较结果
+   */
+  const compareFallback = (a: Track, b: Track): number => {
+    const fallback = textCollator.compare(a.title, b.title);
+    return fallback !== 0 ? fallback : textCollator.compare(a.id, b.id);
+  };
+
+  /**
+   * 将发行日期字符串解析为可比较的 YYYYMMDD 整数键，支持 YYYY-MM-DD / YYYY/MM/DD / YYYY
+   * @param track - 曲目对象
+   * @returns 数值排序键，缺失或无法解析时返回 null
+   */
+  const parseReleaseDateKey = (track: Track): number | null => {
+    const raw = track.date?.trim();
+    if (raw) {
+      const match = /^(\d{4})(?:[-/.](\d{1,2})(?:[-/.](\d{1,2}))?)?/.exec(raw);
+      if (match) {
+        const year = Number(match[1]);
+        const month = match[2] ? Number(match[2]) : 0;
+        const day = match[3] ? Number(match[3]) : 0;
+        return year * 10000 + month * 100 + day;
+      }
+    }
+    const fallbackYear = track.year ?? track.album?.year;
+    if (fallbackYear && Number.isFinite(fallbackYear)) return fallbackYear * 10000;
+    return null;
+  };
+
   const compare = (a: Track, b: Track): number => {
     if (field === "track") {
       const left = a.track ?? null;
@@ -260,6 +293,16 @@ const sortedItems = computed(() => {
       return byTrack !== 0 ? byTrack : compareByPath(a, b);
     }
 
+    if (field === "date") {
+      const left = parseReleaseDateKey(a);
+      const right = parseReleaseDateKey(b);
+      // 缺失发布日期的曲目恒排末尾
+      if (left === null) return right === null ? compareFallback(a, b) : 1;
+      if (right === null) return -1;
+      const byDate = (left - right) * direction;
+      return byDate !== 0 ? byDate : compareFallback(a, b);
+    }
+
     let value = 0;
     if (field === "title") value = textCollator.compare(a.title, b.title);
     else if (field === "artist") value = textCollator.compare(toArtistText(a), toArtistText(b));
@@ -270,9 +313,7 @@ const sortedItems = computed(() => {
     else if (field === "mtime") value = (a.mtime ?? 0) - (b.mtime ?? 0);
     else if (field === "ctime") value = (a.ctime ?? 0) - (b.ctime ?? 0);
     if (value !== 0) return value * direction;
-    const fallback = textCollator.compare(a.title, b.title);
-    if (fallback !== 0) return fallback;
-    return textCollator.compare(a.id, b.id);
+    return compareFallback(a, b);
   };
 
   result.sort(compare);
@@ -706,6 +747,7 @@ defineExpose({
                       <SRadio value="title" :label="t('songList.sort.byTitle')" />
                       <SRadio value="artist" :label="t('songList.sort.byArtist')" />
                       <SRadio value="album" :label="t('songList.sort.byAlbum')" />
+                      <SRadio value="date" :label="t('songList.sort.byDate')" />
                       <SRadio value="path" :label="t('songList.sort.byPath')" />
                       <SRadio value="duration" :label="t('songList.sort.byDuration')" />
                       <SRadio value="size" :label="t('songList.sort.bySize')" />

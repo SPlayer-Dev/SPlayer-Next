@@ -109,6 +109,7 @@ const handleTracksRemoved = (removedIds: string[]): void => {
 };
 
 const typeLabel = computed(() => {
+  if (collection.value?.playlistType === "smart") return t("collection.smartPlaylist");
   const map: Record<CollectionType, string> = {
     album: t("collection.album"),
     playlist: t("collection.playlist"),
@@ -314,7 +315,8 @@ onBeforeUnmount(() => {
                   <span
                     class="inline-flex size-6 cursor-default items-center justify-center text-primary/65"
                   >
-                    <IconLucideDisc3 v-if="type === 'album'" class="size-4" />
+                    <IconLucideSparkles v-if="manage.isSmartPlaylist.value" class="size-4" />
+                    <IconLucideDisc3 v-else-if="type === 'album'" class="size-4" />
                     <IconLucideListMusic v-else-if="type === 'playlist'" class="size-4" />
                     <IconLucideRadio v-else-if="type === 'radio'" class="size-4" />
                     <IconLucideCloud v-else class="size-4" />
@@ -389,6 +391,17 @@ onBeforeUnmount(() => {
                 {{ t("common.playAll") }}
               </SButton>
               <SButton
+                v-if="manage.isSmartPlaylist.value"
+                variant="secondary"
+                round
+                @click="manage.openEdit"
+              >
+                <template #icon>
+                  <IconLucideSlidersHorizontal />
+                </template>
+                {{ t("collection.editRules") }}
+              </SButton>
+              <SButton
                 v-if="subscribe.available.value"
                 variant="secondary"
                 round
@@ -454,7 +467,7 @@ onBeforeUnmount(() => {
           :collection-type="type"
           :collection-id="id"
           :playback-context="playbackContext"
-          :can-remove="manage.canManage.value"
+          :can-remove="manage.canRemoveTracks.value"
           :sort-key="sortKey"
           enable-sort
           @scroll="handleListScroll"
@@ -522,6 +535,15 @@ onBeforeUnmount(() => {
         </SButton>
       </template>
     </SDialog>
+    <!-- 智能歌单规则编辑弹窗 -->
+    <SmartPlaylistRuleDialog
+      v-model:open="manage.smartEditOpen.value"
+      :playlist-id="collection?.id"
+      :initial-title="collection?.title"
+      :initial-description="collection?.description"
+      :initial-rules="collection?.rules"
+      @saved="manage.handleSmartSaved"
+    />
     <!-- 删除确认 -->
     <SDialog
       v-model:open="manage.deleteOpen.value"

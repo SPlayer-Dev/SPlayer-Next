@@ -5,7 +5,7 @@ import type { LibraryStats } from "@shared/types/stats";
 import { getDb } from "./index";
 
 /** 数据库行类型 */
-interface TrackRow {
+export interface TrackRow {
   id: string;
   path: string;
   cue_path: string | null;
@@ -16,6 +16,9 @@ interface TrackRow {
   track?: number;
   artists: string;
   album: string | null;
+  release_date: string | null;
+  genre: string | null;
+  comment: string | null;
   duration: number;
   cover: string | null;
   codec: string | null;
@@ -30,7 +33,7 @@ interface TrackRow {
 }
 
 /** 将数据库行解析为 Track */
-const rowToTrack = (row: TrackRow): Track => {
+export const rowToTrack = (row: TrackRow): Track => {
   const quality: AudioQuality | undefined =
     row.codec != null
       ? {
@@ -54,6 +57,9 @@ const rowToTrack = (row: TrackRow): Track => {
     track: row.track ?? undefined,
     artists: JSON.parse(row.artists) as Artist[],
     album: row.album ? (JSON.parse(row.album) as Album) : undefined,
+    date: row.release_date ?? undefined,
+    genre: row.genre ?? undefined,
+    comment: row.comment ?? undefined,
     duration: row.duration,
     cover: row.cover ?? undefined,
     fileSize: row.file_size ?? undefined,
@@ -131,6 +137,9 @@ export interface UpsertTrack {
   track?: number;
   artists: Artist[];
   album?: Album;
+  releaseDate?: string;
+  genre?: string;
+  comment?: string;
   duration: number;
   cover?: string;
   codec?: string;
@@ -149,9 +158,9 @@ export const upsertTracks = (tracks: UpsertTrack[]): void => {
   const d = getDb();
   const stmt = d.prepare(`
     INSERT OR REPLACE INTO tracks
-      (id, path, cue_path, cue_audio_path, cue_start_ms, cue_end_ms, title, track, artists, album, duration, cover, codec, sample_rate, bit_rate, channels, bits_per_sample, file_size, file_mtime, file_ctime, scanned_at)
+      (id, path, cue_path, cue_audio_path, cue_start_ms, cue_end_ms, title, track, artists, album, release_date, genre, comment, duration, cover, codec, sample_rate, bit_rate, channels, bits_per_sample, file_size, file_mtime, file_ctime, scanned_at)
     VALUES
-      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const now = Date.now();
   const tx = d.transaction(() => {
@@ -167,6 +176,9 @@ export const upsertTracks = (tracks: UpsertTrack[]): void => {
         t.track ?? null,
         JSON.stringify(t.artists),
         t.album ? JSON.stringify(t.album) : null,
+        t.releaseDate ?? null,
+        t.genre ?? null,
+        t.comment ?? null,
         t.duration,
         t.cover ?? null,
         t.codec ?? null,
