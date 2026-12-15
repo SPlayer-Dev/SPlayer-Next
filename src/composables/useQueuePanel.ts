@@ -45,8 +45,8 @@ export const useQueuePanel = (options: UseQueuePanelOptions) => {
     if (queueLength.value === 0) return;
     player.stop();
     statusStore.playIndex = -1;
-    if (statusStore.heartMode) player.exitHeartMode();
     clearQueue();
+    statusStore.heartMode = false;
     mediaStore.clear();
     useThemeStore().coverColor = null;
     clearConfirmOpen.value = false;

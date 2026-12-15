@@ -13,6 +13,9 @@ vi.mock("localforage", () => ({
 }));
 
 import {
+  beginTemporaryQueue,
+  clearQueue,
+  restorePreviousQueue,
   findTrackIndex,
   getTrack,
   insertManyToQueue,
@@ -56,6 +59,61 @@ describe("queue", () => {
     originalQueue.value = null;
     storage.getItem.mockReset();
     storage.setItem.mockClear();
+  });
+
+  it("临时队列退出时恢复随机顺序和来源，继续播放的歌曲不重复插入", () => {
+    setQueue([track("a"), track("b")], context);
+    shuffleQueue(1);
+    const position = { playIndex: 0, shuffleMode: "on", repeatMode: "one" } as const;
+    beginTemporaryQueue([entry("a")], position);
+    expect(restorePreviousQueue(track("a"))).toEqual({ ...position, playIndex: 1 });
+    expect(queue.value.map((item) => item.id)).toEqual(["b", "a"]);
+    expect(queueEntries.value[1].context).toEqual(context);
+    expect(originalQueue.value?.map((item) => item.track.id)).toEqual(["a", "b"]);
+  });
+
+  it("重启后退出临时队列，跨平台同 ID 歌曲衔接在原播放位置之后", async () => {
+    const online = { ...track("a"), source: "netease" as const };
+    storage.getItem
+      .mockResolvedValueOnce([entry("a"), entry("b")])
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        entries: [{ track: online }],
+        position: { playIndex: 0, shuffleMode: "off", repeatMode: "list" },
+      });
+    await restoreQueue(true);
+    expect(queue.value).toEqual([online]);
+    expect(restorePreviousQueue(online)?.playIndex).toBe(1);
+    expect(queue.value).toEqual([track("a"), online, track("b")]);
+  });
+
+  it("连续切换临时队列只回到最初的列表，新增歌曲重启后保留", async () => {
+    setQueue([track("a"), track("b")]);
+    const position = { playIndex: 0, shuffleMode: "off", repeatMode: "list" } as const;
+    beginTemporaryQueue([entry("c")], position);
+    beginTemporaryQueue([entry("d")], { ...position, playIndex: 1 });
+    storage.setItem.mockClear();
+    expect(restorePreviousQueue(track("d"))?.playIndex).toBe(1);
+    expect(storage.setItem).toHaveBeenCalledWith("queueInsertions", [
+      { index: 1, track: track("d") },
+    ]);
+    expect(storage.setItem).not.toHaveBeenCalledWith("playList", expect.anything());
+    storage.getItem
+      .mockResolvedValueOnce([entry("a"), entry("b")])
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce([{ index: 1, track: track("d") }]);
+    await restoreQueue();
+    expect(queue.value.map((item) => item.id)).toEqual(["a", "d", "b"]);
+  });
+
+  it("主动清空或替换临时队列后不恢复旧列表", () => {
+    for (const replace of [clearQueue, () => setQueue([track("c")])]) {
+      setQueue([track("a")]);
+      beginTemporaryQueue([entry("b")], { playIndex: 0, shuffleMode: "off", repeatMode: "list" });
+      replace();
+      expect(restorePreviousQueue()).toBeUndefined();
+      expect(queue.value).not.toContainEqual(track("a"));
+    }
   });
 
   it("替换队列时复制输入并清除洗牌备份", () => {

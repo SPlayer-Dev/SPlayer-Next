@@ -84,7 +84,13 @@ export const createAccountAssets = (
       resetFm();
       useStatusStore().fmMode = false;
     }
-    if (adapter.recommend?.fetchHeartModeList) useStatusStore().heartMode = false;
+    if (adapter.recommend?.fetchHeartModeList) {
+      const status = useStatusStore();
+      if (status.heartMode) {
+        status.heartMode = false;
+        status.restorePreviousQueue(status.currentTrack);
+      }
+    }
   };
   return {
     library: sync ? reactive({ ...state.view, ...sync.actions }) : undefined,

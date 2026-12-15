@@ -1,5 +1,6 @@
 import type {
   PlayerState,
+  PlaybackQueueItem,
   AudioDevice,
   RepeatMode,
   ShuffleMode,
@@ -139,6 +140,32 @@ export const useStatusStore = defineStore(
       return context?.heartMode && !heartMode.value ? undefined : context;
     });
 
+    /**
+     * 切换到可退出的临时播放队列
+     * @param entries - 按播放顺序排列的歌曲及来源
+     */
+    const beginTemporaryQueue = (entries: PlaybackQueueItem[]): void => {
+      queue.beginTemporaryQueue(entries, {
+        playIndex: playIndex.value,
+        shuffleMode: shuffleMode.value,
+        repeatMode: repeatMode.value,
+      });
+      playIndex.value = entries.length ? 0 : -1;
+      shuffleMode.value = "off";
+    };
+
+    /**
+     * 恢复普通队列的位置和播放方式，不改变音频进度
+     * @param current - 需要继续播放的曲目，省略时回到原播放位置
+     */
+    const restorePreviousQueue = (current?: Track | null): void => {
+      const position = queue.restorePreviousQueue(current);
+      if (!position) return;
+      playIndex.value = position.playIndex;
+      shuffleMode.value = position.shuffleMode;
+      repeatMode.value = position.repeatMode;
+    };
+
     /** 打开指定歌曲评论 */
     const showComments = (track: Track): void => {
       commentsTrack.value = track;
@@ -190,6 +217,8 @@ export const useStatusStore = defineStore(
       currentTrack,
       currentIndex,
       currentPlaybackContext,
+      beginTemporaryQueue,
+      restorePreviousQueue,
       showComments,
     };
   },

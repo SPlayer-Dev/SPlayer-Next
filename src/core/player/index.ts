@@ -1045,9 +1045,8 @@ export const playHeartMode = async (tracks: PlaybackQueueItem[]): Promise<void> 
   if (tracks.length === 0) return;
   const status = useStatusStore();
   heart.reset();
-  queue.replaceQueueEntries(tracks);
-  status.playIndex = 0;
-  status.shuffleMode = "off";
+  cancelPendingTransition();
+  status.beginTemporaryQueue(tracks);
   status.heartMode = true;
   // 心动 / FM 互斥
   status.fmMode = false;
@@ -1062,13 +1061,19 @@ export const playHeartMode = async (tracks: PlaybackQueueItem[]): Promise<void> 
   await loadTrack(status.currentTrack, status.currentPlaybackContext);
 };
 
-/** 退出心动模式，保留当前队列继续播放 */
+/** 退出心动模式，保持当前歌曲和播放进度，后续按普通队列播放 */
 export const exitHeartMode = (): void => {
-  heart.reset();
   const status = useStatusStore();
-  status.heartMode = false;
+  if (!status.heartMode) return;
+  heart.reset();
+  cancelPendingTransition();
+  invalidateNextTrackPreload();
   const media = useMediaStore();
-  if (media.playbackContext?.heartMode) media.setPlaybackContext(status.currentPlaybackContext);
+  status.heartMode = false;
+  status.restorePreviousQueue(status.currentTrack ?? media.track);
+  media.setPlaybackContext(status.currentPlaybackContext);
+  syncPlayMode();
+  scheduleNextTrackPreload();
 };
 
 /**
@@ -1084,9 +1089,12 @@ export const playPersonalFm = async (
   const status = useStatusStore();
   const track = await fm.start(options, platform);
   if (!track) return false;
+  if (status.heartMode) {
+    heart.reset();
+    status.heartMode = false;
+    status.restorePreviousQueue();
+  }
   status.fmMode = true;
-  // 心动 / FM 互斥
-  status.heartMode = false;
   await loadTrack(track);
   return true;
 };
@@ -1417,7 +1425,11 @@ export const removeFromQueue = async (index: number): Promise<void> => {
   } else if (isCurrentPlaying) {
     // 移除的就是当前歌
     if (queue.queueLength.value === 0) {
-      if (status.heartMode) exitHeartMode();
+      if (status.heartMode) {
+        heart.reset();
+        status.heartMode = false;
+        queue.clearQueue();
+      }
       status.playIndex = -1;
       await onQueueEnded();
       return;
@@ -1435,6 +1447,8 @@ export const removeFromQueue = async (index: number): Promise<void> => {
  * @param ids - 被删除的 Track id 列表
  */
 export const purgeDeletedTracks = async (ids: readonly string[]): Promise<void> => {
+  const deleted = new Set(ids);
+  queue.purgePreviousQueue((track) => track.source === "local" && deleted.has(track.id));
   const current = useMediaStore().track;
   const currentId = current?.source === "local" ? current.id : undefined;
   // 先移除非当前曲：若先删当前曲，自动切到的下一首可能也在删除列表里，造成连环重载
@@ -1608,8 +1622,8 @@ export const initPlayer = async (): Promise<void> => {
   await settings.syncSystem();
   // 流媒体 store 必须在恢复队列前就绪，否则队列里的 streaming track 拿不到 cfg
   await useStreamingStore().init();
-  await queue.restoreQueue();
   const status = useStatusStore();
+  await queue.restoreQueue(status.heartMode);
   stopQueueIndexSync = watch(
     () => status.currentIndex,
     (index) => window.api.player.syncQueueIndex(index),
