@@ -107,8 +107,9 @@ const save = (): void => {
 /**
  * 恢复播放列表及临时队列的返回位置
  * @param resumeTemporary - 是否继续上次的临时队列
+ * @returns 是否成功恢复临时队列
  */
-export const restoreQueue = async (resumeTemporary = false): Promise<void> => {
+export const restoreQueue = async (resumeTemporary = false): Promise<boolean> => {
   try {
     const [list, original, temporary, added] = await Promise.all([
       db.getItem<PersistedQueueItem[]>("playList"),
@@ -140,6 +141,7 @@ export const restoreQueue = async (resumeTemporary = false): Promise<void> => {
       previous = { entries, original: order, position: temporary.position };
       queueEntries.value = temporary.entries;
       originalQueue.value = temporary.original ?? null;
+      return true;
     } else if (entries.length) {
       queueEntries.value = entries;
       originalQueue.value = order;
@@ -147,6 +149,7 @@ export const restoreQueue = async (resumeTemporary = false): Promise<void> => {
   } catch (e) {
     console.error("[queue] 恢复持久化数据失败:", e);
   }
+  return false;
 };
 
 /**

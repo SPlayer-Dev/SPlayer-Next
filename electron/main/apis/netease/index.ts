@@ -147,6 +147,7 @@ const loadSession = (): Record<string, string> => {
 /** 终止旧凭据的请求，网页会话也随账号切换 */
 const resetAccountRequests = (): void => {
   qrLogin.cancel();
+  anonymousSessionPromise = null;
   accountController.abort(new Error("平台会话已变更，请求已取消"));
   accountController = new AbortController();
   resetWebClientSession();
@@ -222,7 +223,7 @@ export const ensureNeteaseAnonymousSession = async (): Promise<void> => {
   if (sessionState.MUSIC_U || sessionState.MUSIC_A || getAnonymousToken()) return;
   if (anonymousSessionPromise) return anonymousSessionPromise;
 
-  anonymousSessionPromise = (async () => {
+  const task = (async () => {
     const session = loadSession();
     const { signal } = accountController;
     const result = await modules.register_anonimous(
@@ -246,10 +247,10 @@ export const ensureNeteaseAnonymousSession = async (): Promise<void> => {
     cacheClear();
     neteaseLog.info("游客会话初始化成功");
   })().finally(() => {
-    anonymousSessionPromise = null;
+    if (anonymousSessionPromise === task) anonymousSessionPromise = null;
   });
-
-  return anonymousSessionPromise;
+  anonymousSessionPromise = task;
+  return task;
 };
 
 /**

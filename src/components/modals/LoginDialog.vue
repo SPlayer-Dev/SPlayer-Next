@@ -53,15 +53,15 @@ const handleQrSuccess = async (confirmed?: PlatformProfile): Promise<void> => {
 const startAutoFetch = async (): Promise<void> => {
   const openWebLogin = account.value.openWebLogin;
   if (loading.value || !openWebLogin) return;
-  const ok = await dialog.confirm({
-    title: t("login.autoFetchTitle"),
-    content: t("login.autoFetchTip"),
-    confirmText: t("login.autoFetchConfirm"),
-    type: "warning",
-  });
-  if (!ok) return;
   loading.value = true;
   try {
+    const ok = await dialog.confirm({
+      title: t("login.autoFetchTitle"),
+      content: t("login.autoFetchTip"),
+      confirmText: t("login.autoFetchConfirm"),
+      type: "warning",
+    });
+    if (!ok || !props.open || account.value.openWebLogin !== openWebLogin) return;
     const result = await openWebLogin();
     if (!result.ok) {
       if (result.error !== "canceled") toast.error(t("login.failed"));

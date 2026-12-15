@@ -6,7 +6,12 @@ import { NeteaseApiError, netease as neteaseApi, neteaseCall } from "./request";
 interface LoginStatusBody {
   code?: number | string;
   profile?: Partial<UserProfile> | null;
-  account?: { id?: number; anonimous?: boolean } | null;
+  account?: {
+    /** 游客账号标记 */
+    anonimousUser?: boolean;
+    /** 旧版游客标记 */
+    anonimous?: boolean;
+  } | null;
 }
 
 /**
@@ -23,7 +28,7 @@ export const syncNeteaseDeviceName = async (): Promise<void> => {
 
 /**
  * 识别 NCM 游客与明确失效的会话，异常响应不能覆盖离线资料
- * @returns 供现有用户 Store 同步资产的登录状态
+ * @returns 账号中心使用的登录状态
  */
 export const fetchLoginStatus = async (): Promise<AccountStatus<UserProfile>> => {
   try {
@@ -34,7 +39,7 @@ export const fetchLoginStatus = async (): Promise<AccountStatus<UserProfile>> =>
     const code = Number(data.code ?? body.code ?? 200);
     if (code !== 200) throw new NeteaseApiError("NCM 登录状态查询失败", code, data);
     const { account, profile } = data;
-    if (account === null || account?.anonimous) return { state: "guest" };
+    if (account === null || account?.anonimousUser || account?.anonimous) return { state: "guest" };
     if (!account || !profile?.userId || !profile.nickname) return { state: "unavailable" };
     return {
       state: "authenticated",
@@ -70,5 +75,5 @@ export const refreshLogin = async (): Promise<boolean> => {
 
 /** 服务端登出（仅打断 server session，不清本地 cookie） */
 export const logoutNetease = async (): Promise<void> => {
-  await neteaseApi.logout();
+  await neteaseCall("logout", undefined, { notifyAuthFailure: false });
 };

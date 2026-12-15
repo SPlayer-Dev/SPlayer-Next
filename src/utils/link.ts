@@ -21,7 +21,7 @@ const RULES: Array<{ source: Platform; pattern: RegExp; typeMap: Record<string, 
     source: "netease",
     // 同时支持查询参数与移动端路径格式
     pattern:
-      /music\.163\.com(?:\/#)?\/(song|album|artist|playlist)(?:\?(?:.*&)?id=(\d+)|\/(\d+)(?=[/?#\s]|$))/,
+      /music\.163\.com(?:\/#)?\/(song|album|artist|playlist)(?:\?(?:[^#\s]*&)?id=(\d+)|\/(\d+)(?=[/?#\s]|$))/,
     typeMap: { song: "song", album: "album", artist: "artist", playlist: "playlist" },
   },
   {

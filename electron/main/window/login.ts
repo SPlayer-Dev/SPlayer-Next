@@ -29,6 +29,7 @@ interface LoginPlatformConfig {
 }
 
 let activeWin: BrowserWindow | null = null;
+let partitionVersion = 0;
 let pollTimer: NodeJS.Timeout | null = null;
 
 const stopPolling = (): void => {
@@ -53,7 +54,7 @@ const openLoginWindow = async (
   }
 
   // 登录窗口仅使用内存分区，关闭后释放临时授权数据
-  const ses = session.fromPartition(config.partition, { cache: false });
+  const ses = session.fromPartition(`${config.partition}-${partitionVersion}`, { cache: false });
   ses.setUserAgent(FAKE_UA);
 
   const parent = getMainWindow() ?? undefined;
@@ -93,7 +94,11 @@ const openLoginWindow = async (
       if (activeWin && !activeWin.isDestroyed()) activeWin.destroy();
       void ses
         .clearStorageData()
-        .catch(() => coreLog.warn("清理登录分区失败"))
+        .catch(() => {
+          // 清理失败的内存分区不再用于下一次授权
+          partitionVersion++;
+          coreLog.warn("清理登录分区失败");
+        })
         .finally(() => {
           activeWin = null;
           resolve(result);

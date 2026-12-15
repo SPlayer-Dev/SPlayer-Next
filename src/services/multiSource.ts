@@ -31,7 +31,10 @@ const artists = (track: Track) =>
 export const matchSource = async (
   track: Track,
   order: readonly Platform[],
-  resolve: (source: Platform, candidate: Track) => Promise<PlatformPlaybackResult>,
+  resolve: (
+    source: Platform,
+    candidate: Track,
+  ) => Promise<PlatformPlaybackResult & { fromCache?: boolean }>,
   signal?: AbortSignal,
 ) => {
   if (track.cloud || !track.title || !track.artists.length || !(track.duration > 0)) return;

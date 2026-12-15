@@ -158,7 +158,7 @@ const handleMoreMenu = (key: string): void => {
             @select="handleMoreMenu"
           >
             <template #trigger>
-              <SButton variant="secondary" circle>
+              <SButton variant="secondary" circle :disabled="tab === 'online' && !user?.isLoggedIn">
                 <template #icon>
                   <IconLucideEllipsis />
                 </template>

@@ -687,7 +687,6 @@
       "notFound": "Song not found, please try again",
       "verifySuccess": "Verification succeeded",
       "verifyFailed": "Verification failed, please try again",
-      "needLogin": "Please sign in to your NCM account first",
       "sameId": "Target ID is the same as the source song ID",
       "needVerify": "Please verify the target song ID first",
       "success": "Cloud song info matched successfully",

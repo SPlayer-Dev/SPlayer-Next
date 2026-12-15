@@ -203,7 +203,8 @@ export const dispatchHostCall = async (
             name,
           ) ||
           (platform === "netease" &&
-            (name === "daily_signin" || name === "/api/point/dailyTask")) ||
+            (name === "daily_signin" ||
+              name.replace(/\/+/g, "/").replace(/\/$/, "") === "/api/point/dailyTask")) ||
           (platform !== "netease" && name === "user_detail") ||
           (platform === "kugou" && name.startsWith("user_"))
         ) {

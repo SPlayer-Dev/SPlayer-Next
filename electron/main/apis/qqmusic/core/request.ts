@@ -261,6 +261,7 @@ export const qmRequest = async <T = unknown>(
       return data.request?.data as T;
     } catch (err) {
       if (version !== getSessionVersion("qqmusic")) throw new Error("QM 账号已切换");
+      if (err instanceof QQMusicAuthError) throw err;
       lastErr = err;
       if (attempt < MAX_RETRY) await delay(RETRY_BACKOFF);
     }

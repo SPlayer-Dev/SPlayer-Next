@@ -55,7 +55,15 @@ export const createLibraryState = (
   const isConfirmedLiked = (id: string, extId?: string) =>
     trackKeys(id, extId).some((key) => likedKeys.value.has(key));
   const pendingLikes = shallowReactive(
-    new Map<string, { /** 操作前的红心状态 */ wasLiked: boolean }>(),
+    new Map<
+      string,
+      {
+        /** 操作前的红心状态 */
+        wasLiked: boolean;
+        /** 操作期间显示的红心状态 */
+        targetLiked: boolean;
+      }
+    >(),
   );
   /**
    * 检查红心操作进度
@@ -75,7 +83,7 @@ export const createLibraryState = (
   const displayLiked = (id: string, extId?: string) => {
     for (const key of trackKeys(id, extId)) {
       const pending = pendingLikes.get(key);
-      if (pending) return !pending.wasLiked;
+      if (pending) return pending.targetLiked;
     }
     return isConfirmedLiked(id, extId);
   };

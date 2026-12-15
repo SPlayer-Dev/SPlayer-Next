@@ -81,10 +81,16 @@ describe("queue", () => {
         entries: [{ track: online }],
         position: { playIndex: 0, shuffleMode: "off", repeatMode: "list" },
       });
-    await restoreQueue(true);
+    expect(await restoreQueue(true)).toBe(true);
     expect(queue.value).toEqual([online]);
     expect(restorePreviousQueue(online)?.playIndex).toBe(1);
     expect(queue.value).toEqual([track("a"), online, track("b")]);
+  });
+
+  it("临时队列缺失时恢复普通队列并结束临时模式", async () => {
+    storage.getItem.mockResolvedValueOnce([entry("a")]);
+    expect(await restoreQueue(true)).toBe(false);
+    expect(queue.value).toEqual([track("a")]);
   });
 
   it("连续切换临时队列只回到最初的列表，新增歌曲重启后保留", async () => {

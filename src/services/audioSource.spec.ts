@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   lookup: vi.fn(),
   cacheLookup: vi.fn(),
   settings: {
-    player: { songLevel: "hq", allowTrialPlay: false },
+    player: { songLevel: "hq", allowTrialPlay: false, multiSource: false },
     system: { cache: { songCache: { enabled: false } } },
   },
 }));
@@ -36,6 +36,7 @@ beforeEach(() => {
   mocks.lookup.mockReset().mockResolvedValue(null);
   mocks.cacheLookup.mockReset().mockResolvedValue(null);
   mocks.settings.player.allowTrialPlay = false;
+  mocks.settings.player.multiSource = false;
   mocks.settings.system.cache.songCache.enabled = false;
   Object.assign(window, {
     api: {
@@ -43,6 +44,22 @@ beforeEach(() => {
       cache: { song: { lookup: mocks.cacheLookup } },
     },
   });
+});
+
+it("换源后按实际歌曲和音质读取缓存，保留匹配结果", async () => {
+  mocks.settings.player.multiSource = true;
+  mocks.settings.system.cache.songCache.enabled = true;
+  mocks.cacheLookup.mockResolvedValue("cached.mp3");
+  const track: Track = { id: "1", title: "A", source: "netease", artists: [], duration: 1000 };
+  const preferredTrack = { ...track, source: "qqmusic" as const, id: "2" };
+  const result = await resolveTrackSource(track, { preferredTrack });
+  expect(mocks.cacheLookup).toHaveBeenCalledWith("o:qqmusic:2:hq");
+  expect(result).toMatchObject({
+    source: "cached.mp3",
+    fromCache: true,
+    matchedTrack: preferredTrack,
+  });
+  expect(mocks.qqmusic).not.toHaveBeenCalled();
 });
 
 describe("KG 试听音源", () => {

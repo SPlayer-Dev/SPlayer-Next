@@ -85,6 +85,11 @@ export const initPlatformSessions = async (): Promise<void> => {
       const decoded = encrypted !== null ? await decryptSecret(encrypted) : null;
       const text = decoded?.plainText ?? row.cookies;
       const cookies = parseCookies(text);
+      if (!Object.keys(cookies).length) {
+        writeSessionRow(platform, null);
+        migrated = true;
+        continue;
+      }
       if (!persistent) {
         report(platform, "temporary");
       } else if (!decoded || decoded.needsReEncrypt || row.cookies !== "{}") {
@@ -110,13 +115,13 @@ export const initPlatformSessions = async (): Promise<void> => {
 };
 
 /**
- * 拒绝在密钥不可用时误用游客身份或覆写旧记录
+ * 读取内存会话，密钥不可用时仅使用本次运行的游客凭据
  * @param platform - 会话所属平台
  * @returns 已初始化且可用的会话
  */
 const getSession = (platform: Platform): Session => {
   const session = sessions.get(platform);
-  if (!session || session.locked || closing) throw new Error("平台会话暂不可用");
+  if (!session || closing) throw new Error("平台会话暂不可用");
   return session;
 };
 
@@ -151,15 +156,21 @@ export const saveSessionCookies = (
   change?: "login" | "logout" | "expired",
 ): void => {
   const session = getSession(platform);
+  // 密钥故障时允许游客请求，只有主动登录或退出可以替换旧记录
+  if (session.locked) {
+    if (change !== "login" && change !== "logout") {
+      if (!change) session.cookies = Object.freeze({ ...cookies });
+      return;
+    }
+    session.locked = false;
+  }
   const snapshot = Object.freeze({ ...cookies });
   session.cookies = snapshot;
   if (change) session.version++;
   if (change === "expired") report(platform, "expired");
-  const cleared = change === "logout" || change === "expired";
-  if (!persistent && !cleared) {
-    if (change === "login") report(platform, "temporary");
-    return;
-  }
+  if (!persistent && !change) return;
+  const temporary = !persistent && change === "login";
+  if (temporary) report(platform, "temporary");
 
   const pending = (session.pending ?? Promise.resolve())
     .catch(() => {})
@@ -169,10 +180,12 @@ export const saveSessionCookies = (
           ? await encryptSecret(JSON.stringify(snapshot))
           : null;
       writeSessionRow(platform, encrypted);
-      notices.delete(platform);
+      if (!temporary) notices.delete(platform);
     });
   session.pending = pending;
   void pending.catch(() => {
+    if (session.pending !== pending) return;
+    if (!change) session.pending = undefined;
     coreLog.warn("[sessions] 会话写入失败", platform);
     report(platform, "writeFailed");
   });
@@ -194,9 +207,14 @@ export const clearSessionCookies = (
 export const flushSession = async (platform: Platform): Promise<void> => {
   const session = getSession(platform);
   const version = session.version;
-  await session.pending?.catch(() => {
+  const pending = session.pending;
+  try {
+    await pending;
+  } catch {
     throw new Error("平台会话保存失败");
-  });
+  } finally {
+    if (session.pending === pending) session.pending = undefined;
+  }
   if (version !== session.version) throw new Error("平台会话已变更");
 };
 

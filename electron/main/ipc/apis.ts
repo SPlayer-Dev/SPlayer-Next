@@ -2,7 +2,12 @@ import { ipcMain, type IpcMainInvokeEvent } from "electron";
 import { getAuthHandler } from "@main/apis/auth";
 import { cookieToJson } from "@main/apis/shared/cookie";
 import { callPlatformApi } from "@main/services/platformApi";
-import { flushSession, getSessionNotices, onSessionNotice } from "@main/services/platformSessions";
+import {
+  isSessionAvailable,
+  flushSession,
+  getSessionNotices,
+  onSessionNotice,
+} from "@main/services/platformSessions";
 import { sendToMain } from "@main/utils/broadcast";
 import { getMainWindow } from "@main/window/main";
 import type { ApiPlatform, LoginResult } from "@shared/types/apis";
@@ -45,9 +50,11 @@ export const registerApisIpc = (): void => {
     },
   );
 
-  ipcMain.handle("apis:clearSession", async (event, platform: ApiPlatform) => {
+  ipcMain.handle("apis:clearSession", async (event, platform: ApiPlatform, explicit = false) => {
     checkCaller(event);
-    getAuthHandler(platform).clearSession();
+    const handler = getAuthHandler(platform);
+    if (!isSessionAvailable(platform) && explicit !== true) return;
+    handler.clearSession();
     await flushSession(platform);
   });
 

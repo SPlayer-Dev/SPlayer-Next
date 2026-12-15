@@ -1,5 +1,7 @@
 import type { SessionNotice } from "@shared/types/apis";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
+import { exitHeartMode } from "@/core/player";
+import { getPlatformAdapter } from "@/services/platform/registry";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 
@@ -25,6 +27,15 @@ export const useAccountLifecycle = (): void => {
       },
     );
   };
+
+  for (const platform of ALL_PLATFORMS) {
+    if (!getPlatformAdapter(platform).recommend?.fetchHeartModeList) continue;
+    watch(
+      () => accounts.getLibrary(platform)?.session,
+      () => exitHeartMode(),
+      { flush: "sync" },
+    );
+  }
 
   onMounted(async () => {
     accounts.restore();

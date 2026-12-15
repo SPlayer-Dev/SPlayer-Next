@@ -15,6 +15,8 @@ interface CollectionCache {
   playlists: AccountPlaylist[];
   /** 收藏的专辑 */
   albums: AccountCollections["albums"];
+  /** 过滤不可播放条目后的实际缓存数量 */
+  likedTrackCount?: number;
   /** 按喜欢歌单顺序排列的曲目 */
   likedTracks: Track[];
 }
@@ -70,6 +72,7 @@ export const createCollectionLibrary = (
   const collectionState = ref<State>("loading");
   const artistState = ref<State>("loading");
   let artistPending: Promise<void> | undefined;
+  let forceRefresh = false;
   let pending: Promise<void> | undefined;
   let loaded = false;
   let collectionVersion: number | undefined;
@@ -97,7 +100,9 @@ export const createCollectionLibrary = (
           items.some(
             (item) => !item?.id || (item.accountRef && item.accountRef.userId !== userId),
           ) ||
-          likedTracks.length !== playlist.trackCount ||
+          playlist.trackCount === undefined ||
+          likedTracks.length !== (saved.likedTrackCount ?? playlist.trackCount) ||
+          likedTracks.length > playlist.trackCount ||
           !likedTracks.every((track) => track?.source === state.view.provider && track.id)
         )
           return;
@@ -120,6 +125,7 @@ export const createCollectionLibrary = (
       version: collectionVersion,
       playlists: playlists.value,
       albums: albums.value,
+      likedTrackCount: likedPlaylistTracks.value.length,
       likedTracks: likedPlaylistTracks.value.map((track) => toRaw(track)),
     };
     void cache
@@ -143,11 +149,15 @@ export const createCollectionLibrary = (
    * @param force - 即使歌单版本相同也重新读取曲目
    */
   const syncPlaylists = (force = false): Promise<void> => {
-    if (pending) return pending;
+    if (pending) {
+      forceRefresh ||= force;
+      return pending;
+    }
+    forceRefresh = force;
     const userId = getUserId();
     if (!userId) return Promise.resolve();
     const signal = session.value;
-    likedPlaylistLoading.value = true;
+    likedPlaylistLoading.value = !loaded;
     likedPlaylistFailed.value = false;
     if (collectionState.value !== "ready") collectionState.value = "loading";
     const restoring = hydrateContent(userId);
@@ -177,11 +187,12 @@ export const createCollectionLibrary = (
         playlists.value = items;
         albums.value = nextAlbums;
         collectionState.value = "ready";
-        if (!force && unchanged) {
+        if (!forceRefresh && unchanged) {
           if (changed) persistCollections();
           return;
         }
-        loaded = false;
+        // 同版本强制刷新时，旧列表仍可用于红心判断
+        loaded = unchanged;
         const { tracks } = await readLikedTracks(
           userId,
           accountPlaylist.id,
@@ -194,7 +205,7 @@ export const createCollectionLibrary = (
         await restoring;
         if (signal.aborted) return;
         if (collectionState.value !== "ready") collectionState.value = "failed";
-        likedPlaylistFailed.value = true;
+        likedPlaylistFailed.value = !loaded;
       })
       .finally(() => {
         if (signal.aborted) return;
@@ -218,7 +229,7 @@ export const createCollectionLibrary = (
         artistState.value = "ready";
       })
       .catch(() => {
-        if (!signal.aborted) artistState.value = "failed";
+        if (!signal.aborted && artistState.value !== "ready") artistState.value = "failed";
       })
       .finally(() => {
         if (!signal.aborted) artistPending = undefined;
@@ -355,12 +366,14 @@ export const createCollectionLibrary = (
    * @param id - 歌单 ID
    */
   const deletePlaylist = async (id: string) => {
-    const item = playlists.value.find((p) => p.id === id && p.editable);
-    if (!item) throw new Error("歌单不可删除");
     await applyChange(
       "playlist",
       id,
-      () => adapter.deletePersonalPlaylist(item),
+      () => {
+        const item = playlists.value.find((p) => p.id === id && p.editable);
+        if (!item) throw new Error("歌单不可删除");
+        return adapter.deletePersonalPlaylist(item);
+      },
       () => !playlists.value.some((p) => p.id === id),
     );
   };
@@ -383,7 +396,7 @@ export const createCollectionLibrary = (
       if (!item) throw new Error("歌单不可修改");
       const cached = item.liked && loaded ? likedPlaylistTracks.value : undefined;
       try {
-        const { changed, tracks, revision } = await adapter.changeTracks(
+        const { changed, tracks, revision, count } = await adapter.changeTracks(
           item,
           changes,
           add,
@@ -404,7 +417,7 @@ export const createCollectionLibrary = (
             p === item
               ? {
                   ...item,
-                  trackCount: tracks.length,
+                  trackCount: count ?? tracks.length,
                   accountRef: { ...item.accountRef!, revision },
                 }
               : p,
@@ -436,7 +449,6 @@ export const createCollectionLibrary = (
     if (
       !listId ||
       !loaded ||
-      likedPlaylistLoading.value ||
       likedPlaylistFailed.value ||
       isLikePending(id, track.extId) ||
       id !== track.id
@@ -445,7 +457,7 @@ export const createCollectionLibrary = (
     const signal = session.value;
     const add = !isConfirmedLiked(id, track.extId);
     const keys = trackKeys(id, track.extId);
-    for (const key of keys) pendingLikes.set(key, { wasLiked: !add });
+    for (const key of keys) pendingLikes.set(key, { wasLiked: !add, targetLiked: add });
     try {
       await changeTracks(listId, [track], add);
       return (
@@ -538,7 +550,7 @@ export const createCollectionLibrary = (
      * @param force - 是否忽略已有数据并重新同步
      */
     ensureLikedPlaylist: (force = false): Promise<void> =>
-      pending ?? (loaded && !force ? Promise.resolve() : syncPlaylists(force)),
+      loaded && !force ? (pending ?? Promise.resolve()) : syncPlaylists(force),
   };
   return {
     actions,

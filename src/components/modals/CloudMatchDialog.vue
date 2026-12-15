@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isPlatform } from "@shared/types/platform";
+import { isPlatform, PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
 import { getPlatformAdapter } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
@@ -104,14 +104,14 @@ const handleVerify = async (): Promise<void> => {
 const handleConfirm = async (): Promise<void> => {
   const user = cloud.value;
   const source = props.track;
-  if (!user || !source?.cloud || submitting.value) return;
+  if (!user || !source?.cloud || !isPlatform(source.source) || submitting.value) return;
   const session = user.session;
   if (!normalizedId.value) {
     toast.warning(t("cloud.match.inputRequired"));
     return;
   }
   if (!user.isLoggedIn) {
-    toast.warning(t("cloud.match.needLogin"));
+    toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[source.source] }));
     return;
   }
   if (source.id === normalizedId.value) {

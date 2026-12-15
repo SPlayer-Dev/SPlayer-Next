@@ -8,13 +8,12 @@ import type { QrLoginState, QrProfile } from "../types";
  * @param signal - 弹窗生命周期
  */
 export const bindCancel = (platform: Platform, key: string, signal: AbortSignal): void => {
-  signal.addEventListener(
-    "abort",
-    () => {
-      void window.api.apis.call(platform, "login_qr_cancel", { key }).catch(() => {});
-    },
-    { once: true },
-  );
+  /** 即使取码期间弹窗已关闭，也要释放对应的扫码任务 */
+  const cancel = () => {
+    void window.api.apis.call(platform, "login_qr_cancel", { key }).catch(() => {});
+  };
+  if (signal.aborted) cancel();
+  else signal.addEventListener("abort", cancel, { once: true });
 };
 
 /**

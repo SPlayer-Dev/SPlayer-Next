@@ -72,8 +72,9 @@ export interface ApisApi {
   /**
    * 清空指定平台的登录态
    * @param platform - 音源平台
+   * @param explicit - 是否由用户主动退出
    */
-  clearSession: (platform: ApiPlatform) => Promise<void>;
+  clearSession: (platform: ApiPlatform, explicit?: boolean) => Promise<void>;
   /**
    * 打开官方网页登录
    * @param platform - 音源平台

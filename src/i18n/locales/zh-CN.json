@@ -687,7 +687,6 @@
       "notFound": "未找到该歌曲，请重试",
       "verifySuccess": "验证成功",
       "verifyFailed": "验证失败，请重试",
-      "needLogin": "请先登录 NCM 账号",
       "sameId": "与原歌曲 ID 一致，无需纠正",
       "needVerify": "歌曲未通过验证，请先点击验证",
       "success": "歌曲信息纠正成功",

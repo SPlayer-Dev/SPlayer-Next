@@ -5,6 +5,7 @@ import { streamingSourceForTrack } from "@shared/utils/streamingSource";
 import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
 import { useAccountStore } from "@/stores/account";
+import type { PlatformPlaybackResult } from "@/services/platform/types";
 import { matchSource } from "@/services/multiSource";
 import { getPlatformAdapter } from "@/services/platform/registry";
 import { ErrorCode } from "@shared/types/errors";
@@ -60,7 +61,7 @@ export type OnlineResolveResult =
       matchedTrack?: Track;
       isTrial: boolean;
       refreshAt?: number;
-      provider: "official" | "plugin" | "trial";
+      provider: "official" | "plugin" | "trial" | "cache";
       pluginId?: string;
     }
   | { ok: false; errorCode: ErrorCode };
@@ -199,9 +200,31 @@ export const resolveOfficial = (source: Platform, track: Track, level: QualityLe
 };
 
 /**
+ * 按匹配曲目的平台和音质查缓存，未命中时请求该平台的地址
+ * @param source - 实际音源平台
+ * @param track - 匹配到的歌曲
+ * @param level - 请求音质
+ * @param options - 本轮缓存及重试选项
+ */
+const resolveMatched = async (
+  source: Platform,
+  track: Track,
+  level: QualityLevel,
+  options: ResolveTrackSourceOptions,
+): Promise<PlatformPlaybackResult & { fromCache?: boolean }> => {
+  if (!options.skipCache && useSettingsStore().system.cache?.songCache?.enabled) {
+    const key = cacheKeyForTrack(track, level);
+    const cached = key && (await window.api.cache.song.lookup(key));
+    if (cached) return { available: true, isTrial: false, url: cached, fromCache: true };
+  }
+  return resolveOfficial(source, track, level);
+};
+
+/**
  * 解析在线音频源 URL
  * @param track - 要解析的 track
  * @param songLevel - 在线歌曲音质档位（仅内置官方接口生效）
+ * @param options - 音源重试及缓存选项
  */
 const resolveOnlineUrl = async (
   track: Track,
@@ -238,13 +261,13 @@ const resolveOnlineUrl = async (
     const matched = await matchSource(
       track,
       order,
-      (source, candidate) => resolveOfficial(source, candidate, songLevel),
+      (source, candidate) => resolveMatched(source, candidate, songLevel, options),
       options.signal,
     );
     if (matched && settings.player.multiSource && !options.signal?.aborted) {
       return {
         ok: true,
-        provider: "official",
+        provider: matched.result.fromCache ? "cache" : "official",
         url: matched.result.url,
         refreshAt: matched.result.refreshAt,
         isTrial: false,
@@ -300,6 +323,43 @@ const reportLoadError = (err: ErrorCode | string, options: ResolveTrackSourceOpt
 };
 
 /**
+ * 按实际播放曲目写入缓存，避免将其他平台的音频记在原曲名下
+ * @param track - 队列中的歌曲
+ * @param songLevel - 请求音质
+ * @param resolved - 成功解析的在线音源
+ */
+const onlineSource = (
+  track: Track,
+  songLevel: QualityLevel,
+  resolved: Extract<OnlineResolveResult, { ok: true }>,
+): ResolvedTrackSource => {
+  const url = resolved.url;
+  const result: ResolvedTrackSource = {
+    source: url,
+    refreshAt: resolved.refreshAt,
+    fromCache: resolved.provider === "cache",
+    provider: resolved.provider,
+    pluginId: resolved.pluginId,
+    matchedTrack: resolved.matchedTrack,
+  };
+  const audioTrack = resolved.matchedTrack ?? track;
+  const audioKey = cacheKeyForTrack(audioTrack, songLevel);
+  if (
+    !result.fromCache &&
+    !resolved.isTrial &&
+    audioKey &&
+    useSettingsStore().system.cache?.songCache?.enabled
+  ) {
+    result.cacheRequest = async (preloadId, signal) => {
+      if (signal?.aborted) return null;
+      if (resolved.refreshAt != null && resolved.refreshAt <= Date.now()) return null;
+      return window.api.cache.song.fetch(audioKey, audioTrack.source, url, preloadId);
+    };
+  }
+  return result;
+};
+
+/**
  * 解析歌曲的可播放音源及缓存下载入口
  * @param track - 要解析的歌曲
  * @param options - 错误提示、流媒体会话及在线来源重试选项
@@ -330,20 +390,21 @@ export const resolveTrackSource = async (
       pluginId: resolved.pluginId,
     };
   }
-  // 音质切换与过期续播直接对已匹配的歌曲重新取址
+  // 重载时优先沿用实际音源，失败后再从原曲开始解析
   const preferred = options.preferredTrack;
   if (preferred && isPlatform(preferred.source) && settings.player.multiSource) {
     try {
-      const result = await resolveOfficial(preferred.source, preferred, songLevel);
+      const result = await resolveMatched(preferred.source, preferred, songLevel, options);
       if (options.signal?.aborted) return null;
       if (result.available && !result.isTrial && settings.player.multiSource)
-        return {
-          source: result.url,
-          refreshAt: result.refreshAt,
-          fromCache: false,
-          provider: "official",
+        return onlineSource(track, songLevel, {
+          ok: true,
+          url: result.url,
+          isTrial: false,
           matchedTrack: preferred,
-        };
+          provider: result.fromCache ? "cache" : "official",
+          refreshAt: result.refreshAt,
+        });
     } catch {
       // 目标音源失效后重新按原曲的顺序解析
     }
@@ -407,25 +468,7 @@ export const resolveTrackSource = async (
         reportLoadError(resolved.errorCode, options);
         return null;
       }
-      const url = resolved.url;
-      const result: ResolvedTrackSource = {
-        source: url,
-        refreshAt: resolved.refreshAt,
-        fromCache: false,
-        provider: resolved.provider,
-        pluginId: resolved.pluginId,
-        matchedTrack: resolved.matchedTrack,
-      };
-      const audioTrack = resolved.matchedTrack ?? track;
-      const audioKey = resolved.matchedTrack ? cacheKeyForTrack(audioTrack, songLevel) : cacheKey;
-      if (cacheEnabled && audioKey && !resolved.isTrial) {
-        result.cacheRequest = async (preloadId, signal) => {
-          if (signal?.aborted) return null;
-          if (resolved.refreshAt != null && resolved.refreshAt <= Date.now()) return null;
-          return window.api.cache.song.fetch(audioKey, audioTrack.source, url, preloadId);
-        };
-      }
-      return result;
+      return onlineSource(track, songLevel, resolved);
     } catch (err) {
       reportLoadError(err instanceof Error ? err.message : String(err), options);
       return null;

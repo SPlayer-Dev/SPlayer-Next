@@ -228,7 +228,7 @@ export const changeTracks = async (
   const params = target(playlist);
   const ref = playlist.accountRef!;
   let entries: KGPlaylistTrack[] | undefined = cachedTracks;
-  if (!entries || entries.length !== playlist.trackCount) {
+  if (!entries) {
     const snapshot = await readPersonalTracks(ref, signal);
     if (snapshot.version !== params.revision) throw new Error("KG 歌单已更新，请刷新");
     entries = personalTracks(snapshot.entries);
@@ -275,11 +275,17 @@ export const changeTracks = async (
     receipt.pre_list_ver === params.revision &&
     Number.isSafeInteger(receipt.list_ver) &&
     receipt.list_ver !== params.revision &&
-    receipt.count === entries.length + (add ? 1 : -1)
+    playlist.trackCount !== undefined &&
+    receipt.count === playlist.trackCount + (add ? 1 : -1)
   ) {
     const revision = receipt.list_ver;
     if (!add)
-      return { changed: 1, revision, tracks: entries.filter((t) => !removals.has(t.fileid ?? 0)) };
+      return {
+        changed: 1,
+        revision,
+        count: receipt.count,
+        tracks: entries.filter((t) => !removals.has(t.fileid ?? 0)),
+      };
     const row = receipt.info?.[0];
     if (
       row?.code === 1 &&
@@ -294,7 +300,7 @@ export const changeTracks = async (
         fileid: row.fileid,
         quality: undefined,
       };
-      return { changed: 1, revision, tracks: [added, ...entries] };
+      return { changed: 1, revision, count: receipt.count, tracks: [added, ...entries] };
     }
   }
   for (const delay of [0, 500, 1500]) {
@@ -309,7 +315,13 @@ export const changeTracks = async (
     const confirmed = add
       ? additions.every((keys) => keys.some((key) => current.has(key)))
       : !snapshot.entries.some((item) => removals.has(item.fileid));
-    if (confirmed) return { changed: pending.size, revision: snapshot.version, tracks };
+    if (confirmed)
+      return {
+        changed: pending.size,
+        revision: snapshot.version,
+        count: snapshot.entries.length,
+        tracks,
+      };
   }
   throw new Error("KG 曲目更新未确认，请刷新");
 };

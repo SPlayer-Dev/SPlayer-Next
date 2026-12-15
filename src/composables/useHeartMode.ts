@@ -51,7 +51,11 @@ export const useHeartMode = () => {
       id !== requestId ||
       session.aborted ||
       accounts.activeProviderId !== provider ||
-      queueEntries.value !== previousQueue ||
+      (queueEntries.value !== previousQueue &&
+        (queueEntries.value.length !== previousQueue.length ||
+          previousQueue.some(
+            (entry, index) => !sameTrack(entry.track, queueEntries.value[index].track),
+          ))) ||
       (media.track !== current && !sameTrack(media.track, current)) ||
       status.heartMode;
     const loading = toast.loading(t("player.heartMode.loading"), { duration: 0 });

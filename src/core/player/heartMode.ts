@@ -29,9 +29,6 @@ export const exclude = (track: Track): void => {
   }
 };
 
-/** 切歌时只等待已发出的续推，避免在失败后重复请求 */
-export const getPending = (): Promise<void> | undefined => pending;
-
 /** 进入队尾后后台续推，连续切歌时复用同一次请求 */
 export const extend = (): Promise<void> | undefined => {
   if (pending) return pending;
@@ -62,8 +59,8 @@ export const extend = (): Promise<void> | undefined => {
     signal,
   })
     .then((items) => {
-      if (pending !== task || signal.aborted || !status.heartMode || !queue.queueLength.value)
-        return;
+      // 移除正在播放的尾曲后，临时队列可能暂时为空
+      if (pending !== task || signal.aborted || !status.heartMode) return;
       const entries = queue.queueEntries.value;
       const seen = new Set(entries.map(({ track }) => trackKey(track)));
       const fresh = items.filter(({ track }) => {

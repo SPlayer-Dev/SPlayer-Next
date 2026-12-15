@@ -7,12 +7,12 @@ const CACHE_TTL = 30 * 60 * 1000;
  * 独立处理各推荐区块的加载失败
  * @param label - 区块名称
  * @param task - 推荐请求
- * @returns 推荐内容，加载失败时返回空列表
+ * @returns 推荐内容，请求失败时不覆盖已有内容
  */
-const safe = (label: string, task: Promise<CoverItem[]>): Promise<CoverItem[]> =>
+const safe = (label: string, task: Promise<CoverItem[]>): Promise<CoverItem[] | undefined> =>
   task.catch((error) => {
     console.warn(`[home] ${label} failed:`, error);
-    return [];
+    return undefined;
   });
 
 /**
@@ -57,16 +57,16 @@ export const createDiscover = (
     const loggedIn = isLoggedIn.value;
     pending = Promise.all([
       safe("recommend playlists", fetchRecommendPlaylists(loggedIn)),
-      loggedIn ? safe("radar playlists", fetchRadarPlaylists()) : Promise.resolve<CoverItem[]>([]),
+      loggedIn ? safe("radar playlists", fetchRadarPlaylists()) : undefined,
       safe("artists", fetchArtists()),
       safe("new albums", fetchNewAlbums()),
     ])
       .then(([recommend, radar, artistList, albums]) => {
-        if (version.aborted) return;
-        recommendPlaylists.value = recommend;
-        radarPlaylists.value = radar;
-        artists.value = artistList;
-        newAlbums.value = albums;
+        if (version.aborted || (!recommend && !radar && !artistList && !albums)) return;
+        if (recommend) recommendPlaylists.value = recommend;
+        if (radar) radarPlaylists.value = radar;
+        if (artistList) artists.value = artistList;
+        if (albums) newAlbums.value = albums;
         loadedAt = Date.now();
       })
       .finally(() => {

@@ -92,6 +92,7 @@ export const createIndexedLibrary = (
   let loading: Promise<void> | null = null;
   let likedSongIdsVersion = 0;
   let likedPlaylistSongIds: string[] | null = null;
+  let forceLikedRefresh = false;
   let likedPlaylistSyncPromise: Promise<void> | null = null;
   const { independentIds: likedSongIds, pendingLikes, readLikedTracks } = state;
   const {
@@ -165,6 +166,7 @@ export const createIndexedLibrary = (
     loading = null;
     likedSongIdsVersion++;
     likedPlaylistSongIds = null;
+    forceLikedRefresh = false;
     likedPlaylistSyncPromise = null;
 
     subcount.value = EMPTY_SUBCOUNT;
@@ -254,12 +256,18 @@ export const createIndexedLibrary = (
    * @param force - 强制刷新曲目
    */
   const ensureLikedPlaylist = (force = false): Promise<void> => {
-    if (likedPlaylistSyncPromise) return likedPlaylistSyncPromise;
+    if (likedPlaylistSyncPromise) {
+      forceLikedRefresh ||= force;
+      return likedPlaylistSyncPromise;
+    }
     const uid = profile.value?.userId;
     const playlistId = likedPlaylistId.value;
     if (!uid || !playlistId) return Promise.resolve();
     const requestId = session.value;
     const likedVersion = likedSongIdsVersion;
+    forceLikedRefresh = force;
+    likedPlaylistLoading.value = !likedPlaylistTracks.value.length;
+    likedPlaylistFailed.value = false;
     const pending = (async () => {
       try {
         const firstVisit = currentLikedPlaylistId !== playlistId;
@@ -278,14 +286,19 @@ export const createIndexedLibrary = (
         )
           return;
         applyLikedSongIds(ids);
-        if (force || firstVisit || !isLikedPlaylistFresh()) await refreshLikedPlaylist(playlistId);
+        if (forceLikedRefresh || firstVisit || !isLikedPlaylistFresh())
+          await refreshLikedPlaylist(playlistId);
       } catch (err) {
+        if (requestId.aborted) return;
+        likedPlaylistFailed.value = true;
         console.warn("[user] sync liked playlist failed:", err);
       }
     })();
     likedPlaylistSyncPromise = pending;
     void pending.finally(() => {
-      if (likedPlaylistSyncPromise === pending) likedPlaylistSyncPromise = null;
+      if (likedPlaylistSyncPromise !== pending) return;
+      likedPlaylistSyncPromise = null;
+      likedPlaylistLoading.value = false;
     });
     return pending;
   };
@@ -427,7 +440,7 @@ export const createIndexedLibrary = (
     const uid = profile.value?.userId;
     if (!uid) throw new Error("请先登录音乐平台");
     if (pendingLikes.has(trackId)) throw new Error("该曲目的红心操作正在进行");
-    const operation = { wasLiked: likedSongIds.value.has(trackId) };
+    const operation = { wasLiked: likedSongIds.value.has(trackId), targetLiked: like };
     pendingLikes.set(trackId, operation);
     const requestId = session.value;
     likedSongIdsVersion++;

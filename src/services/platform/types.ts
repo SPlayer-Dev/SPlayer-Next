@@ -185,6 +185,8 @@ export interface CollectionLibrary {
   ) => Promise<{
     /** 实际变更数量 */
     changed: number;
+    /** 服务端歌单总数，包含不可播放的条目 */
+    count?: number;
     /** 已确认的新歌单版本 */
     revision?: number;
     /** 同版本的完整曲目，供喜欢列表复用 */

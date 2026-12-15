@@ -20,6 +20,8 @@ export const useAccountStore = defineStore(
   () => {
     const activeProviderId = ref<Platform>(initialProvider());
     const snapshots = ref<AccountSnapshots>({});
+    // 校验失败后保留同步意图，下一次校验成功时补拉个人数据
+    const contentRequested = new Set<Platform>();
     const checks = new Map<Platform, Promise<AccountStatus>>();
     const clearing = new Map<Platform, Promise<void>>();
     const signing = shallowReactive(new Map<Platform, AbortController>());
@@ -58,6 +60,7 @@ export const useAccountStore = defineStore(
      * @param platform - 目标平台
      */
     const reset = (platform: Platform): void => {
+      contentRequested.delete(platform);
       checks.delete(platform);
       lastAttempts.delete(platform);
       signing.get(platform)?.abort();
@@ -70,12 +73,13 @@ export const useAccountStore = defineStore(
     /**
      * 服务端确认失效时立即释放内存，重复通知复用同一次清理
      * @param platform - 目标平台
+     * @param explicit - 是否由用户主动退出
      */
-    const invalidateSession = (platform: Platform): Promise<void> => {
+    const invalidateSession = (platform: Platform, explicit = false): Promise<void> => {
       const active = clearing.get(platform);
       if (active) return active;
       reset(platform);
-      const task = window.api.apis.clearSession(platform).finally(() => {
+      const task = window.api.apis.clearSession(platform, explicit).finally(() => {
         if (clearing.get(platform) === task) clearing.delete(platform);
       });
       clearing.set(platform, task);
@@ -108,6 +112,7 @@ export const useAccountStore = defineStore(
      * @returns 本次校验结果
      */
     const checkStatus = (platform: Platform, reloadContent = true): Promise<AccountStatus> => {
+      if (reloadContent) contentRequested.add(platform);
       const active = checks.get(platform);
       if (active) return active;
       if (clearing.has(platform)) return Promise.resolve({ state: "unavailable" });
@@ -123,8 +128,10 @@ export const useAccountStore = defineStore(
             const snapshot = snapshots.value[platform];
             if (snapshot) snapshot.profile = result.profile;
             else snapshots.value[platform] = { profile: result.profile };
-            if (changed || reloadContent)
+            if (changed || contentRequested.has(platform)) {
+              contentRequested.delete(platform);
               void providers[platform]?.loadContent?.(result.profile.userId);
+            }
             void refresh(platform);
             void checkIn(platform, true);
           } else if (result.state !== "unavailable") {
@@ -168,13 +175,14 @@ export const useAccountStore = defineStore(
      */
     const logout = async (platform: Platform): Promise<void> => {
       const snapshot = snapshots.value[platform];
+      contentRequested.delete(platform);
       checks.delete(platform);
       try {
         await getPlatformAdapter(platform).auth.logout?.();
       } catch {
         console.warn("[account] 平台远端退出失败", platform);
       }
-      if (snapshot === snapshots.value[platform]) await invalidateSession(platform);
+      if (snapshot === snapshots.value[platform]) await invalidateSession(platform, true);
     };
 
     ALL_PLATFORMS.forEach(bindAuthFailure);
