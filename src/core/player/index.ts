@@ -408,7 +408,7 @@ const loadTrackSourceWithFallback = async (
 
 /**
  * 加载指定 Track 到播放器
- * 乐观更新：立即显示歌曲信息，快速切歌时只有最后一次 load 生效
+ * 乐观选中即记录心动访问，快速切歌时只有最后一次音频加载生效
  * @param track - 要播放的 Track，为 null 时忽略
  * @param context - 本次播放的来源上下文
  * @param autoPlay - 是否自动播放，暂停态恢复（如源失效跳曲）时传 false，全程不发声
@@ -421,12 +421,14 @@ const loadTrack = async (
   options: LoadRuntimeOptions & { restart?: boolean } = {},
 ): Promise<void> => {
   if (!track) return;
+  const status = useStatusStore();
   // 跳过指定关键词歌曲
   const settings = useSettingsStore();
   if (
     settings.preset.skipKeywordsSongs &&
     shouldSkipKeywordTrack(track, settings.preset.skipTrackKeywords)
   ) {
+    if (status.heartMode) heartMode.onTrackSelected(track);
     await nextTrack(autoPlay);
     return;
   }
@@ -442,11 +444,11 @@ const loadTrack = async (
   const media = useMediaStore();
   media.setTrack(track);
   media.setPlaybackContext(context);
+  if (status.heartMode) heartMode.onTrackSelected(track);
   lyricLoader.beginLoad();
   resetForLoad(track.duration ?? 0, transitionResult?.data?.playback);
   // 已准备的槽位由原生 load 接管；提前 stop 会连同备用槽一起释放
   if (!transitionResult && !preloaded?.preparedId) void window.api.player.stop();
-  const status = useStatusStore();
   try {
     const loaded = await loadTrackSourceWithFallback(track, {
       ...options,
@@ -456,7 +458,6 @@ const loadTrack = async (
     });
     if (loaded.status === "cancelled" || myToken !== trackToken) return;
     if (loaded.status === "loaded") {
-      if (status.heartMode) heartMode.onTrackSelected(track);
       void useHistoryStore().record(track);
       if (loaded.source.cacheRequest) cacheScheduler.schedule(track.id, loaded.source.cacheRequest);
       scheduleNextTrackPreload();
@@ -1428,7 +1429,7 @@ export const syncPlayMode = (): void => {
 };
 
 /**
- * 设置循环模式，心动模式无缝退出，私人 FM 保持固定模式
+ * 设置循环模式，心动无缝退出后提示目标模式，私人 FM 保持固定模式
  * @param mode - list（列表循环）、one（单曲循环）
  */
 export const setRepeatMode = async (mode: RepeatMode): Promise<void> => {
@@ -1440,6 +1441,7 @@ export const setRepeatMode = async (mode: RepeatMode): Promise<void> => {
   }
   if (status.heartMode) {
     await exitHeartMode({ repeatMode: mode });
+    if (!status.heartMode) toast.info(i18n.global.t(`player.repeatMode.${mode}`), { icon: false });
     return;
   }
   const changed = status.repeatMode !== mode;
@@ -1465,13 +1467,14 @@ export const toggleShuffleMode = (): void => {
 };
 
 /**
- * 设置随机模式，心动模式开启随机时无缝恢复原队列
+ * 设置随机模式，心动开启随机时无缝恢复原队列并提示模式
  * @param mode - off（顺序）、on（随机）
  */
 export const setShuffleMode = async (mode: ShuffleMode): Promise<void> => {
   const status = useStatusStore();
   if (status.heartMode && mode === "on") {
     await exitHeartMode({ shuffleMode: mode });
+    if (!status.heartMode) toast.info(i18n.global.t(`player.shuffleMode.${mode}`), { icon: false });
     return;
   }
   // 私人 FM 保持固定模式，心动模式关闭随机不改变会话

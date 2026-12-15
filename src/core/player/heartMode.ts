@@ -38,8 +38,8 @@ export const rememberRemovedTrack = (trackId: string): void => {
 };
 
 /**
- * 当前曲成功切入后记录本轮访问，整轮均已访问时立即后台续推
- * @param track - 已成功切入或删除队列后仍在播的曲目
+ * 记录乐观选中的心动曲目，避免音源失败或关键词跳过阻塞整轮续推
+ * @param track - 本次选中或删除队列后仍在播的曲目
  */
 export const onTrackSelected = (track: Track): void => {
   const status = useStatusStore();

@@ -9,6 +9,23 @@ const heart = vi.hoisted(() => ({
   onTrackSelected: vi.fn(),
 }));
 
+const support = vi.hoisted(() => ({
+  resolve: vi.fn(),
+  fetchMore: vi.fn(),
+  fetchList: vi.fn(),
+  info: vi.fn(),
+  settings: {
+    preset: {
+      fuckDjMode: false,
+      uncensorProfanity: false,
+      skipKeywordsSongs: false,
+      skipTrackKeywords: [] as string[],
+    },
+    lyric: { cjkTransform: false },
+    system: { player: { autoPlay: false, rememberLastTrack: true } },
+  },
+}));
+
 const storage = vi.hoisted(() => {
   const values = new Map<string, unknown>();
   return {
@@ -40,11 +57,12 @@ vi.mock("localforage", () => ({
 vi.mock("@/utils/color", () => ({ extractColorFromUrl: vi.fn() }));
 
 vi.mock("@/services/audioSource", () => ({
-  resolveTrackSource: vi.fn(async () => ({
-    source: "C:/fake.mp3",
-    fromCache: false,
-    provider: "local",
-  })),
+  resolveTrackSource: support.resolve,
+}));
+
+vi.mock("@/apis/recommend/netease", () => ({
+  fetchMoreHeartModeSongs: support.fetchMore,
+  fetchHeartModeList: support.fetchList,
 }));
 
 vi.mock("@/services/lyric/loader", () => ({
@@ -79,7 +97,7 @@ vi.mock("@/composables/useFavorite", () => ({
 }));
 
 vi.mock("@/composables/useToast", () => ({
-  toast: { info: vi.fn(), warning: vi.fn(), success: vi.fn(), loading: vi.fn() },
+  toast: { info: support.info, warning: vi.fn(), success: vi.fn(), loading: vi.fn() },
 }));
 
 vi.mock("@/i18n", () => ({
@@ -87,19 +105,19 @@ vi.mock("@/i18n", () => ({
 }));
 
 vi.mock("@/stores/settings", () => ({
-  useSettingsStore: () => ({
-    preset: { fuckDjMode: false, uncensorProfanity: false },
-    lyric: { cjkTransform: false },
-    system: { player: { autoPlay: false, rememberLastTrack: true } },
-  }),
+  useSettingsStore: () => support.settings,
 }));
 
-vi.mock("./heartMode", () => ({
-  extendQueue: heart.extendQueue,
-  resetSession: heart.resetSession,
-  rememberRemovedTrack: heart.rememberRemovedTrack,
-  onTrackSelected: heart.onTrackSelected,
-}));
+vi.mock("./heartMode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./heartMode")>();
+  return {
+    ...actual,
+    extendQueue: heart.extendQueue,
+    resetSession: heart.resetSession.mockImplementation(actual.resetSession),
+    rememberRemovedTrack: heart.rememberRemovedTrack,
+    onTrackSelected: heart.onTrackSelected.mockImplementation(actual.onTrackSelected),
+  };
+});
 
 import { useMediaStore } from "@/stores/media";
 import * as queueStore from "@/stores/queue";
@@ -118,6 +136,7 @@ import {
   cycleRepeatMode,
   setShuffleMode,
   restoreLastTrack,
+  confirmPlaybackProgress,
 } from "./index";
 
 const track = (id: string): Track => ({
@@ -134,6 +153,18 @@ describe("nextTrack", () => {
     queueStore.queueEntries.value = [];
     queueStore.previousQueue.value = null;
     storage.values.clear();
+    heart.resetSession();
+    support.resolve.mockReset().mockResolvedValue({
+      source: "C:/fake.mp3",
+      fromCache: false,
+      provider: "local",
+    });
+    support.fetchMore.mockReset().mockResolvedValue({ tracks: [], algMap: {} });
+    support.fetchList.mockReset().mockResolvedValue([]);
+    support.info.mockClear();
+    support.settings.preset.skipKeywordsSongs = false;
+    support.settings.preset.skipTrackKeywords = [];
+    confirmPlaybackProgress(1, 0);
     heart.extendQueue.mockReset();
     heart.resetSession.mockClear();
     heart.rememberRemovedTrack.mockClear();
@@ -416,7 +447,7 @@ describe("nextTrack", () => {
     );
   });
 
-  it("迟到加载不会记录被取消的曲目", async () => {
+  it("快速切歌记录两次乐观选中，迟到加载不重复计数或追加", async () => {
     let finish!: (result: unknown) => void;
     playerApi.load.mockImplementationOnce(
       () =>
@@ -432,8 +463,10 @@ describe("nextTrack", () => {
     await playAtIndex(1);
     finish({ success: true, data: { detail: {}, mediaInfo: { duration: 1000 } } });
     await pending;
-    expect(heart.onTrackSelected).toHaveBeenCalledTimes(1);
+    expect(heart.onTrackSelected).toHaveBeenCalledTimes(2);
     expect(heart.onTrackSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+    expect(queueStore.queueEntries.value.every((item) => item.playedOnce)).toBe(true);
+    expect(support.fetchMore).toHaveBeenCalledTimes(1);
   });
 
   it.each(["one", "list", "shuffle", "cycle"])(
@@ -441,6 +474,7 @@ describe("nextTrack", () => {
     async (mode) => {
       queueStore.setQueue([track("a"), track("b")]);
       await playHeartMode([track("rcmd")], track("b"), "456");
+      support.info.mockClear();
       playerApi.load.mockClear();
       playerApi.stop.mockClear();
       if (mode === "shuffle") await setShuffleMode("on");
@@ -453,6 +487,145 @@ describe("nextTrack", () => {
       expect(status.shuffleMode).toBe(mode === "shuffle" ? "on" : "off");
       expect(playerApi.load).not.toHaveBeenCalled();
       expect(playerApi.stop).not.toHaveBeenCalled();
+      expect(support.info).toHaveBeenCalledExactlyOnceWith(
+        mode === "shuffle" ? "player.shuffleMode.on" : `player.repeatMode.${status.repeatMode}`,
+        { icon: false },
+      );
     },
   );
+
+  it.each(["unresolved", "failed"])("心动曲 %s 后自动跳曲仍可完成整轮并续推", async (failure) => {
+    vi.useFakeTimers();
+    try {
+      queueStore.setQueue([track("a"), track("bad"), track("c")]);
+      queueStore.markPlayedOnce(0);
+      queueStore.markPlayedOnce(2);
+      const status = useStatusStore();
+      status.heartMode = true;
+      status.playIndex = 0;
+      let finish!: (value: { tracks: Track[]; algMap: Record<string, string> }) => void;
+      support.fetchMore.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      if (failure === "unresolved") {
+        support.resolve.mockImplementationOnce((_track, options) => {
+          options.onError("URL_RESOLVE_FAILED");
+          return null;
+        });
+      } else {
+        playerApi.load.mockResolvedValueOnce({ success: false, error: "FILE_DECODE_ERROR" });
+      }
+      await playAtIndex(1);
+      expect(queueStore.allPlayedOnce.value).toBe(true);
+      expect(support.fetchMore).toHaveBeenCalledExactlyOnceWith(["a", "bad", "c"], "bad");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(status.playIndex).toBe(2);
+      expect(useMediaStore().track?.id).toBe("c");
+      expect(support.fetchMore).toHaveBeenCalledTimes(1);
+      finish({ tracks: [track("fresh"), track("fresh")], algMap: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["a", "bad", "c", "fresh"]);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it("关键词跳过也计入整轮，并与下一曲共用在途续推", async () => {
+    queueStore.setQueue([track("a"), track("SKIP"), track("c")]);
+    queueStore.markPlayedOnce(0);
+    queueStore.markPlayedOnce(2);
+    const status = useStatusStore();
+    status.heartMode = true;
+    status.playIndex = 0;
+    support.settings.preset.skipKeywordsSongs = true;
+    support.settings.preset.skipTrackKeywords = ["SKIP"];
+    let finish!: (value: { tracks: Track[]; algMap: Record<string, string> }) => void;
+    support.fetchMore.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await playAtIndex(1);
+    expect(status.playIndex).toBe(2);
+    expect(queueStore.allPlayedOnce.value).toBe(true);
+    expect(support.resolve).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: "SKIP" }),
+      expect.anything(),
+    );
+    expect(support.fetchMore).toHaveBeenCalledExactlyOnceWith(["a", "SKIP", "c"], "SKIP");
+    finish({ tracks: [track("fresh")], algMap: {} });
+    await vi.waitFor(() =>
+      expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["a", "SKIP", "c", "fresh"]),
+    );
+  });
+
+  it("队尾选中后加载失败，自动跳曲等待在途续推并只追加一次", async () => {
+    vi.useFakeTimers();
+    try {
+      const actual = await vi.importActual<typeof import("./heartMode")>("./heartMode");
+      heart.extendQueue.mockImplementation(actual.extendQueue);
+      queueStore.setQueue([track("a"), track("b"), track("bad")]);
+      queueStore.markPlayedOnce(0);
+      queueStore.markPlayedOnce(1);
+      const status = useStatusStore();
+      status.heartMode = true;
+      status.playIndex = 1;
+      let finish!: (value: { tracks: Track[]; algMap: Record<string, string> }) => void;
+      support.fetchMore.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      playerApi.load.mockResolvedValueOnce({ success: false, error: "FILE_DECODE_ERROR" });
+      await playAtIndex(2);
+      expect(queueStore.allPlayedOnce.value).toBe(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(status.playIndex).toBe(2);
+      expect(support.fetchMore).toHaveBeenCalledTimes(1);
+      expect(heart.extendQueue).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: "bad" }),
+      );
+      finish({ tracks: [track("fresh"), track("fresh"), track("later")], algMap: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queueStore.queue.value.map(({ id }) => id)).toEqual([
+        "a",
+        "b",
+        "bad",
+        "fresh",
+        "later",
+      ]);
+      expect(status.playIndex).toBe(3);
+      expect(useMediaStore().track?.id).toBe("fresh");
+      expect(support.fetchMore).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["one", "shuffle"])("退出期间重新进入心动时不发送 %s 切换提示", async (mode) => {
+    const status = useStatusStore();
+    queueStore.setQueue([track("old")]);
+    status.heartMode = true;
+    let finish!: (value: { list: Track[]; index: number }) => void;
+    storage.getItem.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = mode === "shuffle" ? setShuffleMode("on") : setRepeatMode("one");
+    status.heartMode = true;
+    queueStore.setQueue([track("new")]);
+    finish({ list: [track("old")], index: 0 });
+    await pending;
+    expect(status.heartMode).toBe(true);
+    expect(support.info).not.toHaveBeenCalled();
+  });
 });
