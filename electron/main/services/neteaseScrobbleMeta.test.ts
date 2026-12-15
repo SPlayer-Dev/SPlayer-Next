@@ -57,4 +57,16 @@ describe("网页日志的轻量资源信息", () => {
     for (const source of ["local", "qqmusic", "kugou"] as const)
       assert.equal(toNeteaseScrobbleTrack({ ...track, source }, undefined, 180000), null);
   });
+  it("心动曲的算法仅进入 NCBL 轻量元数据", () => {
+    const heartTrack = { ...track, algorithm: "Alg_Heart" };
+    const context = { provider: "netease", originType: "playlist", originId: "456" } as const;
+    assert.equal(
+      toNeteaseScrobbleTrack(heartTrack, context, 180000, "ncbl")?.ncbl?.alg,
+      "Alg_Heart",
+    );
+    assert.deepEqual(
+      toNeteaseScrobbleTrack(heartTrack, context, 180000),
+      toNeteaseScrobbleTrack(track, context, 180000),
+    );
+  });
 });

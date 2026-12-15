@@ -20,6 +20,23 @@ const FALLBACK_BATCH_SIZE = 10;
 /** 续推在途 promise，并发复用 */
 let fetchingPromise: Promise<Track[]> | null = null;
 
+/** 仅保留本轮手动删除的轻量 ID，退出或换种子时整体释放 */
+const removedTrackIds = new Set<string>();
+
+/** 重置心动会话的删除记录与续推请求所有权 */
+export const resetSession = (): void => {
+  removedTrackIds.clear();
+  fetchingPromise = null;
+};
+
+/**
+ * 记录本轮被手动移除的曲目，防止续推立即推回
+ * @param trackId - 被移除的网易云曲目 ID
+ */
+export const rememberRemovedTrack = (trackId: string): void => {
+  removedTrackIds.add(trackId);
+};
+
 /**
  * 按当前歌曲续推一批曲目
  * @param currentTrack - 当前播放歌曲
@@ -90,8 +107,12 @@ export const extendQueue = async (currentTrack: Track): Promise<number> => {
   }
   if (tracks.length === 0) return 0;
   const seen = new Set(queue.queue.value.map((track) => track.id));
-  const fresh = tracks.filter((track) => !seen.has(track.id));
+  const fresh = tracks.filter((track) => {
+    if (seen.has(track.id) || removedTrackIds.has(track.id)) return false;
+    seen.add(track.id);
+    return true;
+  });
   if (fresh.length === 0) return 0;
-  queue.insertManyToQueue(fresh, queue.queueLength.value);
+  queue.insertManyToQueue(fresh, queue.queueLength.value, queue.getQueueItem(0)?.context);
   return fresh.length;
 };

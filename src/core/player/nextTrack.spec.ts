@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const heart = vi.hoisted(() => ({
   extendQueue: vi.fn(),
+  resetSession: vi.fn(),
+  rememberRemovedTrack: vi.fn(),
 }));
 
 const storage = vi.hoisted(() => {
@@ -24,7 +26,7 @@ const storage = vi.hoisted(() => {
 
 const playerApi = vi.hoisted(() => ({
   load: vi.fn(),
-  stop: vi.fn(() => Promise.resolve()),
+  stop: vi.fn(() => Promise.resolve({ success: true })),
   syncPlayMode: vi.fn(),
 }));
 
@@ -64,6 +66,7 @@ vi.mock("@/services/cacheScheduler", () => ({
 }));
 
 vi.mock("@/services/nextTrackPreloader", () => ({
+  invalidateNextTrackPreload: vi.fn(),
   consumePreloadedTrack: vi.fn(() => null),
   disposeNextTrackPreload: vi.fn(),
   installNextTrackPreloadWatchers: vi.fn(),
@@ -91,12 +94,23 @@ vi.mock("@/stores/settings", () => ({
 
 vi.mock("./heartMode", () => ({
   extendQueue: heart.extendQueue,
+  resetSession: heart.resetSession,
+  rememberRemovedTrack: heart.rememberRemovedTrack,
 }));
 
 import { useMediaStore } from "@/stores/media";
 import * as queueStore from "@/stores/queue";
 import { useStatusStore } from "@/stores/status";
-import { exitHeartMode, nextTrack, playHeartMode } from "./index";
+import {
+  exitHeartMode,
+  nextTrack,
+  playHeartMode,
+  playFrom,
+  prevTrack,
+  playAtIndex,
+  playNow,
+  removeFromQueue,
+} from "./index";
 
 const track = (id: string): Track => ({
   id,
@@ -110,8 +124,11 @@ describe("nextTrack", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     queueStore.queueEntries.value = [];
+    queueStore.previousQueue.value = null;
     storage.values.clear();
     heart.extendQueue.mockReset();
+    heart.resetSession.mockClear();
+    heart.rememberRemovedTrack.mockClear();
     playerApi.load.mockReset();
     playerApi.syncPlayMode.mockReset();
     playerApi.load.mockResolvedValue({
@@ -212,7 +229,7 @@ describe("nextTrack", () => {
     status.shuffleMode = "on";
 
     const seed = { ...track("b"), recommended: true, algorithm: "Alg" };
-    await playHeartMode([track("c")], seed);
+    await playHeartMode([track("c")], seed, "456");
     expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["b", "c"]);
     expect(queueStore.queue.value[0]?.recommended).toBeUndefined();
     expect(queueStore.queue.value[0]?.algorithm).toBeUndefined();
@@ -230,5 +247,75 @@ describe("nextTrack", () => {
     expect(status.repeatMode).toBe("list");
     expect(status.shuffleMode).toBe("off");
     expect(media.track?.id).toBe("b");
+  });
+
+  it("换种子保留首次普通队列快照，初始与续推曲目携带喜欢歌单来源", async () => {
+    const status = useStatusStore();
+    queueStore.setQueue([track("normal-a"), track("normal-b")]);
+    status.playIndex = 1;
+    await playHeartMode([track("rcmd-a")], track("seed-a"), "456");
+    const snapshot = storage.values.get("previousPlayList");
+    await playHeartMode([track("rcmd-b")], track("seed-b"), "456");
+
+    expect(storage.values.get("previousPlayList")).toBe(snapshot);
+    expect(status.heartModeSeedId).toBe("seed-b");
+    expect(queueStore.queueEntries.value.every((item) => item.context?.originId === "456")).toBe(
+      true,
+    );
+    expect(playerApi.load).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        context: { provider: "netease", originType: "playlist", originId: "456" },
+      }),
+    );
+    queueStore.previousQueue.value = null;
+    await exitHeartMode();
+    expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["normal-a", "normal-b"]);
+    expect(status.playIndex).toBe(1);
+    expect(status.heartModeSeedId).toBeNull();
+    expect(storage.values.has("previousPlayList")).toBe(false);
+  });
+
+  it("直接播放普通列表时清理内存及持久化心动快照", async () => {
+    queueStore.setQueue([track("original")]);
+    await playHeartMode([track("heart")], undefined, "456");
+    await playFrom([track("normal")]);
+    expect(useStatusStore().heartMode).toBe(false);
+    expect(queueStore.previousQueue.value).toBeNull();
+    expect(storage.values.has("previousPlayList")).toBe(false);
+    expect(heart.resetSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("进入前队列为空时退出心动会清空队列并停止播放", async () => {
+    await playHeartMode([track("heart")], undefined, "456");
+    await exitHeartMode();
+    expect(queueStore.queue.value).toEqual([]);
+    expect(useStatusStore().playIndex).toBe(-1);
+    expect(useStatusStore().state).toBe("stopped");
+    expect(storage.values.has("previousPlayList")).toBe(false);
+  });
+
+  it.each([prevTrack, () => playAtIndex(0), () => playNow(track("c"))])(
+    "手动离开当前心动曲目时计入整轮播放",
+    async (switchTrack) => {
+      queueStore.setQueue([track("a"), track("b")]);
+      const status = useStatusStore();
+      status.heartMode = true;
+      status.playIndex = 1;
+      await switchTrack();
+      expect(queueStore.queueEntries.value.find((item) => item.track.id === "b")?.playedOnce).toBe(
+        true,
+      );
+    },
+  );
+
+  it("手动删除推荐曲时记录会话排除 ID", async () => {
+    queueStore.setQueue([track("a"), { ...track("b"), moreRcmd: true }]);
+    const status = useStatusStore();
+    status.heartMode = true;
+    status.playIndex = 0;
+    await removeFromQueue(1);
+    expect(heart.rememberRemovedTrack).toHaveBeenCalledWith("b");
+    expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["a"]);
   });
 });

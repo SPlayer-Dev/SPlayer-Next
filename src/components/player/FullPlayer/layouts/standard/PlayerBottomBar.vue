@@ -184,8 +184,8 @@ const showComments = (): void => {
           type="cover"
           variant="ghost"
           circle
-          :disabled="fmMode"
-          :class="fmMode ? 'opacity-40' : 'opacity-100'"
+          :disabled="fmMode || heartMode"
+          :class="fmMode || heartMode ? 'opacity-40' : 'opacity-100'"
           @click="player.cycleRepeatMode()"
         >
           <template #icon>

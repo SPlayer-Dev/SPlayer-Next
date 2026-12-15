@@ -56,6 +56,8 @@ export const useStatusStore = defineStore(
     const shuffleMode = ref<ShuffleMode>("off");
     /** 心动模式 */
     const heartMode = ref(false);
+    /** 本轮心动模式种子，换种子时保留进入前的普通队列快照 */
+    const heartModeSeedId = ref<string | null>(null);
     /** 心动模式：整轮听完后是否自动追加「更多推荐」 */
     const heartModeWantMore = ref(true);
     /** 私人 FM 模式 */
@@ -171,6 +173,7 @@ export const useStatusStore = defineStore(
       shuffleMode,
       heartMode,
       heartModeWantMore,
+      heartModeSeedId,
       fmMode,
       fmOptions,
       speed,
@@ -202,6 +205,7 @@ export const useStatusStore = defineStore(
         "shuffleMode",
         "heartMode",
         "heartModeWantMore",
+        "heartModeSeedId",
         "fmOptions",
         "volume",
         "position",

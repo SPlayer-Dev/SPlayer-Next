@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const storage = vi.hoisted(() => ({
   getItem: vi.fn(),
   setItem: vi.fn(() => Promise.resolve()),
+  removeItem: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock("localforage", () => ({
@@ -14,6 +15,10 @@ vi.mock("localforage", () => ({
 
 import {
   findTrackIndex,
+  clearPreviousQueue,
+  previousQueue,
+  savePreviousQueue,
+  restorePreviousQueue,
   getTrack,
   insertManyToQueue,
   insertToQueue,
@@ -56,8 +61,10 @@ describe("queue", () => {
   beforeEach(() => {
     queueEntries.value = [];
     originalQueue.value = null;
+    previousQueue.value = null;
     storage.getItem.mockReset();
     storage.setItem.mockClear();
+    storage.removeItem.mockClear();
   });
 
   it("替换队列时复制输入并清除洗牌备份", () => {
@@ -227,5 +234,22 @@ describe("queue", () => {
       removed: 0,
     });
     expect(queueGeneration.value).toBe(generation);
+  });
+
+  it("空普通队列也保存快照，退出心动后恢复为空并释放快照", async () => {
+    savePreviousQueue(-1);
+    setQueue([track("heart")]);
+    await expect(restorePreviousQueue()).resolves.toBe(0);
+    expect(queue.value).toEqual([]);
+    expect(previousQueue.value).toBeNull();
+    expect(storage.removeItem).toHaveBeenCalledWith("previousPlayList");
+  });
+
+  it("清理快照同步释放内存与持久化副本", () => {
+    setQueue([track("a")]);
+    savePreviousQueue(0);
+    clearPreviousQueue();
+    expect(previousQueue.value).toBeNull();
+    expect(storage.removeItem).toHaveBeenCalledWith("previousPlayList");
   });
 });

@@ -19,8 +19,12 @@ export const useHeartMode = () => {
   const media = useMediaStore();
   const status = useStatusStore();
 
-  /** 进入心动模式失败时切回「我喜欢的音乐」列表循环 */
+  /**
+   * 首次进入失败时切回喜欢歌单，换种子失败时保留当前心动会话
+   * @param tracks - 喜欢歌单曲目
+   */
   const fallbackToListLoop = async (tracks: readonly Track[]): Promise<void> => {
+    if (status.heartMode) return;
     status.repeatMode = "list";
     if (tracks.length === 0) return;
     const currentId = media.track?.id;
@@ -37,7 +41,7 @@ export const useHeartMode = () => {
    * @param seed - 指定种子歌曲；缺省时取当前播放的 NCM 歌曲，再退而取随机红心歌曲
    */
   const enterHeartMode = async (seed?: Track): Promise<void> => {
-    if (status.heartMode) {
+    if (status.heartMode && (!seed || seed.id === status.heartModeSeedId)) {
       toast.info(t("player.heartMode.already"));
       return;
     }
@@ -90,15 +94,19 @@ export const useHeartMode = () => {
         tracks = await fetchHeartModeList(seedId, playlistId);
       }
       if (tracks.length === 0) {
-        toast.warning(t("player.heartMode.failedFallback"));
+        toast.warning(
+          t(status.heartMode ? "player.heartMode.failed" : "player.heartMode.failedFallback"),
+        );
         await fallbackToListLoop(likedTracks);
         return;
       }
-      await player.playHeartMode(tracks, seedTrack);
+      await player.playHeartMode(tracks, seedTrack, playlistId);
       toast.success(t("player.heartMode.entered"));
     } catch (error) {
       console.error("[heartMode] 进入失败:", error);
-      toast.warning(t("player.heartMode.failedFallback"));
+      toast.warning(
+        t(status.heartMode ? "player.heartMode.failed" : "player.heartMode.failedFallback"),
+      );
       await fallbackToListLoop(user.likedPlaylistTracks);
     } finally {
       loading.close();

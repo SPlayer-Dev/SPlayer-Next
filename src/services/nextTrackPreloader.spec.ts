@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => ({
     trackLoading: false,
     playIndex: 0,
     fmMode: false,
+    heartMode: false,
+    heartModeWantMore: true,
     shuffleMode: "off",
   },
   candidate: { track: { id: "next", source: "netease" } },
@@ -48,7 +50,7 @@ vi.mock("@/stores/status", () => ({ useStatusStore: () => mocks.status }));
 vi.mock("@/stores/media", () => ({ useMediaStore: () => ({ track: { id: "current" } }) }));
 vi.mock("@/stores/streaming", () => ({ useStreamingStore: () => ({ activeServerId: "server" }) }));
 vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
-vi.mock("@/stores/queue", () => ({ queue: { value: [] } }));
+vi.mock("@/stores/queue", () => ({ queue: { value: [] }, queueEntries: { value: [] } }));
 vi.mock("@/core/player/candidate", () => ({ getNextTrackCandidate: () => mocks.candidate }));
 vi.mock("@/services/audioSource", () => ({ resolveTrackSource: mocks.resolve }));
 vi.mock("@/services/lyric/preload", () => ({

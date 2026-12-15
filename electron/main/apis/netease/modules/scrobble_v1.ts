@@ -54,6 +54,7 @@ const scrobbleV1: NeteaseModule = async (query) => {
     level: typeof query.level === "string" ? query.level : "exhigh",
     fee,
     time: totalTime,
+    alg: typeof query.alg === "string" ? query.alg : undefined,
   };
   const source = {
     id: sourceId || String(resourceId),

@@ -21,6 +21,7 @@ export interface PlaybackLogResource {
   level: string;
   fee: TrackFee;
   time: number;
+  alg?: string;
 }
 
 interface PlaybackLogSource {
@@ -63,6 +64,13 @@ export const toNcblSourceType = (resourceType: "song" | "dj", sourceType: string
   return sourceType;
 };
 
+/**
+ * 构建播放开始日志，保留心动推荐算法与来源
+ * @param ctx - 客户端与账号上下文
+ * @param resource - 曲目及推荐算法信息
+ * @param source - 播放来源
+ * @returns NCBL 播放开始日志字段
+ */
 export const buildPlv = (
   ctx: PlaybackLogContext,
   resource: PlaybackLogResource,
@@ -70,7 +78,7 @@ export const buildPlv = (
 ): Record<string, unknown> => ({
   mode: "circulation",
   download: 0,
-  alg: "",
+  alg: resource.alg ?? "",
   status: "front",
   id: String(resource.id),
   bitrate: resource.bitrate,
@@ -97,6 +105,14 @@ export const buildPlv = (
   curStartChannel: "",
 });
 
+/**
+ * 构建播放结算日志，保留心动推荐算法与实际收听时长
+ * @param ctx - 客户端与账号上下文
+ * @param resource - 曲目及推荐算法信息
+ * @param source - 播放来源
+ * @param played - 实际收听秒数
+ * @returns NCBL 播放结算日志字段
+ */
 export const buildPld = (
   ctx: PlaybackLogContext,
   resource: PlaybackLogResource,
@@ -105,7 +121,7 @@ export const buildPld = (
 ): Record<string, unknown> => ({
   mode: "circulation",
   download: 0,
-  alg: "",
+  alg: resource.alg ?? "",
   status: "front",
   id: String(resource.id),
   time: played,

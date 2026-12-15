@@ -44,7 +44,7 @@ vi.mock("localforage", () => ({
 }));
 
 import { markPlayedOnce, queue, queueEntries, setQueue } from "@/stores/queue";
-import { extendQueue } from "./heartMode";
+import { extendQueue, rememberRemovedTrack, resetSession } from "./heartMode";
 
 const track = (id: string): Track => ({
   id,
@@ -57,6 +57,7 @@ const track = (id: string): Track => ({
 describe("heartMode", () => {
   beforeEach(() => {
     queueEntries.value = [];
+    resetSession();
     user.likedPlaylistId = "liked-playlist";
     user.likedPlaylistTracks = [track("a"), track("b")];
     user.likedSongIds = new Set(["a", "b"]);
@@ -208,5 +209,32 @@ describe("heartMode", () => {
     await expect(extendQueue(track("a"))).resolves.toBe(0);
 
     expect(queue.value.map(({ id }) => id)).toEqual(["x"]);
+  });
+
+  it("过滤手动移除与批次内部重复的曲目，并保留喜欢歌单来源", async () => {
+    const context = { provider: "netease", originType: "playlist", originId: "456" } as const;
+    setQueue([track("a")], context);
+    rememberRemovedTrack("b");
+    api.fetchMoreHeartModeSongs.mockResolvedValue({
+      tracks: [track("b"), track("c"), track("c")],
+      algMap: {},
+    });
+    await expect(extendQueue(track("a"))).resolves.toBe(1);
+    expect(queue.value.map(({ id }) => id)).toEqual(["a", "c"]);
+    expect(queueEntries.value[1].context).toEqual(context);
+
+    resetSession();
+    await expect(extendQueue(track("a"))).resolves.toBe(1);
+    expect(queue.value.map(({ id }) => id)).toEqual(["a", "c", "b"]);
+  });
+
+  it("续推在途时删除的曲目也不会被推回", async () => {
+    setQueue([track("a")]);
+    api.fetchMoreHeartModeSongs.mockImplementation(async () => {
+      rememberRemovedTrack("b");
+      return { tracks: [track("b"), track("c")], algMap: {} };
+    });
+    await expect(extendQueue(track("a"))).resolves.toBe(1);
+    expect(queue.value.map(({ id }) => id)).toEqual(["a", "c"]);
   });
 });

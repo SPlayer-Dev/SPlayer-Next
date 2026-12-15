@@ -6,6 +6,9 @@ export interface CandidateContext {
   playIndex: number;
   queue: readonly Track[];
   fmMode: boolean;
+  heartMode: boolean;
+  heartModeWantMore: boolean;
+  playedOnce: readonly boolean[];
   skipKeywordsSongs: boolean;
   skipTrackKeywords: readonly string[];
   shuffleMode: ShuffleMode;
@@ -26,22 +29,27 @@ export const getNextTrackCandidate = (ctx: CandidateContext): CandidateResult | 
   if (ctx.fmMode) return null;
   const len = ctx.queue.length;
   if (len <= 1) return null;
-  // 随机模式到达队尾时不缓存
-  if (ctx.shuffleMode === "on" && ctx.playIndex >= len - 1) return null;
+  // 本曲结束即满足整轮续推时，曲尾交给 nextTrack 请求更多推荐
+  const preventWrap =
+    ctx.shuffleMode === "on" ||
+    (ctx.heartMode &&
+      ctx.heartModeWantMore &&
+      ctx.playedOnce.length === len &&
+      ctx.playedOnce.every((played, index) => index === ctx.playIndex || played));
+  if (preventWrap && ctx.playIndex >= len - 1) return null;
 
   let candidateIndex = (ctx.playIndex + 1) % len;
   let count = 0;
 
   while (count < len) {
-    // 随机模式跨过队尾不缓存
-    if (ctx.shuffleMode === "on" && candidateIndex >= len) return null;
+    if (preventWrap && candidateIndex >= len) return null;
     const track = ctx.queue[candidateIndex];
     if (track) {
       if (!ctx.skipKeywordsSongs || !shouldSkipKeywordTrack(track, ctx.skipTrackKeywords)) {
         return { track, index: candidateIndex };
       }
     }
-    candidateIndex = ctx.shuffleMode === "on" ? candidateIndex + 1 : (candidateIndex + 1) % len;
+    candidateIndex = preventWrap ? candidateIndex + 1 : (candidateIndex + 1) % len;
     count++;
   }
 

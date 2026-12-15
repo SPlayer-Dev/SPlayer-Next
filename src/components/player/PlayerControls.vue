@@ -91,7 +91,7 @@ const hasTrack = computed(() => !!media.track);
       circle
       ripple
       :size="compact ? 32 : 38"
-      :disabled="fmMode"
+      :disabled="fmMode || heartMode"
       @click="player.cycleRepeatMode()"
     >
       <template #icon>

@@ -16,6 +16,7 @@ import { handleEvent } from "./events";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
+import { useUserStore } from "@/stores/user";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
 import { useHistoryStore } from "@/stores/history";
@@ -928,6 +929,9 @@ export const playFrom = async (
   const media = useMediaStore();
   // 退出特殊模式
   status.heartMode = false;
+  status.heartModeSeedId = null;
+  heartMode.resetSession();
+  queue.clearPreviousQueue();
   status.fmMode = false;
   const start =
     startIndex ?? (status.shuffleMode === "on" ? Math.floor(Math.random() * items.length) : 0);
@@ -1014,10 +1018,12 @@ export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOu
  * 进入心动模式：种子歌曲置顶，随后接智能推荐列表
  * @param tracks - NCM 智能推荐曲目
  * @param seedTrack - 进入时的种子歌曲
+ * @param likedPlaylistId - 本轮「我喜欢的音乐」歌单 ID
  */
 export const playHeartMode = async (
   tracks: readonly Track[],
   seedTrack?: Track | null,
+  likedPlaylistId?: string | null,
 ): Promise<void> => {
   const seed = seedTrack ? { ...seedTrack } : null;
   if (seed) {
@@ -1030,8 +1036,14 @@ export const playHeartMode = async (
   if (list.length === 0) return;
   const status = useStatusStore();
   // 保存进入前的队列，退出心动模式时恢复
-  queue.savePreviousQueue(status.playIndex);
-  queue.setQueue(list);
+  if (!status.heartMode) queue.savePreviousQueue(status.playIndex);
+  const playlistId = likedPlaylistId ?? useUserStore().likedPlaylistId;
+  heartMode.resetSession();
+  queue.setQueue(
+    list,
+    playlistId ? { provider: "netease", originType: "playlist", originId: playlistId } : undefined,
+  );
+  status.heartModeSeedId = seed?.id ?? list[0].id;
   status.playIndex = 0;
   status.repeatMode = "list";
   status.shuffleMode = "off";
@@ -1047,12 +1059,19 @@ export const exitHeartMode = async (): Promise<void> => {
   const status = useStatusStore();
   if (!status.heartMode) return;
   status.heartMode = false;
+  status.heartModeSeedId = null;
+  heartMode.resetSession();
   const index = await queue.restorePreviousQueue();
   // 与原生一致：退出心动模式固定回到列表循环，而不是进入前的模式
   status.repeatMode = "list";
   status.shuffleMode = "off";
   syncPlayMode();
   if (index === null) return;
+  if (queue.queueLength.value === 0) {
+    status.playIndex = -1;
+    await stop();
+    return;
+  }
   status.playIndex = Math.min(index, Math.max(0, queue.queueLength.value - 1));
   await loadTrack(status.currentTrack, status.currentPlaybackContext);
 };
@@ -1088,6 +1107,8 @@ export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boole
   if (!track) return false;
   if (wasHeartMode) {
     status.heartMode = false;
+    status.heartModeSeedId = null;
+    heartMode.resetSession();
     const index = await queue.restorePreviousQueue();
     if (index !== null) {
       status.playIndex = Math.min(index, Math.max(0, queue.queueLength.value - 1));
@@ -1220,6 +1241,11 @@ export const trySmartTransition = async (
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    heartMode: status.heartMode,
+    heartModeWantMore: status.heartModeWantMore,
+    playedOnce: status.heartMode
+      ? queue.queueEntries.value.map((item) => Boolean(item.playedOnce))
+      : [],
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -1248,7 +1274,8 @@ export const trySmartTransition = async (
   const shouldLog = lastLoggedTransitionId !== prepared.preparedId;
   if (shouldLog) lastLoggedTransitionId = prepared.preparedId;
   const oldIndex = status.playIndex;
-  const oldTrackId = status.currentTrack?.id;
+  const oldTrack = status.currentTrack;
+  const oldTrackId = oldTrack?.id;
   const token = trackToken;
   const transition: ActiveTransition = { id: prepared.preparedId, token };
   activeTransition = transition;
@@ -1287,6 +1314,17 @@ export const trySmartTransition = async (
       return;
     }
     onTrackEnded(false);
+    if (status.heartMode) {
+      queue.markPlayedOnce(oldIndex);
+      if (
+        status.heartModeWantMore &&
+        queue.allPlayedOnce.value &&
+        oldIndex < queue.queueLength.value - 1 &&
+        oldTrack
+      ) {
+        void heartMode.extendQueue(oldTrack);
+      }
+    }
     status.playIndex = candidate.index;
     const loading = loadTrack(candidate.track, status.currentPlaybackContext, true, {
       transitionResult: result,
@@ -1329,11 +1367,12 @@ export const playAtIndex = async (index: number): Promise<void> => {
   await loadTrack(status.currentTrack, status.currentPlaybackContext);
 };
 
-/** 播放上一首，首位时回绕到末尾 */
+/** 播放上一首，记录离开的心动曲目，首位时回绕到末尾 */
 export const prevTrack = async (): Promise<void> => {
   const status = useStatusStore();
   if (status.fmMode) return;
   if (queue.queueLength.value === 0) return;
+  if (status.heartMode) queue.markPlayedOnce(status.playIndex);
   status.playIndex = status.playIndex > 0 ? status.playIndex - 1 : queue.queueLength.value - 1;
   await loadTrack(status.currentTrack, status.currentPlaybackContext);
 };
@@ -1355,25 +1394,26 @@ const onQueueEnded = async (): Promise<void> => {
 
 /**
  * 同步播放模式到主进程，特殊模式下回推实际生效的模式
- * 私人 FM 持续播放且不随机，心动模式不随机
+ * 私人 FM 与心动模式固定列表循环且不随机
  */
 const syncPlayMode = (): void => {
   const status = useStatusStore();
   const shuffleLocked = status.heartMode || status.fmMode;
+  if (status.heartMode) status.repeatMode = "list";
   window.api.player.syncPlayMode(
-    status.fmMode ? "list" : status.repeatMode,
+    shuffleLocked ? "list" : status.repeatMode,
     shuffleLocked ? "off" : status.shuffleMode,
   );
 };
 
 /**
- * 设置循环模式，开启单曲循环时撤回在途交接
+ * 设置循环模式，特殊模式保持列表循环，开启单曲循环时撤回在途交接
  * @param mode - list（列表循环）、one（单曲循环）
  */
 export const setRepeatMode = (mode: RepeatMode): void => {
   const status = useStatusStore();
-  // 私人 FM 无循环，忽略切换并回推真实模式纠正系统媒体控件
-  if (status.fmMode) {
+  // 特殊模式忽略切换，并回推真实模式纠正系统媒体控件
+  if (status.fmMode || status.heartMode) {
     syncPlayMode();
     return;
   }
@@ -1436,6 +1476,7 @@ export const removeFromQueue = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
   const isCurrentPlaying = index === status.playIndex;
+  if (status.heartMode) heartMode.rememberRemovedTrack(queue.queue.value[index].id);
   queue.removeFromQueue(index);
   if (index < status.playIndex) {
     // 移除的在当前歌之前，索引前移
@@ -1534,6 +1575,8 @@ export const insertManyToQueue = (
 /**
  * 插入歌曲到当前位置之后并立即播放
  * 如果是当前正在播放的歌曲则继续播放，不重新加载
+ * @param item - 要立即播放的曲目
+ * @param context - 播放来源上下文
  */
 export const playNow = async (item: Track, context?: PlaybackContext): Promise<void> => {
   const status = useStatusStore();
@@ -1545,6 +1588,7 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   }
   // 退出 FM
   status.fmMode = false;
+  if (status.heartMode) queue.markPlayedOnce(status.playIndex);
   status.playIndex = insertToQueue(item, undefined, context);
   await loadTrack(item, context);
 };

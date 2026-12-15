@@ -15,6 +15,7 @@ export interface NeteaseScrobbleTrack {
     bitrate: number;
     level: string;
     fee: TrackFee;
+    alg?: string;
   };
 }
 
@@ -72,6 +73,7 @@ export const toNeteaseScrobbleTrack = (
             ? "exhigh"
             : "higher",
       fee: track.fee ?? 0,
+      ...(track.algorithm ? { alg: track.algorithm } : {}),
     },
   };
 };

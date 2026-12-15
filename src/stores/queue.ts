@@ -53,12 +53,17 @@ export interface PreviousQueueState {
 /** 内存中的心动模式原队列，持久化副本用于跨重启恢复 */
 export const previousQueue = shallowRef<PreviousQueueState | null>(null);
 
+/** 清理心动模式原队列的内存与持久化快照 */
+export const clearPreviousQueue = (): void => {
+  previousQueue.value = null;
+  db.removeItem("previousPlayList").catch(console.error);
+};
+
 /**
  * 保存心动模式进入前的播放队列
  * @param playIndex - 进入前的播放位置
  */
 export const savePreviousQueue = (playIndex: number): void => {
-  if (queueEntries.value.length === 0) return;
   const state: PreviousQueueState = {
     list: queueEntries.value.map((item) => ({ ...item })),
     index: Math.max(0, playIndex),
@@ -73,12 +78,12 @@ export const savePreviousQueue = (playIndex: number): void => {
  */
 export const restorePreviousQueue = async (): Promise<number | null> => {
   let state = previousQueue.value;
-  if (!state?.list?.length) {
+  if (!state) {
     try {
       const stored = await db.getItem<{ list?: PersistedQueueItem[]; index?: number }>(
         "previousPlayList",
       );
-      if (stored?.list?.length) {
+      if (stored?.list) {
         state = {
           list: stored.list.map(restoreQueueItem),
           index: stored.index ?? 0,
@@ -88,12 +93,11 @@ export const restorePreviousQueue = async (): Promise<number | null> => {
       console.error("[queue] 恢复心动模式原队列失败:", error);
     }
   }
-  if (!state?.list?.length) return null;
+  clearPreviousQueue();
+  if (!state) return null;
   queueEntries.value = state.list.map(restoreQueueItem);
   originalQueue.value = null;
-  previousQueue.value = null;
   queueGeneration.value++;
-  db.removeItem("previousPlayList").catch(console.error);
   save();
   return Math.max(0, state.index);
 };
