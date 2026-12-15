@@ -62,6 +62,17 @@ describe("平台用户会话与喜欢列表", () => {
     return store;
   };
 
+  it.each(["Alg", undefined])("红心操作从 store 透传可选算法 %s", async (alg) => {
+    const store = loggedInStore();
+    await expect(store.toggleLike("3", alg)).resolves.toBe(true);
+    expect(call).toHaveBeenCalledWith("netease", "song_like", {
+      id: "3",
+      like: true,
+      uid: 1,
+      ...(alg ? { alg } : {}),
+    });
+  });
+
   it("传输层成功包装的登录失效仍然立即清除账号", async () => {
     const store = loggedInStore();
     bodies.user_subcount = { code: 302, msg: "需要登录" };

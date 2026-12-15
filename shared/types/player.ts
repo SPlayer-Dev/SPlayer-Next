@@ -21,6 +21,8 @@ export type PlaybackOriginType = "track" | "playlist" | "album" | "artist" | "ra
 
 /** 本次播放的来源上下文 */
 export interface PlaybackContext {
+  /** 心动会话来源，供原生播放日志区分推荐场景 */
+  heartMode?: boolean;
   /** 平台资源所属来源 */
   provider?: TrackSource;
   /** 来源资源或页面标识 */

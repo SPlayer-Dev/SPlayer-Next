@@ -50,10 +50,15 @@ const mocks = vi.hoisted(() => {
     markPlayedOnce: vi.fn(),
     allPlayedOnce: { value: false },
     extendQueue: vi.fn(),
+    onTrackSelected: vi.fn(),
   };
 });
 vi.mock("./fm", () => ({}));
-vi.mock("./heartMode", () => ({ extendQueue: mocks.extendQueue, resetSession: vi.fn() }));
+vi.mock("./heartMode", () => ({
+  extendQueue: mocks.extendQueue,
+  onTrackSelected: mocks.onTrackSelected,
+  resetSession: vi.fn(),
+}));
 vi.mock("./stats", () => ({ installPlayStats: vi.fn(), onTrackEnded: mocks.onTrackEnded }));
 vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({
@@ -385,7 +390,7 @@ describe("交叉过渡的队列交接", () => {
   });
 
   it.each(["crossfade", "automix", "none"] as const)(
-    "心动模式 %s 交接后标记旧曲并在整轮完成时后台续推",
+    "心动模式 %s 交接成功后通知记录新切入曲",
     async (mode) => {
       mocks.status.heartMode = true;
       mocks.transitionMode = mode;
@@ -395,8 +400,7 @@ describe("交叉过渡的队列交接", () => {
       });
       const { trySmartTransition } = await import("./index");
       await trySmartTransition(5000);
-      expect(mocks.markPlayedOnce).toHaveBeenCalledWith(0);
-      expect(mocks.extendQueue).toHaveBeenCalledWith(expect.objectContaining({ id: "old" }));
+      expect(mocks.onTrackSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "next" }));
       expect(mocks.status.playIndex).toBe(1);
     },
   );
@@ -406,8 +410,7 @@ describe("交叉过渡的队列交接", () => {
     mocks.transition.mockResolvedValueOnce({ success: false });
     const { trySmartTransition } = await import("./index");
     await trySmartTransition(5000);
-    expect(mocks.markPlayedOnce).not.toHaveBeenCalled();
-    expect(mocks.extendQueue).not.toHaveBeenCalled();
+    expect(mocks.onTrackSelected).not.toHaveBeenCalled();
   });
 
   it("交接成功后更新队列和曲目，且不重新加载输出流", async () => {
@@ -998,31 +1001,39 @@ describe("特殊模式下的播放模式同步", () => {
     expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("list", "off");
   });
 
-  it("心动模式下开启随机被拒绝，并回推关闭随机", async () => {
+  it("心动模式下选择随机退出并同步普通模式", async () => {
     const { useStatusStore } = await import("@/stores/status");
     const { setShuffleMode } = await import("./index");
     const status = useStatusStore();
+    const queue = await import("@/stores/queue");
+    queue.setQueue([mocks.media.track as Track]);
+    queue.savePreviousQueue(0);
     status.heartMode = true;
     status.shuffleMode = "off";
     status.repeatMode = "one";
 
-    setShuffleMode("on");
+    await setShuffleMode("on");
 
-    expect(status.shuffleMode).toBe("off");
+    expect(status.heartMode).toBe(false);
+    expect(status.shuffleMode).toBe("on");
     expect(status.repeatMode).toBe("list");
-    expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("list", "off");
+    expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("list", "on");
   });
 
-  it("心动模式下循环快捷键与 IPC 请求都保持列表循环", async () => {
+  it("心动模式下循环快捷键退出并响应后续 IPC 请求", async () => {
     const { useStatusStore } = await import("@/stores/status");
     const { cycleRepeatMode, setRepeatMode } = await import("./index");
     const status = useStatusStore();
+    const queue = await import("@/stores/queue");
+    queue.setQueue([mocks.media.track as Track]);
+    queue.savePreviousQueue(0);
     status.heartMode = true;
-    status.repeatMode = "one";
-    cycleRepeatMode();
-    setRepeatMode("one");
-    expect(status.repeatMode).toBe("list");
-    expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("list", "off");
+    status.repeatMode = "list";
+    await cycleRepeatMode();
+    await setRepeatMode("one");
+    expect(status.heartMode).toBe(false);
+    expect(status.repeatMode).toBe("one");
+    expect(window.api.player.syncPlayMode).toHaveBeenLastCalledWith("one", "off");
   });
 
   it("退出私人 FM 后，同步的模式恢复为用户的真实设置", async () => {

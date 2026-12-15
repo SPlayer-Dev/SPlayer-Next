@@ -6,6 +6,7 @@ const heart = vi.hoisted(() => ({
   extendQueue: vi.fn(),
   resetSession: vi.fn(),
   rememberRemovedTrack: vi.fn(),
+  onTrackSelected: vi.fn(),
 }));
 
 const storage = vi.hoisted(() => {
@@ -89,6 +90,7 @@ vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({
     preset: { fuckDjMode: false, uncensorProfanity: false },
     lyric: { cjkTransform: false },
+    system: { player: { autoPlay: false, rememberLastTrack: true } },
   }),
 }));
 
@@ -96,6 +98,7 @@ vi.mock("./heartMode", () => ({
   extendQueue: heart.extendQueue,
   resetSession: heart.resetSession,
   rememberRemovedTrack: heart.rememberRemovedTrack,
+  onTrackSelected: heart.onTrackSelected,
 }));
 
 import { useMediaStore } from "@/stores/media";
@@ -110,6 +113,11 @@ import {
   playAtIndex,
   playNow,
   removeFromQueue,
+  setHeartModeWantMore,
+  setRepeatMode,
+  cycleRepeatMode,
+  setShuffleMode,
+  restoreLastTrack,
 } from "./index";
 
 const track = (id: string): Track => ({
@@ -129,6 +137,8 @@ describe("nextTrack", () => {
     heart.extendQueue.mockReset();
     heart.resetSession.mockClear();
     heart.rememberRemovedTrack.mockClear();
+    heart.onTrackSelected.mockClear();
+    playerApi.stop.mockClear();
     playerApi.load.mockReset();
     playerApi.syncPlayMode.mockReset();
     playerApi.load.mockResolvedValue({
@@ -143,6 +153,7 @@ describe("nextTrack", () => {
     const media = useMediaStore();
     queueStore.setQueue([track("a"), track("b")]);
     queueStore.markPlayedOnce(0);
+    queueStore.markPlayedOnce(1);
     status.heartMode = true;
     status.playIndex = 1;
     heart.extendQueue.mockImplementation(async () => {
@@ -162,6 +173,7 @@ describe("nextTrack", () => {
     const status = useStatusStore();
     queueStore.setQueue([track("a"), track("b")]);
     queueStore.markPlayedOnce(0);
+    queueStore.markPlayedOnce(1);
     status.heartMode = true;
     status.playIndex = 1;
     heart.extendQueue.mockResolvedValue(0);
@@ -176,6 +188,7 @@ describe("nextTrack", () => {
     const media = useMediaStore();
     queueStore.setQueue([track("a"), track("b")]);
     queueStore.markPlayedOnce(0);
+    queueStore.markPlayedOnce(1);
     status.heartMode = true;
     status.playIndex = 1;
     heart.extendQueue.mockImplementation(async () => {
@@ -189,7 +202,7 @@ describe("nextTrack", () => {
     expect(media.track).toBeNull();
   });
 
-  it("整轮听完但不在队尾时后台续推", async () => {
+  it("非队尾切歌由成功切入的新曲触发续推，不使用旧种子", async () => {
     const status = useStatusStore();
     queueStore.setQueue([track("a"), track("b"), track("c")]);
     queueStore.markPlayedOnce(0);
@@ -201,7 +214,8 @@ describe("nextTrack", () => {
 
     await nextTrack();
 
-    expect(heart.extendQueue).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+    expect(heart.extendQueue).not.toHaveBeenCalled();
+    expect(heart.onTrackSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "c" }));
     expect(status.playIndex).toBe(2);
   });
 
@@ -220,7 +234,7 @@ describe("nextTrack", () => {
     expect(status.playIndex).toBe(0);
   });
 
-  it("退出心动模式时恢复队列和播放位置，并回到列表循环", async () => {
+  it("退出心动时按当前曲 ID 恢复队列并不断流", async () => {
     const status = useStatusStore();
     const media = useMediaStore();
     queueStore.setQueue([track("a"), track("b")]);
@@ -239,6 +253,8 @@ describe("nextTrack", () => {
 
     // 模拟重启：内存快照丢失，只剩持久化副本
     queueStore.previousQueue.value = null;
+    playerApi.load.mockClear();
+    playerApi.stop.mockClear();
     await exitHeartMode();
 
     expect(status.heartMode).toBe(false);
@@ -247,6 +263,41 @@ describe("nextTrack", () => {
     expect(status.repeatMode).toBe("list");
     expect(status.shuffleMode).toBe("off");
     expect(media.track?.id).toBe("b");
+    expect(playerApi.load).not.toHaveBeenCalled();
+    expect(playerApi.stop).not.toHaveBeenCalled();
+  });
+
+  it("退出定位当前曲而不是进入前的旧索引", async () => {
+    queueStore.setQueue([track("a"), track("b")]);
+    useStatusStore().playIndex = 0;
+    await playHeartMode([track("rcmd")], track("b"), "456");
+    playerApi.load.mockClear();
+    playerApi.stop.mockClear();
+    await exitHeartMode();
+    expect(useStatusStore().playIndex).toBe(1);
+    expect(useMediaStore().track?.id).toBe("b");
+    expect(playerApi.load).not.toHaveBeenCalled();
+    expect(playerApi.stop).not.toHaveBeenCalled();
+  });
+
+  it("退出时插入当前 AI 推荐曲并剥离临时标记，不改变音频", async () => {
+    queueStore.setQueue([track("a"), track("b")]);
+    useStatusStore().playIndex = 1;
+    await playHeartMode(
+      [{ ...track("ai"), recommended: true, moreRcmd: true, algorithm: "Alg" }],
+      undefined,
+      "456",
+    );
+    playerApi.load.mockClear();
+    playerApi.stop.mockClear();
+    await exitHeartMode();
+    expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["a", "ai", "b"]);
+    expect(queueStore.queue.value[1].recommended).toBeUndefined();
+    expect(queueStore.queue.value[1].moreRcmd).toBeUndefined();
+    expect(queueStore.queue.value[1].algorithm).toBeUndefined();
+    expect(queueStore.queueEntries.value[1].context?.heartMode).toBeUndefined();
+    expect(playerApi.load).not.toHaveBeenCalled();
+    expect(playerApi.stop).not.toHaveBeenCalled();
   });
 
   it("换种子保留首次普通队列快照，初始与续推曲目携带喜欢歌单来源", async () => {
@@ -265,12 +316,12 @@ describe("nextTrack", () => {
     expect(playerApi.load).toHaveBeenLastCalledWith(
       expect.any(String),
       expect.objectContaining({
-        context: { provider: "netease", originType: "playlist", originId: "456" },
+        context: { provider: "netease", originType: "playlist", originId: "456", heartMode: true },
       }),
     );
     queueStore.previousQueue.value = null;
     await exitHeartMode();
-    expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["normal-a", "normal-b"]);
+    expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["normal-a", "seed-b", "normal-b"]);
     expect(status.playIndex).toBe(1);
     expect(status.heartModeSeedId).toBeNull();
     expect(storage.values.has("previousPlayList")).toBe(false);
@@ -286,26 +337,35 @@ describe("nextTrack", () => {
     expect(heart.resetSession).toHaveBeenCalledTimes(2);
   });
 
-  it("进入前队列为空时退出心动会清空队列并停止播放", async () => {
+  it("原队列为空时退出保留当前曲，当前也无曲才停止", async () => {
     await playHeartMode([track("heart")], undefined, "456");
+    playerApi.load.mockClear();
+    playerApi.stop.mockClear();
+    await exitHeartMode();
+    expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["heart"]);
+    expect(playerApi.load).not.toHaveBeenCalled();
+    expect(playerApi.stop).not.toHaveBeenCalled();
+    expect(storage.values.has("previousPlayList")).toBe(false);
+  });
+
+  it("当前无曲且原队列为空时退出停止", async () => {
+    await playHeartMode([track("heart")], undefined, "456");
+    useMediaStore().clear();
     await exitHeartMode();
     expect(queueStore.queue.value).toEqual([]);
     expect(useStatusStore().playIndex).toBe(-1);
     expect(useStatusStore().state).toBe("stopped");
-    expect(storage.values.has("previousPlayList")).toBe(false);
   });
 
   it.each([prevTrack, () => playAtIndex(0), () => playNow(track("c"))])(
-    "手动离开当前心动曲目时计入整轮播放",
+    "手动切入心动曲目时通知记录当前项",
     async (switchTrack) => {
       queueStore.setQueue([track("a"), track("b")]);
       const status = useStatusStore();
       status.heartMode = true;
       status.playIndex = 1;
       await switchTrack();
-      expect(queueStore.queueEntries.value.find((item) => item.track.id === "b")?.playedOnce).toBe(
-        true,
-      );
+      expect(heart.onTrackSelected).toHaveBeenCalledWith(useStatusStore().currentTrack);
     },
   );
 
@@ -317,5 +377,82 @@ describe("nextTrack", () => {
     await removeFromQueue(1);
     expect(heart.rememberRemovedTrack).toHaveBeenCalledWith("b");
     expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["a"]);
+    expect(heart.onTrackSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
   });
+
+  it("关闭自动推荐保留当前推荐曲且不重新加载或停止", async () => {
+    queueStore.setQueue([
+      track("a"),
+      { ...track("current"), moreRcmd: true },
+      { ...track("other"), moreRcmd: true },
+    ]);
+    const status = useStatusStore();
+    status.heartMode = true;
+    status.playIndex = 1;
+    useMediaStore().setTrack(queueStore.queue.value[1]);
+    await setHeartModeWantMore(false);
+    expect(queueStore.queue.value.map(({ id }) => id)).toEqual(["a", "current"]);
+    expect(queueStore.queue.value[1].moreRcmd).toBe(false);
+    expect(status.playIndex).toBe(1);
+    expect(playerApi.load).not.toHaveBeenCalled();
+    expect(playerApi.stop).not.toHaveBeenCalled();
+  });
+
+  it("冷启动成功恢复当前心动曲时同样记录访问", async () => {
+    queueStore.setQueue([track("restore")], {
+      provider: "netease",
+      originType: "playlist",
+      originId: "456",
+    });
+    useStatusStore().heartMode = true;
+    useStatusStore().playIndex = 0;
+    await restoreLastTrack();
+    expect(heart.onTrackSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "restore" }));
+    expect(playerApi.load).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        context: { provider: "netease", originType: "playlist", originId: "456", heartMode: true },
+      }),
+    );
+  });
+
+  it("迟到加载不会记录被取消的曲目", async () => {
+    let finish!: (result: unknown) => void;
+    playerApi.load.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    queueStore.setQueue([track("a"), track("b")]);
+    useStatusStore().heartMode = true;
+    useStatusStore().playIndex = 1;
+    const pending = playAtIndex(0);
+    await vi.waitFor(() => expect(playerApi.load).toHaveBeenCalledOnce());
+    await playAtIndex(1);
+    finish({ success: true, data: { detail: {}, mediaInfo: { duration: 1000 } } });
+    await pending;
+    expect(heart.onTrackSelected).toHaveBeenCalledTimes(1);
+    expect(heart.onTrackSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+  });
+
+  it.each(["one", "list", "shuffle", "cycle"])(
+    "心动中选择 %s 无缝退出并应用普通模式",
+    async (mode) => {
+      queueStore.setQueue([track("a"), track("b")]);
+      await playHeartMode([track("rcmd")], track("b"), "456");
+      playerApi.load.mockClear();
+      playerApi.stop.mockClear();
+      if (mode === "shuffle") await setShuffleMode("on");
+      else if (mode === "cycle") await cycleRepeatMode();
+      else await setRepeatMode(mode as "one" | "list");
+      const status = useStatusStore();
+      expect(status.heartMode).toBe(false);
+      expect(status.currentTrack?.id).toBe("b");
+      expect(status.repeatMode).toBe(mode === "one" || mode === "cycle" ? "one" : "list");
+      expect(status.shuffleMode).toBe(mode === "shuffle" ? "on" : "off");
+      expect(playerApi.load).not.toHaveBeenCalled();
+      expect(playerApi.stop).not.toHaveBeenCalled();
+    },
+  );
 });

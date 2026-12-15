@@ -9,7 +9,6 @@ import {
   toPlaylist,
   toArtist,
   toAlbum,
-  trackToNeteaseSong,
 } from "@/utils/format/netease";
 import { playlistToCoverItem, artistToCoverItem, albumToCoverItem } from "@/utils/format/coverItem";
 
@@ -27,10 +26,8 @@ export interface HeartModeListOptions {
   count?: number;
   /** 起始歌曲 id，桌面端传歌单第一首 */
   startMusicId?: string;
-  /** 完整歌单，桌面端心动模式会携带 */
+  /** 本地完整喜欢歌单，仅用于补全空 songInfo */
   starPlaylist?: Track[];
-  /** 用户 id */
-  uid?: number | string;
 }
 
 /**
@@ -56,12 +53,8 @@ export const fetchHeartModeList = async (
     id: seedId,
     pid: playlistId,
     ...(options?.type ? { type: options.type } : {}),
-    ...(options?.count ? { count: options.count } : {}),
+    ...(options?.count !== undefined ? { count: options.count } : {}),
     ...(options?.startMusicId ? { sid: options.startMusicId } : {}),
-    ...(options?.starPlaylist
-      ? { starPlaylist: options.starPlaylist.map(trackToNeteaseSong) }
-      : {}),
-    ...(options?.uid !== undefined ? { uid: options.uid } : {}),
   });
   const items = body?.data ?? [];
   const playlistById = new Map((options?.starPlaylist ?? []).map((track) => [track.id, track]));
@@ -70,8 +63,8 @@ export const fetchHeartModeList = async (
     const fallback = playlistById.get(String(item.id));
     const track = item.songInfo ? songToTrack(item.songInfo) : fallback ? { ...fallback } : null;
     if (!track) continue;
-    if (item.recommended) track.recommended = true;
-    if (item.alg) track.algorithm = item.alg;
+    track.recommended = Boolean(item.recommended);
+    track.algorithm = item.alg;
     tracks.push(track);
   }
   return tracks;

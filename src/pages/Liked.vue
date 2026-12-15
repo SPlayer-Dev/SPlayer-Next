@@ -7,6 +7,7 @@ import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useLibraryStore } from "@/stores/library";
 import { useUserStore } from "@/stores/user";
 import { useStatusStore } from "@/stores/status";
+import { useHeartMode } from "@/composables/useHeartMode";
 import SongList from "@/components/list/SongList.vue";
 import * as player from "@/core/player";
 import IconLucideListChecks from "~icons/lucide/list-checks";
@@ -16,6 +17,7 @@ const { t } = useI18n();
 const library = useLibraryStore();
 const user = useUserStore();
 const status = useStatusStore();
+const { enterHeartMode } = useHeartMode();
 
 /** 当前 tab */
 const tab = computed({
@@ -72,8 +74,13 @@ const playbackContext = computed<PlaybackContext | undefined>(() => {
   };
 });
 
+/** 喜欢页播放全部，在线心动会话重开整轮，其余入口沿用普通播放 */
 const handlePlayAll = (): void => {
   if (currentTracks.value.length === 0) return;
+  if (tab.value === "online" && status.heartMode) {
+    void enterHeartMode(undefined, { fromPlayAll: true });
+    return;
+  }
   player.playFrom(currentTracks.value, { context: playbackContext.value });
 };
 
@@ -216,6 +223,7 @@ const handleMoreMenu = (key: string): void => {
           source="netease"
           :collection-id="user.likedPlaylistId ?? undefined"
           :playback-context="playbackContext"
+          :play-track="status.heartMode ? enterHeartMode : undefined"
           collection-type="playlist"
           sort-key="liked.online"
           enable-sort

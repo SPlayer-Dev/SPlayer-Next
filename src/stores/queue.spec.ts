@@ -204,23 +204,27 @@ describe("queue", () => {
     expect(originalQueue.value?.map((item) => item.track.id)).toEqual(["a", "b"]);
   });
 
-  it("当前曲目被移除时返回标记供调用方重新加载", () => {
+  it("当前更多推荐曲转为普通项并保留", () => {
     queueEntries.value = [entry("a"), { track: { ...track("more"), moreRcmd: true } }];
 
     const result = removeMoreRcmdTracks(1);
 
-    expect(result).toEqual({ index: 0, currentRemoved: true, removed: 1 });
-    expect(queue.value.map(({ id }) => id)).toEqual(["a"]);
+    expect(result).toEqual({ index: 1, currentRemoved: false, removed: 0 });
+    expect(queue.value.map(({ id }) => id)).toEqual(["a", "more"]);
+    expect(queue.value[1].moreRcmd).toBe(false);
   });
 
-  it("全部曲目都被移除时播放位置回到 -1", () => {
+  it("唯一在播推荐曲保留，没有当前曲时才清空", () => {
     queueEntries.value = [{ track: { ...track("more"), moreRcmd: true } }];
 
     expect(removeMoreRcmdTracks(0)).toEqual({
-      index: -1,
-      currentRemoved: true,
-      removed: 1,
+      index: 0,
+      currentRemoved: false,
+      removed: 0,
     });
+    expect(queue.value[0].moreRcmd).toBe(false);
+    queueEntries.value = [{ track: { ...track("more"), moreRcmd: true } }];
+    expect(removeMoreRcmdTracks(-1).index).toBe(-1);
     expect(queue.value).toEqual([]);
   });
 

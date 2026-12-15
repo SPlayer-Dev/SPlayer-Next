@@ -38,6 +38,16 @@ describe("心动模式预载候选", () => {
     expect(getNextTrackCandidate({ ...context, playIndex: 1 })?.index).toBe(2);
   });
 
+  it("后台续推追加后预载新曲，不再将原队尾视作回绕", () => {
+    expect(
+      getNextTrackCandidate({
+        ...context,
+        queue: [...tracks, { ...tracks[0], id: "new" }],
+        playedOnce: [true, true, true, false],
+      })?.track.id,
+    ).toBe("new");
+  });
+
   it("关键词跳过队尾曲时也不能回绕绕过续推", () => {
     expect(
       getNextTrackCandidate({

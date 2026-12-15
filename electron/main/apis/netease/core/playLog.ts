@@ -22,6 +22,7 @@ export interface PlaybackLogResource {
   fee: TrackFee;
   time: number;
   alg?: string;
+  heartMode?: boolean;
 }
 
 interface PlaybackLogSource {
@@ -76,7 +77,7 @@ export const buildPlv = (
   resource: PlaybackLogResource,
   source: PlaybackLogSource,
 ): Record<string, unknown> => ({
-  mode: "circulation",
+  mode: resource.heartMode ? "ai" : "circulation",
   download: 0,
   alg: resource.alg ?? "",
   status: "front",
@@ -88,7 +89,7 @@ export const buildPlv = (
     : {}),
   is_listentogether: 0,
   source: source.name,
-  is_heart: 0,
+  is_heart: resource.heartMode ? 1 : 0,
   resource_ratio: "",
   resource_time: resource.time,
   musiceffect_id: "",
@@ -119,7 +120,7 @@ export const buildPld = (
   source: PlaybackLogSource,
   played: number,
 ): Record<string, unknown> => ({
-  mode: "circulation",
+  mode: resource.heartMode ? "ai" : "circulation",
   download: 0,
   alg: resource.alg ?? "",
   status: "front",
@@ -131,7 +132,7 @@ export const buildPld = (
     : {}),
   is_listentogether: 0,
   source: source.name,
-  is_heart: 0,
+  is_heart: resource.heartMode ? 1 : 0,
   realtime: played,
   resource_ratio: "",
   resource_time: resource.time,

@@ -29,7 +29,7 @@ export const getNextTrackCandidate = (ctx: CandidateContext): CandidateResult | 
   if (ctx.fmMode) return null;
   const len = ctx.queue.length;
   if (len <= 1) return null;
-  // 本曲结束即满足整轮续推时，曲尾交给 nextTrack 请求更多推荐
+  // 整轮已访问且续推仍在途时，队尾交给 nextTrack 等待更多推荐
   const preventWrap =
     ctx.shuffleMode === "on" ||
     (ctx.heartMode &&

@@ -69,4 +69,17 @@ describe("网页日志的轻量资源信息", () => {
       toNeteaseScrobbleTrack(track, context, 180000),
     );
   });
+  it("心动上下文不影响 legacy 网页字段", () => {
+    const heart = { ...track, moreRcmd: true, algorithm: "Alg" };
+    const context = {
+      provider: "netease",
+      originType: "playlist",
+      originId: "456",
+      heartMode: true,
+    } as const;
+    assert.deepEqual(
+      toNeteaseScrobbleTrack(heart, context, 180000),
+      toNeteaseScrobbleTrack(track, undefined, 180000),
+    );
+  });
 });

@@ -16,11 +16,12 @@ const mocks = vi.hoisted(() => ({
   info: vi.fn(),
   warning: vi.fn(),
   close: vi.fn(),
+  current: { id: "a", source: "netease" } as Track | null,
 }));
 vi.mock("@/stores/user", () => ({ useUserStore: () => mocks.user }));
 vi.mock("@/stores/status", () => ({ useStatusStore: () => mocks.status }));
 vi.mock("@/stores/media", () => ({
-  useMediaStore: () => ({ track: { id: "a", source: "netease" } }),
+  useMediaStore: () => ({ track: mocks.current }),
 }));
 vi.mock("@/apis/recommend/netease", () => ({ fetchHeartModeList: mocks.fetch }));
 vi.mock("@/core/player", () => ({ playHeartMode: mocks.playHeart, playFrom: mocks.playFrom }));
@@ -54,6 +55,7 @@ describe("心动模式种子切换", () => {
     vi.clearAllMocks();
     mocks.status.heartMode = true;
     mocks.status.heartModeSeedId = "a";
+    mocks.current = track("a");
     mocks.user.likedPlaylistTracks = [track("a"), track("b")];
     mocks.fetch.mockReset();
     mocks.fetch.mockResolvedValue([track("rcmd")]);
@@ -71,7 +73,7 @@ describe("心动模式种子切换", () => {
     expect(mocks.fetch).toHaveBeenCalledWith(
       "b",
       "456",
-      expect.objectContaining({ type: "fromPlayAll" }),
+      expect.objectContaining({ type: "fromPlayOne" }),
     );
     expect(mocks.playHeart).toHaveBeenCalledWith([track("rcmd")], track("b"), "456");
     expect(mocks.info).not.toHaveBeenCalled();
@@ -85,5 +87,24 @@ describe("心动模式种子切换", () => {
     expect(mocks.playFrom).not.toHaveBeenCalled();
     expect(mocks.playHeart).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalled();
+  });
+
+  it.each([true, false])("普通模式当前网易云曲进入，显式播放全部=%s", async (fromPlayAll) => {
+    mocks.status.heartMode = false;
+    await useHeartMode().enterHeartMode(undefined, { fromPlayAll });
+    expect(mocks.fetch.mock.calls[0][2].type).toBe(fromPlayAll ? "fromPlayAll" : "fromPlayOne");
+  });
+
+  it("没有当前网易云曲时随机选喜欢歌曲并使用 fromPlayAll", async () => {
+    mocks.status.heartMode = false;
+    mocks.current = null;
+    await useHeartMode().enterHeartMode();
+    expect(mocks.fetch.mock.calls[0][2].type).toBe("fromPlayAll");
+  });
+
+  it("显式喜欢页播放全部可重开已有心动会话", async () => {
+    await useHeartMode().enterHeartMode(undefined, { fromPlayAll: true });
+    expect(mocks.fetch.mock.calls[0][2].type).toBe("fromPlayAll");
+    expect(mocks.playHeart).toHaveBeenCalled();
   });
 });

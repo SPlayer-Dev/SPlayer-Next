@@ -77,6 +77,7 @@ export const savePreviousQueue = (playIndex: number): void => {
  * @returns 进入前的播放位置；没有快照时返回 null
  */
 export const restorePreviousQueue = async (): Promise<number | null> => {
+  const generation = queueGeneration.value;
   let state = previousQueue.value;
   if (!state) {
     try {
@@ -93,6 +94,7 @@ export const restorePreviousQueue = async (): Promise<number | null> => {
       console.error("[queue] 恢复心动模式原队列失败:", error);
     }
   }
+  if (queueGeneration.value !== generation) return null;
   clearPreviousQueue();
   if (!state) return null;
   queueEntries.value = state.list.map(restoreQueueItem);
@@ -234,7 +236,7 @@ export const updateQueueItem = (index: number, track: Track, context?: PlaybackC
 };
 
 /**
- * 移除所有「更多推荐」续推曲目
+ * 清理未在播的更多推荐，当前推荐曲转为普通队列项并继续播放
  * @param playIndex - 当前播放位置
  * @returns 调整后的播放位置、当前曲是否被移除、移除数量
  */
@@ -242,19 +244,30 @@ export const removeMoreRcmdTracks = (
   playIndex: number,
 ): { index: number; currentRemoved: boolean; removed: number } => {
   const list = queueEntries.value;
-  const next = list.filter((item) => !item.track.moreRcmd);
+  const current = list[playIndex];
+  const retained = current?.track.moreRcmd
+    ? { ...current, track: { ...current.track, moreRcmd: false } }
+    : current;
+  const next = list.flatMap((item, index) =>
+    index === playIndex ? [retained!] : item.track.moreRcmd ? [] : [item],
+  );
   const removed = list.length - next.length;
-  const currentRemoved =
-    playIndex >= 0 && playIndex < list.length && !!list[playIndex]?.track.moreRcmd;
-  const index = next.length === 0 ? -1 : Math.max(0, Math.min(playIndex, next.length - 1));
-  if (removed === 0) {
-    return { index, currentRemoved, removed };
+  const index = next.length === 0 ? -1 : current ? next.indexOf(retained!) : 0;
+  if (removed === 0 && retained === current) {
+    return { index, currentRemoved: false, removed };
   }
   queueEntries.value = next;
-  originalQueue.value = originalQueue.value?.filter((item) => !item.track.moreRcmd) ?? null;
+  originalQueue.value =
+    originalQueue.value?.flatMap((item) =>
+      item.track.id === current?.track.id
+        ? [{ ...item, track: { ...item.track, moreRcmd: false } }]
+        : item.track.moreRcmd
+          ? []
+          : [item],
+    ) ?? null;
   queueGeneration.value++;
   save();
-  return { index, currentRemoved, removed };
+  return { index, currentRemoved: false, removed };
 };
 
 /**

@@ -271,7 +271,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         circle
         size="auto"
         class="w-[18%] aspect-square"
-        :disabled="fmMode || heartMode"
+        :disabled="fmMode"
         @click="player.cycleRepeatMode()"
       >
         <IconLucideInfinity v-if="fmMode" class="size-[clamp(18px,2.4vh,30px)]" />

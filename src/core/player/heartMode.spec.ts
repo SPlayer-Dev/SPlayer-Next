@@ -16,6 +16,7 @@ const user = vi.hoisted(() => ({
 const status = vi.hoisted(() => ({
   heartMode: true,
   heartModeWantMore: true,
+  playIndex: 0,
 }));
 
 const storage = vi.hoisted(() => ({
@@ -43,8 +44,8 @@ vi.mock("localforage", () => ({
   },
 }));
 
-import { markPlayedOnce, queue, queueEntries, setQueue } from "@/stores/queue";
-import { extendQueue, rememberRemovedTrack, resetSession } from "./heartMode";
+import { markPlayedOnce, queue, queueEntries, setQueue, removeFromQueue } from "@/stores/queue";
+import { extendQueue, onTrackSelected, rememberRemovedTrack, resetSession } from "./heartMode";
 
 const track = (id: string): Track => ({
   id,
@@ -63,6 +64,7 @@ describe("heartMode", () => {
     user.likedSongIds = new Set(["a", "b"]);
     user.profile = { userId: 123 };
     status.heartMode = true;
+    status.playIndex = 0;
     status.heartModeWantMore = true;
     api.fetchHeartModeList.mockReset();
     api.fetchMoreHeartModeSongs.mockReset();
@@ -83,6 +85,61 @@ describe("heartMode", () => {
     expect(queue.value.find(({ id }) => id === "b")?.recommended).toBeUndefined();
     expect(queue.value.find(({ id }) => id === "b")?.moreRcmd).toBe(true);
     expect(queue.value.find(({ id }) => id === "c")?.algorithm).toBe("Alg_C");
+  });
+
+  it("首次切入唯一曲即标记并立即续推，不等待曲终", async () => {
+    setQueue([track("a")]);
+    api.fetchMoreHeartModeSongs.mockResolvedValue({ tracks: [track("b")], algMap: {} });
+    onTrackSelected(track("a"));
+    expect(queueEntries.value[0].playedOnce).toBe(true);
+    expect(api.fetchMoreHeartModeSongs).toHaveBeenCalledWith(["a"], "a");
+    await vi.waitFor(() => expect(queue.value.map(({ id }) => id)).toEqual(["a", "b"]));
+  });
+
+  it("非队尾最后一首未访问曲切入时也立即续推", async () => {
+    setQueue([track("a"), track("b"), track("c")]);
+    markPlayedOnce(0);
+    markPlayedOnce(2);
+    status.playIndex = 1;
+    api.fetchMoreHeartModeSongs.mockResolvedValue({ tracks: [track("d")], algMap: {} });
+    onTrackSelected(track("b"));
+    expect(queueEntries.value.every((item) => item.playedOnce)).toBe(true);
+    await vi.waitFor(() => expect(queue.value.length).toBe(4));
+  });
+
+  it("旧曲回调不标记已切入的新曲", () => {
+    setQueue([track("a"), track("b")]);
+    status.playIndex = 1;
+    onTrackSelected(track("a"));
+    expect(queueEntries.value.every((item) => !item.playedOnce)).toBe(true);
+    expect(api.fetchMoreHeartModeSongs).not.toHaveBeenCalled();
+  });
+
+  it("删除唯一未访问项后复检立即续推", async () => {
+    setQueue([track("a"), track("unplayed")]);
+    markPlayedOnce(0);
+    api.fetchMoreHeartModeSongs.mockResolvedValue({ tracks: [track("b")], algMap: {} });
+    removeFromQueue(1);
+    onTrackSelected(track("a"));
+    expect(api.fetchMoreHeartModeSongs).toHaveBeenCalledWith(["a"], "a");
+    await vi.waitFor(() => expect(queue.value.length).toBe(2));
+  });
+
+  it("后台续推与队尾兜底共用同一在途请求", async () => {
+    setQueue([track("a")]);
+    let finish!: (result: { tracks: Track[]; algMap: Record<string, string> }) => void;
+    api.fetchMoreHeartModeSongs.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    onTrackSelected(track("a"));
+    const pending = extendQueue(track("a"));
+    expect(api.fetchMoreHeartModeSongs).toHaveBeenCalledTimes(1);
+    finish({ tracks: [track("b")], algMap: {} });
+    await pending;
+    expect(queue.value.map(({ id }) => id)).toEqual(["a", "b"]);
   });
 
   it("关闭自动推荐后不发起续推请求", async () => {
@@ -122,7 +179,6 @@ describe("heartMode", () => {
         type: "fromPlayAll",
         count: 2,
         startMusicId: "a",
-        uid: 123,
       }),
     );
     expect(queue.value.map(({ id }) => id)).toEqual(["a", "b", "c", "d", "e"]);

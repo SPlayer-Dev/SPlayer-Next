@@ -39,9 +39,13 @@ export const useHeartMode = () => {
   /**
    * 进入心动模式
    * @param seed - 指定种子歌曲；缺省时取当前播放的 NCM 歌曲，再退而取随机红心歌曲
+   * @param options - 是否从喜欢页播放全部进入
    */
-  const enterHeartMode = async (seed?: Track): Promise<void> => {
-    if (status.heartMode && (!seed || seed.id === status.heartModeSeedId)) {
+  const enterHeartMode = async (
+    seed?: Track,
+    options: { fromPlayAll?: boolean } = {},
+  ): Promise<void> => {
+    if (status.heartMode && !options.fromPlayAll && (!seed || seed.id === status.heartModeSeedId)) {
       toast.info(t("player.heartMode.already"));
       return;
     }
@@ -66,7 +70,7 @@ export const useHeartMode = () => {
       const randomLikedId = likedIds[Math.floor(Math.random() * likedIds.length)];
       const seedTrack =
         seed ??
-        (current?.source === "netease"
+        (current?.source === "netease" && !options.fromPlayAll
           ? current
           : likedTracks.find((track) => track.id === randomLikedId));
       const seedId = seedTrack?.id ?? randomLikedId;
@@ -75,11 +79,13 @@ export const useHeartMode = () => {
         return;
       }
       const desktopOptions = {
-        type: "fromPlayAll" as const,
+        type:
+          options.fromPlayAll || (!seed && current?.source !== "netease")
+            ? ("fromPlayAll" as const)
+            : ("fromPlayOne" as const),
         count: likedTracks.length,
         startMusicId: firstPlayableId(likedTracks) ?? seedId,
         starPlaylist: likedTracks,
-        uid: user.profile?.userId,
       };
       let tracks: Track[] = [];
       if (likedTracks.length > 0) {
@@ -91,7 +97,7 @@ export const useHeartMode = () => {
       }
       // 桌面端参数不兼容或歌单尚未加载时，退回已验证的基础请求
       if (tracks.length === 0) {
-        tracks = await fetchHeartModeList(seedId, playlistId);
+        tracks = await fetchHeartModeList(seedId, playlistId, { type: desktopOptions.type });
       }
       if (tracks.length === 0) {
         toast.warning(

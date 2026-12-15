@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Track } from "@shared/types/player";
 import type { NeteaseSong } from "@shared/types/platform/netease";
-import { firstPlayableId, songToTrack, trackToNeteaseSong } from "./netease";
+import { firstPlayableId, songToTrack } from "./netease";
 
 describe("NCM歌曲歌手格式化", () => {
   it.each(["ar", "artists"])("过滤 %s 中的空名称，保留有效歌手", (field) => {
@@ -38,39 +38,6 @@ const track = (overrides: Partial<Track> = {}): Track => ({
   artists: [],
   duration: 1_000,
   ...overrides,
-});
-
-describe("应用层 Track → NCM song", () => {
-  it("还原桌面端 starPlaylist 需要的原始字段", () => {
-    const song = trackToNeteaseSong(
-      track({
-        artists: [{ id: "7", name: "歌手" }, { name: "无名" }],
-        album: { id: "9", name: "专辑", cover: "https://cover/300" },
-        coverOriginal: "https://cover/1024",
-        duration: 1_000,
-        fee: 1,
-      }),
-    );
-
-    expect(song).toEqual({
-      id: 123,
-      name: "歌曲",
-      ar: [
-        { id: 7, name: "歌手" },
-        { id: 0, name: "无名" },
-      ],
-      al: { id: 9, name: "专辑", picUrl: "https://cover/1024" },
-      dt: 1_000,
-      fee: 1,
-    });
-  });
-
-  it("缺少专辑时省略 al，并回退封面与免费标记", () => {
-    const song = trackToNeteaseSong(track({ cover: "https://cover/300" }));
-
-    expect(song.al).toBeUndefined();
-    expect(song.fee).toBe(0);
-  });
 });
 
 describe("firstPlayableId", () => {

@@ -200,10 +200,10 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       await prevTrack();
       break;
     case "setShuffle":
-      setShuffleMode(event.data.mode);
+      await setShuffleMode(event.data.mode);
       break;
     case "setRepeat":
-      setRepeatMode(event.data.mode);
+      await setRepeatMode(event.data.mode);
       break;
     case "addToQueue":
       insertManyToQueue(event.data.tracks, event.data.position);

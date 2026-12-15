@@ -38,6 +38,17 @@ export const rememberRemovedTrack = (trackId: string): void => {
 };
 
 /**
+ * 当前曲成功切入后记录本轮访问，整轮均已访问时立即后台续推
+ * @param track - 已成功切入或删除队列后仍在播的曲目
+ */
+export const onTrackSelected = (track: Track): void => {
+  const status = useStatusStore();
+  if (!status.heartMode || queue.getTrack(status.playIndex)?.id !== track.id) return;
+  queue.markPlayedOnce(status.playIndex);
+  if (status.heartModeWantMore && queue.allPlayedOnce.value) void extendQueue(track);
+};
+
+/**
  * 按当前歌曲续推一批曲目
  * @param currentTrack - 当前播放歌曲
  * @param songIds - 当前队列中的歌曲 id
@@ -69,7 +80,6 @@ const fetchMore = (currentTrack: Track, songIds: string[]): Promise<Track[]> => 
       count: Math.max(liked.length, user.likedSongIds.size, 1),
       startMusicId: firstPlayableId(liked) ?? currentTrack.id,
       starPlaylist: liked,
-      uid: user.profile?.userId,
     });
     return tracks.slice(0, FALLBACK_BATCH_SIZE);
   })()

@@ -45,6 +45,8 @@ const props = withDefaults(
     collectionId?: string;
     /** 播放来源上下文 */
     playbackContext?: PlaybackContext;
+    /** 页面提供的单曲播放入口，缺省沿用普通列表行为 */
+    playTrack?: (track: Track) => Promise<void>;
     /** 是否有权从集合移除曲目 */
     canRemove?: boolean;
     /** 是否还能继续触底加载 */
@@ -64,6 +66,7 @@ const props = withDefaults(
     collectionType: undefined,
     collectionId: undefined,
     playbackContext: undefined,
+    playTrack: undefined,
     canRemove: true,
     hasMore: false,
     loadingMore: false,
@@ -478,6 +481,10 @@ const onListContextMenu = (event: MouseEvent): void => {
  */
 const onTrackDblClick = (item: Track, index: number): void => {
   if (batch.active.value) return;
+  if (props.playTrack) {
+    void props.playTrack(item);
+    return;
+  }
   if (route.name === "search" && settings.player.searchPlayBehavior !== "all") {
     void player.playNow(item, props.playbackContext);
     return;
@@ -497,6 +504,10 @@ const onPlayClick = (item: Track, index: number): void => {
   }
   if (playingId.value === item.id) {
     player.togglePlay();
+    return;
+  }
+  if (props.playTrack) {
+    void props.playTrack(item);
     return;
   }
   if (settings.player.songListPlayBehavior === "all") {
