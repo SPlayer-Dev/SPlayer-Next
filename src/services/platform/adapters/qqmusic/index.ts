@@ -1,4 +1,5 @@
-import type { PlatformAdapter } from "../../types";
+import { resolveQQMusicUrl } from "./playback";
+import type { PlatformAdapter } from "@/services/platform/types";
 import { qqmusic as qmApi } from "./request";
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import { qqSongToTrack } from "@shared/utils/platform/qqmusic";
@@ -10,6 +11,7 @@ import { auth } from "./auth";
 
 export const qqmusic = {
   id: "qqmusic",
+  playback: { pluginSource: "tx", resolveUrl: resolveQQMusicUrl },
   auth,
   search,
   /** 按链接中的歌曲 MID 读取 QM 单曲 */

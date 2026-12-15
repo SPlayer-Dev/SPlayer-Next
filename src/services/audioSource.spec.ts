@@ -19,9 +19,13 @@ vi.mock("@/stores/settings", () => ({
 }));
 vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
 vi.mock("@/stores/account", () => ({ useAccountStore: () => ({ getProfile: () => null }) }));
-vi.mock("@/apis/song/netease", () => ({ resolveNeteaseUrl: mocks.netease }));
-vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: mocks.qqmusic }));
-vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: mocks.kugou }));
+vi.mock("@/services/platform/adapters/netease/playback", () => ({
+  resolveNeteaseUrl: mocks.netease,
+}));
+vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({
+  resolveQQMusicUrl: mocks.qqmusic,
+}));
+vi.mock("@/services/platform/adapters/kugou/playback", () => ({ resolveKugouUrl: mocks.kugou }));
 vi.mock("@/utils/errors", () => ({ handleError: mocks.error }));
 import { resolveTrackSource } from "./audioSource";
 import { resolveDownloadSource } from "./download/source";

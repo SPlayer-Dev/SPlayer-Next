@@ -5,6 +5,13 @@
  * 用 pickBestCandidate 挑出最匹配当前 track 的那一个，避免对多个候选串行请求歌词。
  */
 
+import {
+  normalizeMetadata,
+  bothContains,
+  durationClose,
+  durationFar,
+  scoreCandidate,
+} from "@shared/utils/trackMatch";
 import type { LyricCandidateTag } from "@shared/types/lyrics";
 import type { Track } from "@shared/types/player";
 
@@ -18,15 +25,12 @@ export interface LyricCandidate<Extra = unknown> {
   extra: Extra;
 }
 
-/** 字符串归一化 */
-export const normalize = (text: string | undefined | null): string => {
-  if (!text) return "";
-  return text.toLowerCase().replace(/[、&;，,/|()·・\s\-_'"‘’“”`~!?？！.。]+/g, "");
-};
-
-/** 双向 includes 命中 */
-const bothContains = (left: string, right: string): boolean =>
-  left.length > 0 && right.length > 0 && (left.includes(right) || right.includes(left));
+/**
+ * 歌词匹配与历史缓存键还需忽略弯引号
+ * @param text - 待匹配文本
+ */
+export const normalize = (text: string | undefined | null): string =>
+  normalizeMetadata(text).replace(/[‘’“”]/g, "");
 
 /** 拆分候选歌手文本 */
 const splitArtists = (text: string | undefined | null): string[] =>
@@ -74,23 +78,6 @@ const artistMatches = (
       (bothContains(candFull, artist) || candParts.some((part) => bothContains(part, artist))),
   );
   return { exact: false, contains };
-};
-
-/** 时长是否在容差内（ms） */
-const durationClose = (leftMs?: number, rightMs?: number, tolMs = 5000): boolean => {
-  if (!leftMs || !rightMs) return false;
-  return Math.abs(leftMs - rightMs) <= tolMs;
-};
-
-/**
- * 时长差是否大到能确认"不是同一首"
- * @param leftMs - 左时长（ms）
- * @param rightMs - 右时长（ms）
- * @param tolMs - 容差（ms）
- */
-const durationFar = (leftMs?: number, rightMs?: number, tolMs = 20000): boolean => {
-  if (!leftMs || !rightMs) return false;
-  return Math.abs(leftMs - rightMs) > tolMs;
 };
 
 /**
@@ -167,11 +154,14 @@ export const pickBestCandidate = <E>(
       continue;
     }
 
-    let score = nameExact ? 10 : 4;
-    if (artist.exact) score += 5;
-    else if (artist.contains) score += 2;
-    if (trackAlbum && candAlbum === trackAlbum) score += 2;
-    if (durationClose(candidate.duration, trackDuration)) score += 3;
+    const score = scoreCandidate({
+      titleExact: nameExact,
+      titlePartial: !nameExact,
+      artistExact: artist.exact,
+      artistPartial: artist.contains,
+      album: !!trackAlbum && candAlbum === trackAlbum,
+      duration: durationClose(candidate.duration, trackDuration),
+    });
 
     if (score > bestScore) {
       bestScore = score;

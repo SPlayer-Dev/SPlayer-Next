@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerEvent, Track } from "@shared/types/player";
 
 const mocks = vi.hoisted(() => ({
+  search: vi.fn(),
+  multiSource: false,
   request: vi.fn(),
   load: vi.fn(),
   play: vi.fn(),
@@ -12,11 +14,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/services/platform/adapters/netease/request", () => ({
+  onNeteaseAuthFailure: vi.fn(),
   netease: {},
   neteaseCall: mocks.request,
 }));
-vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: vi.fn() }));
-vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: vi.fn() }));
+vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({ resolveQQMusicUrl: vi.fn() }));
+vi.mock("@/services/platform/adapters/kugou/playback", () => ({ resolveKugouUrl: vi.fn() }));
+vi.mock("@/services/platform/search", () => ({ searchSongs: mocks.search }));
 vi.mock("@/stores/account", () => ({
   useAccountStore: () => ({
     getProfile: () => ({ userId: "1" }),
@@ -26,7 +30,12 @@ vi.mock("@/stores/account", () => ({
 vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({
     preset: { skipKeywordsSongs: false, skipTrackKeywords: [] },
-    player: { songLevel: "hq", allowTrialPlay: false },
+    player: {
+      multiSource: mocks.multiSource,
+      audioSourceOrder: ["kugou", "netease", "qqmusic"],
+      songLevel: "hq",
+      allowTrialPlay: false,
+    },
     system: { cache: { songCache: { enabled: false } }, player: { rememberLastTrack: true } },
     lyric: { cjkTransform: "none" },
   }),
@@ -84,6 +93,7 @@ let status: ReturnType<typeof import("@/stores/status").useStatusStore>;
 let media: ReturnType<typeof import("@/stores/media").useMediaStore>;
 
 beforeEach(async () => {
+  mocks.multiSource = false;
   vi.resetModules();
   vi.resetAllMocks();
   vi.useFakeTimers();
@@ -305,7 +315,9 @@ describe("在线歌曲暂停后地址失效恢复", () => {
   });
 
   it("没有有效期的 QM 地址遭拒时只刷新一次", async () => {
-    const qq = vi.mocked((await import("@/apis/song/qqmusic")).resolveQQMusicUrl);
+    const qq = vi.mocked(
+      (await import("@/services/platform/adapters/qqmusic/playback")).resolveQQMusicUrl,
+    );
     qq.mockResolvedValue({ available: true, url: newUrl, isTrial: false });
     media.setTrack({ ...tracks[0]!, source: "qqmusic" });
     status.repeatMode = "one";
@@ -411,5 +423,76 @@ describe("在线歌曲暂停后地址失效恢复", () => {
       expect.objectContaining({ autoPlay: true, startPosition: 65000 }),
     );
     expect(respond).toHaveBeenCalledExactlyOnceWith("seek-1", true);
+  });
+});
+
+describe("跨平台播放", () => {
+  it("原平台完整可播放时不搜索其他平台", async () => {
+    mocks.multiSource = true;
+    await player.reloadCurrentTrack();
+    expect(mocks.search).not.toHaveBeenCalled();
+  });
+  it("按顺序跳过其他版本及试听，保留原始歌曲", async () => {
+    mocks.multiSource = true;
+    mocks.request.mockResolvedValue({ data: [{ url: oldUrl, freeTrialInfo: {} }] });
+    const kg = vi.mocked(
+      (await import("@/services/platform/adapters/kugou/playback")).resolveKugouUrl,
+    );
+    const qm = vi.mocked(
+      (await import("@/services/platform/adapters/qqmusic/playback")).resolveQQMusicUrl,
+    );
+    mocks.search.mockImplementation(async (source) => ({
+      items: [
+        { ...tracks[0], source, title: "current (Live)" },
+        { ...tracks[0], source, artists: [{ name: "其他歌手" }] },
+        { ...tracks[0], source, duration: 200000 },
+        { ...tracks[0], source, id: "alternate" },
+      ],
+    }));
+    kg.mockResolvedValue({ available: true, isTrial: true, url: oldUrl });
+    qm.mockResolvedValue({ available: true, isTrial: false, url: newUrl });
+    expect(await player.reloadCurrentTrack(false, resumePosition)).toBe(true);
+    expect(mocks.search.mock.calls.map((call) => call[0])).toEqual(["kugou", "qqmusic"]);
+    expect(qm.mock.calls[0]?.[0].id).toBe("alternate");
+    expect(media.track?.source).toBe("netease");
+    expect(player.audioPlatform.value).toBe("qqmusic");
+    expect(mocks.load).toHaveBeenCalledWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: false, startPosition: resumePosition }),
+    );
+  });
+  it("自动匹配到 NCM 后续播时重新取址并保留原平台信息", async () => {
+    mocks.multiSource = true;
+    media.setTrack({ ...tracks[0]!, source: "kugou" });
+    mocks.search.mockResolvedValue({ items: [tracks[0]] });
+    mocks.request.mockResolvedValueOnce({ data: [{ url: oldUrl, expi: 2 }] });
+    await player.reloadCurrentTrack(false);
+    expect(mocks.load).toHaveBeenCalledWith(
+      oldUrl,
+      expect.objectContaining({ refreshAt: expect.any(Number) }),
+    );
+    await player.reloadCurrentTrack(false, resumePosition);
+    expect(mocks.search).toHaveBeenCalledOnce();
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      newUrl,
+      expect.objectContaining({ startPosition: resumePosition }),
+    );
+    expect(media.track?.source).toBe("kugou");
+  });
+  it("停止后不再使用迟到的匹配结果", async () => {
+    mocks.multiSource = true;
+    mocks.request.mockResolvedValue({ data: [{ url: null, fee: 1 }] });
+    const started = Promise.withResolvers<void>();
+    const delayed = Promise.withResolvers<unknown>();
+    mocks.search.mockImplementationOnce(() => {
+      started.resolve();
+      return delayed.promise;
+    });
+    const switching = player.reloadCurrentTrack(false);
+    await started.promise;
+    player.invalidatePlaybackOperation();
+    delayed.resolve({ items: [{ ...tracks[0], source: "kugou" }] });
+    await switching;
+    expect(mocks.load).not.toHaveBeenCalled();
   });
 });

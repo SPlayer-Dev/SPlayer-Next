@@ -1,10 +1,8 @@
+import type { PlatformPlaybackResult } from "@/services/platform/types";
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
 import type { QualityLevel } from "@/utils/quality";
 import { qqmusicCall } from "@/services/platform/adapters/qqmusic/request";
-
-export type QQMusicPlayUrlResult =
-  { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
 
 interface SongUrlData {
   id: string;
@@ -28,7 +26,7 @@ interface SongUrlResponse {
 export const resolveQQMusicUrl = async (
   track: Track,
   songLevel: QualityLevel,
-): Promise<QQMusicPlayUrlResult> => {
+): Promise<PlatformPlaybackResult> => {
   try {
     const body = await qqmusicCall<SongUrlResponse>("song_url", {
       mid: track.id,

@@ -83,6 +83,8 @@ interface SourceRetryState {
   skipOfficialOnline: boolean;
   /** 已尝试且需跳过的插件 ID */
   skippedPluginIds: Set<string>;
+  /** 已加载失败的跨平台音源 */
+  skippedSources: Set<string>;
 }
 
 /** 取址失败时仍可能保留旧音频，加载失败时引擎已被替换 */
@@ -95,6 +97,11 @@ type LoadSourceResult =
 let loadToken = 0;
 /** loadTrack 竞态 token */
 let trackToken = 0;
+let sourceRequest = new AbortController();
+/** 仅保留当前选中的音源曲目，队列和媒体资料继续使用原曲 */
+const matchedTrack = shallowRef<Track>();
+/** 自动匹配到的播放平台 */
+export const audioPlatform = computed(() => matchedTrack.value?.source);
 /** 每次播放或暂停请求推进一次，迟到的命令结果不能覆盖新操作 */
 let intentRevision = 0;
 /** 用户播放意图独立于引擎自然结束或故障时发出的状态 */
@@ -244,6 +251,7 @@ export const load = async (
       status.duration = dur;
       status.state = result.data.playback?.state ?? (autoPlay ? "playing" : "paused");
       status.currentSource = source;
+      matchedTrack.value = options.resolved?.matchedTrack;
       activeSourceProvider = options.resolved?.provider;
       playback.setDuration(dur);
       playback.setPlaying(status.state === "playing");
@@ -299,6 +307,10 @@ const markRetryableSourceFailure = (
     retry.skipCache = true;
     return true;
   }
+  if (resolved.matchedTrack && !retry.skippedSources.has(resolved.matchedTrack.source)) {
+    retry.skippedSources.add(resolved.matchedTrack.source);
+    return true;
+  }
   if (resolved.provider === "official" && !retry.skipOfficialOnline) {
     retry.skipOfficialOnline = true;
     return true;
@@ -345,7 +357,9 @@ const loadTrackSourceWithFallback = async (
     skipCache: options.failedProvider === "cache",
     skipOfficialOnline: false,
     skippedPluginIds: new Set(),
+    skippedSources: new Set(),
   };
+  let preferred = options.preservePlayback ? matchedTrack.value : undefined;
   let initial = options.resolved;
   let refreshed = options.refreshing ?? false;
   let startPosition = options.startPosition;
@@ -362,12 +376,16 @@ const loadTrackSourceWithFallback = async (
         onError: (error) => {
           resolutionError = error;
         },
+        signal: sourceRequest.signal,
+        skippedSources: retry.skippedSources,
+        preferredTrack: preferred,
         skipDownloaded: retry.skipDownloaded,
         skipCache: retry.skipCache,
         skipOfficialOnline: retry.skipOfficialOnline,
         skipPluginIds: [...retry.skippedPluginIds],
       }));
     initial = undefined;
+    preferred = undefined;
     if (token !== trackToken) return { status: "cancelled" };
     if (!resolved) return lastFailure ?? { status: "unresolved", error: resolutionError };
     const result = await load(resolved.source, playRequested ?? true, track, {
@@ -391,6 +409,7 @@ const loadTrackSourceWithFallback = async (
       (track.source !== "streaming" || result.position !== undefined) &&
       canRefreshUrl(track, result)
     ) {
+      preferred = resolved.matchedTrack;
       refreshed = true;
       startPosition = result.position ?? startPosition;
       sourceRecovery = { token, position: startPosition ?? 0, succeeded: true };
@@ -433,6 +452,7 @@ const loadTrack = async (
   const { transitionResult, restart } = options;
   playRequested = autoPlay;
   stoppedByUser = false;
+  matchedTrack.value = undefined;
   activeSourceProvider = undefined;
   lastFailureGeneration = undefined;
   // 消费预载结果
@@ -710,6 +730,8 @@ export const pause = async (): Promise<void> => {
 
 /** 作废在途加载和交接，防止迟到响应覆盖用户的新操作。 */
 export const invalidatePlaybackOperation = (): number => {
+  sourceRequest.abort();
+  sourceRequest = new AbortController();
   loadToken++;
   pendingLoad = undefined;
   useStatusStore().transitioning = false;
@@ -720,6 +742,7 @@ export const invalidatePlaybackOperation = (): number => {
 export const stop = async (): Promise<void> => {
   playRequested = false;
   stoppedByUser = true;
+  matchedTrack.value = undefined;
   activeSourceProvider = undefined;
   const token = invalidatePlaybackOperation();
   invalidateNextTrackPreload();

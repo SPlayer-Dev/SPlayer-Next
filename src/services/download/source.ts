@@ -3,9 +3,9 @@ import type { QualityLevel } from "@/utils/quality";
 import { isPlatform } from "@shared/types/platform";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
 import { resolveByPlugin } from "@/services/audioSource";
-import { resolveNeteaseDownloadUrl } from "@/apis/song/netease";
-import { resolveQQMusicUrl } from "@/apis/song/qqmusic";
-import { resolveKugouUrl } from "@/apis/song/kugou";
+import { resolveNeteaseDownloadUrl } from "@/services/platform/adapters/netease/playback";
+import { resolveQQMusicUrl } from "@/services/platform/adapters/qqmusic/playback";
+import { resolveKugouUrl } from "@/services/platform/adapters/kugou/playback";
 
 /** 下载源解析结果 */
 export interface DownloadSource {

@@ -23,4 +23,4 @@ const defaultLevels: readonly QualityLevel[] = ["lq", "sq", "hq", "lossless", "h
 
 /** 按歌曲来源提供播放和下载共用的音质选项 */
 export const getQualityLevels = (source?: string): readonly QualityLevel[] =>
-  isPlatform(source) ? (adapters[source].qualityLevels ?? defaultLevels) : defaultLevels;
+  isPlatform(source) ? (adapters[source].playback.qualityLevels ?? defaultLevels) : defaultLevels;

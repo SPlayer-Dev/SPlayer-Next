@@ -3,7 +3,7 @@ import { ALL_PLATFORMS } from "@shared/types/platform";
 import { useSettingsStore } from "@/stores/settings";
 import AmllDbServerConfig from "@/components/settings/custom/AmllDbServerConfig.vue";
 import LocalLyricRepoConfig from "@/components/settings/custom/LocalLyricRepoConfig.vue";
-import LyricSourceOrderConfig from "@/components/settings/custom/LyricSourceOrderConfig.vue";
+import PlatformSourceOrderConfig from "@/components/settings/custom/PlatformSourceOrderConfig.vue";
 import LyricFormatOrderConfig from "@/components/settings/custom/LyricFormatOrderConfig.vue";
 import ExcludeLyricsConfig from "@/components/settings/custom/ExcludeLyricsConfig.vue";
 import IconLucideMic2 from "~icons/lucide/mic-2";
@@ -53,7 +53,7 @@ const lyricCategory: SettingCategory = {
         {
           key: "lyricSourceOrder",
           type: "custom",
-          component: LyricSourceOrderConfig,
+          component: PlatformSourceOrderConfig,
         },
         {
           key: "lyricFormatOrder",

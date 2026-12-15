@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { audioPlatform } from "@/core/player";
+import { isPlatform, PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { Artist } from "@shared/types/player";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
@@ -108,7 +110,8 @@ const goToResource = (target: ResourceNavigationTarget | null): void => {
 /** 来源标签 */
 const sourceLabel = computed(() => {
   if (displayTrack.value?.cloud) return "CLOUD";
-  const source = displayTrack.value?.source;
+  const source = audioPlatform.value ?? displayTrack.value?.source;
+  if (isPlatform(source)) return PLATFORM_SHORT_NAME[source];
   if (!source) return "LOCAL";
   if (source === "local") return "LOCAL";
   if (source === "streaming") return "STREAMING";

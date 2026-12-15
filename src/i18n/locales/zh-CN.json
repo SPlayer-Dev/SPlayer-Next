@@ -1011,6 +1011,15 @@
       "lossless": "无损 (Lossless)",
       "hi-res": "高解析度无损 (Hi-Res)"
     },
+    "multiSource": {
+      "label": "多音源播放",
+      "description": "原平台和插件均无法提供完整音源时，自动匹配其他平台的同一首歌"
+    },
+    "audioSourceOrder": {
+      "label": "播放音源优先级",
+      "description": "设置其他平台的尝试顺序",
+      "hint": "拖动调整其他平台的尝试顺序，原平台始终优先"
+    },
     "allowTrialPlay": {
       "label": "允许播放试听",
       "description": "完整音源和插件都不可用时，允许播放平台返回的试听片段"
@@ -1084,8 +1093,8 @@
       "self": "跟随自身"
     },
     "lyricSourceOrder": {
-      "label": "音源排序",
-      "description": "自定义音源优先级",
+      "label": "歌词音源优先级",
+      "description": "设置获取歌词时的平台顺序",
       "hint": "歌曲自身平台优先，其余平台在「智能选择」且关闭自动升级时按此顺序依次尝试；开启自动升级后同时请求，按歌词格式优先级择优"
     },
     "lyricFormatOrder": {

@@ -1,11 +1,9 @@
+import type { PlatformPlaybackResult } from "@/services/platform/types";
 import type { Track } from "@shared/types/player";
 import type { KGSongUrlResponse } from "@shared/types/platform/kugou";
 import { ErrorCode } from "@shared/types/errors";
 import type { QualityLevel } from "@/utils/quality";
 import { kugouCall } from "@/services/platform/adapters/kugou/request";
-
-export type KugouPlayUrlResult =
-  { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
 
 /**
  * 解析 KG 播放地址并传递试听状态
@@ -16,7 +14,7 @@ export type KugouPlayUrlResult =
 export const resolveKugouUrl = async (
   track: Track,
   level: QualityLevel,
-): Promise<KugouPlayUrlResult> => {
+): Promise<PlatformPlaybackResult> => {
   try {
     const result = await kugouCall<KGSongUrlResponse>("song_url", {
       hash: track.id,

@@ -22,7 +22,7 @@ const quality = computed(() => media.detail?.quality ?? media.track?.quality);
 const qualityLabel = computed(() => getQualityLabel(quality.value));
 
 /** 按当前平台的可用档位生成选项 */
-const levels = computed(() => getQualityLevels(media.track?.source));
+const levels = computed(() => getQualityLevels(player.audioPlatform.value ?? media.track?.source));
 const qualityOptions = computed<SSelectOption[]>(() =>
   levels.value.map((value) => ({ value, label: t("settings.songLevel." + value) })),
 );

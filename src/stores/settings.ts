@@ -165,6 +165,8 @@ export const useSettingsStore = defineStore(
       reverseSpectrum: false,
       songLevel: "hq",
       allowTrialPlay: false,
+      multiSource: false,
+      audioSourceOrder: [...ALL_PLATFORMS],
       timeFormat: "current-total",
       showProgressTooltip: true,
       showProgressLyric: false,
@@ -479,6 +481,7 @@ export const useSettingsStore = defineStore(
           appearance: AppearanceSettings;
           player: PlayerSettings;
         };
+        player.audioSourceOrder = reconcileOrder(player.audioSourceOrder, ALL_PLATFORMS);
         lyric.lyricSourceOrder = reconcileOrder(lyric.lyricSourceOrder, ALL_PLATFORMS);
         lyric.lyricFormatOrder = reconcileOrder(lyric.lyricFormatOrder, DEFAULT_LYRIC_FORMAT_ORDER);
         appearance.sidebarNavGroups = reconcileNavGroups(appearance.sidebarNavGroups ?? []);

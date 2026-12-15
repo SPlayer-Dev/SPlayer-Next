@@ -1,11 +1,16 @@
 /**
  * 在线元数据候选排序
  *
- * 规则与主进程歌词匹配（electron/main/apis/common/lyric/utils.ts）保持一致，
- * 区别在于这里服务的是用户手选列表：不做硬过滤，只打分排序 + 标记时长偏差，
- * 由用户最终决定选哪个。
+ * 与歌词共用评分权重，保留全部候选供用户选择
  */
 
+import {
+  normalizeMetadata as normalize,
+  bothContains,
+  durationClose,
+  durationFar,
+  scoreCandidate,
+} from "@shared/utils/trackMatch";
 import type { Track } from "@shared/types/player";
 
 /** 排序上下文：表单当前值 + 本地文件时长 */
@@ -25,22 +30,6 @@ export interface RankedTagCandidate {
   durationFar: boolean;
 }
 
-/** 字符串归一化（与歌词匹配同规则） */
-const normalize = (text: string | undefined | null): string => {
-  if (!text) return "";
-  return text.toLowerCase().replace(/[、&;，,/|()·・\s\-_'"`~!?？！.。]+/g, "");
-};
-
-/** 双向 includes 命中 */
-const bothContains = (left: string, right: string): boolean =>
-  left.length > 0 && right.length > 0 && (left.includes(right) || right.includes(left));
-
-/** 时长差判定（ms） */
-const durationDiff = (leftMs?: number, rightMs?: number): number | null => {
-  if (!leftMs || !rightMs) return null;
-  return Math.abs(leftMs - rightMs);
-};
-
 /**
  * 给在线候选打分并降序排列
  * @param candidates - 平台搜索返回的候选曲目
@@ -58,20 +47,19 @@ export const rankTagCandidates = (
     const candTitle = normalize(track.title);
     const candArtist = normalize(track.artists.map((artist) => artist.name).join(""));
     const candAlbum = normalize(track.album?.name);
-    const diff = durationDiff(track.duration, context.durationMs);
 
     const titleExact = candTitle.length > 0 && candTitle === ctxTitle;
     const artistExact = ctxArtist.length > 0 && candArtist === ctxArtist;
 
-    let score = 0;
-    if (titleExact) score += 10;
-    else if (bothContains(candTitle, ctxTitle)) score += 4;
-    if (artistExact) score += 5;
-    else if (bothContains(candArtist, ctxArtist)) score += 2;
-    if (ctxAlbum && candAlbum === ctxAlbum) score += 2;
-    if (diff !== null && diff <= 5000) score += 3;
-
-    return { track, score, durationFar: diff !== null && diff > 20000 };
+    const score = scoreCandidate({
+      titleExact,
+      titlePartial: bothContains(candTitle, ctxTitle),
+      artistExact,
+      artistPartial: bothContains(candArtist, ctxArtist),
+      album: !!ctxAlbum && candAlbum === ctxAlbum,
+      duration: durationClose(track.duration, context.durationMs),
+    });
+    return { track, score, durationFar: durationFar(track.duration, context.durationMs) };
   });
 
   // 时长明显不符的沉底，其余按分数降序

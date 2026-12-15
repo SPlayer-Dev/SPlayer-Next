@@ -1,3 +1,4 @@
+import type { PlatformPlaybackResult, PlaybackSession } from "@/services/platform/types";
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
 import type { QualityLevel } from "@/utils/quality";
@@ -13,17 +14,6 @@ const NETEASE_LEVEL: Record<QualityLevel, string> = {
   "hi-res": "hires",
 };
 
-export type NeteasePlayUrlResult =
-  | { available: true; url: string; isTrial: boolean; refreshAt?: number }
-  | { available: false; errorCode: ErrorCode };
-
-export interface NeteaseSessionRecovery {
-  /** 发起请求前是否处于登录状态 */
-  authenticated: boolean;
-  /** 实时校验登录状态 */
-  validate: () => Promise<boolean>;
-}
-
 /**
  * 分类官方播放地址响应
  * @param item - song/url 返回的单曲数据
@@ -33,7 +23,7 @@ export interface NeteaseSessionRecovery {
 export const classifyNeteasePlayUrl = (
   item: unknown,
   requestedAt: number,
-): NeteasePlayUrlResult => {
+): PlatformPlaybackResult => {
   if (!item || typeof item !== "object") {
     return { available: false, errorCode: ErrorCode.NETEASE_UNAVAILABLE };
   }
@@ -60,9 +50,9 @@ export const classifyNeteasePlayUrl = (
 export const resolveNeteaseUrl = async (
   track: Track,
   songLevel: QualityLevel,
-  recovery?: NeteaseSessionRecovery,
-): Promise<NeteasePlayUrlResult> => {
-  const request = async (): Promise<NeteasePlayUrlResult> => {
+  recovery?: PlaybackSession,
+): Promise<PlatformPlaybackResult> => {
+  const request = async (): Promise<PlatformPlaybackResult> => {
     const requestedAt = Date.now();
     const body = await neteaseCall<{ data?: unknown[] }>(
       "song_url",
@@ -72,7 +62,7 @@ export const resolveNeteaseUrl = async (
     return classifyNeteasePlayUrl(body?.data?.[0], requestedAt);
   };
 
-  let result: NeteasePlayUrlResult | null = null;
+  let result: PlatformPlaybackResult | null = null;
   let authFailure = false;
   try {
     result = await request();

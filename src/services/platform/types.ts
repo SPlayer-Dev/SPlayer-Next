@@ -1,3 +1,4 @@
+import type { ErrorCode } from "@shared/types/errors";
 import type { SystemConfig } from "@shared/types/settings";
 import type { CoverItem } from "@/types/artist";
 import type { UserSubcount } from "@/types/user";
@@ -316,12 +317,66 @@ export interface PlatformCheckIn {
   run: (userId: string, signal: AbortSignal, claimed: boolean) => Promise<CheckInResult>;
 }
 
+/** 当前平台的播放会话 */
+export interface PlaybackSession {
+  /** 发起请求前是否处于登录状态 */
+  authenticated: boolean;
+  /** 实时校验登录状态 */
+  validate: () => Promise<boolean>;
+}
+
+/** 官方播放地址解析结果 */
+export type PlatformPlaybackResult =
+  | {
+      /** 已取得地址 */
+      available: true;
+      /** 音频地址 */
+      url: string;
+      /** 是否仅供试听 */
+      isTrial: boolean;
+      /** 地址失效时间戳（毫秒） */
+      refreshAt?: number;
+    }
+  | {
+      /** 未取得地址 */
+      available: false;
+      /** 解析失败原因 */
+      errorCode: ErrorCode;
+    };
+
+/** 在线平台音源能力 */
+export interface PlatformPlayback {
+  /** 插件音源协议中的平台标识 */
+  pluginSource: string;
+  /** 歌曲标识本身是否为文件哈希 */
+  hashId?: boolean;
+  /** 可选音质，缺省时支持全部通用档位 */
+  qualityLevels?: readonly QualityLevel[];
+  /**
+   * 解析官方播放地址
+   * @param track - 平台歌曲
+   * @param level - 请求音质
+   * @param session - 当前来源的会话校验能力
+   */
+  resolveUrl: (
+    track: Track,
+    level: QualityLevel,
+    session: PlaybackSession,
+  ) => Promise<PlatformPlaybackResult>;
+  /**
+   * 生成区别于默认规则的音频缓存键
+   * @param track - 平台歌曲
+   * @param level - 请求音质
+   */
+  cacheKey?: (track: Track, level: QualityLevel) => string;
+}
+
 /** 内置在线平台的能力入口 */
 export interface PlatformAdapter {
   /** 在注册表中定位适配器的在线平台标识 */
   id: Platform;
-  /** 按从低到高排列的可选音质，省略时使用全部通用档位 */
-  qualityLevels?: readonly QualityLevel[];
+  /** 官方音源及音质能力 */
+  playback: PlatformPlayback;
   /** 当前平台的登录方式与会话操作 */
   auth: PlatformAuth;
   /** 未声明时不提供签到入口 */

@@ -1,3 +1,4 @@
+import { resolveNeteaseUrl } from "./playback";
 import { checkIn } from "./checkIn";
 import { search } from "./search";
 import { fetchArtist, fetchArtistSongs } from "./artist";
@@ -13,6 +14,7 @@ import * as recommend from "./recommend";
 
 export const netease = {
   id: "netease",
+  playback: { pluginSource: "wy", resolveUrl: resolveNeteaseUrl },
   auth,
   checkIn,
   search,

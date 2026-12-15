@@ -1011,6 +1011,15 @@
       "lossless": "Lossless",
       "hi-res": "Hi-Res"
     },
+    "multiSource": {
+      "label": "Multi-source playback",
+      "description": "Automatically match the same song on other platforms when the original source and plugins cannot play the full track"
+    },
+    "audioSourceOrder": {
+      "label": "Playback source priority",
+      "description": "Choose the order for trying other platforms",
+      "hint": "Drag to reorder alternatives. The original platform is always tried first."
+    },
     "allowTrialPlay": {
       "label": "Allow Trial Playback",
       "description": "Play trial clips returned by the platform only when full sources and plugins are unavailable"
@@ -1084,8 +1093,8 @@
       "self": "Follow Self"
     },
     "lyricSourceOrder": {
-      "label": "Source Order",
-      "description": "Customize source priority",
+      "label": "Lyric source priority",
+      "description": "Choose the order for retrieving lyrics",
       "hint": "The track's own platform goes first. With auto mode and auto-upgrade off, the rest are tried top-down; with auto-upgrade on, they are requested together and picked by format priority"
     },
     "lyricFormatOrder": {
