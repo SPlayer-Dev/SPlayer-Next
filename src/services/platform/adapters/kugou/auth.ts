@@ -1,9 +1,14 @@
 import { kugouCall } from "./request";
 import type { KGUserDetail } from "@shared/types/platform/kugou";
 import type { PlatformProfile } from "@shared/types/platform";
-import type { AccountStatus, PlatformAuth, QrCode, QrLoginAdapter } from "../../types";
-import { createCookieLogin } from "../../shared/cookie";
-import { bindCancel, readQrStatus } from "../../shared/qr";
+import type {
+  AccountStatus,
+  PlatformAuth,
+  QrCode,
+  QrLoginAdapter,
+} from "@/services/platform/types";
+import { createCookieLogin } from "@/services/platform/shared/cookie";
+import { bindCancel, readQrStatus } from "@/services/platform/shared/qr";
 
 /**
  * KG 在未登录时也返回 200，需按当前登录版本的会话标记判定

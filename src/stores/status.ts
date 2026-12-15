@@ -134,7 +134,10 @@ export const useStatusStore = defineStore(
     /** 对外查询使用的有效队列索引，无当前队列项时为 -1 */
     const currentIndex = computed(() => (currentTrack.value ? playIndex.value : -1));
     /** 当前队列项对应的播放来源上下文 */
-    const currentPlaybackContext = computed(() => queue.getQueueItem(playIndex.value)?.context);
+    const currentPlaybackContext = computed(() => {
+      const context = queue.getQueueItem(playIndex.value)?.context;
+      return context?.heartMode && !heartMode.value ? undefined : context;
+    });
 
     /** 打开指定歌曲评论 */
     const showComments = (track: Track): void => {

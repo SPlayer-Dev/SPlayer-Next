@@ -1,5 +1,5 @@
-import type { AlbumDetail } from "../../resources";
-import { completeAlbumTracks } from "../../shared/album";
+import type { AlbumDetail } from "@/services/platform/resources";
+import { completeAlbumTracks } from "@/services/platform/shared/album";
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import type { Album } from "@shared/types/player";
 import { qqmusic as qmApi } from "./request";

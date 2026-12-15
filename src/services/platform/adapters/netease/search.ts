@@ -1,8 +1,8 @@
 import type { NeteaseSong } from "@shared/types/platform/netease";
 import { netease } from "./request";
 import { ensureOk, songsToTracks, toAlbum, toArtist, toPlaylist } from "@/utils/format/netease";
-import type { PlatformSearch } from "../../resources";
-import { searchPage } from "../../shared/search";
+import type { PlatformSearch } from "@/services/platform/resources";
+import { searchPage } from "@/services/platform/shared/search";
 
 const types = { songs: 1, albums: 10, artists: 100, playlists: 1000 };
 

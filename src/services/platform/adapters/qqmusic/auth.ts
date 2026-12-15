@@ -1,9 +1,14 @@
 import { qqmusicCall } from "./request";
 import type { QMUserDetail } from "@shared/types/platform/qqmusic";
 import type { PlatformProfile } from "@shared/types/platform";
-import type { AccountStatus, PlatformAuth, QrCode, QrLoginAdapter } from "../../types";
-import { createCookieLogin } from "../../shared/cookie";
-import { bindCancel, readQrStatus } from "../../shared/qr";
+import type {
+  AccountStatus,
+  PlatformAuth,
+  QrCode,
+  QrLoginAdapter,
+} from "@/services/platform/types";
+import { createCookieLogin } from "@/services/platform/shared/cookie";
+import { bindCancel, readQrStatus } from "@/services/platform/shared/qr";
 
 /**
  * 将 QM 资料接口的 301 区分为未登录和凭据过期

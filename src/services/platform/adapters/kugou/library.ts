@@ -4,7 +4,11 @@ import type { KGUserPlaylistPage, KGTrackChange, KGFollowItem } from "@shared/ty
 import { readPersonalTracks, personalTracks, type KGPlaylistTrack } from "./playlist";
 import type { Artist, Playlist, Track } from "@shared/types/player";
 import { decodeName, fillCover } from "@shared/utils/platform/kugou";
-import type { AccountCollections, AccountPlaylist, SubscriptionTarget } from "../../types";
+import type {
+  AccountCollections,
+  AccountPlaylist,
+  SubscriptionTarget,
+} from "@/services/platform/types";
 import { kugou } from "./request";
 
 const PAGE_SIZE = 30;

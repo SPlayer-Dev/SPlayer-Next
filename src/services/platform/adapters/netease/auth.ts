@@ -1,9 +1,14 @@
 import type { PlatformProfile } from "@shared/types/platform";
 import type { UserProfile } from "@/types/user";
 import { neteaseCall, onNeteaseAuthFailure } from "./request";
-import type { PlatformAuth, QrLoginAdapter, QrLoginState, QrProfile } from "../../types";
-import { createCookieLogin } from "../../shared/cookie";
-import { bindCancel } from "../../shared/qr";
+import type {
+  PlatformAuth,
+  QrLoginAdapter,
+  QrLoginState,
+  QrProfile,
+} from "@/services/platform/types";
+import { createCookieLogin } from "@/services/platform/shared/cookie";
+import { bindCancel } from "@/services/platform/shared/qr";
 import { syncNeteaseDeviceName, fetchLoginStatus, refreshLogin, logoutNetease } from "./session";
 
 /**

@@ -1,5 +1,5 @@
-import type { AlbumDetail } from "../../resources";
-import { completeAlbumTracks } from "../../shared/album";
+import type { AlbumDetail } from "@/services/platform/resources";
+import { completeAlbumTracks } from "@/services/platform/shared/album";
 import { netease as neteaseApi } from "./request";
 import { ensureOk, songsToTracks, toAlbum } from "@/utils/format/netease";
 

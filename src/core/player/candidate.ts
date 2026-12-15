@@ -6,6 +6,8 @@ export interface CandidateContext {
   playIndex: number;
   queue: readonly Track[];
   fmMode: boolean;
+  /** 心动模式等待续推，不提前交接回队首 */
+  heartMode?: boolean;
   skipKeywordsSongs: boolean;
   skipTrackKeywords: readonly string[];
   shuffleMode: ShuffleMode;
@@ -26,22 +28,21 @@ export const getNextTrackCandidate = (ctx: CandidateContext): CandidateResult | 
   if (ctx.fmMode) return null;
   const len = ctx.queue.length;
   if (len <= 1) return null;
-  // 随机模式到达队尾时不缓存
-  if (ctx.shuffleMode === "on" && ctx.playIndex >= len - 1) return null;
+  const wrap = !ctx.heartMode && ctx.shuffleMode !== "on";
+  if (!wrap && ctx.playIndex >= len - 1) return null;
 
   let candidateIndex = (ctx.playIndex + 1) % len;
   let count = 0;
 
   while (count < len) {
-    // 随机模式跨过队尾不缓存
-    if (ctx.shuffleMode === "on" && candidateIndex >= len) return null;
+    if (!wrap && candidateIndex >= len) return null;
     const track = ctx.queue[candidateIndex];
     if (track) {
       if (!ctx.skipKeywordsSongs || !shouldSkipKeywordTrack(track, ctx.skipTrackKeywords)) {
         return { track, index: candidateIndex };
       }
     }
-    candidateIndex = ctx.shuffleMode === "on" ? candidateIndex + 1 : (candidateIndex + 1) % len;
+    candidateIndex = wrap ? (candidateIndex + 1) % len : candidateIndex + 1;
     count++;
   }
 

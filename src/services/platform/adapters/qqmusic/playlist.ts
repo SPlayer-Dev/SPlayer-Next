@@ -1,6 +1,6 @@
 import type { QMSong } from "@shared/types/platform/qqmusic";
-import { publishPlaylist } from "../../shared/playlist";
-import type { TrackListOptions } from "../../resources";
+import { publishPlaylist } from "@/services/platform/shared/playlist";
+import type { TrackListOptions } from "@/services/platform/resources";
 import { qqmusic as qmApi } from "./request";
 import { qqSongsToTracks } from "@shared/utils/platform/qqmusic";
 

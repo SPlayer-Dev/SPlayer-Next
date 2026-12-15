@@ -1,5 +1,5 @@
 import type { Album, Artist } from "@shared/types/player";
-import type { AccountPlaylist } from "../../types";
+import type { AccountPlaylist } from "@/services/platform/types";
 import {
   createPlaylist,
   deletePlaylist,

@@ -1,4 +1,4 @@
-import type { AlbumDetail } from "../../resources";
+import type { AlbumDetail } from "@/services/platform/resources";
 import type { KGSong } from "@shared/types/platform/kugou";
 import { kugou as kgApi } from "./request";
 import { kgSongsToTracks } from "@shared/utils/platform/kugou";

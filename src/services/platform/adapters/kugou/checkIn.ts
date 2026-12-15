@@ -1,5 +1,5 @@
 import { beijingCheckInDay } from "@shared/utils/platform/checkIn";
-import type { PlatformCheckIn } from "../../types";
+import type { PlatformCheckIn } from "@/services/platform/types";
 import { kugouCall } from "./request";
 
 /** KG 签到及升级的业务响应 */

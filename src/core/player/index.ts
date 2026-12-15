@@ -5,6 +5,7 @@ import type {
   PlayerEvent,
   PlaybackFailure,
   PlaybackContext,
+  PlaybackQueueItem,
   RepeatMode,
   ShuffleMode,
   Track,
@@ -12,6 +13,7 @@ import type {
 import { AUTOMIX_LOOKAHEAD_MS, TRANSITION_LOOKAHEAD_MS } from "@shared/constants/playback";
 import type { PlaybackTransitionMode } from "@shared/types/automix";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
+import type { Platform } from "@shared/types/platform";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import { handleEvent } from "./events";
 import { useMediaStore } from "@/stores/media";
@@ -23,6 +25,7 @@ import { useHistoryStore } from "@/stores/history";
 import { useLibraryStore } from "@/stores/library";
 import * as queue from "@/stores/queue";
 import * as fm from "./fm";
+import * as heart from "./heartMode";
 import * as playback from "@/services/playback";
 import * as lyricLoader from "@/services/lyric/loader";
 import * as coverLoader from "@/services/coverLoader";
@@ -439,6 +442,7 @@ const loadTrack = async (
   options: LoadRuntimeOptions & { restart?: boolean } = {},
 ): Promise<void> => {
   if (!track) return;
+  if (useStatusStore().heartMode) void heart.extend();
   // 跳过指定关键词歌曲
   const settings = useSettingsStore();
   if (
@@ -1035,34 +1039,50 @@ export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOu
 
 /**
  * 进入心动模式：用智能推荐列表替换队列并从头播放
- * @param tracks - NCM 智能推荐曲目
+ * @param tracks - 带推荐来源的心动队列项
  */
-export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => {
+export const playHeartMode = async (tracks: PlaybackQueueItem[]): Promise<void> => {
   if (tracks.length === 0) return;
   const status = useStatusStore();
-  queue.setQueue(tracks);
+  heart.reset();
+  queue.replaceQueueEntries(tracks);
   status.playIndex = 0;
   status.shuffleMode = "off";
   status.heartMode = true;
   // 心动 / FM 互斥
   status.fmMode = false;
   syncPlayMode();
+  const media = useMediaStore();
+  if (sameTrack(media.track, tracks[0].track) && status.currentSource) {
+    media.setPlaybackContext(status.currentPlaybackContext);
+    void heart.extend();
+    if (!status.isPlaying) play();
+    return;
+  }
   await loadTrack(status.currentTrack, status.currentPlaybackContext);
 };
 
 /** 退出心动模式，保留当前队列继续播放 */
 export const exitHeartMode = (): void => {
-  useStatusStore().heartMode = false;
+  heart.reset();
+  const status = useStatusStore();
+  status.heartMode = false;
+  const media = useMediaStore();
+  if (media.playbackContext?.heartMode) media.setPlaybackContext(status.currentPlaybackContext);
 };
 
 /**
  * 启动私人 FM 播放
  * @param options - 可选的 FM 模式与场景选项
+ * @param platform - 进入 FM 时的来源，切换模式时沿用原平台
  * @returns 是否成功进入并开始播放
  */
-export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boolean> => {
+export const playPersonalFm = async (
+  options?: PersonalFmOptions,
+  platform?: Platform,
+): Promise<boolean> => {
   const status = useStatusStore();
-  const track = await fm.start(options);
+  const track = await fm.start(options, platform);
   if (!track) return false;
   status.fmMode = true;
   // 心动 / FM 互斥
@@ -1094,6 +1114,16 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
     return;
   }
   if (queue.queueLength.value === 0) return;
+  if (status.heartMode && status.playIndex === queue.queueLength.value - 1) {
+    const token = trackToken;
+    const current = status.currentTrack;
+    const pending = heart.getPending();
+    if (pending) {
+      // 不因推荐服务响应缓慢阻塞手动切歌
+      await Promise.race([pending, new Promise<void>((resolve) => setTimeout(resolve, 1500))]);
+      if (token !== trackToken || !status.heartMode || status.currentTrack !== current) return;
+    }
+  }
   // 到末尾了
   if (status.playIndex >= queue.queueLength.value - 1) {
     if (status.shuffleMode === "on" && queue.queueLength.value > 1) {
@@ -1160,6 +1190,7 @@ export const trySmartTransition = async (
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    heartMode: status.heartMode,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -1201,7 +1232,10 @@ export const trySmartTransition = async (
       settings.player.transitionPreference,
       {
         meta: candidate.track,
-        context: status.currentPlaybackContext,
+        // 心动队列的每首歌曲都有独立的推荐来源
+        context: status.heartMode
+          ? queue.getQueueItem(candidate.index)?.context
+          : status.currentPlaybackContext,
         autoPlay: true,
       },
       ...(transitionModeArg ? [transitionModeArg] : []),
@@ -1374,6 +1408,7 @@ export const setShuffleMode = (mode: ShuffleMode): void => {
 export const removeFromQueue = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
+  if (status.heartMode) heart.exclude(queue.queue.value[index]);
   const isCurrentPlaying = index === status.playIndex;
   queue.removeFromQueue(index);
   if (index < status.playIndex) {
@@ -1382,6 +1417,7 @@ export const removeFromQueue = async (index: number): Promise<void> => {
   } else if (isCurrentPlaying) {
     // 移除的就是当前歌
     if (queue.queueLength.value === 0) {
+      if (status.heartMode) exitHeartMode();
       status.playIndex = -1;
       await onQueueEnded();
       return;
@@ -1389,6 +1425,8 @@ export const removeFromQueue = async (index: number): Promise<void> => {
     // 索引越界则回到首位
     if (status.playIndex >= queue.queueLength.value) status.playIndex = 0;
     await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  } else if (status.heartMode) {
+    void heart.extend();
   }
 };
 
@@ -1552,6 +1590,7 @@ export const moveInQueue = (fromIndex: number, toIndex: number): void => {
   } else if (fromIndex > status.playIndex && toIndex <= status.playIndex) {
     status.playIndex++;
   }
+  if (status.heartMode) void heart.extend();
 };
 
 let unsubscribe: (() => void) | null = null;
@@ -1655,6 +1694,7 @@ export const restoreLastTrack = async (): Promise<void> => {
   playRequested = settings.system.player.autoPlay;
   const lastPosition = status.position;
   status.trackLoading = true;
+  if (status.heartMode) void heart.extend();
   media.setTrack(lastTrack);
   media.setPlaybackContext(status.currentPlaybackContext);
   lyricLoader.beginLoad();

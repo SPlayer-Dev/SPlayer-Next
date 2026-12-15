@@ -1,4 +1,4 @@
-import type { AccountStatus } from "../../types";
+import type { AccountStatus } from "@/services/platform/types";
 import { isExplicitNeteaseAuthFailure } from "./authFailure";
 import type { UserProfile } from "@/types/user";
 import { NeteaseApiError, netease as neteaseApi, neteaseCall } from "./request";

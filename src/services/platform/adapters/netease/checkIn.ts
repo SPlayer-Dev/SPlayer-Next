@@ -1,5 +1,5 @@
 import { beijingCheckInDay } from "@shared/utils/platform/checkIn";
-import type { PlatformCheckIn } from "../../types";
+import type { PlatformCheckIn } from "@/services/platform/types";
 import { neteaseCall, NeteaseApiError } from "./request";
 
 /** 重复签到的业务码可能由请求层作为非成功响应抛出 */

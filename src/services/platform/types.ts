@@ -1,3 +1,4 @@
+import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import type { TtmlPlatform } from "@shared/types/lyrics";
 import type { LyricFormat } from "lyric-kit";
 import type { ErrorCode } from "@shared/types/errors";
@@ -13,7 +14,7 @@ import type {
   Suggestion,
   TrackListOptions,
 } from "./resources";
-import type { Album, Artist, Playlist, Track } from "@shared/types/player";
+import type { Album, Artist, PlaybackQueueItem, Playlist, Track } from "@shared/types/player";
 import type { LoginResult } from "@shared/types/apis";
 import type { Platform, PlatformProfile } from "@shared/types/platform";
 
@@ -397,6 +398,26 @@ export interface PlatformPlayback {
   cacheKey?: (track: Track, level: QualityLevel) => string;
 }
 
+/** 心动模式的种子和喜欢歌单信息 */
+export interface HeartModeRequest {
+  /** 用户选择或正在播放的种子歌曲 */
+  seed?: Track;
+  /** 当前歌曲或随机喜欢歌曲的 ID */
+  seedId: string;
+  /** 喜欢歌单 ID */
+  playlistId: string;
+  /** 已加载的喜欢歌曲，用于补全缺失的详情 */
+  liked: readonly Track[];
+  /** 喜欢歌曲总数 */
+  count: number;
+  /** 从歌单进入，未指定种子歌曲 */
+  fromPlaylist: boolean;
+  /** 续推时的队列歌曲 ID */
+  queueIds?: string[];
+  /** 账号会话结束时停止后续请求 */
+  signal: AbortSignal;
+}
+
 /** 内置在线平台的能力入口 */
 export interface PlatformAdapter {
   /** 在注册表中定位适配器的在线平台标识 */
@@ -431,10 +452,24 @@ export interface PlatformAdapter {
     fetchDailySongs: () => Promise<Track[]>;
     /** 推荐归档日期 */
     todayKey: () => string;
-    /** 是否支持私人 FM */
-    fetchPersonalFm?: () => Promise<Track[]>;
-    /** 生成心动模式曲目 */
-    fetchHeartModeList?: (seedId: string, playlistId: string) => Promise<Track[]>;
+    /**
+     * 获取私人 FM 曲目
+     * @param options - FM 模式与场景
+     * @returns 本次推荐的歌曲
+     */
+    fetchPersonalFm?: (options?: PersonalFmOptions) => Promise<Track[]>;
+    /**
+     * 减少相似歌曲推荐
+     * @param songId - 当前歌曲 ID
+     * @param playedSec - 已播放秒数
+     */
+    submitFmTrash?: (songId: string, playedSec?: number) => Promise<void>;
+    /**
+     * 获取首批心动曲目或根据队列续推
+     * @param request - 种子及当前歌单信息
+     * @returns 带有推荐来源的队列项
+     */
+    fetchHeartModeList?: (request: HeartModeRequest) => Promise<PlaybackQueueItem[]>;
   };
   /** 发现页推荐 */
   discover?: PlatformDiscover;

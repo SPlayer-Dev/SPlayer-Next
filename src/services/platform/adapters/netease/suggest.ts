@@ -1,5 +1,5 @@
 import { neteaseCall } from "./request";
-import type { Suggestion } from "../../resources";
+import type { Suggestion } from "@/services/platform/resources";
 
 interface SuggestItem {
   /** 资源编号 */

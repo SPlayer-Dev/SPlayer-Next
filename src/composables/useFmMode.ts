@@ -4,11 +4,7 @@ import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 
-/**
- * 私人 FM
- *
- * 调用 NCM /personal_fm / /personal/fm/mode 拉一批推荐，进入 FM 模式播放
- */
+/** 通过当前账号所在平台启动私人 FM */
 export const useFmMode = () => {
   const { t } = useI18n();
   const accounts = useAccountStore();
@@ -32,7 +28,7 @@ export const useFmMode = () => {
     const session = user.session;
     const loading = toast.loading(t("player.fm.loading"), { duration: 0 });
     try {
-      const ok = await player.playPersonalFm(options);
+      const ok = await player.playPersonalFm(options, accounts.activeProviderId);
       if (session.aborted) return;
       if (ok) toast.success(t("player.fm.entered"));
       else toast.warning(t("player.fm.failed"));

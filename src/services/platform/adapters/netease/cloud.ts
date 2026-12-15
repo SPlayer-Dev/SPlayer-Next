@@ -1,4 +1,4 @@
-import type { CloudPage, CloudUpload } from "../../types";
+import type { CloudPage, CloudUpload } from "@/services/platform/types";
 import type { NeteaseSong } from "@shared/types/platform/netease";
 import { netease as neteaseApi } from "./request";
 import { ensureOk, songsToTracks } from "@/utils/format/netease";

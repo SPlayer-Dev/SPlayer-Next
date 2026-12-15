@@ -59,14 +59,22 @@ export const restoreQueue = async (): Promise<void> => {
 };
 
 /**
+ * 一次性提交带独立播放来源的队列项，清除洗牌备份
+ * @param entries - 新队列及每首歌曲的来源
+ */
+export const replaceQueueEntries = (entries: PlaybackQueueItem[]): void => {
+  queueEntries.value = entries;
+  originalQueue.value = null;
+  save();
+};
+
+/**
  * 替换整个队列，清除洗牌备份
  * @param items - 新的歌曲列表
  * @param context - 队列中曲目共用的播放来源上下文
  */
 export const setQueue = (items: readonly Track[], context?: PlaybackContext): void => {
-  queueEntries.value = items.map((track) => createQueueItem(track, context));
-  originalQueue.value = null;
-  save();
+  replaceQueueEntries(items.map((track) => createQueueItem(track, context)));
 };
 
 /**
