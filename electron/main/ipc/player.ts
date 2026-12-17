@@ -235,6 +235,8 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         break;
       }
       case "position": {
+        // 暂停/停止后位置定时线程可能仍有滞后事件在回调队列中，忽略非播放态的过期位置
+        if (inst.getStatus().state !== "playing") break;
         const posMs = toDisplayPositionMs(toMs(event.position ?? 0));
         const durMs = toDisplayDurationMs(toMs(event.duration ?? 0));
         const endPosition = toDisplayPositionMs(
