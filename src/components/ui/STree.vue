@@ -13,6 +13,8 @@ withDefaults(
     expanded?: string[];
     /** 受控选中节点（v-model） */
     modelValue?: T | null;
+    /** 关闭行选择时仅展开分支，行内控件自行处理交互 */
+    selectable?: boolean;
     /** 每级缩进（px） */
     indent?: number;
     /** 单行高度（含上下 margin） */
@@ -23,6 +25,7 @@ withDefaults(
     getChildren: ((node: { children?: unknown[] }) => node.children) as never,
     expanded: undefined,
     modelValue: undefined,
+    selectable: true,
     itemHeight: 40,
   },
 );
@@ -61,8 +64,14 @@ const getFlatKey = (item: { _id: string }): string => item._id;
         <TreeItem
           v-slot="{ isExpanded, isSelected }"
           v-bind="item.bind"
-          class="group flex items-center gap-2 h-9 my-0.5 mx-2 rounded-lg outline-none cursor-pointer transition-colors duration-150 hover:bg-on-surface/6 active:bg-on-surface/10 data-[selected]:bg-primary/12 data-[selected]:text-primary"
+          class="flex items-center gap-2 h-9 my-0.5 rounded-lg outline-none transition-colors duration-150"
+          :class="[
+            selectable &&
+              'mx-2 active:bg-on-surface/10 data-[selected]:bg-primary/12 data-[selected]:text-primary',
+            (selectable || item.hasChildren) && 'cursor-pointer hover:bg-on-surface/6',
+          ]"
           :style="{ paddingLeft: (item.level - 1) * indent + 8 + 'px', paddingRight: '8px' }"
+          @select="!selectable && $event.preventDefault()"
         >
           <slot
             name="node"

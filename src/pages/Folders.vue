@@ -164,11 +164,11 @@ onActivated(libraryStore.loadAndScan);
               :get-children="getChildren"
               :indent="16"
             >
-              <template #node="{ node, isExpanded, hasChildren }">
+              <template #node="{ node, isExpanded, hasChildren, isSelected }">
                 <IconLucideChevronRight
                   v-if="hasChildren"
-                  class="size-4 shrink-0 text-on-surface-variant/70 transition-transform duration-200"
-                  :class="isExpanded ? 'rotate-90' : ''"
+                  class="size-4 shrink-0 transition-transform duration-200"
+                  :class="{ 'rotate-90': isExpanded, 'text-on-surface-variant/70': !isSelected }"
                 />
                 <span v-else class="size-4 shrink-0" />
                 <component
@@ -176,7 +176,10 @@ onActivated(libraryStore.loadAndScan);
                   class="size-4 shrink-0"
                 />
                 <span class="flex-1 min-w-0 truncate text-sm">{{ node.name }}</span>
-                <span class="shrink-0 text-xs text-on-surface-variant/50 tabular-nums">
+                <span
+                  class="shrink-0 text-xs tabular-nums"
+                  :class="{ 'text-on-surface-variant/50': !isSelected }"
+                >
                   {{ node.tracks.length }}
                 </span>
               </template>

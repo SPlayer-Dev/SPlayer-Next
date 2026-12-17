@@ -4,6 +4,7 @@ import type { AlbumSummary, ArtistSummary, ScanProgress } from "@shared/types/li
 import type { Collection } from "@/types/collection";
 import type { ArtistProfile, CoverItem } from "@/types/artist";
 import { buildFolderTree, countFolders } from "@/utils/folderTree";
+import { useSettingsStore } from "@/stores/settings";
 
 const trackDb = localforage.createInstance({ name: "splayer", storeName: "library" });
 
@@ -86,14 +87,22 @@ export const useLibraryStore = defineStore("library", () => {
     artistAvatars.value = { ...artistAvatars.value, [key]: avatar };
   };
 
-  /** 批量预取头像 */
-  const loadArtistAvatars = async (): Promise<void> => {
-    const list = await getArtistList();
-    const names = list
-      .filter((item) => !artistAvatars.value[normalizeArtistName(item.name)])
-      .map((item) => item.name);
-    if (!names.length) return;
-    const res = await window.api.library.prefetchArtistAvatars(names);
+  /**
+   * 从已加载的歌手或曲目中预取缺失的头像
+   * @param list - 曲库未初始化时由歌手页提供的列表
+   */
+  const loadArtistAvatars = async (list?: ArtistSummary[]): Promise<void> => {
+    const names = new Set<string>();
+    if (list) {
+      for (const artist of list) names.add(artist.name);
+    } else {
+      for (const track of tracks.value) {
+        for (const artist of track.artists) names.add(artist.name);
+      }
+    }
+    const missing = [...names].filter((name) => !artistAvatars.value[normalizeArtistName(name)]);
+    if (!missing.length) return;
+    const res = await window.api.library.prefetchArtistAvatars(missing);
     if (!res.success || !res.data) return;
     const patch: Record<string, string> = {};
     for (const [key, avatar] of Object.entries(res.data)) {
@@ -178,19 +187,29 @@ export const useLibraryStore = defineStore("library", () => {
     return res;
   };
 
-  /** 移除扫描目录 */
+  /** 移除扫描目录并同步主进程清理后的隐藏规则 */
   const removeScanDir = async (dir: string): Promise<void> => {
-    await window.api.library.removeScanDir(dir);
+    const res = await window.api.library.removeScanDir(dir);
+    if (!res.success) return;
     scanDirs.value = scanDirs.value.filter((d) => d !== dir);
+    const settings = useSettingsStore();
+    if (settings.system.library.hiddenFolders.length) await settings.syncSystem();
     // 移除目录取消正在进行的扫描
     if (scanning.value) {
       scanning.value = false;
       scanProgress.value = null;
     }
+    await refreshTracks();
+  };
+
+  /** 从曲库索引重新读取可见歌曲，无需扫描磁盘 */
+  const refreshTracks = async (): Promise<void> => {
+    tracksInSync = false;
     const res = await window.api.library.getTracks();
     if (res.success && res.data) {
       tracks.value = res.data;
       cacheTracks(res.data);
+      tracksInSync = true;
       loadArtistAvatars();
     }
   };
@@ -206,18 +225,7 @@ export const useLibraryStore = defineStore("library", () => {
         if (scanning.value) lastScanCompletedAt = Date.now();
         scanning.value = false;
         if (data.hasChanges === false && tracksInSync) return;
-        tracksInSync = false;
-        window.api.library
-          .getTracks()
-          .then((res) => {
-            if (res.success && res.data) {
-              tracks.value = res.data;
-              cacheTracks(res.data);
-              tracksInSync = true;
-              loadArtistAvatars();
-            }
-          })
-          .catch(() => {});
+        void refreshTracks().catch(() => {});
       } else if (data.phase === "error") {
         scanning.value = false;
       }
@@ -231,7 +239,8 @@ export const useLibraryStore = defineStore("library", () => {
     if (!initialized.value) await load();
     const elapsed = Date.now() - lastScanCompletedAt;
     if (scanDirs.value.length > 0 && (elapsed < 0 || elapsed >= AUTO_SCAN_INTERVAL_MS)) {
-      await startScan(tracks.value.length > 0);
+      // 全部曲目被过滤时索引仍然有效，继续使用增量扫描
+      await startScan();
     }
   };
 
@@ -363,6 +372,7 @@ export const useLibraryStore = defineStore("library", () => {
     isLiked,
     toggleLike,
     load,
+    refreshTracks,
     startScan,
     cancelScan,
     addScanDir,

@@ -49,7 +49,7 @@ const handleConfirm = () => {
 
 <template>
   <SButton type="primary" variant="secondary" size="small" @click="open = true">
-    {{ t("settings.skipKeywordsSongs.button") }}
+    {{ t("common.manage") }}
   </SButton>
   <SDialog
     v-model:open="open"
@@ -78,13 +78,13 @@ const handleConfirm = () => {
         <div class="flex gap-2">
           <SInput
             v-model="newKeyword"
-            :placeholder="t('settings.skipKeywordsRules.placeholder')"
+            :placeholder="t('common.enterKeyword')"
             class="flex-1"
             @keydown.enter="addKeyword"
           />
           <SButton type="primary" variant="secondary" :size="34" @click="addKeyword">
             <template #icon><IconLucidePlus /></template>
-            {{ t("settings.skipKeywordsRules.add") }}
+            {{ t("common.add") }}
           </SButton>
         </div>
         <div class="flex flex-wrap gap-1.5 max-h-[35vh] pb-4 overflow-y-auto">
@@ -107,7 +107,7 @@ const handleConfirm = () => {
     <template #footer="{ close }">
       <SButton variant="secondary" @click="clearAll">
         <template #icon><IconLucideTrash2 /></template>
-        {{ t("settings.skipKeywordsRules.clear") }}
+        {{ t("common.clearList") }}
       </SButton>
       <div class="flex-1" />
       <SButton variant="secondary" @click="close">{{ t("common.cancel") }}</SButton>

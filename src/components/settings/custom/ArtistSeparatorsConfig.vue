@@ -38,7 +38,7 @@ const save = async () => {
 
 <template>
   <SButton type="primary" variant="secondary" size="small" @click="edit">
-    {{ t("settings.artistSeparators.button") }}
+    {{ t("common.manage") }}
   </SButton>
   <SDialog
     v-model:open="open"
@@ -77,7 +77,7 @@ const save = async () => {
     <template #footer="{ close }">
       <SButton variant="secondary" @click="separators = []">
         <template #icon><IconLucideTrash2 /></template>
-        {{ t("settings.artistSeparators.clear") }}
+        {{ t("common.clearList") }}
       </SButton>
       <SButton
         variant="secondary"

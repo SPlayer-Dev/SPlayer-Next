@@ -1,6 +1,13 @@
 import type { IpcResponse, Track } from "./player";
 import type { TrackTags, TagEditRequest, TagWriteOutcome } from "./tagEditor";
 
+/** 不携带曲目数据的扫描目录节点 */
+export interface ScannedFolder {
+  path: string;
+  name: string;
+  children?: ScannedFolder[];
+}
+
 /** 专辑聚合项 */
 export interface AlbumSummary {
   name: string;
@@ -78,6 +85,8 @@ export interface LibraryApi {
   removeScanDir: (dir: string) => Promise<IpcResponse>;
   /** 获取已配置的扫描目录 */
   getScanDirs: () => Promise<IpcResponse<string[]>>;
+  /** 获取包含隐藏目录的文件夹树 */
+  getScannedFolders: () => Promise<IpcResponse<ScannedFolder[]>>;
   /** 删除曲目文件并从数据库移除 */
   deleteTracks: (paths: string[]) => Promise<IpcResponse<{ deleted: number; failed: number }>>;
   /** 读取本地文件的可编辑标签 */
