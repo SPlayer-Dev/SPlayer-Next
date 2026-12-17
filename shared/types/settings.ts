@@ -227,6 +227,8 @@ export interface TaskbarLyricSettings {
 export interface LibrarySettings {
   /** 扫描目录列表 */
   scanDirs: string[];
+  /** 本地音乐标签中的歌手分隔符 */
+  artistSeparators: string[];
 }
 
 /** 流媒体总开关 */

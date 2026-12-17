@@ -849,6 +849,7 @@
       "externalApi": "External API",
       "mcp": "MCP",
       "aiModel": "AI Models",
+      "localLibrary": "Local library",
       "systemConfig": "System",
       "pluginManage": "Import Plugins",
       "pluginsList": "Plugin Management",
@@ -1937,6 +1938,17 @@
         "cookieSuccess": "{name} Cookie set successfully",
         "cookieInvalid": "Invalid Cookie, please check and retry"
       }
+    },
+    "artistSeparators": {
+      "label": "Artist separators",
+      "description": "Choose how to split multiple artists in local music tags",
+      "button": "Manage",
+      "hint": "Clear the list to keep artist names together. After saving, run a full scan in your local library to update existing tracks.",
+      "placeholder": "Enter a separator",
+      "duplicate": "This separator already exists",
+      "empty": "Artist names will stay together",
+      "clear": "Clear list",
+      "reset": "Restore defaults"
     },
     "rememberWindowState": {
       "label": "Remember Window State",

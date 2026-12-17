@@ -849,6 +849,7 @@
       "externalApi": "外部 API",
       "mcp": "MCP",
       "aiModel": "AI 模型",
+      "localLibrary": "本地曲库",
       "systemConfig": "系统配置",
       "pluginManage": "导入插件",
       "pluginsList": "插件管理",
@@ -1937,6 +1938,17 @@
         "cookieSuccess": "{name} Cookie 设置成功",
         "cookieInvalid": "Cookie 无效，请检查后重试"
       }
+    },
+    "artistSeparators": {
+      "label": "歌手分隔符",
+      "description": "设置本地音乐标签中用于拆分多位歌手的分隔符",
+      "button": "管理",
+      "hint": "清空列表后不再拆分歌手。修改后，请在本地曲库中执行全量扫描以更新已有歌曲",
+      "placeholder": "输入分隔符",
+      "duplicate": "该分隔符已存在",
+      "empty": "不拆分歌手名称",
+      "clear": "清空列表",
+      "reset": "恢复默认"
     },
     "rememberWindowState": {
       "label": "记忆窗口状态",

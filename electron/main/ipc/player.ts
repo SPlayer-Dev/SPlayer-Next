@@ -378,9 +378,10 @@ const completeTrackLoad = (
   setCurrentTransitionRange(startMs, startMs + durationMs, source);
   const displayTitle =
     authoritative?.title ?? (meta.title || source.split(/[/\\]/).pop() || source);
-  const displayArtists = authoritative
-    ? (authoritative.artists ?? [])
-    : parseArtists(meta.artist ?? "");
+  const artists = authoritative?.artists?.length
+    ? authoritative.artists
+    : parseArtists(meta.artist ?? "", isRemote ? undefined : store.get("library.artistSeparators"));
+  const displayArtists = authoritative ? (authoritative.artists ?? []) : artists;
   const displayAlbum = authoritative?.album?.name ?? parseAlbum(meta.album ?? "")?.name ?? "";
   const localCover = isRemote ? null : (getPlayer().getCoverRaw() ?? null);
   const artistText = formatArtists(displayArtists);
@@ -440,9 +441,7 @@ const completeTrackLoad = (
       },
       mediaInfo: {
         title: meta.title || displayTitle,
-        artists: authoritative?.artists?.length
-          ? authoritative.artists
-          : parseArtists(meta.artist ?? ""),
+        artists,
         album: authoritative?.album ?? parseAlbum(meta.album ?? ""),
         duration: durationMs,
         cover: isRemote ? undefined : toCacheUrl(meta.cover),

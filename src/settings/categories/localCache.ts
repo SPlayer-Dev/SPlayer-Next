@@ -1,5 +1,6 @@
 import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
+import ArtistSeparatorsConfig from "@/components/settings/custom/ArtistSeparatorsConfig.vue";
 import FileCacheManager from "@/components/settings/custom/FileCacheManager.vue";
 import DbCacheManager from "@/components/settings/custom/DbCacheManager.vue";
 import IconLucideHardDrive from "~icons/lucide/hard-drive";
@@ -8,6 +9,10 @@ const localCacheCategory: SettingCategory = {
   id: "localCache",
   icon: IconLucideHardDrive,
   sections: [
+    {
+      id: "localLibrary",
+      items: [{ key: "artistSeparators", type: "custom", component: ArtistSeparatorsConfig }],
+    },
     {
       id: "songCache",
       items: [
