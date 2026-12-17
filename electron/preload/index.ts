@@ -502,6 +502,8 @@ const api = {
     pickAndInstall: () => ipcRenderer.invoke("plugin:pickAndInstall"),
     // 从远端 URL 下载并导入
     installFromUrl: (url: string) => ipcRenderer.invoke("plugin:installFromUrl", url),
+    installFromMarket: (id: string, version: string) =>
+      ipcRenderer.invoke("plugin:installFromMarket", id, version),
     // 卸载
     uninstall: (id: string) => ipcRenderer.invoke("plugin:uninstall", id),
     // 启用/禁用
