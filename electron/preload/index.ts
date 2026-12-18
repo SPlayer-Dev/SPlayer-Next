@@ -45,6 +45,7 @@ import type {
   LegacyPlaylistRecord,
   PlaylistCreateInput,
   PlaylistUpdateInput,
+  SmartPlaylistRules,
 } from "@shared/types/playlist";
 import type { CjkTransformMode } from "@shared/types/opencc";
 import type { DownloadTrackIdentity } from "@shared/types/download";
@@ -376,6 +377,7 @@ const api = {
       ipcRenderer.invoke("playlist:addTracks", id, trackIds),
     removeTracks: (id: string, trackIds: string[]) =>
       ipcRenderer.invoke("playlist:removeTracks", id, trackIds),
+    previewSmart: (rules: SmartPlaylistRules) => ipcRenderer.invoke("playlist:previewSmart", rules),
     importLegacy: (records: LegacyPlaylistRecord[]) =>
       ipcRenderer.invoke("playlist:importLegacy", records),
     clear: () => ipcRenderer.invoke("playlist:clear"),

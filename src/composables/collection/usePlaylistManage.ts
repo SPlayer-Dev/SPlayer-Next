@@ -26,6 +26,14 @@ export const usePlaylistManage = (
   const playlistStore = usePlaylistStore();
   const userStore = useUserStore();
 
+  /** 是否为本地智能歌单 */
+  const isSmartPlaylist = computed(
+    () =>
+      collection.value?.type === "playlist" &&
+      collection.value?.source === "local" &&
+      collection.value?.playlistType === "smart",
+  );
+
   /** 是否可管理 */
   const canManage = computed(() => {
     const current = collection.value;
@@ -37,8 +45,13 @@ export const usePlaylistManage = (
     return isCreated && !isLiked;
   });
 
+  /** 是否允许从歌单中手动移除歌曲（智能歌单由规则动态生成，不可手动移除） */
+  const canRemoveTracks = computed(() => canManage.value && !isSmartPlaylist.value);
+
   /** 编辑弹窗 */
   const editOpen = ref(false);
+  /** 智能歌单规则编辑弹窗 */
+  const smartEditOpen = ref(false);
   const editTitle = ref("");
   const editDescription = ref("");
   const submitting = ref(false);
@@ -46,9 +59,18 @@ export const usePlaylistManage = (
   const openEdit = (): void => {
     const current = collection.value;
     if (!current) return;
+    if (isSmartPlaylist.value) {
+      smartEditOpen.value = true;
+      return;
+    }
     editTitle.value = current.title;
     editDescription.value = current.description ?? "";
     editOpen.value = true;
+  };
+
+  /** 智能歌单规则保存后触发详情刷新 */
+  const handleSmartSaved = (): void => {
+    options.onEdited?.();
   };
 
   const saveEdit = async (): Promise<void> => {
@@ -104,13 +126,17 @@ export const usePlaylistManage = (
   };
 
   return {
+    isSmartPlaylist,
     canManage,
+    canRemoveTracks,
     editOpen,
+    smartEditOpen,
     editTitle,
     editDescription,
     submitting,
     openEdit,
     saveEdit,
+    handleSmartSaved,
     deleteOpen,
     deleting,
     openDelete,

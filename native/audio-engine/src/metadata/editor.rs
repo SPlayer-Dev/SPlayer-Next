@@ -29,8 +29,10 @@ pub struct TrackTags {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub album_artist: Option<String>,
+    pub date: Option<String>,
     pub year: Option<u32>,
     pub genre: Option<String>,
+    pub comment: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
     pub lyrics: Option<String>,
@@ -45,8 +47,10 @@ pub struct TagWriteRequest {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub album_artist: Option<String>,
+    pub date: Option<String>,
     pub year: Option<u32>,
     pub genre: Option<String>,
+    pub comment: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
     pub lyrics: Option<String>,
@@ -82,13 +86,17 @@ pub fn read_tags(path: &str) -> Result<TrackTags> {
     let Some(tag) = tag else {
         return Ok(TrackTags::default());
     };
+    let date = read_date(tag);
+    let year = date.as_deref().and_then(parse_year_prefix);
     Ok(TrackTags {
         title: tag.title().map(|v| v.into_owned()),
         artist: tag.artist().map(|v| v.into_owned()),
         album: tag.album().map(|v| v.into_owned()),
         album_artist: tag.get_string(ItemKey::AlbumArtist).map(str::to_string),
-        year: read_year(tag),
+        date,
+        year,
         genre: tag.genre().map(|v| v.into_owned()),
+        comment: read_comment(tag),
         track_number: tag.track(),
         disc_number: tag.disk(),
         lyrics: read_lyrics_from_tag(tag),
@@ -96,12 +104,27 @@ pub fn read_tags(path: &str) -> Result<TrackTags> {
     })
 }
 
-/// 读年份：Year 优先，回退 RecordingDate（取前 4 位数字）
-fn read_year(tag: &Tag) -> Option<u32> {
-    tag.get_string(ItemKey::Year)
-        .or_else(|| tag.get_string(ItemKey::RecordingDate))
-        .and_then(|raw| raw.get(..4).or(Some(raw)))
-        .and_then(|raw| raw.parse::<u32>().ok())
+/// 读完整发行日期：RecordingDate（FLAC DATE / MP3 TDRC / M4A ©day）优先，回退 ReleaseDate 与旧版 Year
+fn read_date(tag: &Tag) -> Option<String> {
+    tag.get_string(ItemKey::RecordingDate)
+        .or_else(|| tag.get_string(ItemKey::ReleaseDate))
+        .or_else(|| tag.get_string(ItemKey::Year))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+/// 从日期字符串提取前 4 位年份，兼容旧版仅读年份的调用方
+fn parse_year_prefix(raw: &str) -> Option<u32> {
+    raw.get(..4).or(Some(raw))?.parse::<u32>().ok()
+}
+
+/// 读备注：优先 Comment（FLAC COMMENT / MP3 COMM / M4A ©cmt），回退 Description
+fn read_comment(tag: &Tag) -> Option<String> {
+    tag.comment()
+        .map(|v| v.into_owned())
+        .or_else(|| tag.get_string(ItemKey::Description).map(str::to_string))
+        .filter(|s| !s.is_empty())
 }
 
 /// 从 tag 读取歌词，优先使用 ItemKey，回退时对未知/自定义 key 进行归一化匹配（如 "UNSYNCED LYRICS"）
@@ -176,13 +199,28 @@ fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
         Some(ref text) if text.is_empty() => tag.remove_genre(),
         Some(ref text) => tag.set_genre(text.clone()),
     }
-    match request.year {
+    match request.comment {
         None => {}
-        Some(0) => {
+        Some(ref text) if text.is_empty() => {
+            tag.remove_comment();
+            tag.remove_key(ItemKey::Description);
+        }
+        Some(ref text) => tag.set_comment(text.clone()),
+    }
+    if let Some(ref date) = request.date {
+        // 完整写入发行日期字符串，不截断为 4 位年份，同时清理旧版 Year 避免冲突
+        tag.remove_key(ItemKey::Year);
+        if date.is_empty() {
+            tag.remove_key(ItemKey::RecordingDate);
+            tag.remove_key(ItemKey::ReleaseDate);
+        } else {
+            tag.insert_text(ItemKey::RecordingDate, date.clone());
+        }
+    } else if let Some(year) = request.year {
+        if year == 0 {
             tag.remove_key(ItemKey::Year);
             tag.remove_key(ItemKey::RecordingDate);
-        }
-        Some(year) => {
+        } else {
             tag.remove_key(ItemKey::Year);
             tag.insert_text(ItemKey::RecordingDate, year.to_string());
         }

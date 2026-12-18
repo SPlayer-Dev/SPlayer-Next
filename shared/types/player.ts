@@ -134,6 +134,8 @@ export interface Track {
   discTitle?: string;
   /** 曲目编号 */
   track?: number;
+  /** 发行日期（完整字符串，如 2018-11-21 / 2023/02/15 / 2015） */
+  date?: string;
   /** 发行年份 */
   year?: number;
   /** 流派/风格 */
