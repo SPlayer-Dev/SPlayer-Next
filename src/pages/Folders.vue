@@ -33,6 +33,7 @@ const expanded = ref<string[]>([]);
 const selectedFolder = shallowRef<FolderNode | null>(null);
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 const createOpen = ref(false);
+const searchQuery = ref("");
 
 /** 更多操作菜单 */
 const moreMenuItems = computed<DropdownMenuItem[]>(() => [
@@ -93,6 +94,14 @@ const selectedTracks = computed<Track[]>(() => {
   return folder ? toRaw(folder.tracks) : [];
 });
 
+// 刷新曲库会替换节点对象，仅在实际切换目录时清空搜索
+watch(
+  () => selectedFolder.value?.path,
+  () => {
+    searchQuery.value = "";
+  },
+);
+
 const handlePlayAll = (): void => {
   if (selectedTracks.value.length === 0) return;
   player.playFrom(selectedTracks.value);
@@ -114,7 +123,7 @@ onActivated(libraryStore.loadAndScan);
 <template>
   <div class="flex flex-col h-full">
     <div class="shrink-0 px-5 pb-2">
-      <div class="flex items-baseline gap-4 mt-2 mb-4">
+      <div class="flex items-baseline gap-4 mt-2 mb-1.5">
         <h1 class="text-3xl font-bold text-on-surface text-balance">{{ t("folder.label") }}</h1>
         <div
           v-if="trackCount > 0"
@@ -130,6 +139,7 @@ onActivated(libraryStore.loadAndScan);
           </span>
         </div>
         <SButton
+          v-if="!folderTree.length"
           class="self-center"
           variant="secondary"
           circle
@@ -187,23 +197,12 @@ onActivated(libraryStore.loadAndScan);
           </div>
         </template>
         <template #end>
-          <SongList
-            v-if="selectedFolder && selectedTracks.length > 0"
-            ref="songListRef"
-            :items="selectedTracks"
-            show-album
-            show-duration
-            sort-key="folders"
-            enable-sort
-          >
-            <template #topInfo>
-              <div
-                class="mx-3 mb-2 flex items-center gap-2 pl-3 pr-6 py-3 bg-surface-panel border-2 border-solid border-primary/12 rounded-xl"
-              >
+          <div class="h-full flex flex-col">
+            <div class="flex h-10 shrink-0 items-center justify-between gap-3 pl-3 pr-5 mb-1.5">
+              <div class="flex shrink-0 items-center gap-3">
                 <SButton
                   type="primary"
                   variant="secondary"
-                  size="small"
                   round
                   :disabled="selectedTracks.length === 0"
                   @click="handlePlayAll"
@@ -211,37 +210,59 @@ onActivated(libraryStore.loadAndScan);
                   <template #icon><IconLucidePlay /></template>
                   {{ t("common.playAll") }}
                 </SButton>
+                <SButton
+                  variant="secondary"
+                  circle
+                  :disabled="scanning || scanDirs.length === 0"
+                  @click="libraryStore.startScan(true)"
+                >
+                  <template #icon>
+                    <IconLucideRefreshCw :class="{ 'animate-spin': scanning }" />
+                  </template>
+                </SButton>
                 <SDropdownMenu :items="moreMenuItems" align="start" @select="handleMore">
                   <template #trigger>
                     <SButton
                       variant="secondary"
                       circle
-                      size="small"
                       :disabled="selectedTracks.length === 0"
+                      :aria-label="t('common.more')"
                     >
                       <template #icon><IconLucideEllipsis /></template>
                     </SButton>
                   </template>
                 </SDropdownMenu>
-                <SDivider vertical class="h-6 mx-1" />
-                <IconLucideFolderOpen class="size-4 text-primary shrink-0" />
-                <div class="flex-1 min-w-0">
-                  <div class="text-sm font-medium truncate">{{ selectedFolder.name }}</div>
-                  <div class="text-xs text-on-surface-variant/60 truncate">
-                    {{ selectedFolder.path }}
-                  </div>
-                </div>
-                <span class="shrink-0 flex items-center gap-1 text-xs text-on-surface-variant/60">
-                  <IconLucideMusic class="size-3.5" />
-                  {{ t("common.totalSongs", { count: selectedTracks.length }) }}
-                </span>
               </div>
-            </template>
-          </SongList>
-          <div v-else class="h-full flex items-center justify-center">
-            <div class="text-center text-on-surface-variant/50">
-              <IconLucideMusic class="size-10 mx-auto mb-2 opacity-30" />
-              <div class="text-sm">{{ t("common.noData") }}</div>
+              <SInput
+                v-model="searchQuery"
+                :placeholder="t('common.search')"
+                clearable
+                round
+                class="w-40 min-w-0 focus-within:w-56"
+                data-search-input
+              >
+                <template #prefix>
+                  <IconLucideSearch class="size-4 text-on-surface-variant/40 shrink-0" />
+                </template>
+              </SInput>
+            </div>
+            <div class="flex-1 min-h-0">
+              <SongList
+                v-if="selectedFolder && selectedTracks.length > 0"
+                ref="songListRef"
+                :items="selectedTracks"
+                :search-query="searchQuery"
+                show-album
+                show-duration
+                sort-key="folders"
+                enable-sort
+              />
+              <div v-else class="h-full flex items-center justify-center">
+                <div class="text-center text-on-surface-variant/50">
+                  <IconLucideMusic class="size-10 mx-auto mb-2 opacity-30" />
+                  <div class="text-sm">{{ t("common.noData") }}</div>
+                </div>
+              </div>
             </div>
           </div>
         </template>
