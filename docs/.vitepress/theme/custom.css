@@ -24,3 +24,38 @@
 summary {
   cursor: pointer;
 }
+
+.VPHomeHero.VPHero .image {
+  margin: -20px -8px 26px;
+}
+
+.VPHomeHero .image-container {
+  width: 100%;
+  max-width: 576px;
+  height: auto;
+  transform: none;
+}
+
+.VPHomeHero .heading .text,
+.VPHomeHero .tagline {
+  text-wrap: balance;
+}
+
+@media (min-width: 960px) {
+  .VPHomeHero.VPHero.has-image .main {
+    width: 46%;
+  }
+
+  .VPHomeHero .heading .name,
+  .VPHomeHero .heading .text {
+    font-size: clamp(46px, 4.8vw, 56px);
+    line-height: 1.15;
+  }
+
+  .VPHomeHero.VPHero .image {
+    display: flex;
+    align-items: center;
+    width: 50%;
+    margin: 0 0 0 4%;
+  }
+}

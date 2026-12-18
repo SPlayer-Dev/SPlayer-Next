@@ -4,30 +4,28 @@ title: Download
 
 # Download SPlayer-Next
 
-The list below fetches the latest release for the selected channel from GitHub and recommends a package for your system. Stable is selected by default. If GitHub is slow, choose a download mirror.
-
 <DownloadPage />
 
 ## Release channels
 
-| Channel     | Intended audience       | Releases received | Example              |
-| ----------- | ----------------------- | ----------------- | -------------------- |
-| **Stable**  | Everyday use            | Stable            | `1.2.0`              |
-| **Beta**    | Early feature access    | Beta, then Stable | `1.3.0-beta.1`       |
-| **Nightly** | Development and testing | Daily builds      | `1.3.0-nightly.1100` |
+Choose **Settings → About → Update Channel** to switch channels. Switching never downgrades the app automatically. Updates resume when your chosen channel publishes a higher version.
 
-Beta is promoted from Nightly every week, and Nightly is built every day. Change the channel under **Settings → General → Release channel**. Nightly builds may be highly unstable. After moving to a more stable channel, updates resume once that channel publishes a higher version.
+- **Stable** receives only stable releases such as `1.2.0`.
+- **Beta Preview** receives previews and subsequent stable releases such as `1.3.0-beta.1` and `1.3.0`.
+- **Nightly Build** receives development builds such as `1.3.0-nightly.1100`.
+
+Nightly builds run daily when the development branch has new commits. Each week, the latest Nightly is promoted to Beta if that commit has not already been released as a Beta.
 
 ## Other sources
 
-- **Previous versions:** Browse all archived builds on [GitHub Releases](https://github.com/SPlayer-Dev/SPlayer-Next/releases).
-- **Development builds:** Download the latest workflow artifact from [GitHub Actions](https://github.com/SPlayer-Dev/SPlayer-Next/actions). A GitHub account is required.
+- Browse previous versions on [GitHub Releases](https://github.com/SPlayer-Dev/SPlayer-Next/releases).
+- Sign in to GitHub to download development builds from [GitHub Actions](https://github.com/SPlayer-Dev/SPlayer-Next/actions).
 
 ## Installation notes
 
-- **Windows:** Choose the installer for automatic updates or the single-file portable build.
-- **macOS:** If macOS reports that the app is damaged or cannot verify it, see [macOS reports a damaged app](/en/troubleshooting/macos-damaged).
-- **Linux:** Choose AppImage if you are unsure which package format your distribution uses. See [Ubuntu sandbox startup failure](/en/troubleshooting/ubuntu-sandbox) for launch errors.
+- **Windows** users can choose the installer for automatic updates. For the portable build, extract the entire ZIP before running `SPlayer-Next.exe`.
+- **macOS** users who see a warning that the app is damaged or cannot be verified can follow the [macOS troubleshooting guide](/en/troubleshooting/macos-damaged).
+- **Linux** users can choose AppImage when unsure which package to use. For sandbox errors, see [Ubuntu sandbox startup failure](/en/troubleshooting/ubuntu-sandbox).
 
 ## Linux installation
 

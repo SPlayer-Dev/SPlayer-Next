@@ -1,0 +1,10 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": { "@shared/*": ["../../shared/*"] },
+    "types": ["vite/client", "unplugin-icons/types/vue"]
+  },
+  "include": ["**/*.ts", "**/*.vue"],
+  "exclude": ["cache", "dist"]
+}
