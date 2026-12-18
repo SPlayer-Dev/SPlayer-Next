@@ -69,6 +69,15 @@ describe("NCM NCBL 播放日志", () => {
     }
   });
 
+  it("心动模式 PLV 与 PLD 透传 alg，普通曲目仍使用空算法", () => {
+    const source = { id: "456", type: "list", name: "list" };
+    const resource = { ...song, alg: "Alg_Heart" };
+    assert.equal(buildPlv(context, resource, source).alg, "Alg_Heart");
+    assert.equal(buildPld(context, resource, source, 60).alg, "Alg_Heart");
+    assert.equal(buildPlv(context, song, source).alg, "");
+    assert.equal(buildPld(context, song, source, 60).alg, "");
+  });
+
   it("声音以节目 ID 和 dj 类型写入日志", () => {
     const voice = {
       ...song,

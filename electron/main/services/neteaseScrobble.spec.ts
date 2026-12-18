@@ -46,6 +46,21 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 describe("播放日志轮次", () => {
+  it("心动曲结算时将喜欢歌单来源与 alg 一起交给 NCBL 模块", async () => {
+    mocks.mode = "ncbl";
+    service.onTrackLoaded(
+      { ...track, algorithm: "Alg_Heart" },
+      { provider: "netease", originType: "playlist", originId: "456" },
+      256000,
+      true,
+    );
+    await vi.advanceTimersByTimeAsync(30000);
+    service.onEnded();
+    expect(mocks.call).toHaveBeenCalledWith(
+      "scrobble_v1",
+      expect.objectContaining({ alg: "Alg_Heart", sourceid: "456", sourceType: "list", time: 30 }),
+    );
+  });
   it("NCBL 保留来源元数据，仅在结算时上报且轮次内切换设置不改变协议", async () => {
     mocks.mode = "ncbl";
     service.onTrackLoaded(

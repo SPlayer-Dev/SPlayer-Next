@@ -138,6 +138,14 @@ export const songsToTracks = (songs: NeteaseSong[] | undefined | null): Track[] 
   songs?.map(songToTrack) ?? [];
 
 /**
+ * 找到第一首可直接播放的曲目，跳过仅购买的曲目
+ * @param tracks - 候选曲目
+ * @returns 曲目 id；没有可播放曲目时返回 undefined
+ */
+export const firstPlayableId = (tracks: readonly Track[]): string | undefined =>
+  tracks.find((track) => track.fee !== 4)?.id;
+
+/**
  * 歌单条目 → 应用层 Playlist
  * 适用 `/user/playlist` 与 `/playlist/detail` 的 playlist 字段
  */

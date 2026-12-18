@@ -16,6 +16,15 @@ const request = vi.fn();
 
 describe("收藏模块使用公共网页请求配置", () => {
   beforeEach(() => request.mockReset().mockResolvedValue(response));
+  it.each(["Alg", undefined])("红心算法 %s 可选透传，普通曲不加字段", async (alg) => {
+    await songLike({ id: "123", uid: 1, like: true, alg }, request);
+    expect(request.mock.calls[0][1]).toEqual({
+      trackId: "123",
+      userid: "1",
+      like: "true",
+      ...(alg ? { alg } : {}),
+    });
+  });
   it.each([301, 302, 401, 502, 512])(
     "歌单添加业务 %s 原样返回，不通过重复 ID 强制重试",
     async (code) => {

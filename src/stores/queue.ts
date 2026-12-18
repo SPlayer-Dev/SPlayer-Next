@@ -36,6 +36,87 @@ export const originalQueue = shallowRef<PlaybackQueueItem[] | null>(null);
 /** 队列中的歌曲总数 */
 export const queueLength = computed(() => queue.value.length);
 
+/** 心动模式：当前队列是否每首都已播放过至少一次 */
+export const allPlayedOnce = computed(
+  () => queueEntries.value.length > 0 && queueEntries.value.every((item) => item.playedOnce),
+);
+
+/** 队列结构代次：替换 / 清空 / 恢复时递增，供异步续推丢弃过期结果 */
+export const queueGeneration = ref(0);
+
+/** 心动模式进入前的播放队列快照 */
+export interface PreviousQueueState {
+  list: PlaybackQueueItem[];
+  index: number;
+}
+
+/** 内存中的心动模式原队列，持久化副本用于跨重启恢复 */
+export const previousQueue = shallowRef<PreviousQueueState | null>(null);
+
+/** 清理心动模式原队列的内存与持久化快照 */
+export const clearPreviousQueue = (): void => {
+  previousQueue.value = null;
+  db.removeItem("previousPlayList").catch(console.error);
+};
+
+/**
+ * 保存心动模式进入前的播放队列
+ * @param playIndex - 进入前的播放位置
+ */
+export const savePreviousQueue = (playIndex: number): void => {
+  const state: PreviousQueueState = {
+    list: queueEntries.value.map((item) => ({ ...item })),
+    index: Math.max(0, playIndex),
+  };
+  previousQueue.value = state;
+  db.setItem("previousPlayList", toRaw(state)).catch(console.error);
+};
+
+/**
+ * 恢复心动模式进入前的播放队列
+ * @returns 进入前的播放位置；没有快照时返回 null
+ */
+export const restorePreviousQueue = async (): Promise<number | null> => {
+  const generation = queueGeneration.value;
+  let state = previousQueue.value;
+  if (!state) {
+    try {
+      const stored = await db.getItem<{ list?: PersistedQueueItem[]; index?: number }>(
+        "previousPlayList",
+      );
+      if (stored?.list) {
+        state = {
+          list: stored.list.map(restoreQueueItem),
+          index: stored.index ?? 0,
+        };
+      }
+    } catch (error) {
+      console.error("[queue] 恢复心动模式原队列失败:", error);
+    }
+  }
+  if (queueGeneration.value !== generation) return null;
+  clearPreviousQueue();
+  if (!state) return null;
+  queueEntries.value = state.list.map(restoreQueueItem);
+  originalQueue.value = null;
+  queueGeneration.value++;
+  save();
+  return Math.max(0, state.index);
+};
+
+/**
+ * 标记队列项已播放过至少一次
+ * @param index - 队列位置
+ */
+export const markPlayedOnce = (index: number): void => {
+  const item = queueEntries.value[index];
+  if (!item || item.playedOnce) return;
+  const next = [...queueEntries.value];
+  next[index] = { ...item, playedOnce: true };
+  queueEntries.value = next;
+  save();
+};
+
 /** 保存当前播放列表数据 */
 const save = (): void => {
   db.setItem("playList", toRaw(queueEntries.value)).catch(console.error);
@@ -63,6 +144,7 @@ export const restoreQueue = async (): Promise<void> => {
  * @param context - 队列中曲目共用的播放来源上下文
  */
 export const setQueue = (items: readonly Track[], context?: PlaybackContext): void => {
+  queueGeneration.value++;
   queueEntries.value = items.map((track) => createQueueItem(track, context));
   originalQueue.value = null;
   save();
@@ -154,6 +236,41 @@ export const updateQueueItem = (index: number, track: Track, context?: PlaybackC
 };
 
 /**
+ * 清理未在播的更多推荐，当前推荐曲转为普通队列项并继续播放
+ * @param playIndex - 当前播放位置
+ * @returns 调整后的播放位置、当前曲是否被移除、移除数量
+ */
+export const removeMoreRcmdTracks = (
+  playIndex: number,
+): { index: number; currentRemoved: boolean; removed: number } => {
+  const list = queueEntries.value;
+  const current = list[playIndex];
+  const retained = current?.track.moreRcmd
+    ? { ...current, track: { ...current.track, moreRcmd: false } }
+    : current;
+  const next = list.flatMap((item, index) =>
+    index === playIndex ? [retained!] : item.track.moreRcmd ? [] : [item],
+  );
+  const removed = list.length - next.length;
+  const index = next.length === 0 ? -1 : current ? next.indexOf(retained!) : 0;
+  if (removed === 0 && retained === current) {
+    return { index, currentRemoved: false, removed };
+  }
+  queueEntries.value = next;
+  originalQueue.value =
+    originalQueue.value?.flatMap((item) =>
+      item.track.id === current?.track.id
+        ? [{ ...item, track: { ...item.track, moreRcmd: false } }]
+        : item.track.moreRcmd
+          ? []
+          : [item],
+    ) ?? null;
+  queueGeneration.value++;
+  save();
+  return { index, currentRemoved: false, removed };
+};
+
+/**
  * 移除指定服务器的全部流媒体歌曲
  * @param serverId - 服务器 ID
  */
@@ -214,6 +331,7 @@ export const moveInQueue = (fromIndex: number, toIndex: number): void => {
  * 清空队列和洗牌备份
  */
 export const clearQueue = (): void => {
+  queueGeneration.value++;
   queueEntries.value = [];
   originalQueue.value = null;
   save();

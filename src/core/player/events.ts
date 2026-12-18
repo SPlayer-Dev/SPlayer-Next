@@ -57,8 +57,8 @@ const finishCurrentTrack = async (generation?: number): Promise<void> => {
   endingGeneration = round;
   try {
     const stopByTimer = autoClose.onTrackEnded();
-    // FM 模式跳过
-    const repeatOne = status.repeatMode === "one" && !status.fmMode;
+    // FM / 心动模式跳过单曲循环
+    const repeatOne = status.repeatMode === "one" && !status.fmMode && !status.heartMode;
     // 结算播放统计
     playStats.onTrackEnded(repeatOne && !stopByTimer);
     // 定时关闭"等本曲结束"模式
@@ -200,10 +200,10 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       await prevTrack();
       break;
     case "setShuffle":
-      setShuffleMode(event.data.mode);
+      await setShuffleMode(event.data.mode);
       break;
     case "setRepeat":
-      setRepeatMode(event.data.mode);
+      await setRepeatMode(event.data.mode);
       break;
     case "addToQueue":
       insertManyToQueue(event.data.tracks, event.data.position);

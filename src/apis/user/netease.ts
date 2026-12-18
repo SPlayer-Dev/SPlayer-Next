@@ -94,13 +94,15 @@ export const fetchUserArtists = (): Promise<Artist[]> =>
  * @param trackId - 歌曲 ID
  * @param like - true 为红心，false 为取消红心
  * @param uid - 当前登录账号 ID
+ * @param alg - 当前曲目的可选推荐算法
  */
 export const toggleLikeSong = async (
   trackId: string,
   like: boolean,
   uid: number,
+  alg?: string,
 ): Promise<void> => {
-  ensureOk(await neteaseApi.song_like({ id: trackId, like, uid }));
+  ensureOk(await neteaseApi.song_like({ id: trackId, like, uid, ...(alg ? { alg } : {}) }));
 };
 
 /** 用户等级 */

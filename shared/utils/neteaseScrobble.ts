@@ -15,6 +15,10 @@ export interface NeteaseScrobbleTrack {
     bitrate: number;
     level: string;
     fee: TrackFee;
+    alg?: string;
+    mode?: "ai";
+    is_heart?: 1;
+    source?: "aiMode" | "moreRcmd" | "likeMusic";
   };
 }
 
@@ -48,6 +52,8 @@ export const toNeteaseScrobbleTrack = (
   const sourceId = contextId && /^[1-9]\d*$/.test(contextId) ? contextId : undefined;
   const radioId = track.album?.id;
   const bitrate = track.quality?.bitRate ?? 320;
+  const heartMode = Boolean(neteaseContext?.heartMode) && !voiceId;
+  const heartSource = track.moreRcmd ? "moreRcmd" : track.recommended ? "aiMode" : "likeMusic";
   let sourceType: NeteaseScrobbleSourceType = "song";
   if (voiceId) sourceType = "radio";
   else if (sourceId) {
@@ -59,10 +65,12 @@ export const toNeteaseScrobbleTrack = (
     ...meta,
     ncbl: {
       sourceid:
-        sourceId ??
-        (voiceId && radioId && /^[1-9]\d*$/.test(radioId) ? radioId : undefined) ??
-        meta.id,
-      sourceType,
+        heartMode && track.moreRcmd
+          ? ""
+          : (sourceId ??
+            (voiceId && radioId && /^[1-9]\d*$/.test(radioId) ? radioId : undefined) ??
+            meta.id),
+      sourceType: heartMode ? (heartSource === "likeMusic" ? "list" : "song") : sourceType,
       artist: track.artists.map((artist) => artist.name).join(" / "),
       bitrate: bitrate > 10000 ? Math.round(bitrate / 1000) : Math.round(bitrate),
       level:
@@ -72,6 +80,8 @@ export const toNeteaseScrobbleTrack = (
             ? "exhigh"
             : "higher",
       fee: track.fee ?? 0,
+      ...(track.algorithm ? { alg: track.algorithm } : {}),
+      ...(heartMode ? ({ mode: "ai", is_heart: 1, source: heartSource } as const) : {}),
     },
   };
 };

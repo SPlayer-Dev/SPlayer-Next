@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { Track } from "@shared/types/player";
 import type { NeteaseSong } from "@shared/types/platform/netease";
-import { songToTrack } from "./netease";
+import { firstPlayableId, songToTrack } from "./netease";
 
 describe("NCM歌曲歌手格式化", () => {
   it.each(["ar", "artists"])("过滤 %s 中的空名称，保留有效歌手", (field) => {
@@ -27,6 +28,26 @@ describe("NCM歌曲歌手格式化", () => {
       artists: [],
       cloud: true,
     });
+  });
+});
+
+const track = (overrides: Partial<Track> = {}): Track => ({
+  id: "123",
+  source: "netease",
+  title: "歌曲",
+  artists: [],
+  duration: 1_000,
+  ...overrides,
+});
+
+describe("firstPlayableId", () => {
+  it("跳过仅购买曲目取第一首可播放曲目", () => {
+    expect(firstPlayableId([track({ id: "a", fee: 4 }), track({ id: "b", fee: 1 })])).toBe("b");
+  });
+
+  it("没有可播放曲目时返回 undefined", () => {
+    expect(firstPlayableId([track({ id: "a", fee: 4 })])).toBeUndefined();
+    expect(firstPlayableId([])).toBeUndefined();
   });
 });
 

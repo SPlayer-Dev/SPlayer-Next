@@ -554,8 +554,9 @@ export const useUserStore = defineStore(
      * 乐观更新红心，失败仅回滚当前曲目，成功后再保存稳定状态
      * @param trackId - 曲目全局 ID
      * @param like - 目标红心状态
+     * @param alg - 当前曲目的可选推荐算法
      */
-    const applySongLike = async (trackId: string, like: boolean): Promise<void> => {
+    const applySongLike = async (trackId: string, like: boolean, alg?: string): Promise<void> => {
       const uid = profile.value?.userId;
       if (!uid) throw new Error("请先登录音乐平台");
       if (pendingLikes.has(trackId)) throw new Error("该曲目的红心操作正在进行");
@@ -568,7 +569,7 @@ export const useUserStore = defineStore(
       else next.delete(trackId);
       likedSongIds.value = next;
       try {
-        await toggleLikeSong(trackId, like, uid);
+        await toggleLikeSong(trackId, like, uid, alg);
         if (requestId !== accountVersion || !profile.value) {
           throw new Error("平台账号已变更");
         }
@@ -597,13 +598,14 @@ export const useUserStore = defineStore(
     /**
      * 切换红心状态
      * @param trackId - 曲目全局 ID
+     * @param alg - 当前曲目的可选推荐算法
      * @returns 请求是否成功
      */
-    const toggleLike = async (trackId: string): Promise<boolean> => {
+    const toggleLike = async (trackId: string, alg?: string): Promise<boolean> => {
       if (!profile.value || pendingLikes.has(trackId)) return false;
       const version = accountVersion;
       try {
-        await applySongLike(trackId, !likedSongIds.value.has(trackId));
+        await applySongLike(trackId, !likedSongIds.value.has(trackId), alg);
         const playlistId = likedPlaylistId.value;
         if (playlistId && currentLikedPlaylistId === playlistId)
           void refreshLikedPlaylist(playlistId);

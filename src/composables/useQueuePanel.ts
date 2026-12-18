@@ -5,7 +5,8 @@ import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useThemeStore } from "@/stores/theme";
-import { clearQueue, queue, queueLength } from "@/stores/queue";
+import { clearQueue, clearPreviousQueue, queue, queueLength } from "@/stores/queue";
+import * as heartMode from "@/core/player/heartMode";
 import * as player from "@/core/player";
 
 export interface UseQueuePanelOptions {
@@ -40,9 +41,21 @@ export const useQueuePanel = (options: UseQueuePanelOptions) => {
 
   const clearConfirmOpen = ref(false);
 
-  /** 清空队列 + 重置播放索引 */
+  /** 第一条「更多推荐」续推曲目的位置，-1 表示没有 */
+  const moreRcmdSepIndex = computed(() => queue.value.findIndex((track) => track.moreRcmd));
+
+  /** 清空队列并释放心动会话、原队列快照与播放模式 */
   const clearAll = (): void => {
-    if (queueLength.value === 0) return;
+    if (queueLength.value === 0 && !statusStore.heartMode) return;
+    if (statusStore.heartMode) {
+      statusStore.heartMode = false;
+      statusStore.heartModeSeedId = null;
+      statusStore.repeatMode = "list";
+      statusStore.shuffleMode = "off";
+      heartMode.resetSession();
+      clearPreviousQueue();
+      player.syncPlayMode();
+    }
     player.stop();
     statusStore.playIndex = -1;
     clearQueue();
@@ -66,6 +79,7 @@ export const useQueuePanel = (options: UseQueuePanelOptions) => {
     playAt,
     removeAt,
     clearConfirmOpen,
+    moreRcmdSepIndex,
     clearAll,
     scrollToCurrent,
   };

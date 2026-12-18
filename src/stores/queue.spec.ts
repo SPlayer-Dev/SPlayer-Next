@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const storage = vi.hoisted(() => ({
   getItem: vi.fn(),
   setItem: vi.fn(() => Promise.resolve()),
+  removeItem: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock("localforage", () => ({
@@ -14,6 +15,10 @@ vi.mock("localforage", () => ({
 
 import {
   findTrackIndex,
+  clearPreviousQueue,
+  previousQueue,
+  savePreviousQueue,
+  restorePreviousQueue,
   getTrack,
   insertManyToQueue,
   insertToQueue,
@@ -21,7 +26,9 @@ import {
   originalQueue,
   queue,
   queueEntries,
+  queueGeneration,
   removeFromQueue,
+  removeMoreRcmdTracks,
   restoreQueue,
   setQueue,
   shuffleQueue,
@@ -54,8 +61,10 @@ describe("queue", () => {
   beforeEach(() => {
     queueEntries.value = [];
     originalQueue.value = null;
+    previousQueue.value = null;
     storage.getItem.mockReset();
     storage.setItem.mockClear();
+    storage.removeItem.mockClear();
   });
 
   it("替换队列时复制输入并清除洗牌备份", () => {
@@ -177,5 +186,74 @@ describe("queue", () => {
     await restoreQueue();
 
     expect(queueEntries.value[0]?.context).toEqual(context);
+  });
+
+  it("移除更多推荐曲目时同步洗牌备份并调整播放位置", () => {
+    queueEntries.value = [
+      entry("a"),
+      { track: { ...track("more-1"), moreRcmd: true } },
+      entry("b"),
+      { track: { ...track("more-2"), moreRcmd: true } },
+    ];
+    originalQueue.value = [...queueEntries.value];
+
+    const result = removeMoreRcmdTracks(2);
+
+    expect(result).toEqual({ index: 1, currentRemoved: false, removed: 2 });
+    expect(queue.value.map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(originalQueue.value?.map((item) => item.track.id)).toEqual(["a", "b"]);
+  });
+
+  it("当前更多推荐曲转为普通项并保留", () => {
+    queueEntries.value = [entry("a"), { track: { ...track("more"), moreRcmd: true } }];
+
+    const result = removeMoreRcmdTracks(1);
+
+    expect(result).toEqual({ index: 1, currentRemoved: false, removed: 0 });
+    expect(queue.value.map(({ id }) => id)).toEqual(["a", "more"]);
+    expect(queue.value[1].moreRcmd).toBe(false);
+  });
+
+  it("唯一在播推荐曲保留，没有当前曲时才清空", () => {
+    queueEntries.value = [{ track: { ...track("more"), moreRcmd: true } }];
+
+    expect(removeMoreRcmdTracks(0)).toEqual({
+      index: 0,
+      currentRemoved: false,
+      removed: 0,
+    });
+    expect(queue.value[0].moreRcmd).toBe(false);
+    queueEntries.value = [{ track: { ...track("more"), moreRcmd: true } }];
+    expect(removeMoreRcmdTracks(-1).index).toBe(-1);
+    expect(queue.value).toEqual([]);
+  });
+
+  it("没有更多推荐曲目时不改动队列代次", () => {
+    queueEntries.value = [entry("a"), entry("b")];
+    const generation = queueGeneration.value;
+
+    expect(removeMoreRcmdTracks(1)).toEqual({
+      index: 1,
+      currentRemoved: false,
+      removed: 0,
+    });
+    expect(queueGeneration.value).toBe(generation);
+  });
+
+  it("空普通队列也保存快照，退出心动后恢复为空并释放快照", async () => {
+    savePreviousQueue(-1);
+    setQueue([track("heart")]);
+    await expect(restorePreviousQueue()).resolves.toBe(0);
+    expect(queue.value).toEqual([]);
+    expect(previousQueue.value).toBeNull();
+    expect(storage.removeItem).toHaveBeenCalledWith("previousPlayList");
+  });
+
+  it("清理快照同步释放内存与持久化副本", () => {
+    setQueue([track("a")]);
+    savePreviousQueue(0);
+    clearPreviousQueue();
+    expect(previousQueue.value).toBeNull();
+    expect(storage.removeItem).toHaveBeenCalledWith("previousPlayList");
   });
 });
