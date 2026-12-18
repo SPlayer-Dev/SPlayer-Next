@@ -150,6 +150,7 @@ onMounted(async () => {
         </div>
         <div class="flex items-center gap-2">
           <SButton
+            v-if="update.mode !== 'disabled'"
             variant="secondary"
             :loading="checking"
             :disabled="['checking', 'cancelling', 'installing'].includes(update.phase)"

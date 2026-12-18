@@ -145,4 +145,15 @@ describe("更新快照与用户入口", () => {
     expect(api.openDownloadPage).toHaveBeenCalledOnce();
     expect(api.check).not.toHaveBeenCalled();
   });
+
+  it("禁用更新模式下既不自动检查也不响应手动检查", async () => {
+    api.getState.mockResolvedValue({ ...initial, mode: "disabled" });
+    const { useUpdateStore } = await import("./update");
+    const store = useUpdateStore();
+    await flushPromises();
+    expect(api.check).not.toHaveBeenCalled();
+    store.checkManually();
+    expect(api.check).not.toHaveBeenCalled();
+    expect(api.openDownloadPage).not.toHaveBeenCalled();
+  });
 });

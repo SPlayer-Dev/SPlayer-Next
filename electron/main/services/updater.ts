@@ -13,8 +13,19 @@ const { autoUpdater } = electronUpdater;
 const RELEASES_URL = "https://github.com/SPlayer-Dev/SPlayer-Next/releases";
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * 判断是否通过环境变量或命令行参数禁用内置更新
+ * @returns 是否禁用更新功能
+ */
+const isUpdateDisabled = (): boolean => {
+  const env = process.env.SPLAYER_DISABLE_UPDATE?.trim().toLowerCase();
+  if (env === "1" || env === "true") return true;
+  return process.argv.includes("--disable-update");
+};
+
 /** 根据实际安装形式决定能力，解压版和开发环境只允许检查 */
 const getMode = (): UpdateMode => {
+  if (isUpdateDisabled()) return "disabled";
   if (isAppX) return "store";
   if (!app.isPackaged || isDev || isMac || isPortable) return "external";
   if (process.platform === "win32") return "inApp";
@@ -114,7 +125,7 @@ const toMeta = (info: UpdateInfo): UpdateMeta => {
  * @param manual - 手动检查允许重新获取下载失败的目标，避免 Nightly 覆盖后反复使用旧链接
  */
 const runCheck = (manual: boolean): void => {
-  if (disposed || state.mode === "store") return;
+  if (disposed || state.mode === "store" || state.mode === "disabled") return;
   if (task) {
     if (task.generation !== generation)
       pendingCheck = { manual: manual || pendingCheck?.manual === true };
@@ -267,6 +278,7 @@ export const quitAndInstall = (): UpdateState => {
 
 /** 下载链接来自已验证的检查结果，商店版交给商店管理。 */
 export const openDownloadPage = (): void => {
+  if (state.mode === "disabled") return;
   void shell.openExternal(
     state.mode === "store"
       ? "ms-windows-store://updates"
@@ -304,6 +316,7 @@ const onError = (error: Error): void => {
 /** 初始化更新器；解压版只绕过安装形式检查，所有安装入口仍由 mode 拦截。 */
 export const initUpdater = (): void => {
   disposed = false;
+  if (state.mode === "disabled") return;
   autoUpdater.logger = updaterLog;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
