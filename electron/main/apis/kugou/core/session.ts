@@ -1,8 +1,12 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
-import { isKugouConceptMode } from "./config";
+import {
+  getSessionCookies,
+  getSessionVersion,
+  saveSessionCookies,
+} from "@main/services/platformSessions";
+import { isSameKugouLogin } from "./credentials";
 import { cryptoMd5, rsaEncryptKugou } from "./crypto";
-import { kgGatewayRequest } from "./request";
+import { kgGatewayRequest, KugouGatewayError } from "./request";
 
 const KUGOU_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -19,47 +23,15 @@ interface RenewedCredentials {
 }
 
 let pendingRefresh: {
+  /** 仅同一版本的登录可以合并续期请求 */
+  version: number;
+  /** 本次续期所用的凭据 */
   token: string;
-  userId: string;
-  loginAt: string | undefined;
+  /** 授权版本 */
   concept: boolean;
-  result: Promise<boolean>;
+  /** 合并后的续期结果 */
+  result: Promise<boolean | undefined>;
 } | null = null;
-
-/**
- * 保存新登录的会话，并保留本机设备标识
- * @param credentials - 扫码或手动登录得到的凭据
- */
-export const saveKugouLogin = (credentials: Record<string, string>): void => {
-  const { guid, dfid } = getSessionCookies("kugou");
-  const now = String(Date.now());
-  saveSessionCookies("kugou", {
-    ...(guid ? { guid } : {}),
-    ...(dfid ? { dfid } : {}),
-    ...credentials,
-    edition: isKugouConceptMode() ? "concept" : "standard",
-    loginAt: now,
-    tokenRefreshAt: now,
-  });
-};
-
-/**
- * 判断异步请求发出时的 KG 登录在当前版本下是否仍然有效
- * @param session - 请求发出前读取的会话
- * @param concept - 请求发出时是否使用概念版
- * @param current - 准备读取或更新的最新会话
- * @returns 当前版本和账号是否仍对应同一次登录
- */
-export const isSameKugouLogin = (
-  session: Record<string, string>,
-  concept: boolean,
-  current: Record<string, string>,
-): boolean =>
-  Boolean(current.token) &&
-  concept === isKugouConceptMode() &&
-  (!session.edition || session.edition === (concept ? "concept" : "standard")) &&
-  current.userid === session.userid &&
-  current.loginAt === session.loginAt;
 
 /**
  * 加密续期请求中的 KG 协议字段
@@ -97,6 +69,7 @@ const renewSession = async (
   concept: boolean,
 ): Promise<boolean> => {
   const now = Date.now();
+  const version = getSessionVersion("kugou");
   const tempKey = randomBytes(8).toString("hex");
   const aesKey = cryptoMd5(tempKey);
   const guid = concept ? session.guid || randomUUID() : session.guid;
@@ -129,7 +102,8 @@ const renewSession = async (
       ...(concept ? { dev } : {}),
     },
   });
-  if (Number(response.status) !== 1) return false;
+  if (version !== getSessionVersion("kugou")) throw new Error("KG 账号已切换");
+  if (Number(response.status) !== 1) throw new Error("KG 续期响应异常");
   const data = response.data ?? {};
   const secret = data.secu_params ? decryptRefreshCredentials(data.secu_params, aesKey) : {};
   const latest = getSessionCookies("kugou");
@@ -154,22 +128,22 @@ const renewSession = async (
  * @param session - 触发续期的原会话
  * @param concept - 是否使用概念版协议
  * @param onlyIfStale - 主动续期是否受 24 小时间隔限制
- * @returns 当前登录是否已续期
+ * @returns 是否续期成功，网络或响应异常时返回 undefined
  */
 export const refreshKugouSession = (
   session: Record<string, string>,
   concept: boolean,
   onlyIfStale = false,
-): Promise<boolean> => {
+): Promise<boolean | undefined> => {
   const latest = getSessionCookies("kugou");
   if (!session.token || !session.userid || !isSameKugouLogin(session, concept, latest)) {
     return Promise.resolve(false);
   }
   if (latest.token !== session.token) return Promise.resolve(true);
+  const version = getSessionVersion("kugou");
   if (
     pendingRefresh?.token === session.token &&
-    pendingRefresh.userId === session.userid &&
-    pendingRefresh.loginAt === session.loginAt &&
+    pendingRefresh.version === version &&
     pendingRefresh.concept === concept
   ) {
     return pendingRefresh.result;
@@ -181,14 +155,15 @@ export const refreshKugouSession = (
   // 记录尝试时间，避免上游暂不可用时每次切歌都等待续期
   saveSessionCookies("kugou", { ...latest, tokenRefreshAt: String(now) });
   const result = renewSession(latest, concept)
-    .catch(() => false)
+    .catch((error: unknown) =>
+      error instanceof KugouGatewayError && error.sessionExpired ? false : undefined,
+    )
     .finally(() => {
       if (pendingRefresh?.result === result) pendingRefresh = null;
     });
   pendingRefresh = {
     token: session.token,
-    userId: session.userid,
-    loginAt: session.loginAt,
+    version,
     concept,
     result,
   };

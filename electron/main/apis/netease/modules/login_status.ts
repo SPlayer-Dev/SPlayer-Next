@@ -11,7 +11,7 @@ const loginStatus: NeteaseModule = async (query, request) => {
   if (body.code === 200) {
     return {
       status: 200,
-      body: { data: { ...body } },
+      body: { data: { code: body.code, account: body.account, profile: body.profile } },
       cookie: result.cookie,
     };
   }

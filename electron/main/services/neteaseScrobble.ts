@@ -2,13 +2,14 @@ import type { PlaybackContext, Track } from "@shared/types/player";
 import type { NeteaseScrobbleMode } from "@shared/types/settings";
 import { toNeteaseScrobbleTrack, type NeteaseScrobbleTrack } from "@shared/utils/neteaseScrobble";
 import { store } from "@main/store";
-import { callNetease, getNeteaseCookies } from "@main/apis/netease";
+import { callNetease, getNeteaseCookies, getNeteaseSessionSignal } from "@main/apis/netease";
 import { neteaseLog } from "@main/utils/logger";
 import { createPlayProgress } from "@main/services/playProgress";
 
 interface PlaybackRound {
   track: NeteaseScrobbleTrack;
-  account: string;
+  /** 绑定轮次开始时的登录会话，换号后不可恢复 */
+  session: AbortSignal;
   mode: NeteaseScrobbleMode;
   started: boolean;
 }
@@ -59,8 +60,8 @@ const report = (round: PlaybackRound, action: "startPlay" | "play", playedMs = 0
 const canReport = (round: PlaybackRound): boolean =>
   Boolean(
     store.get("system.neteaseScrobbleEnabled") &&
-    round.account &&
-    round.account === getNeteaseCookies().MUSIC_U,
+    !round.session.aborted &&
+    getNeteaseCookies().MUSIC_U,
   );
 
 /** 首次实际播放才发送开始日志，暂停恢复沿用同一轮次 */
@@ -93,9 +94,10 @@ export const onTrackLoaded = (
   const mode: NeteaseScrobbleMode =
     store.get("system.neteaseScrobbleMode") === "ncbl" ? "ncbl" : "legacy";
   const meta = toNeteaseScrobbleTrack(track, context, durationMs, mode);
-  current = meta
-    ? { track: meta, account: getNeteaseCookies().MUSIC_U || "", mode, started: false }
-    : null;
+  current =
+    meta && getNeteaseCookies().MUSIC_U
+      ? { track: meta, session: getNeteaseSessionSignal(), mode, started: false }
+      : null;
   isPlaying = autoPlay;
   progress.load(meta?.durationSec ?? 0, current, autoPlay);
   if (autoPlay) begin();

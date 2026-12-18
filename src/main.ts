@@ -54,7 +54,7 @@ const bootstrapPlayback = async (): Promise<void> => {
 
 /** 挂载首屏并准备播放操作 */
 export const mountApplication = async (): Promise<void> => {
-  await router.isReady();
+  await Promise.all([router.isReady(), useSettingsStore().syncSystem()]);
   app.mount("#app");
   await nextTick();
   await initPlayer();

@@ -1,20 +1,11 @@
-/**
- * QM 主进程服务
- *
- * 与 netease 不同之处：
- * - 无持久化 session（uid/sid 是匿名态，内存缓存 1h 足够）
- * - 无 cookie 登录态（播放 URL 由插件实现，不走账号）
- * - 走 fetch 原生 HTTP，无加密 body（靠 UA + comm 伪装）
- *
- * 统一入口：callQQMusic(name, params)
- */
+/** QM 主进程服务与响应缓存 */
 
+import { getSessionVersion } from "@main/services/platformSessions";
 import { createHash } from "node:crypto";
 import { modules } from "./modules";
-import { clearQQMusicCookies, mergeQQMusicCookies } from "./core/request";
 import type { QMParams } from "./core/types";
 
-export { clearQQMusicCookies, mergeQQMusicCookies };
+export { clearQQMusicCookies, mergeQQMusicCookies } from "./core/request";
 
 /** 2 分钟响应缓存 */
 const DEFAULT_TTL = 2 * 60 * 1000;
@@ -34,6 +25,8 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "comment",
   "login_qr_key",
   "login_qr_check",
+  "login_qr_commit",
+  "login_qr_cancel",
 ]);
 
 const hashParams = (params: unknown): string =>
@@ -62,10 +55,6 @@ const cacheSet = (key: string, value: unknown, ttl = DEFAULT_TTL): void => {
   cache.set(key, { value, expireAt: Date.now() + ttl });
 };
 
-export const clearQQMusicCache = (): void => {
-  cache.clear();
-};
-
 /**
  * 调用任意 QM API
  * @param name  见 modules/index.ts 中的 key（search / song_info / lyric / match / leaderboard / song_list / user_detail / song_url）
@@ -78,11 +67,13 @@ export const callQQMusic = async (name: string, params: QMParams = {}): Promise<
 
   if (NON_CACHEABLE.has(name)) return fn(params);
 
-  const key = `${name}|${hashParams(params)}`;
+  const version = getSessionVersion("qqmusic");
+  const key = `${version}|${name}|${hashParams(params)}`;
   const hit = cacheGet(key);
   if (hit !== undefined) return hit;
 
   const value = await fn(params);
+  if (version !== getSessionVersion("qqmusic")) throw new Error("平台账号已切换");
   cacheSet(key, value);
   return value;
 };

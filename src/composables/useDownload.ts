@@ -1,3 +1,4 @@
+import { getQualityLevels } from "@/services/platform/registry";
 import type { Track } from "@shared/types/player";
 import type { DownloadRequest, DownloadTagOptions, DownloadTask } from "@shared/types/download";
 import { QUALITY_LABELS, type QualityLevel } from "@/utils/quality";
@@ -12,20 +13,19 @@ interface EnqueueOptions {
   taskId?: string;
 }
 
-/** 可下载音质档位（展示顺序） */
-const DOWNLOAD_QUALITY_LEVELS: QualityLevel[] = ["hi-res", "lossless", "hq", "sq", "lq"];
-
 /**
  * 构建下载音质菜单项
  * @param defaultLabel - 「跟随默认」项文案
+ * @param source - 曲目来源
  * @param keyPrefix - key 前缀；右键菜单用 "download:" 做路由，空音质表示默认
  */
 export const buildDownloadQualityItems = (
   defaultLabel: string,
+  source?: string,
   keyPrefix = "",
 ): { key: string; label: string }[] => [
   { key: keyPrefix, label: defaultLabel },
-  ...DOWNLOAD_QUALITY_LEVELS.map((quality) => ({
+  ...[...getQualityLevels(source)].reverse().map((quality) => ({
     key: `${keyPrefix}${quality}`,
     label: QUALITY_LABELS[quality],
   })),

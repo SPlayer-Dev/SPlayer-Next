@@ -44,7 +44,10 @@ const scrobbleV1: NeteaseModule = async (query) => {
     return { status: 401, body: { code: 401, msg: "缺少 MUSIC_U 鉴权令牌" }, cookie: [] };
   }
 
+  const heartMode = query.mode === "ai" && resourceType === "song";
   const resource: PlaybackLogResource = {
+    heartMode,
+    alg: heartMode && typeof query.alg === "string" ? query.alg : "",
     id: resourceId,
     type: resourceType,
     categoryId: Number.isFinite(Number(query.categoryId)) ? Number(query.categoryId) : undefined,
@@ -56,9 +59,9 @@ const scrobbleV1: NeteaseModule = async (query) => {
     time: totalTime,
   };
   const source = {
-    id: sourceId || String(resourceId),
+    id: heartMode ? sourceId : sourceId || String(resourceId),
     type: ncblSourceType,
-    name: ncblSourceType,
+    name: heartMode && typeof query.source === "string" ? query.source : ncblSourceType,
   };
   const metaJson = buildMetaJson(ctx);
   const cookieStr = buildCookieStr(ctx);

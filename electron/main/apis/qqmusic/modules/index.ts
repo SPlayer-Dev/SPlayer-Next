@@ -15,6 +15,7 @@ import song_list from "./song_list";
 import user_detail from "./user_detail";
 import song_url from "./song_url";
 import comment from "./comment";
+import { qrLogin } from "../core/request";
 import { login_qr_key, login_qr_check } from "./login_qr";
 
 export const modules: Record<string, QMModule> = {
@@ -31,4 +32,8 @@ export const modules: Record<string, QMModule> = {
   comment,
   login_qr_key,
   login_qr_check,
+  /** 提交已确认的 QM 扫码会话 */
+  login_qr_commit: async ({ key }) => qrLogin.commit(String(key ?? "")),
+  /** 只取消指定的 QM 二维码 */
+  login_qr_cancel: async ({ key }) => qrLogin.cancel(String(key ?? "")),
 };

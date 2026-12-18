@@ -57,6 +57,7 @@ import song_download_url from "./song_download_url";
 import song_simi_get from "./song_simi_get";
 import song_wiki_info from "./song_wiki_info";
 import song_dynamic_cover from "./song_dynamic_cover";
+import homepage_more_rcmd_song from "./homepage_more_rcmd_song";
 import playmode_intelligence from "./playmode_intelligence";
 import personal_fm from "./personal_fm";
 import fm_trash from "./fm_trash";
@@ -79,6 +80,7 @@ import playlist_desc_update from "./playlist_desc_update";
 import playlist_order_update from "./playlist_order_update";
 import likelist from "./likelist";
 import like from "./like";
+import daily_signin from "./daily_signin";
 import like_v1 from "./like_v1";
 import song_like from "./song_like";
 
@@ -151,6 +153,7 @@ export const modules: Record<string, NeteaseModule> = {
   song_wiki_info,
   song_dynamic_cover,
   playmode_intelligence,
+  homepage_more_rcmd_song,
   personal_fm,
   personal_fm_mode: personal_fm,
   fm_trash,
@@ -173,6 +176,7 @@ export const modules: Record<string, NeteaseModule> = {
   playlist_order_update,
   likelist,
   like,
+  daily_signin,
   like_v1,
   song_like,
 

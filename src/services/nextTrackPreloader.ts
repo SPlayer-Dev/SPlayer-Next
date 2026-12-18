@@ -51,6 +51,8 @@ const buildContextKey = (track: Track): string => {
   const parts = [
     track.id,
     track.source,
+    track.extId ?? "",
+    track.mediaId ?? "",
     track.serverId ?? "",
     track.originalId ?? "",
     track.serverRevision ?? "",
@@ -65,6 +67,7 @@ const buildContextKey = (track: Track): string => {
       ? [isAutoMixReady(), status.speed, status.pitch, status.currentTrack?.id]
       : []),
     settings.player.allowTrialPlay,
+    settings.player.multiSource && settings.player.audioSourceOrder.join(","),
     streaming.activeServerId ?? "",
     plugins.list
       .map((plugin) =>
@@ -233,6 +236,7 @@ export const scheduleNextTrackPreload = (): void => {
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    heartMode: status.heartMode,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -281,6 +285,7 @@ export const scheduleNextTrackPreload = (): void => {
       }
       // 音源预拉取
       let source = await resolveTrackSource(candidateTrack, {
+        signal: abort.signal,
         silent: true,
       });
       if (token !== currentToken) return;
@@ -291,7 +296,13 @@ export const scheduleNextTrackPreload = (): void => {
       if (source.cacheRequest) {
         const cachedPath = await source.cacheRequest(id, abort.signal);
         if (token !== currentToken) return;
-        if (cachedPath) source = { source: cachedPath, fromCache: true, provider: "cache" };
+        if (cachedPath)
+          source = {
+            matchedTrack: source.matchedTrack,
+            source: cachedPath,
+            fromCache: true,
+            provider: "cache",
+          };
       }
       let preparedId: string | undefined;
       let autoMixStartMs: number | undefined;
@@ -358,9 +369,11 @@ export const installNextTrackPreloadWatchers = (): void => {
       settings.system.cache.songCache.cacheStreaming,
       settings.player.songLevel,
       settings.player.allowTrialPlay,
+      settings.player.multiSource && settings.player.audioSourceOrder.join(","),
       status.playIndex,
       status.state,
       status.fmMode,
+      status.heartMode,
       status.shuffleMode,
       settings.preset.skipKeywordsSongs,
       settings.preset.skipTrackKeywords.join(","),

@@ -1,6 +1,7 @@
+import { useAccountStore } from "@/stores/account";
 import type { SettingCategory, SettingItem } from "@/types/settings-schema";
 import { defaultSystemConfig } from "@shared/defaults/settings";
-import type { Platform } from "@shared/types/platform";
+import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
 import IconLucideUserRoundCog from "~icons/lucide/user-round-cog";
 
@@ -21,14 +22,43 @@ const accountItem = (key: string, platform: Platform, keywords: string[] = []): 
   keywords: ["settings.platformLogin.loginQr", "settings.platformLogin.manualCookie", ...keywords],
 });
 
+/** 复用签到设置，保存成功后尝试执行当天任务 */
+const autoCheckInItem = (platform: "netease" | "kugou"): SettingItem => {
+  const key = `${platform}AutoCheckIn` as const;
+  return {
+    key,
+    type: "switch",
+    binding: { store: "settings", path: "system.system." + key },
+    defaultValue: defaultSystemConfig.system[key],
+    /** 仅显示当前登录版本支持的能力 */
+    visible: () => useAccountStore().canCheckIn(platform),
+    /** 未登录时由下次登录校验触发 */
+    action: (enabled) => {
+      if (enabled === true) void useAccountStore().checkIn(platform, true);
+    },
+  };
+};
+
 const platformCategory: SettingCategory = {
   id: "platformConfig",
   icon: IconLucideUserRoundCog,
   sections: [
     {
+      id: "onlinePlatform",
+      items: [
+        {
+          key: "activeProviderId",
+          type: "select",
+          binding: { store: "settings", path: "activeProviderId" },
+          options: ALL_PLATFORMS.map((value) => ({ value, label: PLATFORM_SHORT_NAME[value] })),
+        },
+      ],
+    },
+    {
       id: "ncmPlatform",
       items: [
         accountItem("ncmAccount", "netease", ["login.autoFetch"]),
+        autoCheckInItem("netease"),
         {
           key: "neteaseScrobbleEnabled",
           type: "switch",
@@ -69,6 +99,7 @@ const platformCategory: SettingCategory = {
       id: "kgPlatform",
       items: [
         accountItem("kgAccount", "kugou"),
+        autoCheckInItem("kugou"),
         {
           key: "kugouLoginVersion",
           type: "select",

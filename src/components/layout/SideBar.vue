@@ -8,7 +8,7 @@ import { SIDEBAR_NAV_META, applySavedOrder, isNavFeatureOff } from "@/utils/side
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { usePlaylistStore } from "@/stores/playlist";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { useDownloadStore } from "@/stores/download";
 import { useHeartMode } from "@/composables/useHeartMode";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
@@ -29,7 +29,8 @@ const route = useRoute();
 const { appearance, system: systemSettings } = useSettingsStore();
 const status = useStatusStore();
 const playlistStore = usePlaylistStore();
-const userStore = useUserStore();
+const accounts = useAccountStore();
+const { activeLibrary, activeProviderId } = storeToRefs(accounts);
 const downloadStore = useDownloadStore();
 const { enterHeartMode } = useHeartMode();
 const { sidebarCollapsed } = useResponsiveLayout();
@@ -43,21 +44,26 @@ const toggleHeartMode = useThrottleFn((): void => {
 
 const sourceOptions = computed<SSelectOption[]>(() => [
   { value: "local", label: t("collection.localPlaylist") },
-  { value: "online", label: t("collection.onlinePlaylist") },
+  ...(activeLibrary.value ? [{ value: "online", label: t("collection.onlinePlaylist") }] : []),
 ]);
 
+/** 未接入线上歌单的平台仍可管理本地歌单，保留原在线偏好 */
+const playlistSource = computed(() => (activeLibrary.value ? status.myPlaylistSource : "local"));
 const createDialogOpen = ref(false);
 const createMode = ref<ContentScope>("local");
 
+/** 按侧栏实际显示的歌单来源打开创建弹窗 */
 const handleCreate = (): void => {
-  createMode.value = status.myPlaylistSource;
+  createMode.value = playlistSource.value;
   createDialogOpen.value = true;
 };
 
 /** 新建成功后跳转到该歌单 */
 const handleCreated = (playlistId: string, scope: ContentScope): void => {
   status.myPlaylistSource = scope;
-  router.push(`/collection/${scope === "local" ? "local" : "netease"}/playlist/${playlistId}`);
+  router.push(
+    `/collection/${scope === "local" ? "local" : activeProviderId.value}/playlist/${playlistId}`,
+  );
 };
 
 /** 我的歌单分组头部 */
@@ -66,7 +72,7 @@ const renderMyHeader = () =>
     h(
       SPopselect,
       {
-        modelValue: status.myPlaylistSource,
+        modelValue: playlistSource.value,
         options: sourceOptions.value,
         side: "bottom",
         align: "start",
@@ -87,11 +93,13 @@ const renderMyHeader = () =>
           ),
       },
     ),
-    h(
-      SButton,
-      { variant: "tertiary", size: 26, round: true, onClick: handleCreate },
-      { icon: () => h(IconLucidePlus, { class: "size-3.5" }) },
-    ),
+    playlistSource.value === "local" || activeLibrary.value?.createPlaylist
+      ? h(
+          SButton,
+          { variant: "tertiary", size: 26, round: true, onClick: handleCreate },
+          { icon: () => h(IconLucidePlus, { class: "size-3.5" }) },
+        )
+      : null,
   ]);
 
 /** 「收藏的歌单」分组头部 */
@@ -110,7 +118,7 @@ const hiddenKeys = computed(() => new Set(appearance.sidebarHiddenKeys));
 const myPlaylistItems = computed<SMenuItem[]>(() => {
   const showCover = appearance.sidebarPlaylistCover;
   const hidden = hiddenKeys.value;
-  const local = status.myPlaylistSource === "local";
+  const local = playlistSource.value === "local";
   const items: SMenuItem[] = local
     ? playlistStore.playlists.map((pl) => ({
         key: `/collection/local/playlist/${pl.id}`,
@@ -119,13 +127,15 @@ const myPlaylistItems = computed<SMenuItem[]>(() => {
         cover: pl.cover ?? "",
         showCover,
       }))
-    : userStore.createdPlaylists.slice(1).map((pl) => ({
-        key: `/collection/netease/playlist/${pl.id}`,
-        label: pl.name,
-        icon: markRaw(IconLucideListMusic),
-        cover: pl.cover ?? "",
-        showCover,
-      }));
+    : (activeLibrary.value?.createdPlaylists ?? [])
+        .filter((pl) => pl.id && pl.id !== activeLibrary.value?.likedPlaylistId)
+        .map((pl) => ({
+          key: `/collection/${activeProviderId.value}/playlist/${pl.id}`,
+          label: pl.name,
+          icon: markRaw(IconLucideListMusic),
+          cover: pl.cover ?? "",
+          showCover,
+        }));
   const order = local
     ? appearance.sidebarPlaylistOrder.myLocal
     : appearance.sidebarPlaylistOrder.myOnline;
@@ -136,8 +146,8 @@ const myPlaylistItems = computed<SMenuItem[]>(() => {
 const subscribedItems = computed<SMenuItem[]>(() => {
   const showCover = appearance.sidebarPlaylistCover;
   const hidden = hiddenKeys.value;
-  const items: SMenuItem[] = userStore.subscribedPlaylists.map((pl) => ({
-    key: `/collection/netease/playlist/${pl.id}`,
+  const items: SMenuItem[] = (activeLibrary.value?.subscribedPlaylists ?? []).map((pl) => ({
+    key: `/collection/${activeProviderId.value}/playlist/${pl.id}`,
     label: pl.name,
     icon: markRaw(IconLucideListMusic),
     cover: pl.cover ?? "",
@@ -183,10 +193,13 @@ const navItems = computed<SMenuItem[]>(() => {
     const items: SMenuItem[] = [];
     for (const key of group.keys) {
       if (hidden.has(key)) continue;
+      if (key === "/favorites" && !accounts.hasFavorites) continue;
+      if (key === "/cloud" && !accounts.activeCloud) continue;
       const entry = SIDEBAR_NAV_META[key];
       if (!entry || isNavFeatureOff(entry, systemSettings)) continue;
       const item: SMenuItem = { key, label: t(entry.labelKey), icon: markRaw(entry.icon) };
-      if (key === "/liked") item.trailing = renderHeartModeTrailing;
+      if (key === "/liked" && (accounts.activeRecommendations || status.heartMode))
+        item.trailing = renderHeartModeTrailing;
       if (key === "/download" && downloadStore.activeCount > 0)
         item.trailing = renderDownloadTrailing;
       items.push(item);
@@ -220,7 +233,7 @@ const menuItems = computed<SMenuItem[]>(() => {
   const showMy = !hidden.has(SIDEBAR_GROUP_MY_PLAYLISTS);
   const showSubscribed =
     !hidden.has(SIDEBAR_GROUP_SUBSCRIBED) &&
-    status.myPlaylistSource === "online" &&
+    playlistSource.value === "online" &&
     subscribedItems.value.length > 0;
   if ((showMy || showSubscribed) && items[items.length - 1]?.type !== "divider")
     items.push({ key: "divider-playlist", type: "divider" });
@@ -304,7 +317,12 @@ const onSelect = (key: string) => {
  * @param existing - 当前存在的歌单路由键集合
  */
 const prunePlaylistArchive = (existing: ReadonlySet<string>): void => {
-  const isStale = (key: string): boolean => key.startsWith("/collection/") && !existing.has(key);
+  // 只清理本次实际加载的来源，切换平台不能抹掉另一平台的排序和隐藏偏好
+  const isStale = (key: string): boolean =>
+    ((key.startsWith("/collection/local/playlist/") && playlistStore.initialized) ||
+      (key.startsWith(`/collection/${activeProviderId.value}/playlist/`) &&
+        !!activeLibrary.value?.playlists.length)) &&
+    !existing.has(key);
   const hiddenKeysNext = appearance.sidebarHiddenKeys.filter((key) => !isStale(key));
   if (hiddenKeysNext.length !== appearance.sidebarHiddenKeys.length)
     appearance.sidebarHiddenKeys = hiddenKeysNext;
@@ -325,12 +343,17 @@ const prunePlaylistArchive = (existing: ReadonlySet<string>): void => {
 // 本地歌单加载完成后即可收敛
 // 在线部分仅在已登录且列表非空时清理
 watch(
-  () => [playlistStore.playlists, userStore.isLoggedIn ? userStore.playlists : null] as const,
+  () =>
+    [
+      playlistStore.playlists,
+      activeLibrary.value?.isLoggedIn ? activeLibrary.value.playlists : null,
+    ] as const,
   ([localLists, onlineLists]) => {
     const existing = new Set<string>();
     for (const pl of localLists) existing.add(`/collection/local/playlist/${pl.id}`);
     if (onlineLists && onlineLists.length > 0) {
-      for (const pl of onlineLists) existing.add(`/collection/netease/playlist/${pl.id}`);
+      for (const pl of onlineLists)
+        existing.add(`/collection/${activeProviderId.value}/playlist/${pl.id}`);
     }
     if (existing.size === 0) return;
     prunePlaylistArchive(existing);

@@ -380,6 +380,7 @@
     }
   },
   "login": {
+    "unavailable": "{name} 暂未接入此功能",
     "platformTitle": "登录 {name} 平台",
     "qrTipWaiting": "请使用手机客户端扫码登录",
     "qrScanned": "已扫码",
@@ -401,6 +402,7 @@
     "success": "登录成功",
     "failed": "登录失败，请重试",
     "unknownUser": "未知用户",
+    "switchPlatform": "切换平台",
     "logout": "退出登录",
     "logoutConfirmTitle": "退出登录",
     "logoutConfirmDesc": "确认退出当前账号？",
@@ -647,6 +649,7 @@
     "clearConfirmContent": "确认清空全部播放列表吗？此操作不可撤销！"
   },
   "liked": {
+    "loadFailed": "喜欢列表加载失败",
     "title": "我喜欢的音乐",
     "tabs": {
       "local": "本地",
@@ -660,7 +663,7 @@
     "toast": {
       "added": "已添加到喜欢",
       "removed": "已从喜欢中移除",
-      "needLogin": "请先登录账号",
+      "needLogin": "请先登录 {name} 账号",
       "unsupported": "该来源暂不支持喜欢",
       "failed": "操作失败，请稍后重试"
     }
@@ -687,7 +690,6 @@
       "notFound": "未找到该歌曲，请重试",
       "verifySuccess": "验证成功",
       "verifyFailed": "验证失败，请重试",
-      "needLogin": "请先登录 NCM 账号",
       "sameId": "与原歌曲 ID 一致，无需纠正",
       "needVerify": "歌曲未通过验证，请先点击验证",
       "success": "歌曲信息纠正成功",
@@ -762,6 +764,7 @@
     "needLogin": "登录后查看每日推荐"
   },
   "favorites": {
+    "loadFailed": "收藏列表加载失败",
     "title": "我的收藏",
     "empty": "这里还空空如也，去发现一些喜欢的内容吧",
     "notLogin": "登录后才能查看收藏的内容",
@@ -810,6 +813,7 @@
       "about": "关于软件"
     },
     "section": {
+      "onlinePlatform": "在线平台",
       "ncmPlatform": "NCM 平台",
       "qmPlatform": "QM 平台",
       "kgPlatform": "KG 平台",
@@ -1005,6 +1009,15 @@
       "lossless": "无损 (Lossless)",
       "hi-res": "高解析度无损 (Hi-Res)"
     },
+    "multiSource": {
+      "label": "多音源播放",
+      "description": "原平台和插件均无法提供完整音源时，自动匹配其他平台的同一首歌"
+    },
+    "audioSourceOrder": {
+      "label": "播放音源优先级",
+      "description": "设置其他平台的尝试顺序",
+      "hint": "拖动调整其他平台的尝试顺序，原平台始终优先"
+    },
     "allowTrialPlay": {
       "label": "允许播放试听",
       "description": "完整音源和插件都不可用时，允许播放平台返回的试听片段"
@@ -1078,8 +1091,8 @@
       "self": "跟随自身"
     },
     "lyricSourceOrder": {
-      "label": "音源排序",
-      "description": "自定义音源优先级",
+      "label": "歌词音源优先级",
+      "description": "设置获取歌词时的平台顺序",
       "hint": "歌曲自身平台优先，其余平台在「智能选择」且关闭自动升级时按此顺序依次尝试；开启自动升级后同时请求，按歌词格式优先级择优"
     },
     "lyricFormatOrder": {
@@ -1216,7 +1229,7 @@
       "testChannelTitle": "切换到测试通道",
       "testChannelContent": "Beta 与 Nightly 通道会提前收到测试版本，其中 Nightly 版本可能非常不稳定。确定切换吗？",
       "kugouLoginVersionTitle": "切换 KG 登录版本",
-      "kugouLoginVersionContent": "切换后当前登录凭据与新版本不匹配，需退出登录并重新扫码，否则会员权益与高音质解析会失效。确定切换吗？",
+      "kugouLoginVersionContent": "切换版本后需要重新登录。新登录会替换原版本的凭据，在此之前可切回原版本恢复会话。确定切换吗？",
       "exclusiveModeTitle": "切换到独占模式",
       "exclusiveModeContent": "独占模式绕过系统混音器，优先使用音源采样率与位深，适合外接 DAC / Hi-Fi 设备。播放器的音量、均衡器等处理仍然生效，不保证逐位无损输出。独占期间其他应用可能无法播放声音；独占不可用时会尝试共享模式，若设备被其他应用独占，共享模式也可能无法播放。确定切换吗？",
       "preloadCacheTitle": "开启预载所需的缓存？",
@@ -1903,6 +1916,10 @@
         "disconnected": "已断开 Last.fm 连接"
       }
     },
+    "activeProviderId": {
+      "label": "当前平台",
+      "description": "切换顶栏账号和个人曲库"
+    },
     "ncmAccount": {
       "label": "NCM 账号"
     },
@@ -1928,8 +1945,13 @@
       "toast": {
         "loginSuccess": "{name} 登录成功：{user}",
         "loginFailed": "{name} 登录失败，请重试",
+        "logoutFailed": "未能确认 {name} 退出结果，请检查登录状态",
         "logoutDone": "已退出 {name} 登录",
         "cookieSuccess": "{name} Cookie 设置成功",
+        "locked": "无法读取 {name} 的登录信息，已保留原记录。请解锁系统密钥库后重启应用",
+        "temporary": "系统加密不可用，{name} 的新登录仅本次运行有效",
+        "writeFailed": "{name} 登录状态未能保存，重启后可能恢复原状态。请检查磁盘空间和系统密钥库",
+        "expired": "{name} 登录已过期，请重新登录",
         "cookieInvalid": "Cookie 无效，请检查后重试"
       }
     },
@@ -2021,6 +2043,30 @@
     "neteaseRealIp": {
       "label": "使用真实IP地址",
       "description": "在海外或部分地区可能会受到限制，可开启此处尝试解决"
+    },
+    "checkIn": {
+      "completed": "已签到",
+      "label": "签到",
+      "failed": "签到未确认，请稍后重试",
+      "netease": {
+        "done": "签到成功",
+        "already": "今日已签到",
+        "partial": "签到未全部完成，请稍后重试"
+      },
+      "kugou": {
+        "done": "签到成功，会员已领取",
+        "already": "今日已签到",
+        "partial": "已领取畅听会员，概念版升级未确认，请稍后重试",
+        "verify": "请完成验证后重试"
+      }
+    },
+    "neteaseAutoCheckIn": {
+      "label": "自动签到",
+      "description": "每天首次验证账号时自动签到"
+    },
+    "kugouAutoCheckIn": {
+      "label": "自动领取概念版会员",
+      "description": "每天自动签到并领取会员"
     },
     "kugouLoginVersion": {
       "label": "KG 登录版本",
@@ -2469,6 +2515,8 @@
     "tracksAdded": "添加成功，共 {count} 首",
     "alreadyInPlaylist": "歌曲已在歌单中",
     "edit": "编辑{type}",
+    "follow": "关注",
+    "unfollow": "取消关注",
     "subscribe": "收藏",
     "unsubscribe": "取消收藏",
     "privacy": {

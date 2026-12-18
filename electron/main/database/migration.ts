@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 
 /** 当前 schema 版本 */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 type TableInfoRow = { name: string };
 
@@ -50,6 +50,11 @@ export const migrate = (d: Database.Database): void => {
       d.exec("ALTER TABLE tracks ADD COLUMN cue_end_ms INTEGER");
     }
     v = 4;
+  }
+
+  // 仅升级表结构，系统密钥就绪后再逐行迁移旧凭据
+  if (v < 5 && !hasColumn(d, "account_sessions", "encrypted_cookies")) {
+    d.exec("ALTER TABLE account_sessions ADD COLUMN encrypted_cookies BLOB");
   }
 
   // 版本无关部分

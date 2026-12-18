@@ -1,4 +1,4 @@
-import { decodeName, fillCover } from "../core/config";
+import { decodeName, getCoverUrls } from "../core/config";
 import { fetchAllPages } from "../core/pagination";
 import { kgGatewayRequest } from "../core/request";
 import { normalizeKGSong, type KGResourceSong } from "../core/song";
@@ -101,8 +101,7 @@ const album: KGModule = async (params) => {
     code: 200,
     id,
     name: decodeName(detail.album_name),
-    cover: fillCover(detail.sizable_cover, 300),
-    coverOriginal: fillCover(detail.sizable_cover, 480),
+    ...getCoverUrls(detail.sizable_cover),
     artist: decodeName(detail.author_name) || songs[0]?.artist || "",
     artists: detail.authors?.map((author) => ({
       id: author.author_id !== undefined ? String(author.author_id) : undefined,

@@ -5,7 +5,7 @@ import type { PlaybackContext, Track } from "@shared/types/player";
 import type { ContentScope } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useLibraryStore } from "@/stores/library";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { useStatusStore } from "@/stores/status";
 import SongList from "@/components/list/SongList.vue";
 import * as player from "@/core/player";
@@ -14,7 +14,11 @@ import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
 
 const { t } = useI18n();
 const library = useLibraryStore();
-const user = useUserStore();
+const accounts = useAccountStore();
+const { activeProviderId } = storeToRefs(accounts);
+const user = computed(() =>
+  accounts.activeLibrary?.ensureLikedPlaylist ? accounts.activeLibrary : undefined,
+);
 const status = useStatusStore();
 
 /** 当前 tab */
@@ -29,6 +33,12 @@ const tabs = computed(() => [
 ]);
 
 const searchQuery = ref("");
+watch(
+  () => user.value?.session,
+  () => {
+    if (tab.value === "online") searchQuery.value = "";
+  },
+);
 
 /** 本地喜欢列表 */
 const localTracks = computed<Track[]>(() => {
@@ -42,17 +52,18 @@ const localTracks = computed<Track[]>(() => {
 });
 
 watch(
-  () => [tab.value, user.isLoggedIn, user.likedPlaylistId] as const,
+  () =>
+    [tab.value, user.value?.isLoggedIn, user.value?.likedPlaylistId, user.value?.session] as const,
   ([nextTab, loggedIn, plId]) => {
     if (nextTab !== "online" || !loggedIn || !plId) return;
-    user.ensureLikedPlaylist();
+    void user.value?.ensureLikedPlaylist?.();
   },
   { immediate: true },
 );
 
 /** 当前 tab 的曲目 */
 const currentTracks = computed<Track[]>(() =>
-  tab.value === "local" ? localTracks.value : user.likedPlaylistTracks,
+  tab.value === "local" ? localTracks.value : (user.value?.likedPlaylistTracks ?? []),
 );
 
 const playbackContext = computed<PlaybackContext | undefined>(() => {
@@ -63,10 +74,10 @@ const playbackContext = computed<PlaybackContext | undefined>(() => {
       originName: t("liked.title"),
     };
   }
-  if (!user.likedPlaylistId) return undefined;
+  if (!user.value?.likedPlaylistId) return undefined;
   return {
-    provider: "netease",
-    originId: user.likedPlaylistId,
+    provider: activeProviderId.value,
+    originId: user.value.likedPlaylistId,
     originType: "playlist",
     originName: t("liked.title"),
   };
@@ -103,7 +114,7 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => {
 
 const handleMoreMenu = (key: string): void => {
   if (key === "refresh") {
-    user.ensureLikedPlaylist(true);
+    void user.value?.ensureLikedPlaylist?.(true);
   } else if (key === "batch") {
     songListRef.value?.enterBatch();
   }
@@ -140,9 +151,14 @@ const handleMoreMenu = (key: string): void => {
             </template>
             {{ t("common.playAll") }}
           </SButton>
-          <SDropdownMenu :items="moreMenuItems" align="start" @select="handleMoreMenu">
+          <SDropdownMenu
+            v-if="tab === 'local' || user"
+            :items="moreMenuItems"
+            align="start"
+            @select="handleMoreMenu"
+          >
             <template #trigger>
-              <SButton variant="secondary" circle>
+              <SButton variant="secondary" circle :disabled="tab === 'online' && !user?.isLoggedIn">
                 <template #icon>
                   <IconLucideEllipsis />
                 </template>
@@ -152,6 +168,7 @@ const handleMoreMenu = (key: string): void => {
         </div>
         <div class="flex items-center gap-3">
           <SInput
+            v-if="tab === 'local' || user"
             v-model="searchQuery"
             :placeholder="t('common.search')"
             clearable
@@ -194,6 +211,7 @@ const handleMoreMenu = (key: string): void => {
         </div>
       </div>
       <!-- 在线 tab -->
+      <PlatformUnavailable v-else-if="!user" key="unavailable" />
       <div
         v-else-if="tab === 'online' && !user.isLoggedIn"
         key="online-login"
@@ -206,15 +224,16 @@ const handleMoreMenu = (key: string): void => {
       </div>
       <div
         v-else-if="tab === 'online' && user.likedPlaylistTracks.length > 0"
-        key="online-list"
+        :key="activeProviderId"
         class="flex-1 min-h-0"
       >
         <SongList
           ref="songListRef"
           :items="user.likedPlaylistTracks"
           :search-query="searchQuery"
-          source="netease"
+          :source="activeProviderId"
           :collection-id="user.likedPlaylistId ?? undefined"
+          :can-remove="!!user.likedPlaylistId && !!user.removeTracksFromPlaylist"
           :playback-context="playbackContext"
           collection-type="playlist"
           sort-key="liked.online"
@@ -230,6 +249,16 @@ const handleMoreMenu = (key: string): void => {
           <SLoading class="text-4xl text-primary/70 mb-4 mx-auto block" />
           <div class="text-sm">{{ t("common.loading") }}</div>
         </div>
+      </div>
+      <div
+        v-else-if="user.likedPlaylistFailed"
+        key="online-error"
+        class="flex-1 flex flex-col items-center justify-center gap-3"
+      >
+        <span class="text-sm text-on-surface-variant">{{ t("liked.loadFailed") }}</span>
+        <SButton variant="secondary" @click="user.ensureLikedPlaylist?.(true)">
+          {{ t("common.retry") }}
+        </SButton>
       </div>
       <div v-else key="online-empty" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">

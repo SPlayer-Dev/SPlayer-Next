@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { isPlatform, PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
-import { songsByIds } from "@/apis/song/netease";
-import { useUserStore } from "@/stores/user";
+import { getPlatformAdapter } from "@/services/platform";
+import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 
 const props = defineProps<{
@@ -14,7 +15,8 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const user = useUserStore();
+const accounts = useAccountStore();
+const cloud = computed(() => accounts.getCloud(props.track?.source));
 
 const targetId = ref("");
 const verifying = ref(false);
@@ -32,6 +34,17 @@ watch(
     submitting.value = false;
     matchedTrack.value = null;
   },
+);
+
+watch(
+  () => cloud.value?.session,
+  (_, previous) => {
+    if (!previous) return;
+    if (props.open) emit("update:open", false);
+    matchedTrack.value = null;
+    verified.value = false;
+  },
+  { flush: "sync" },
 );
 
 const normalizedId = computed(() => targetId.value.trim());
@@ -59,22 +72,29 @@ const handleVerify = async (): Promise<void> => {
     return;
   }
   if (verifying.value || verified.value) return;
+  const source = props.track?.source;
+  const user = cloud.value;
+  if (!user?.isLoggedIn || !isPlatform(source)) return;
+  const session = user.session;
+  const id = normalizedId.value;
   verifying.value = true;
   try {
-    const tracks = await songsByIds([normalizedId.value]);
-    if (tracks.length === 0) {
+    const track = await getPlatformAdapter(source).track?.(id);
+    if (session.aborted || !props.open || normalizedId.value !== id) return;
+    if (!track) {
       toast.warning(t("cloud.match.notFound"));
       return;
     }
-    matchedTrack.value = tracks[0];
+    matchedTrack.value = track;
     verified.value = true;
     toast.success(t("cloud.match.verifySuccess"));
   } catch (error) {
+    if (session.aborted) return;
     const message =
       error instanceof Error && error.message ? error.message : t("cloud.match.verifyFailed");
     toast.error(message);
   } finally {
-    verifying.value = false;
+    if (!session.aborted) verifying.value = false;
   }
 };
 
@@ -82,14 +102,16 @@ const handleVerify = async (): Promise<void> => {
  * 提交云盘歌曲信息纠错
  */
 const handleConfirm = async (): Promise<void> => {
+  const user = cloud.value;
   const source = props.track;
-  if (!source || submitting.value) return;
+  if (!user || !source?.cloud || !isPlatform(source.source) || submitting.value) return;
+  const session = user.session;
   if (!normalizedId.value) {
     toast.warning(t("cloud.match.inputRequired"));
     return;
   }
   if (!user.isLoggedIn) {
-    toast.warning(t("cloud.match.needLogin"));
+    toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[source.source] }));
     return;
   }
   if (source.id === normalizedId.value) {
@@ -103,14 +125,16 @@ const handleConfirm = async (): Promise<void> => {
   submitting.value = true;
   try {
     await user.matchCloudTrack(source.id, matchedTrack.value);
+    if (session.aborted) return;
     toast.success(t("cloud.match.success"));
     emit("update:open", false);
   } catch (error) {
+    if (session.aborted) return;
     const message =
       error instanceof Error && error.message ? error.message : t("cloud.match.failed");
     toast.error(message);
   } finally {
-    submitting.value = false;
+    if (!session.aborted) submitting.value = false;
   }
 };
 </script>

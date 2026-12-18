@@ -38,7 +38,7 @@ const canDownload = computed(
 );
 
 const downloadQualityItems = computed(() =>
-  buildDownloadQualityItems(t("download.qualityDefault")),
+  buildDownloadQualityItems(t("download.qualityDefault"), displayTrack.value?.source),
 );
 
 const onDownloadSelect = (key: string): void => {
@@ -55,6 +55,7 @@ const {
   tracks: pickerTracks,
   mode: pickerMode,
   openPicker,
+  supportsPlaylistAdd,
 } = usePlaylistPicker();
 
 const showComments = (): void => {
@@ -101,7 +102,7 @@ const showComments = (): void => {
         <template #icon><IconLucideMessageCircle /></template>
       </SButton>
       <SButton
-        v-if="displayTrack?.source === 'local' || displayTrack?.source === 'netease'"
+        v-if="supportsPlaylistAdd(displayTrack?.source)"
         type="cover"
         variant="ghost"
         size="large"

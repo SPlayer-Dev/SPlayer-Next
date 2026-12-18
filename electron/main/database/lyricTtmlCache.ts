@@ -8,6 +8,7 @@
  * - 正缓存 7 天、负缓存 72h 后重新请求：按平台 ID 查询的结果会随词库更新变化
  */
 
+import type { TtmlPlatform } from "@shared/types/lyrics";
 import { getDb } from "./index";
 
 /** 正缓存有效期 */
@@ -16,8 +17,6 @@ const POSITIVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** 负缓存有效期 */
 const NEGATIVE_TTL_MS = 72 * 60 * 60 * 1000;
 
-export type Platform = "netease" | "qqmusic";
-
 /**
  * 读取缓存行
  * @param platform - 平台或元数据搜索
@@ -25,7 +24,7 @@ export type Platform = "netease" | "qqmusic";
  * @returns content 为 null 表示负缓存；fresh 表示仍在有效期内；未命中返回 null
  */
 export const getCachedTTML = (
-  platform: Platform | "search" | "amll",
+  platform: TtmlPlatform | "search" | "amll",
   id: string,
 ): { content: string | null; fresh: boolean } | null => {
   const row = getDb()
@@ -38,7 +37,7 @@ export const getCachedTTML = (
 
 /** upsert TTML；content 为 null 表示负缓存 */
 export const setCachedTTML = (
-  platform: Platform | "search" | "amll",
+  platform: TtmlPlatform | "search" | "amll",
   id: string,
   content: string | null,
 ): void => {

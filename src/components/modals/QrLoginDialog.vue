@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { renderSVG } from "uqr";
-import type { QrLoginAdapter, QrLoginState } from "@/apis/login/platform";
+import type { QrLoginAdapter, QrLoginState } from "@/services/platform";
 import type { PlatformProfile } from "@shared/types/platform";
 
 const props = defineProps<{
@@ -102,7 +102,7 @@ const poll = async (): Promise<void> => {
     const result = await adapter.check(qrKey);
     if (attempt !== current || !props.open || props.paused) return;
     if (result.state === "success") {
-      const profile = await adapter.commit?.(qrKey);
+      const profile = await adapter.commit(qrKey);
       if (attempt !== current || !props.open || props.paused) return;
       state.value = "success";
       emit("success", profile);
@@ -133,9 +133,9 @@ const updateOpen = (open: boolean): void => {
   emit("update:open", open);
 };
 
-/** 切到 Cookie 登录前，作废需要二次提交的扫码 */
+/** 切到 Cookie 登录前作废扫码 */
 const openCookieLogin = (): void => {
-  if (props.adapter.commit) stopAttempt();
+  stopAttempt();
   props.cookieLogin?.();
 };
 
@@ -150,7 +150,7 @@ watch(
     if (!open) return;
     if (paused) {
       stopPolling();
-      if (adapter.commit && state.value !== "success") {
+      if (state.value !== "success") {
         stopAttempt();
         if (!hasError.value) {
           qrUrl.value = "";

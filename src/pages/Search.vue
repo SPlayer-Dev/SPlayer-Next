@@ -1,21 +1,24 @@
 <script setup lang="ts">
+import { useAccountStore } from "@/stores/account";
 defineOptions({ name: "SearchPage" });
 
 import type { PlaybackContext, Track } from "@shared/types/player";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, isPlatform } from "@shared/types/platform";
 import type { CoverItem } from "@/types/artist";
-import { searchSongs, searchAlbums, searchArtists, searchPlaylists } from "@/apis/search";
+import { getPlatformAdapter, type SearchItems, type SearchResult } from "@/services/platform";
+import { searchSongs, searchCovers } from "@/services/platform/search";
 import { useStatusStore } from "@/stores/status";
 import { usePluginsStore } from "@/stores/plugins";
-import { navigateToAlbum, navigateToArtist, navigateToPlaylist } from "@/utils/navigate";
+import { navigateToResource } from "@/utils/navigate";
 
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
+const accounts = useAccountStore();
 const plugins = usePluginsStore();
 
-type TabKey = "songs" | "albums" | "artists" | "playlists";
+type TabKey = keyof SearchItems;
 
 const TAB_KEYS: readonly TabKey[] = ["songs", "albums", "artists", "playlists"];
 
@@ -27,16 +30,17 @@ const activeTab = ref<TabKey>("songs");
 /** 当前生效的关键词 */
 const keyword = ref("");
 
-const tabs = computed(() => [
-  { key: "songs", label: t("search.tabs.songs") },
-  { key: "albums", label: t("search.tabs.albums") },
-  { key: "artists", label: t("search.tabs.artists") },
-  { key: "playlists", label: t("search.tabs.playlists") },
-]);
+const tabs = computed(() =>
+  TAB_KEYS.filter((key) =>
+    isPluginTab.value ? key === "songs" : !!getPlatformAdapter(platform.value).search[key],
+  ).map((key) => ({ key, label: t("search.tabs." + key) })),
+);
 
 const platformTabs = computed(() => [
   ...ALL_PLATFORMS.map((key) => ({ key, label: PLATFORM_SHORT_NAME[key] })),
-  ...(pluginSources.value.length ? [{ key: "plugin", label: t("search.plugins") }] : []),
+  ...(pluginSources.value.length || isPluginTab.value
+    ? [{ key: "plugin", label: t("search.plugins") }]
+    : []),
 ]);
 const pluginSources = computed(() => {
   const sources = plugins.list.flatMap((info) => {
@@ -65,9 +69,13 @@ const pluginSources = computed(() => {
         : source.label,
   }));
 });
+/** 离开搜索页时保留来源，避免缓存的结果在详情页切换到其他平台 */
+const searchQuery = computed<typeof route.query>((previous) =>
+  route.name === "search" ? route.query : (previous ?? {}),
+);
 const pluginSelection = computed(() =>
-  typeof route.query.plugin === "string" && typeof route.query.source === "string"
-    ? { pluginId: route.query.plugin, source: route.query.source }
+  typeof searchQuery.value.plugin === "string" && typeof searchQuery.value.source === "string"
+    ? { pluginId: searchQuery.value.plugin, source: searchQuery.value.source }
     : null,
 );
 const selectedSource = computed(() =>
@@ -76,13 +84,15 @@ const selectedSource = computed(() =>
     : "",
 );
 const isPluginTab = computed(
-  () =>
-    pluginSources.value.length > 0 &&
-    (route.query.platform === "plugin" || !!pluginSelection.value),
+  () => searchQuery.value.platform === "plugin" || !!pluginSelection.value,
 );
-const selectedPlatform = computed(() => (isPluginTab.value ? "plugin" : status.searchPlatform));
+const platform = computed(() => {
+  const key = searchQuery.value.platform;
+  return typeof key === "string" && isPlatform(key) ? key : accounts.activeProviderId;
+});
+const selectedPlatform = computed(() => (isPluginTab.value ? "plugin" : platform.value));
 const searchSource = computed(() =>
-  isPluginTab.value ? selectedSource.value || "plugin" : status.searchPlatform,
+  isPluginTab.value ? selectedSource.value || "plugin" : platform.value,
 );
 const pluginAvailable = computed(
   () =>
@@ -99,12 +109,21 @@ const sourceOptions = computed(() => {
 });
 
 interface TabState<T> {
+  /** 当前分类已加载的结果 */
   items: T[];
+  /** 平台声明的总条数 */
   total: number;
+  /** 最近加载成功的页码 */
   page: number;
+  /** 内置平台下一页的实际偏移 */
+  nextOffset: number;
+  /** 是否可继续翻页 */
   hasMore: boolean;
+  /** 首屏是否加载成功 */
   loaded: boolean;
+  /** 是否正在加载首屏 */
   loading: boolean;
+  /** 是否正在追加下一页 */
   loadingMore: boolean;
 }
 
@@ -116,6 +135,7 @@ const createState = <T,>(): TabState<T> => ({
   items: [],
   total: 0,
   page: 0,
+  nextOffset: 0,
   hasMore: false,
   loaded: false,
   loading: false,
@@ -132,13 +152,37 @@ let searchGeneration = 0;
 
 const error = ref("");
 
-/** 派发到 apis 层的统一调用 */
-const fetchers = {
-  songs: searchSongs,
-  albums: searchAlbums,
-  artists: searchArtists,
-  playlists: searchPlaylists,
-} as const;
+/**
+ * 按分类写入结果，避免混用封面与可播放曲目
+ * @param state - 当前分类的分页状态
+ * @param result - 本次分页响应
+ * @param page - 当前页码
+ */
+const applyPage = <T extends object>(
+  state: TabState<T>,
+  result: Omit<SearchResult<T>, "nextOffset"> & { /** 插件使用原始页码 */ nextOffset?: number },
+  page: number,
+): void => {
+  const items = result.items.map((item) => markRaw(item));
+  state.items = page > 1 ? [...state.items, ...items] : items;
+  state.page = page;
+  state.nextOffset = result.nextOffset ?? state.items.length;
+  state.total = result.total;
+  state.hasMore = result.hasMore && items.length > 0;
+  state.loaded = true;
+};
+
+/** 按搜索命中时的资源标识跳转，避免读取后续切换的平台 */
+const openCover = (item: CoverItem): void => {
+  const resource = item.resource;
+  if (!resource || resource.kind === "song") return;
+  navigateToResource({
+    type: resource.kind,
+    source: resource.source,
+    id: item.id,
+    name: item.title,
+  });
+};
 
 /**
  * 读取指定搜索分类并忽略已过期的请求结果
@@ -146,7 +190,7 @@ const fetchers = {
  * @param append - 是否追加下一页
  */
 const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
-  if (!keyword.value) return;
+  if (!keyword.value || route.name !== "search" || activeTab.value !== tab) return;
   const state = states[tab];
   if (isPluginTab.value && (!pluginSelection.value || tab !== "songs")) {
     state.loaded = true;
@@ -167,29 +211,24 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   }
   error.value = "";
   try {
-    const offset = append ? state.items.length : 0;
+    const offset = append ? state.nextOffset : 0;
     const page = append ? state.page + 1 : 1;
     const selection = isPluginTab.value ? pluginSelection.value : null;
-    const result = selection
-      ? await window.api.plugins.search({
-          ...selection,
-          keyword: keyword.value,
-          page,
-          limit: PAGE_SIZE,
-        })
-      : await (fetchers[tab] as typeof searchSongs)(
-          status.searchPlatform,
-          keyword.value,
-          offset,
-          PAGE_SIZE,
-        );
-    if (generation !== searchGeneration) return;
-    const items = result.items.map((item) => markRaw(item));
-    state.items = append ? ([...state.items, ...items] as Track[]) : (items as Track[]);
-    state.page = page;
-    state.total = result.total;
-    state.hasMore = result.hasMore;
-    state.loaded = true;
+    const source = platform.value;
+    if (tab === "songs") {
+      const result = selection
+        ? await window.api.plugins.search({
+            ...selection,
+            keyword: keyword.value,
+            page,
+            limit: PAGE_SIZE,
+          })
+        : await searchSongs(source, keyword.value, offset, PAGE_SIZE);
+      if (generation === searchGeneration) applyPage(states.songs, result, page);
+    } else {
+      const result = await searchCovers(source, tab, keyword.value, offset, PAGE_SIZE);
+      if (generation === searchGeneration) applyPage(states[tab], result, page);
+    }
   } catch (err) {
     if (generation !== searchGeneration) return;
     if (activeTab.value === tab) {
@@ -212,6 +251,7 @@ const resetStates = (): void => {
     states[tab].items = [];
     states[tab].total = 0;
     states[tab].page = 0;
+    states[tab].nextOffset = 0;
     states[tab].hasMore = false;
     states[tab].loaded = false;
     states[tab].loading = false;
@@ -228,12 +268,18 @@ let lastAvailable = true;
 const syncFromRoute = (): void => {
   if (route.name !== "search") return;
   const q = typeof route.query.q === "string" ? route.query.q.trim() : "";
-  const tab =
-    typeof route.query.tab === "string" && (TAB_KEYS as readonly string[]).includes(route.query.tab)
-      ? (route.query.tab as TabKey)
-      : "songs";
-
-  if (activeTab.value !== tab) error.value = "";
+  const tab = tabs.value.find((item) => item.key === route.query.tab)?.key ?? tabs.value[0]?.key;
+  if (!tab) return;
+  if (!isPluginTab.value && route.query.platform !== platform.value) {
+    void router.replace({ query: { ...route.query, platform: platform.value } });
+  }
+  if (activeTab.value !== tab) {
+    searchGeneration++;
+    const previous = states[activeTab.value];
+    previous.loading = false;
+    previous.loadingMore = false;
+    error.value = "";
+  }
   activeTab.value = tab;
   keyword.value = q;
 
@@ -260,6 +306,7 @@ watch(
   },
 );
 
+/** 切换分类时保留搜索词和来源 */
 const onTabSwitch = (key: string): void => {
   router.replace({ query: { ...route.query, tab: key } });
 };
@@ -274,11 +321,13 @@ const onPlatformSwitch = (key: string): void => {
       ? (pluginSources.value.find((item) => item.value === selectedSource.value) ??
         pluginSources.value[0])
       : undefined;
-  if (key !== "plugin") status.searchPlatform = key as Platform;
+  if (key !== "plugin" && !isPlatform(key)) return;
+  if (isPlatform(key)) status.searchPlatform = key;
   router.replace({
     query: {
       ...route.query,
-      platform: key === "plugin" ? "plugin" : undefined,
+      platform: key,
+      tab: key === "plugin" ? "songs" : activeTab.value,
       plugin: source?.pluginId,
       source: source?.source,
     },
@@ -296,6 +345,7 @@ const onPluginSourceSwitch = (key: string | number | boolean): void => {
     query: {
       ...route.query,
       platform: "plugin",
+      tab: "songs",
       plugin: source.pluginId,
       source: source.source,
     },
@@ -305,7 +355,7 @@ const onPluginSourceSwitch = (key: string | number | boolean): void => {
 /** 失败后重试加载当前 tab */
 const onRetry = (): void => {
   error.value = "";
-  fetchTab(activeTab.value, false);
+  fetchTab(activeTab.value, states[activeTab.value].loaded);
 };
 
 /** 滚动触底加载下一页 */
@@ -327,7 +377,7 @@ const isEmptyResult = computed(() => {
 
 /** 搜索页播放来源上下文 */
 const playbackContext = computed<PlaybackContext>(() => ({
-  provider: isPluginTab.value ? "plugin" : status.searchPlatform,
+  provider: selectedPlatform.value,
   originId: `search:${searchSource.value}:${keyword.value}`,
   originType: "page",
   originName: keyword.value ? `${t("search.title")}: ${keyword.value}` : t("search.title"),
@@ -356,7 +406,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
         <div class="shrink-0 flex items-center">
           <div
             class="transition-[width] duration-200 ease-out motion-reduce:transition-none"
-            :class="pluginSources.length ? 'w-56' : 'w-40'"
+            :class="pluginSources.length || isPluginTab ? 'w-56' : 'w-40'"
           >
             <STabs
               :model-value="selectedPlatform"
@@ -431,7 +481,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
       <SongList
         v-if="activeTab === 'songs'"
         :items="states.songs.items"
-        :source="isPluginTab ? 'plugin' : status.searchPlatform"
+        :source="selectedPlatform"
         :playback-context="playbackContext"
         :show-size="false"
         :has-more="states.songs.hasMore"
@@ -446,9 +496,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
         :padding-bottom="20"
         :has-more="states.albums.hasMore"
         :loading-more="states.albums.loadingMore"
-        @click="
-          (item) => navigateToAlbum(item.title, { source: status.searchPlatform, albumId: item.id })
-        "
+        @click="openCover"
         @reach-bottom="onReachBottom('albums')"
       />
       <CoverList
@@ -461,10 +509,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
         :padding-bottom="20"
         :has-more="states.artists.hasMore"
         :loading-more="states.artists.loadingMore"
-        @click="
-          (item) =>
-            navigateToArtist(item.title, { source: status.searchPlatform, artistId: item.id })
-        "
+        @click="openCover"
         @reach-bottom="onReachBottom('artists')"
       />
       <CoverList
@@ -475,9 +520,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
         :padding-bottom="20"
         :has-more="states.playlists.hasMore"
         :loading-more="states.playlists.loadingMore"
-        @click="
-          (item) => navigateToPlaylist(item.id, { source: status.searchPlatform, name: item.title })
-        "
+        @click="openCover"
         @reach-bottom="onReachBottom('playlists')"
       />
     </div>

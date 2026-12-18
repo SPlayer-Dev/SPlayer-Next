@@ -7,11 +7,15 @@
 import { createHash } from "node:crypto";
 import { modules } from "./modules";
 import type { KGParams } from "./core/types";
-import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
-import { saveKugouLogin as saveLogin } from "./core/session";
+import { getSessionVersion, invalidateSessionVersion } from "@main/services/platformSessions";
+import { clearKugouCredentials, saveKugouLogin as saveLogin } from "./core/credentials";
 import { cancelKugouQrLogin } from "./modules/login_qr";
 
-export const getKugouSession = (): Record<string, string> => getSessionCookies("kugou");
+/** 切换 KG 版本时取消扫码并使旧请求和资料失效，保留原版凭据 */
+export const changeKugouEdition = (): void => {
+  cancelKugouQrLogin();
+  invalidateSessionVersion("kugou");
+};
 
 /**
  * 使用手动输入的凭据登录，并作废先前的扫码请求
@@ -25,12 +29,7 @@ export const saveKugouLogin = (credentials: Record<string, string>): void => {
 /** 退出 KG 登录，同时作废仍在进行的扫码请求 */
 export const clearKugouSession = (): void => {
   cancelKugouQrLogin();
-  const session = getKugouSession();
-  const device = {
-    ...(session.guid ? { guid: session.guid } : {}),
-    ...(session.dfid ? { dfid: session.dfid } : {}),
-  };
-  saveSessionCookies("kugou", device);
+  clearKugouCredentials("logout");
 };
 
 /** 2 分钟响应缓存 */
@@ -79,10 +78,6 @@ const cacheSet = (key: string, value: unknown, ttl = DEFAULT_TTL): void => {
   cache.set(key, { value, expireAt: Date.now() + ttl });
 };
 
-export const clearKugouCache = (): void => {
-  cache.clear();
-};
-
 const isEmptyResult = (value: unknown): boolean => {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
@@ -105,11 +100,13 @@ export const callKugou = async <T = unknown>(name: string, params: KGParams = {}
 
   if (NON_CACHEABLE.has(name)) return (await fn(params)) as T;
 
-  const key = `${name}|${hashParams(params)}`;
-  const hit = cacheGet(key);
+  const version = getSessionVersion("kugou");
+  const key = name.startsWith("user_") ? undefined : `${version}|${name}|${hashParams(params)}`;
+  const hit = key ? cacheGet(key) : undefined;
   if (hit !== undefined) return hit as T;
 
   const value = (await fn(params)) as T;
-  if (!isEmptyResult(value)) cacheSet(key, value);
+  if (version !== getSessionVersion("kugou")) throw new Error("平台账号已切换");
+  if (key && !isEmptyResult(value)) cacheSet(key, value);
   return value;
 };

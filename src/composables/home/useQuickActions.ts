@@ -1,4 +1,4 @@
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { useHeartMode } from "@/composables/useHeartMode";
 import { useFmMode } from "@/composables/useFmMode";
 import { toast } from "@/composables/useToast";
@@ -14,14 +14,14 @@ import IconRadio from "~icons/lucide/radio";
 export const useQuickActions = () => {
   const { t } = useI18n();
   const router = useRouter();
-  const user = useUserStore();
+  const accounts = useAccountStore();
   const { enterHeartMode } = useHeartMode();
   const { enterFmMode } = useFmMode();
 
   /** 试试手气 */
   const playLucky = useThrottleFn(async (): Promise<void> => {
-    const online = user.likedPlaylistTracks;
     const countRes = await window.api.library.getTrackCount();
+    const online = accounts.activeLibrary?.likedPlaylistTracks ?? [];
     const hasLocal = (countRes.success ? (countRes.data ?? 0) : 0) > 0;
     const hasOnline = online.length > 0;
     if (!hasLocal && !hasOnline) {
@@ -54,24 +54,28 @@ export const useQuickActions = () => {
       desc: t("home.quickActions.luck.desc"),
       run: playLucky,
     },
-    {
-      icon: IconCalendarDays,
-      title: t("home.quickActions.daily.title"),
-      desc: t("home.quickActions.daily.desc"),
-      run: () => router.push("/daily"),
-    },
-    {
-      icon: IconHeart,
-      title: t("home.quickActions.heartMode.title"),
-      desc: t("home.quickActions.heartMode.desc"),
-      run: playHeartMode,
-    },
-    {
-      icon: IconRadio,
-      title: t("home.quickActions.fm.title"),
-      desc: t("home.quickActions.fm.desc"),
-      run: playFm,
-    },
+    ...(accounts.activeRecommendations
+      ? [
+          {
+            icon: IconCalendarDays,
+            title: t("home.quickActions.daily.title"),
+            desc: t("home.quickActions.daily.desc"),
+            run: () => router.push("/daily"),
+          },
+          {
+            icon: IconHeart,
+            title: t("home.quickActions.heartMode.title"),
+            desc: t("home.quickActions.heartMode.desc"),
+            run: playHeartMode,
+          },
+          {
+            icon: IconRadio,
+            title: t("home.quickActions.fm.title"),
+            desc: t("home.quickActions.fm.desc"),
+            run: playFm,
+          },
+        ]
+      : []),
   ]);
 
   return { quickActions };

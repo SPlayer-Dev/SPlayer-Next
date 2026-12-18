@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   lookup: vi.fn(),
   cacheLookup: vi.fn(),
   settings: {
-    player: { songLevel: "hq", allowTrialPlay: false },
+    player: { songLevel: "hq", allowTrialPlay: false, multiSource: false },
     system: { cache: { songCache: { enabled: false } } },
   },
 }));
@@ -18,10 +18,15 @@ vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => mocks.settings,
 }));
 vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
-vi.mock("@/stores/user", () => ({ useUserStore: () => ({ isLoggedIn: false }) }));
-vi.mock("@/apis/song/netease", () => ({ resolveNeteaseUrl: mocks.netease }));
-vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: mocks.qqmusic }));
-vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: mocks.kugou }));
+vi.mock("@/stores/account", () => ({ useAccountStore: () => ({ getProfile: () => null }) }));
+vi.mock("@/services/platform/adapters/netease/playback", () => ({
+  resolveNeteaseUrl: mocks.netease,
+  resolveNeteaseDownloadUrl: vi.fn(),
+}));
+vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({
+  resolveQQMusicUrl: mocks.qqmusic,
+}));
+vi.mock("@/services/platform/adapters/kugou/playback", () => ({ resolveKugouUrl: mocks.kugou }));
 vi.mock("@/utils/errors", () => ({ handleError: mocks.error }));
 import { resolveTrackSource } from "./audioSource";
 import { resolveDownloadSource } from "./download/source";
@@ -31,6 +36,7 @@ beforeEach(() => {
   mocks.lookup.mockReset().mockResolvedValue(null);
   mocks.cacheLookup.mockReset().mockResolvedValue(null);
   mocks.settings.player.allowTrialPlay = false;
+  mocks.settings.player.multiSource = false;
   mocks.settings.system.cache.songCache.enabled = false;
   Object.assign(window, {
     api: {
@@ -38,6 +44,22 @@ beforeEach(() => {
       cache: { song: { lookup: mocks.cacheLookup } },
     },
   });
+});
+
+it("换源后按实际歌曲和音质读取缓存，保留匹配结果", async () => {
+  mocks.settings.player.multiSource = true;
+  mocks.settings.system.cache.songCache.enabled = true;
+  mocks.cacheLookup.mockResolvedValue("cached.mp3");
+  const track: Track = { id: "1", title: "A", source: "netease", artists: [], duration: 1000 };
+  const preferredTrack = { ...track, source: "qqmusic" as const, id: "2" };
+  const result = await resolveTrackSource(track, { preferredTrack });
+  expect(mocks.cacheLookup).toHaveBeenCalledWith("o:qqmusic:2:hq");
+  expect(result).toMatchObject({
+    source: "cached.mp3",
+    fromCache: true,
+    matchedTrack: preferredTrack,
+  });
+  expect(mocks.qqmusic).not.toHaveBeenCalled();
 });
 
 describe("KG 试听音源", () => {

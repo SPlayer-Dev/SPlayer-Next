@@ -283,6 +283,7 @@ onActivated(libraryStore.loadAndScan);
     <PlaylistCreateDialog
       v-model:open="createOpen"
       mode="local"
+      source="local"
       :initial-name="selectedFolder?.name"
       @created="handleCreated"
     />

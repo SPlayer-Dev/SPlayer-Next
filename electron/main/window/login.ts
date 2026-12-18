@@ -29,6 +29,7 @@ interface LoginPlatformConfig {
 }
 
 let activeWin: BrowserWindow | null = null;
+let partitionVersion = 0;
 let pollTimer: NodeJS.Timeout | null = null;
 
 const stopPolling = (): void => {
@@ -47,14 +48,13 @@ const openLoginWindow = async (
   config: LoginPlatformConfig,
 ): Promise<Record<string, string> | null> => {
   // 已存在则先聚焦
-  if (activeWin && !activeWin.isDestroyed()) {
-    activeWin.focus();
+  if (activeWin) {
+    if (!activeWin.isDestroyed()) activeWin.focus();
     return null;
   }
 
-  // 清除旧的登录会话数据，避免残留 cookie 干扰
-  const ses = session.fromPartition(config.partition);
-  await ses.clearStorageData({ storages: ["cookies", "localstorage", "indexdb"] });
+  // 登录窗口仅使用内存分区，关闭后释放临时授权数据
+  const ses = session.fromPartition(`${config.partition}-${partitionVersion}`, { cache: false });
   ses.setUserAgent(FAKE_UA);
 
   const parent = getMainWindow() ?? undefined;
@@ -92,8 +92,17 @@ const openLoginWindow = async (
       settled = true;
       stopPolling();
       if (activeWin && !activeWin.isDestroyed()) activeWin.destroy();
-      activeWin = null;
-      resolve(result);
+      void ses
+        .clearStorageData()
+        .catch(() => {
+          // 清理失败的内存分区不再用于下一次授权
+          partitionVersion++;
+          coreLog.warn("清理登录分区失败");
+        })
+        .finally(() => {
+          activeWin = null;
+          resolve(result);
+        });
     };
 
     // ready-to-show 比 did-finish-load 更早，避免被大量异步资源拖住显示
@@ -104,8 +113,8 @@ const openLoginWindow = async (
         try {
           const cookies = await config.collectCookies(ses);
           if (cookies) finish(cookies);
-        } catch (err) {
-          coreLog.warn(`${config.logTag} poll cookies failed:`, err);
+        } catch {
+          coreLog.warn(`${config.logTag} poll cookies failed`);
         }
       }, 1000);
     });
@@ -126,7 +135,7 @@ const NETEASE_COOKIE_KEYS = ["MUSIC_U", "__csrf", "NMTID", "MUSIC_A"];
 const NETEASE_CONFIG: LoginPlatformConfig = {
   titleKey: "loginNetease",
   url: "https://music.163.com/#/login",
-  partition: "persist:netease-login",
+  partition: "netease-login",
   logTag: "[login]",
   collectCookies: async (ses) => {
     // 按 URL 取，能拿到 domain 和 .domain 两种维度，否则部分 cookie 漏取

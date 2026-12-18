@@ -1,7 +1,10 @@
+import type { OnlineResource } from "@shared/types/platform/resource";
 import type { Track, TrackSource } from "@shared/types/player";
 
 /** 封面摘要卡片 */
 export interface CoverItem {
+  /** 在线卡片的跳转来源与类别 */
+  resource?: Pick<OnlineResource, "source" | "kind">;
   /** ID */
   id: string;
   /** 标题 */
@@ -16,7 +19,9 @@ export interface CoverItem {
 
 /** 歌手详情 */
 export interface ArtistProfile {
-  /** 歌手 ID（URL 编码的名称） */
+  /** 首屏之后是否可继续请求歌手歌曲 */
+  hasMoreSongs?: boolean;
+  /** 平台歌手标识或本地歌手名称 */
   id: string;
   /** 歌手名 */
   name: string;

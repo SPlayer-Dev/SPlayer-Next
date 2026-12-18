@@ -13,12 +13,9 @@ import { buildFingerprint } from "@main/database/lyricMatchCache";
 import { appVersion } from "@main/utils/config";
 import { coreLog } from "@main/utils/logger";
 import { store } from "@main/store";
-import {
-  getCachedTTML,
-  setCachedTTML,
-  type Platform as TtmlPlatform,
-} from "@main/database/lyricTtmlCache";
+import { getCachedTTML, setCachedTTML } from "@main/database/lyricTtmlCache";
 import type { Track } from "@shared/types/player";
+import type { TtmlPlatform } from "@shared/types/lyrics";
 import { getTTMLSearchText, normalize, pickBestCandidate, type LyricCandidate } from "./utils";
 
 const TIMEOUT_MS = 8000;

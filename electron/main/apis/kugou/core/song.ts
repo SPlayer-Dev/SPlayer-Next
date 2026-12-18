@@ -1,4 +1,4 @@
-import { decodeName, fillCover } from "./config";
+import { decodeName, getCoverUrls } from "./config";
 import type { KGSong, Quality } from "@shared/types/platform/kugou";
 import { isExplicitLabel, stripExplicitLabel } from "@shared/utils/explicit";
 
@@ -126,8 +126,7 @@ export const normalizeKGSong = (raw: KGResourceSong, defaults: SongDefaults = {}
     track: defaults.track && defaults.track > 0 ? defaults.track : undefined,
     year: defaults.year,
     albumArtist: defaults.albumArtist || undefined,
-    cover: fillCover(cover, 300),
-    coverOriginal: fillCover(cover, 480),
+    ...getCoverUrls(cover),
     interval: duration / 1000,
     duration,
     qualities: Object.keys(hashes) as Quality[],

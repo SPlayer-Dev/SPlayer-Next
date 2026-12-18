@@ -15,7 +15,12 @@ import { coreLog } from "@main/utils/logger";
 import type { LyricMatchResult } from "@shared/types/lyrics";
 import type { Track } from "@shared/types/player";
 import { prefetchTTML } from "./ttml";
-import { buildLyricSearchKeyword, pickBestCandidate, type LyricCandidate } from "./utils";
+import {
+  buildLyricSearchKeyword,
+  pickBestCandidate,
+  type LyricCandidate,
+  type LyricLookupOptions,
+} from "./utils";
 
 /** qrc 优先，其次 lrc */
 const pickFormatted = (
@@ -31,14 +36,19 @@ const pickFormatted = (
 
 /**
  * 按 QM 的数字 songID 直取歌词
- * @param id  数字 songID
- * @param mid 字符串 mid（用于 AMLL TTML DB 等外部映射）
- * @param prefetch 是否预热 TTML，手动选择的歌词不做 TTML 升级，不需要预热
+ * @param id - QM 数字歌曲 ID
+ * @param options - TTML 预热选项与已匹配的 MID
+ * @returns 匹配的歌词或 null
  */
 export const getByPlatformId = async (
   id: string,
-  mid?: string,
-  prefetch = true,
+  {
+    mid,
+    prefetch = true,
+  }: LyricLookupOptions & {
+    /** 模糊匹配得到的 QM MID，用于查询 TTML */
+    mid?: string;
+  } = {},
 ): Promise<LyricMatchResult | null> => {
   // 立刻预热 TTML 抓取，与本接口的 lyric 调用并行
   // AMLL DB 里 QM 条目 mid / 数字 id 都可能是 key，依次试
@@ -100,7 +110,7 @@ export const searchCandidates = async (
 export const getByQuery = async (track: Track): Promise<LyricMatchResult | null> => {
   const fingerprint = buildFingerprint(track);
   const cached = getMatchedId(fingerprint, "qqmusic");
-  if (cached) return getByPlatformId(cached.platformId, cached.extra?.mid);
+  if (cached) return getByPlatformId(cached.platformId, { mid: cached.extra?.mid });
 
   const keyword = buildLyricSearchKeyword(track);
   if (!keyword) return null;
@@ -119,5 +129,5 @@ export const getByQuery = async (track: Track): Promise<LyricMatchResult | null>
   );
   if (!best) return null;
   setMatchedId(fingerprint, "qqmusic", best.extra.id, { mid: best.extra.mid });
-  return getByPlatformId(best.extra.id, best.extra.mid);
+  return getByPlatformId(best.extra.id, { mid: best.extra.mid });
 };

@@ -31,7 +31,10 @@ export const callPlatformApi = async (
         throw new Error(`unknown platform: ${platform}`);
     }
   } catch (error) {
-    coreLog.warn(`[apis] ${platform}.${name} failed:`, error);
+    coreLog.warn(
+      `[apis] ${platform}.${name} failed`,
+      error instanceof NeteaseRequestError ? error.response.status : undefined,
+    );
     if (error instanceof NeteaseRequestError) {
       return {
         ok: false,

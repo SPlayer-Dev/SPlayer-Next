@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 defineOptions({ name: "Artist" });
 
 import type { PlaybackContext, TrackSource } from "@shared/types/player";
@@ -6,11 +7,9 @@ import type { ArtistProfile, CoverItem } from "@/types/artist";
 import { useLibraryStore } from "@/stores/library";
 import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
-import { loadArtist as loadArtistService } from "@/services/artistLoader";
-import { fetchArtistSongs } from "@/apis/artist/netease";
-import { fetchQQMusicArtistSongs } from "@/apis/artist/qqmusic";
+import { loadArtist as loadArtistService, loadMoreArtistSongs } from "@/services/artistLoader";
 import { navigateToAlbum } from "@/utils/navigate";
 import SongList from "@/components/list/SongList.vue";
 import { formatTime } from "@/utils/time";
@@ -24,7 +23,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const { appearance } = useSettingsStore();
-const userStore = useUserStore();
+const accounts = useAccountStore();
 
 const tabTransitionName = computed(() => {
   const transition = appearance.routeTransition;
@@ -53,7 +52,7 @@ const error = ref("");
 let loadAbort: AbortController | null = null;
 let needsReload = false;
 /** 是否还有更多 */
-const hasMoreSongs = ref(false);
+const hasMoreSongs = computed(() => !!artist.value?.hasMoreSongs);
 const loadingMore = ref(false);
 
 /** 在线头像未到位时，用任一曲目的封面顶替 */
@@ -88,7 +87,7 @@ const loadArtist = async (): Promise<void> => {
   loading.value = true;
   artist.value = null;
   error.value = "";
-  hasMoreSongs.value = false;
+  loadingMore.value = false;
 
   try {
     await loadArtistService(source, id, {
@@ -98,13 +97,6 @@ const loadArtist = async (): Promise<void> => {
       onUpdate: (next) => {
         if (myAbort.signal.aborted) return;
         artist.value = next;
-        if (
-          next &&
-          ((source === "netease" && next.tracks.length >= 50) ||
-            (source === "qqmusic" && next.tracks.length < next.trackCount))
-        ) {
-          hasMoreSongs.value = true;
-        }
       },
     });
   } catch (err) {
@@ -115,35 +107,19 @@ const loadArtist = async (): Promise<void> => {
   }
 };
 
-/** 触底加载 */
+/** 触底时只向发起加载的歌手页面追加歌曲 */
 const onReachBottom = async (): Promise<void> => {
-  if (
-    (source !== "netease" && source !== "qqmusic") ||
-    !hasMoreSongs.value ||
-    loadingMore.value ||
-    !artist.value
-  )
-    return;
   const current = artist.value;
+  const signal = loadAbort?.signal;
+  if (!current?.hasMoreSongs || !signal || signal.aborted || loadingMore.value) return;
   loadingMore.value = true;
   try {
-    const { tracks, more } =
-      source === "qqmusic"
-        ? await fetchQQMusicArtistSongs(decodeURIComponent(id), current.tracks.length)
-        : await fetchArtistSongs(decodeURIComponent(id), current.tracks.length);
-    if (loadAbort?.signal.aborted || artist.value?.id !== current.id) return;
-    if (tracks.length === 0) {
-      hasMoreSongs.value = false;
-      return;
-    }
-    artist.value = {
-      ...current,
-      tracks: [...current.tracks, ...tracks],
-      trackCount: source === "qqmusic" ? current.trackCount : current.tracks.length + tracks.length,
-    };
-    hasMoreSongs.value = more;
+    const next = await loadMoreArtistSongs(current, signal);
+    if (!signal.aborted && artist.value === current) artist.value = next;
+  } catch (err) {
+    if (!signal.aborted) toast.error(err instanceof Error ? err.message : String(err));
   } finally {
-    loadingMore.value = false;
+    if (!signal.aborted) loadingMore.value = false;
   }
 };
 
@@ -192,26 +168,44 @@ const handlePlayAll = () => {
   player.playFrom(artist.value.tracks, { context: playbackContext.value });
 };
 
-/** 收藏歌手仅支持 NCM */
-const canSubscribeArtist = computed(() => artist.value?.source === "netease");
+/** 收藏目标始终绑定到当前歌手的来源 */
+const libraryForArtist = computed(() => accounts.getLibrary(artist.value?.source));
+const canSubscribeArtist = computed(() => {
+  const library = libraryForArtist.value;
+  return (
+    !!library?.toggleArtistSubscribe &&
+    (!library.isLoggedIn || !library.favoritesState || library.favoritesState("artist") === "ready")
+  );
+});
+const isArtistSubscribed = computed(
+  () => !!libraryForArtist.value?.artists?.some((item) => item.id === artist.value?.id),
+);
 
-/** 当前歌手是否已收藏（依据用户收藏歌手列表） */
-const isArtistSubscribed = computed(() => {
-  const current = artist.value;
-  if (!current || current.source !== "netease") return false;
-  return userStore.artists.some((item) => String(item.id) === String(current.id));
+/** 歌手关注与资源收藏使用各自的操作文案 */
+const artistActionLabel = computed(() => {
+  if (libraryForArtist.value?.artistAction === "follow")
+    return t(isArtistSubscribed.value ? "collection.unfollow" : "collection.follow");
+  return t(isArtistSubscribed.value ? "collection.unsubscribe" : "collection.subscribe");
 });
 
 /** 收藏操作进行中 */
 const artistSubBusy = ref(false);
 
+/** 仅使用歌手所属平台的登录态和收藏操作 */
 const handleToggleSubscribe = async (): Promise<void> => {
   const current = artist.value;
-  if (!current || current.source !== "netease" || artistSubBusy.value) return;
+  const library = libraryForArtist.value;
+  if (!current || !library?.toggleArtistSubscribe || artistSubBusy.value) return;
+  if (!library.isLoggedIn) {
+    toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[library.provider] }));
+    return;
+  }
+  const session = library.session;
   artistSubBusy.value = true;
   try {
-    await userStore.toggleArtistSubscribe(current.id, !isArtistSubscribed.value);
+    await library.toggleArtistSubscribe(current.id, !isArtistSubscribed.value);
   } catch (err) {
+    if (session.aborted) return;
     toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
   } finally {
     artistSubBusy.value = false;
@@ -303,7 +297,10 @@ const albumItems = computed<CoverItem[]>(() => {
               <div
                 class="overflow-hidden flex items-center gap-3 text-sm leading-none text-on-surface-variant/50"
               >
-                <span class="flex items-center gap-1">
+                <span
+                  class="flex items-center gap-1"
+                  :class="{ invisible: !artist && !preview?.trackCount }"
+                >
                   <IconLucideListMusic class="shrink-0" />
                   {{
                     t("common.totalSongs", {
@@ -348,7 +345,7 @@ const albumItems = computed<CoverItem[]>(() => {
                   <IconMaterialSymbolsFavoriteRounded v-if="isArtistSubscribed" />
                   <IconMaterialSymbolsFavoriteOutlineRounded v-else />
                 </template>
-                {{ t(isArtistSubscribed ? "collection.unsubscribe" : "collection.subscribe") }}
+                {{ artistActionLabel }}
               </SButton>
               <SDropdownMenu
                 :items="moreMenuItems"

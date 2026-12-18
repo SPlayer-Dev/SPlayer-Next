@@ -1,5 +1,5 @@
 import * as player from "@/core/player";
-import { songsByIds } from "@/apis/song/netease";
+import { getPlatformAdapter } from "@/services/platform";
 import { navigateToAlbum, navigateToPlaylist } from "@/utils/navigate";
 
 /** orpheus 解码后的载荷 */
@@ -48,7 +48,7 @@ export const handleOrpheus = async (url: string): Promise<void> => {
   switch (data.type) {
     case "song": {
       if (data.cmd !== "play") return;
-      const [track] = await songsByIds([data.id]);
+      const track = await getPlatformAdapter("netease").track?.(String(data.id));
       if (track) await player.playNow(track);
       break;
     }

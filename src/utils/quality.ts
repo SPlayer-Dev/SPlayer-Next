@@ -51,11 +51,15 @@ export const getQualityLevel = (quality: AudioQuality | undefined): QualityLevel
 
 /**
  * 取音质等级短码文案
- * @param quality - 音质信息；缺少信息时使用默认 LQ
+ * @param quality - 音质信息；缺少编码或有损码率时显示占位符
  * @returns 短码文案（LQ / SQ / HQ / Lossless / Hi-Res）
  */
 export const getQualityLabel = (quality: AudioQuality | undefined): string =>
-  QUALITY_LABELS[getQualityLevel(quality)];
+  !quality?.codec ||
+  quality.codec === "unknown" ||
+  (!isLosslessCodec(quality.codec) && !(quality.bitRate > 0))
+    ? "—"
+    : QUALITY_LABELS[getQualityLevel(quality)];
 
 /**
  * 取音质等级完整文案

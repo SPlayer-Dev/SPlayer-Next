@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Track } from "@shared/types/player";
 import type { RecognitionCandidate } from "@shared/types/recognition";
-import { songsByIds as getNeteaseSongsByIds } from "@/apis/song/netease";
+import { getPlatformAdapter } from "@/services/platform";
 import { toast } from "@/composables/useToast";
 import { useRecognitionSession } from "@/composables/useRecognitionSession";
 import { isMac } from "@/utils/config";
@@ -67,7 +67,7 @@ const playCandidate = async (candidate: RecognitionCandidate): Promise<void> => 
   if (playingId.value === candidate.songId) return;
   let track = trackCache.value.get(candidate.songId);
   if (!track) {
-    const [fetched] = await getNeteaseSongsByIds([Number(candidate.songId)]);
+    const fetched = await getPlatformAdapter("netease").track?.(String(candidate.songId));
     if (!fetched) return;
     track = fetched;
     const next = new Map(trackCache.value);

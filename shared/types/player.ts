@@ -21,6 +21,13 @@ export type PlaybackOriginType = "track" | "playlist" | "album" | "artist" | "ra
 
 /** 本次播放的来源上下文 */
 export interface PlaybackContext {
+  /** 心动模式下本次推荐的来源，仅随队列项保存 */
+  heartMode?: {
+    /** 喜欢歌单、智能推荐或队尾续推 */
+    source: "likeMusic" | "aiMode" | "moreRcmd";
+    /** 平台返回的推荐算法标识 */
+    algorithm?: string;
+  };
   /** 平台资源所属来源 */
   provider?: TrackSource;
   /** 来源资源或页面标识 */

@@ -63,7 +63,10 @@ const artist: QMModule = async (params) => {
     code: 200,
     artist: {
       mid: songsData.singerMid ?? mid,
-      name: albums[0]?.artist ?? "",
+      // 合作专辑的首位歌手可能与当前歌手不同
+      name:
+        songs.flatMap((song) => song.artists ?? []).find((artist) => artist.mid === mid)?.name ??
+        "",
       songCount: songsData.totalNum ?? songs.length,
       albumCount: albumsData.total ?? albums.length,
     },

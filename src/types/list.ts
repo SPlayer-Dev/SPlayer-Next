@@ -1,3 +1,5 @@
+import type { TrackSource } from "@shared/types/player";
+
 /** 歌曲列表排序字段 */
 export type SortField =
   | "none"
@@ -24,7 +26,7 @@ export interface SongListSortPreference {
  * 歌曲列表排序作用域
  * 使用固定枚举按页面类型隔离，避免按歌单/专辑实体无限增长
  */
-export type SongListSortKey =
+export type SongListSortScope =
   | "library"
   | "folders"
   | "liked.local"
@@ -36,3 +38,6 @@ export type SongListSortKey =
   | "artist"
   | "history"
   | "cloud";
+
+/** 详情和在线列表按来源区分排序，键数量只随内置平台和页面类型增长 */
+export type SongListSortKey = SongListSortScope | `${TrackSource}.${SongListSortScope}`;

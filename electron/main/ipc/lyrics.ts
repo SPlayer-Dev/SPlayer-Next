@@ -43,10 +43,14 @@ import type {
   LyricMatchSource,
   LyricSearchResponse,
   LyricTextResponse,
+  TtmlPlatform,
 } from "@shared/types/lyrics";
 import type { LyricFormat } from "lyric-kit";
-import type { Platform } from "@shared/types/platform";
+import { isPlatform, type Platform } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
+
+/** 主进程歌词接口按平台分发，TTML 使用独立的索引 */
+const providers = { netease, qqmusic, kugou };
 
 /** 进行中请求映射 */
 const inflight = new Map<string, Promise<unknown>>();
@@ -68,10 +72,10 @@ const dedup = <T>(key: string, run: () => Promise<T>): Promise<T> => {
 
 /**
  * 按 (platform, id) 直取
- * @param platform 平台
- * @param id 平台 id
- * @param track 歌曲信息
- * @param prefetch 是否预热 TTML
+ * @param platform - 平台
+ * @param id - 平台 id
+ * @param track - 歌曲信息
+ * @param prefetch - 是否预热 TTML
  * @returns 歌词匹配结果
  */
 const resolveById = async (
@@ -81,35 +85,24 @@ const resolveById = async (
   prefetch?: boolean,
 ): Promise<LyricMatchResponse> => {
   try {
-    switch (platform) {
-      case "netease":
-        return { ok: true, data: await netease.getByPlatformId(id, prefetch) };
-      case "qqmusic":
-        return { ok: true, data: await qqmusic.getByPlatformId(id, undefined, prefetch) };
-      case "kugou":
-        return { ok: true, data: await kugou.getByPlatformId(id, track) };
-      default:
-        return { ok: false, error: `unsupported platform: ${platform}` };
-    }
+    if (!isPlatform(platform)) return { ok: false, error: `unsupported platform: ${platform}` };
+    return { ok: true, data: await providers[platform].getByPlatformId(id, { track, prefetch }) };
   } catch (err) {
     coreLog.warn(`[lyrics] matchById(${platform}, ${id}) failed:`, err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 };
 
-/** 按 Track 元数据 fuzzy 匹配 */
+/**
+ * 按歌曲元数据匹配平台歌词
+ * @param platform - 歌词来源
+ * @param track - 原始曲目
+ * @returns 平台匹配结果
+ */
 const resolveByQuery = async (platform: Platform, track: Track): Promise<LyricMatchResponse> => {
   try {
-    switch (platform) {
-      case "netease":
-        return { ok: true, data: await netease.getByQuery(track) };
-      case "qqmusic":
-        return { ok: true, data: await qqmusic.getByQuery(track) };
-      case "kugou":
-        return { ok: true, data: await kugou.getByQuery(track) };
-      default:
-        return { ok: false, error: `unsupported platform: ${platform}` };
-    }
+    if (!isPlatform(platform)) return { ok: false, error: `unsupported platform: ${platform}` };
+    return { ok: true, data: await providers[platform].getByQuery(track) };
   } catch (err) {
     coreLog.warn(`[lyrics] matchByQuery(${platform}, ${track.title}) failed:`, err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -118,9 +111,9 @@ const resolveByQuery = async (platform: Platform, track: Track): Promise<LyricMa
 
 /**
  * 按关键词取某来源的候选，extra 统一为可保存的 id
- * @param source 歌词来源
- * @param keyword 搜索关键词
- * @param track 歌曲信息
+ * @param source - 歌词来源
+ * @param keyword - 搜索关键词
+ * @param track - 歌曲信息
  * @returns 候选列表
  */
 const searchSource = async (
@@ -128,32 +121,19 @@ const searchSource = async (
   keyword: string,
   track: Track,
 ): Promise<LyricCandidate<string>[]> => {
-  switch (source) {
-    case "netease":
-      return (await netease.searchCandidates(keyword)).map((song) => ({
-        ...song,
-        extra: song.extra.id,
-      }));
-    case "qqmusic":
-      return (await qqmusic.searchCandidates(keyword)).map((song) => ({
-        ...song,
-        extra: song.extra.id,
-      }));
-    case "kugou":
-      return (await kugou.searchCandidates(keyword)).map((song) => ({
-        ...song,
-        extra: song.extra.hash,
-      }));
-    case "ttml":
-      return searchTTMLCandidates(keyword, track);
-  }
+  if (source === "ttml") return searchTTMLCandidates(keyword, track);
+  if (!isPlatform(source)) throw new Error(`unsupported platform: ${source}`);
+  return (await providers[source].searchCandidates(keyword)).map((song) => ({
+    ...song,
+    extra: song.extra.id,
+  }));
 };
 
 /**
  * 按关键词搜索候选，并标出它们与歌曲的吻合情况
- * @param platform 歌词来源
- * @param keyword 搜索关键词
- * @param track 歌曲信息
+ * @param platform - 歌词来源
+ * @param keyword - 搜索关键词
+ * @param track - 歌曲信息
  * @returns 候选列表
  */
 const resolveCandidates = async (
@@ -193,13 +173,14 @@ const resolveCandidates = async (
 };
 
 /**
- * 按 Track 解析出对应平台的 TTML 候选 id，依次抓取直至命中。
- * - NCM：track.platform=netease 时用 track.id；其它情况查 match cache 拿数字 id
- * - QM：track.platform=qqmusic 时把 track.id 当数字 id 候选；再叠加 match cache 的 mid + 数字 id
+ * 按歌曲标识和已匹配的标识依次查询 TTML
+ * @param track - 原始曲目
+ * @param platform - TTML 索引平台
+ * @returns 首个命中的 TTML 文本或未命中结果
  */
 const resolveTTMLOverlay = async (
   track: Track,
-  platform: "netease" | "qqmusic",
+  platform: TtmlPlatform,
 ): Promise<LyricTextResponse> => {
   try {
     const ids: string[] = [];
@@ -253,7 +234,7 @@ export const registerLyricsIpc = (): void => {
     setManualMatch(track, match),
   );
   ipcMain.handle("lyrics:clearManualMatch", (_evt, track: Track) => clearManualMatch(track));
-  ipcMain.handle("lyrics:fetchTTMLOverlay", (_evt, track: Track, platform: "netease" | "qqmusic") =>
+  ipcMain.handle("lyrics:fetchTTMLOverlay", (_evt, track: Track, platform: TtmlPlatform) =>
     dedup(`ttml:${platform}:${track.id}`, () => resolveTTMLOverlay(track, platform)),
   );
   ipcMain.handle("lyrics:searchTTML", (_evt, track: Track) =>

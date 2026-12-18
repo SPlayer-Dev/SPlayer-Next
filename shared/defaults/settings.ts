@@ -165,11 +165,13 @@ export const defaultSystemConfig: SystemConfig = {
     agreedAgreementVersion: 1,
     neteaseRealIp: false,
     kugouLoginVersion: "concept",
+    kugouAutoCheckIn: false,
     networkProxy: {
       protocol: "off",
       host: "127.0.0.1",
       port: 7890,
     },
+    neteaseAutoCheckIn: false,
     neteaseScrobbleEnabled: false,
     neteaseScrobbleMode: "legacy",
     registerOrpheusProtocol: false,

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useAccountStore } from "@/stores/account";
+import { isPlatform } from "@shared/types/platform";
 import type { PlaybackContext, TrackSource } from "@shared/types/player";
 import type { Collection, CollectionType } from "@/types/collection";
-import type { SongListSortKey } from "@/types/list";
+import type { SongListSortScope } from "@/types/list";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { loadCollection as loadCollectionService } from "@/services/collection";
 import { getCollectionShareUrl } from "@/utils/format/shareUrl";
@@ -29,19 +31,32 @@ const source = route.params.source as TrackSource;
 const type = route.params.type as CollectionType;
 const id = route.params.id as string;
 const serverId = typeof route.query.serverId === "string" ? route.query.serverId : undefined;
-const fallbackName = typeof route.query.name === "string" ? route.query.name : undefined;
-const scrollKey = `${route.path}:${serverId ?? ""}`;
-let pendingScrollTop = getSavedScrollTop(scrollKey);
+const accounts = useAccountStore();
+let fallbackName = typeof route.query.name === "string" ? route.query.name : undefined;
+const path = route.path;
+const owner = computed(() =>
+  type === "playlist" && isPlatform(source) ? accounts.getProfile(source)?.userId : undefined,
+);
+/** 仅在适配器提供账号内编号时使用个人详情接口 */
+const accountPlaylist = computed(() =>
+  type === "playlist"
+    ? accounts.getLibrary(source)?.playlists.find((item) => item.id === id && item.accountRef)
+    : undefined,
+);
+const scrollKey = computed(() => `${path}:${serverId ?? owner.value ?? ""}`);
+let pendingScrollTop = getSavedScrollTop(scrollKey.value);
 
 /** 按合集类型隔离排序偏好 */
-const sortKey = computed<SongListSortKey>(() => `collection.${type}`);
+const sortKey = computed<SongListSortScope>(() => `collection.${type}`);
 
 const collection = shallowRef<Collection | null>(null);
-const preview = getCoverPreview(route.fullPath);
+const preview = shallowRef(getCoverPreview(route.fullPath));
 /** 首屏头部只复用轻量摘要，不将预览数据交给播放和歌单管理逻辑 */
-const header = computed(() => collection.value ?? preview);
+const header = computed(() => collection.value ?? preview.value);
 const coverSource = computed(() =>
-  coverTransitionActive.value && preview ? preview.cover : (header.value?.cover ?? preview?.cover),
+  coverTransitionActive.value && preview.value
+    ? preview.value.cover
+    : (header.value?.cover ?? preview.value?.cover),
 );
 /** 正在加载 */
 const loading = ref(false);
@@ -78,6 +93,7 @@ const loadCollection = async (): Promise<void> => {
   try {
     await loadCollectionService(source, type, id, {
       serverId,
+      accountPlaylist: accountPlaylist.value,
       fallbackName,
       signal: myAbort.signal,
       onUpdate: (next) => {
@@ -188,13 +204,13 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => {
   const isLocal = source === "local";
   const list: DropdownMenuItem[] = [
     { key: "batchManage", label: t("songList.batch.manage"), icon: IconLucideListChecks },
-    { key: "edit", label: editLabel.value, icon: IconLucidePencil, show: manage.canManage.value },
+    { key: "edit", label: editLabel.value, icon: IconLucidePencil, show: manage.canEdit.value },
     {
       key: "delete",
       label: t("collection.delete", { type: typeLabel.value }),
       icon: IconLucideTrash2,
       separator: true,
-      show: manage.canManage.value,
+      show: manage.canDelete.value,
     },
     {
       key: "more",
@@ -249,6 +265,26 @@ const handleMoreMenu = (key: string) => {
 
 void loadCollection();
 
+// 歌单可能为私有资源，换号后连同首屏摘要一起清空并按新身份重取
+if (type === "playlist" && isPlatform(source)) {
+  watch(
+    [
+      owner,
+      () => accounts.getLibrary(source)?.session,
+      () => accountPlaylist.value?.accountRef?.id,
+      () => accountPlaylist.value?.accountRef?.revision,
+    ],
+    () => {
+      preview.value = null;
+      fallbackName = undefined;
+      descriptionOpen.value = false;
+      searchQuery.value = "";
+      pendingScrollTop = 0;
+      void loadCollection();
+    },
+  );
+}
+
 if (pendingScrollTop > 0) {
   watch(
     [songListRef, loading],
@@ -265,7 +301,7 @@ onBeforeUnmount(() => {
   loadAbort?.abort();
   const list = songListRef.value;
   if (!list) return;
-  saveScrollTop(scrollKey, list.getScrollTop() || pendingScrollTop);
+  saveScrollTop(scrollKey.value, list.getScrollTop() || pendingScrollTop);
 });
 </script>
 
@@ -454,7 +490,7 @@ onBeforeUnmount(() => {
           :collection-type="type"
           :collection-id="id"
           :playback-context="playbackContext"
-          :can-remove="manage.canManage.value"
+          :can-remove="manage.canRemove.value"
           :sort-key="sortKey"
           enable-sort
           @scroll="handleListScroll"

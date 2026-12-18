@@ -1,3 +1,5 @@
+import { decodeName } from "@shared/utils/platform/kugou";
+export { decodeName, fillCover, getCoverUrls, secureUrl } from "@shared/utils/platform/kugou";
 import { store } from "@main/store";
 
 /**
@@ -43,47 +45,6 @@ export const KG_LYRIC_HEADERS: Record<string, string> = {
   "KG-RC": "1",
   "KG-THash": "expand_search_manager.cpp:852736169:451",
   "User-Agent": "KuGou2012-9020-ExpandSearchManager",
-};
-
-/** HTML 实体反转义 */
-const ENTITY_MAP: Record<string, string> = {
-  "&nbsp;": " ",
-  "&amp;": "&",
-  "&lt;": "<",
-  "&gt;": ">",
-  "&quot;": '"',
-  "&apos;": "'",
-  "&#039;": "'",
-};
-
-/**
- * 实体反转义与清洗
- * @param str - 原始字符串
- * @returns 清洗后的字符串
- */
-export const decodeName = (str: string | null | undefined): string => {
-  if (!str) return "";
-  return str.replace(/&nbsp;|&amp;|&lt;|&gt;|&quot;|&apos;|&#039;/g, (s) => ENTITY_MAP[s] ?? s);
-};
-
-/**
- * 安全升级 http 链接为 https
- * @param url - 原始 URL
- * @returns 安全 URL
- */
-export const secureUrl = (url: string | undefined): string =>
-  url?.replace(/^http:\/\//, "https://") ?? "";
-
-/**
- * 填充并安全化KG图片模板（如替换 {size} 占位符）
- * @param url - 封面 URL
- * @param size - 尺寸
- * @returns 最终封面 URL
- */
-export const fillCover = (url: string | undefined, size = 300): string | undefined => {
-  if (!url) return undefined;
-  const replaced = url.replace(/\{size\}/g, String(size));
-  return secureUrl(replaced);
 };
 
 /**

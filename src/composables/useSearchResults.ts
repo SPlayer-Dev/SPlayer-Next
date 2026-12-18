@@ -1,10 +1,9 @@
 import type { Ref } from "vue";
 import { useDataStore } from "@/stores/data";
-import { getSearchSuggest, type SuggestData, type SuggestSimpleItem } from "@/apis/search/suggest";
-import { songsByIds as getNeteaseSongsByIds } from "@/apis/song/netease";
-import { navigateToAlbum, navigateToArtist, navigateToPlaylist } from "@/utils/navigate";
-import type { LinkType } from "@/utils/link";
-import type { Track, TrackSource } from "@shared/types/player";
+import { getPlatformAdapter, type Suggestion } from "@/services/platform";
+import { navigateToResource, navigateToArtist, navigateToAlbum } from "@/utils/navigate";
+import type { Platform } from "@shared/types/platform";
+import type { Track } from "@shared/types/player";
 import type { LibraryQuickSearchResult } from "@shared/types/library";
 import * as player from "@/core/player";
 import type { SearchCommandItem, SearchCommandSection } from "@/composables/useSearchCommands";
@@ -14,9 +13,6 @@ import IconLucideDisc from "~icons/lucide/disc";
 import IconLucideListMusic from "~icons/lucide/list-music";
 import IconLucideRepeat from "~icons/lucide/repeat";
 
-type SuggestKind = "song" | "artist" | "album" | "playlist";
-
-const EMPTY_SUGGEST: SuggestData = { songs: [], albums: [], artists: [], playlists: [] };
 const EMPTY_LOCAL: LibraryQuickSearchResult = { tracks: [], albums: [], artists: [] };
 /** 默认视图每组展示的曲目数 */
 const PLAYED_TRACK_LIMIT = 5;
@@ -26,43 +22,54 @@ const REPEAT_PLAY_COUNT = 2;
 /**
  * 搜索窗结果：在线建议与本地曲库合并分组，以及默认视图的播放记录
  * @param keyword - 去除首尾空白后的输入
+ * @param platform - 当前搜索来源，插件不发起内置平台联想
  * @param close - 关闭搜索窗
  * @returns 结果分组、播放记录分组及资源跳转
  */
-export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
+export const useSearchResults = (
+  keyword: Ref<string>,
+  platform: Ref<Platform | null>,
+  close: () => void,
+) => {
   const { t } = useI18n();
   const data = useDataStore();
 
-  const suggest = shallowRef<SuggestData>(EMPTY_SUGGEST);
+  const suggest = shallowRef<(Suggestion & { source: Platform })[]>([]);
   const localResult = shallowRef<LibraryQuickSearchResult>(EMPTY_LOCAL);
   const recentTracks = shallowRef<Track[]>([]);
   const repeatTracks = shallowRef<Track[]>([]);
 
-  const loadSuggest = useDebounceFn(async (word: string) => {
-    try {
-      suggest.value = await getSearchSuggest(word);
-    } catch (err) {
-      console.warn("[NavSearch] suggest failed:", err);
-    }
-  }, 300);
-
-  const loadLocal = useDebounceFn(async (word: string) => {
-    try {
-      const res = await window.api.library.quickSearch(word);
-      // 输入已变化则丢弃过期结果
-      if (word !== keyword.value) return;
-      localResult.value = res.success && res.data ? res.data : EMPTY_LOCAL;
-    } catch (err) {
-      console.warn("[NavSearch] local search failed:", err);
-    }
-  }, 150);
-
-  watch(keyword, (word) => {
-    suggest.value = EMPTY_SUGGEST;
+  /** 输入或来源变化后取消等待中的查询，并丢弃旧响应 */
+  watch([keyword, platform], ([word, source], _, onCleanup) => {
+    suggest.value = [];
     localResult.value = EMPTY_LOCAL;
     if (!word || word.startsWith("/")) return;
-    loadSuggest(word);
-    loadLocal(word);
+    let active = true;
+    const load = source && getPlatformAdapter(source).suggest;
+    const online =
+      source && load
+        ? setTimeout(async () => {
+            try {
+              const results = await load(word);
+              if (active) suggest.value = results.map((item) => ({ ...item, source }));
+            } catch (err) {
+              if (active) console.warn("[NavSearch] suggest failed:", err);
+            }
+          }, 300)
+        : undefined;
+    const local = setTimeout(async () => {
+      try {
+        const res = await window.api.library.quickSearch(word);
+        if (active && res.success && res.data) localResult.value = res.data;
+      } catch (err) {
+        if (active) console.warn("[NavSearch] local search failed:", err);
+      }
+    }, 150);
+    onCleanup(() => {
+      active = false;
+      clearTimeout(online);
+      clearTimeout(local);
+    });
   });
 
   /** 拉取最近播放与反复聆听，反复聆听排除已在最近播放中的曲目 */
@@ -106,30 +113,21 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
    * @param name - 资源名称
    */
   const openResource = async (
-    kind: SuggestKind | LinkType,
+    kind: Suggestion["kind"],
     id: string,
-    source: TrackSource,
+    source: Platform,
     name?: string,
   ): Promise<void> => {
     close();
-    switch (kind) {
-      case "song":
-        try {
-          const [track] = await getNeteaseSongsByIds([Number(id)]);
-          if (track) await player.playNow(track);
-        } catch (err) {
-          console.warn("[NavSearch] play song failed:", err);
-        }
-        break;
-      case "artist":
-        navigateToArtist(name, { source, artistId: id });
-        break;
-      case "album":
-        navigateToAlbum(name, { source, albumId: id });
-        break;
-      case "playlist":
-        navigateToPlaylist(id, { source, name });
-        break;
+    if (kind !== "song") {
+      navigateToResource({ type: kind, source, id, name });
+      return;
+    }
+    try {
+      const track = await getPlatformAdapter(source).track?.(id);
+      if (track) await player.playNow(track);
+    } catch (err) {
+      console.warn("[NavSearch] play song failed:", err);
     }
   };
 
@@ -153,23 +151,20 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
     ),
   });
 
-  /**
-   * 在线建议转为结果项
-   * @param kind - 建议类型
-   * @param entry - 建议条目
-   * @returns 结果项
-   */
-  const toOnlineItem = (kind: SuggestKind, entry: SuggestSimpleItem): SearchCommandItem => ({
-    id: `${kind}-${entry.id}`,
-    label: entry.name,
-    subtitle: entry.subtitle,
-    action: pick(() => openResource(kind, String(entry.id), "netease", entry.name)),
-  });
+  /** 将带原始来源的建议转换为可执行条目 */
+  const onlineItems = (kind: Suggestion["kind"]): SearchCommandItem[] =>
+    suggest.value
+      .filter((item) => item.kind === kind)
+      .map((entry) => ({
+        id: [entry.source, kind, entry.id].join("-"),
+        label: entry.name,
+        subtitle: entry.subtitle,
+        action: pick(() => openResource(kind, entry.id, entry.source, entry.name)),
+      }));
 
   /** 搜索结果分组：同类下本地结果在前，在线建议在后 */
   const resultSections = computed<SearchCommandSection[]>(() => {
     const { tracks, albums, artists } = localResult.value;
-    const online = suggest.value;
     return [
       {
         kind: "song",
@@ -177,13 +172,7 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
         label: t("search.tabs.songs"),
         items: [
           ...tracks.map((track) => toTrackItem(track, "local-song", true)),
-          ...online.songs.map((song) =>
-            toOnlineItem("song", {
-              id: song.id,
-              name: song.name,
-              subtitle: [song.artist, song.album].filter(Boolean).join(" · ") || undefined,
-            }),
-          ),
+          ...onlineItems("song"),
         ],
       },
       {
@@ -197,7 +186,7 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
             local: true,
             action: pick(() => navigateToArtist(artist.name)),
           })),
-          ...online.artists.map((entry) => toOnlineItem("artist", entry)),
+          ...onlineItems("artist"),
         ],
       },
       {
@@ -212,14 +201,14 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
             local: true,
             action: pick(() => navigateToAlbum(album.name)),
           })),
-          ...online.albums.map((entry) => toOnlineItem("album", entry)),
+          ...onlineItems("album"),
         ],
       },
       {
         kind: "playlist",
         icon: IconLucideListMusic,
         label: t("search.tabs.playlists"),
-        items: online.playlists.map((entry) => toOnlineItem("playlist", entry)),
+        items: onlineItems("playlist"),
       },
     ].filter((sec) => sec.items.length > 0);
   });
