@@ -260,8 +260,19 @@ const onPointerMove = (e: PointerEvent): void => {
   emit("change", value);
 };
 
-/** 松手：结束拖拽，同步最终值给父组件 */
-const onPointerUp = (): void => {
+/** 松手或丢失指针捕获：结束拖拽，释放捕获并同步最终值给父组件 */
+const onPointerUp = (e?: PointerEvent): void => {
+  if (
+    e &&
+    e.currentTarget instanceof HTMLElement &&
+    e.currentTarget.hasPointerCapture(e.pointerId)
+  ) {
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // 指针已提前释放时忽略
+    }
+  }
   if (!isDragging.value) return;
   isDragging.value = false;
   emit("update:modelValue", dragValue.value);
@@ -296,6 +307,7 @@ const onPointerUp = (): void => {
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
+      @lostpointercapture="onPointerUp"
     >
       <div
         class="s-slider-track absolute left-0 right-0 rounded-full transition-[height] duration-280 ease-out"
@@ -356,6 +368,7 @@ const onPointerUp = (): void => {
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
+      @lostpointercapture="onPointerUp"
     >
       <div
         class="s-slider-track absolute top-0 bottom-0 rounded-full transition-[width] duration-280 ease-out"
