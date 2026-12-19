@@ -75,6 +75,9 @@ const separate = (pcm: Float32Array): Float32Array => {
   for (let i = 0; i < frames; i++) {
     vocals[i * 2] = vocalLeft[edgePadding + i] * vocalGain;
     vocals[i * 2 + 1] = vocalRight[edgePadding + i] * vocalGain;
+    if (!Number.isFinite(vocals[i * 2]) || !Number.isFinite(vocals[i * 2 + 1])) {
+      throw new Error("人声模型输出含无效采样");
+    }
   }
   return vocals;
 };
@@ -82,8 +85,8 @@ const separate = (pcm: Float32Array): Float32Array => {
 process.on("message", (pcm: Float32Array) => {
   try {
     process.send!({ vocals: separate(pcm) });
-  } catch (error) {
-    process.send!({ error: error instanceof Error ? error.message : String(error) });
+  } catch {
+    process.send!({ error: true });
   }
 });
 process.on("disconnect", () => process.exit(0));

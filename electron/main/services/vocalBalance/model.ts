@@ -31,34 +31,29 @@ export const createVocalSeparator = (modelDirectory: string) => {
     env,
     execArgv: [],
     serialization: "advanced",
-    stdio: ["ignore", "ignore", "pipe", "ipc"],
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   let closed: Error | undefined;
-  let stderr = "";
-  let pending:
-    { resolve: (value: Float32Array) => void; reject: (error: Error) => void } | undefined;
+  let pending: PromiseWithResolvers<Float32Array> | undefined;
 
   /**
-   * 使进程关闭或崩溃时等待音频的请求也能结束
-   * @param reason - 中断或进程退出的原因
+   * 结束当前请求并回收进程，超时后即使原生推理仍阻塞也不能占用工作集
+   * @param reason - 请求终止的原因
    */
   const stop = (reason: Error): void => {
-    closed ??= reason;
+    if (closed) return;
+    closed = reason;
     pending?.reject(closed);
-    pending = undefined;
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   };
 
-  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-2048);
-  });
-  child.on("error", stop);
-  child.on("exit", (code, signal) =>
-    stop(new Error(stderr.trim() || `人声分离进程已退出 (${signal ?? code})`)),
-  );
-  child.on("message", (reply: { vocals?: Float32Array; error?: string }) => {
-    if (reply.vocals instanceof Float32Array) pending?.resolve(reply.vocals);
-    else pending?.reject(new Error(reply.error || "人声分离进程输出无效"));
-    pending = undefined;
+  child.on("error", () => stop(new Error("人声分离进程异常")));
+  child.on("disconnect", () => stop(new Error("人声分离进程已断开")));
+  child.on("exit", (code, signal) => stop(new Error(`人声分离进程已退出 (${signal ?? code})`)));
+  child.on("message", (reply: { vocals?: Float32Array } | null) => {
+    if (!pending) return;
+    if (!(reply?.vocals instanceof Float32Array)) return stop(new Error("人声分离进程输出无效"));
+    pending.resolve(reply.vocals);
   });
 
   return {
@@ -67,20 +62,24 @@ export const createVocalSeparator = (modelDirectory: string) => {
      * @param pcm - 44.1 kHz 交错双声道采样
      * @returns 与输入等长的人声估计
      */
-    separate(pcm: Float32Array): Promise<Float32Array> {
-      return new Promise<Float32Array>((resolve, reject) => {
-        if (closed) return reject(closed);
-        if (pending) return reject(new Error("人声分离进程正在处理上一窗口"));
-        pending = { resolve, reject };
+    async separate(pcm: Float32Array): Promise<Float32Array> {
+      if (closed) throw closed;
+      if (pending) throw new Error("人声分离进程正在处理上一窗口");
+      pending = Promise.withResolvers<Float32Array>();
+      const timeout = setTimeout(() => stop(new Error("人声分离推理超时")), 60_000);
+      try {
         child.send(pcm, (error) => {
-          if (error) stop(error);
+          if (error) stop(new Error("人声分离请求发送失败"));
         });
-      });
+        return await pending.promise;
+      } finally {
+        clearTimeout(timeout);
+        pending = undefined;
+      }
     },
     /** 终止在途推理并释放模型 */
     close() {
       stop(new Error("人声分离已取消"));
-      child.kill();
     },
   };
 };
