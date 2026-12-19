@@ -84,6 +84,19 @@ const setBalance = async (value: number): Promise<void> => {
   if (state.value && (failedPercent.value !== null || state.value !== beforeWrite))
     percent.value = Math.round(state.value.balance * 100);
 };
+
+const centerTimer = useTimeoutFn(() => setBalance(0), 80, { immediate: false });
+
+/**
+ * 横跨中点时保留已准备的声部，停在中点或松手才真正关闭分离
+ * @param value - 当前刻度
+ * @param committed - 是否已松手或点击刻度
+ */
+const previewBalance = (value: number, committed = false): void => {
+  if (value === 0 && !committed) return centerTimer.start();
+  centerTimer.stop();
+  if (!committed || value === 0) void setBalance(value);
+};
 </script>
 
 <template>
@@ -115,7 +128,8 @@ const setBalance = async (value: number): Promise<void> => {
         aria-describedby="vocal-balance-hint"
         center-fill
         dots
-        @change="setBalance"
+        @change="previewBalance"
+        @update:model-value="previewBalance($event, true)"
       />
     </div>
     <template #footer>

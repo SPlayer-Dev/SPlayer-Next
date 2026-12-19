@@ -158,10 +158,10 @@
       "unsupported": "Unavailable on this system"
     },
     "status": {
-      "idle": "Ready",
-      "preparing": "Processing",
-      "ready": "Ready",
-      "slow": "Processing slowly",
+      "idle": "Original mix",
+      "preparing": "Separating",
+      "ready": "Adjustment active",
+      "slow": "Catching up · Original mix",
       "error": "Separation failed"
     }
   },

@@ -158,10 +158,10 @@
       "unsupported": "当前系统暂不支持"
     },
     "status": {
-      "idle": "准备就绪",
-      "preparing": "计算中",
-      "ready": "准备就绪",
-      "slow": "计算较慢",
+      "idle": "原声",
+      "preparing": "正在分离",
+      "ready": "调节已生效",
+      "slow": "分离较慢，暂用原声",
       "error": "分离失败"
     }
   },
