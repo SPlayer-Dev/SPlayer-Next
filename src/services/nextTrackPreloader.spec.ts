@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
       allowTrialPlay: false,
       transitionMode: "crossfade",
       transitionPreference: "standard",
+      automixCrossfadeFallback: true,
     },
     system: {
       cache: { songCache: { enabled: true, cacheStreaming: true } },
@@ -66,6 +67,7 @@ describe("下一曲真实预载", () => {
     mocks.settings.player.preloadNextTrack = true;
     mocks.settings.player.transitionMode = "crossfade";
     mocks.settings.player.transitionPreference = "standard";
+    mocks.settings.player.automixCrossfadeFallback = true;
     mocks.settings.system.cache.songCache = { enabled: true, cacheStreaming: true };
     mocks.candidate.track = { id: "next", source: "netease" };
     mocks.prepare.mockResolvedValue({ ready: true, autoMixStartMs: 20_000 });
@@ -134,8 +136,9 @@ describe("下一曲真实预载", () => {
     expect(preloader.consumePreloadedTrack(mocks.candidate.track as Track)).toBeNull();
   });
 
-  it("AutoMix 提前准备完成时不提前变速，按显示时间在计划前两秒提交", async () => {
+  it("禁止交叉过渡降级时仍准备 AutoMix，按显示时间在计划前两秒提交", async () => {
     mocks.settings.player.transitionMode = "automix";
+    mocks.settings.player.automixCrossfadeFallback = false;
     mocks.prepare.mockResolvedValue({ ready: true, autoMixStartMs: 20_000 });
     mocks.resolve.mockResolvedValue({ source: "next.flac", provider: "local", fromCache: false });
     const preloader = await import("./nextTrackPreloader");
@@ -147,6 +150,7 @@ describe("下一曲真实预载", () => {
     expect(preloader.peekPreparedTrack(track)?.preparedId).toBeTruthy();
     expect(preloader.beginPreparedTransition(track, undefined, 18_000)?.preparedId).toBeTruthy();
     expect(mocks.prepare).toHaveBeenCalledOnce();
+    expect(mocks.prepare.mock.calls[0][3]).toBeUndefined();
   });
 
   it("原生交接拒绝后保留音源等待正常切歌，后续进度检查不再创建 PCM", async () => {
@@ -387,7 +391,7 @@ describe("下一曲真实预载", () => {
     expect(preloader.peekPreparedTrack(mocks.candidate.track as Track)?.preparedId).toBeDefined();
   });
 
-  it("关闭缓存时本地 CUE 仍按片段起点准备", async () => {
+  it("关闭缓存时本地 CUE 仍按子曲目起止范围准备交叉过渡", async () => {
     mocks.settings.system.cache.songCache = { enabled: false, cacheStreaming: false };
     Object.assign(mocks.candidate.track, {
       source: "local",
@@ -408,7 +412,7 @@ describe("下一曲真实预载", () => {
       "C:/music/album.flac",
       120000,
       "standard",
-      undefined,
+      { mode: "crossfade", endMs: 240000 },
     );
     expect(preloader.peekPreparedTrack(mocks.candidate.track as Track)?.preparedId).toBeDefined();
   });
