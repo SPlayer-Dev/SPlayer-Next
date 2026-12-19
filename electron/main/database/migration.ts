@@ -11,7 +11,10 @@ const hasColumn = (d: Database.Database, table: string, column: string): boolean
   return rows.some((r) => r.name === column);
 };
 
-/** 执行数据库迁移 */
+/**
+ * 升级数据库并修复不同分支共用同一版本号时缺失的列
+ * @param d - 已完成基础建表的数据库
+ */
 export const migrate = (d: Database.Database): void => {
   const version = d.pragma("user_version", { simple: true }) as number;
   let v = version;
@@ -52,8 +55,8 @@ export const migrate = (d: Database.Database): void => {
     v = 4;
   }
 
-  // 仅升级表结构，系统密钥就绪后再逐行迁移旧凭据
-  if (v < 5 && !hasColumn(d, "account_sessions", "encrypted_cookies")) {
+  // 部分已有库的版本号已到 5，但会话表仍为旧结构，凭据转换留给系统密钥就绪后执行
+  if (!hasColumn(d, "account_sessions", "encrypted_cookies")) {
     d.exec("ALTER TABLE account_sessions ADD COLUMN encrypted_cookies BLOB");
   }
 

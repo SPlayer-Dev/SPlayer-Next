@@ -118,8 +118,15 @@ export const initApp = (): void => {
     app.on("browser-window-created", (_, window) => {
       optimizer.watchWindowShortcuts(window);
     });
-    initDatabase();
-    await initPlatformSessions();
+    try {
+      initDatabase();
+      await initPlatformSessions();
+    } catch (error) {
+      // 此时还没有主窗口，继续驻留会让后续启动被单实例锁拦截
+      coreLog.error("数据库或平台会话初始化失败", error);
+      app.quit();
+      return;
+    }
     if (isAppQuitting()) return;
     // 注册 IPC
     let startupComplete = false;
