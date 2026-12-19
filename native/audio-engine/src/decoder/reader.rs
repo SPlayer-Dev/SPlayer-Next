@@ -19,6 +19,19 @@ pub(super) fn file_origin_before_seek(reader: &mut AudioReader) -> Result<Option
         .or(start))
 }
 
+impl FileOrigin {
+    /// 首次定位前尝试读取文件原点，缺少时间戳时不再从中途探测
+    /// @param reader - 即将执行定位的播放读头
+    pub(super) fn probe(&mut self, reader: &mut AudioReader) {
+        if matches!(self, Self::Unread) {
+            *self = match file_origin_before_seek(reader) {
+                Ok(Some(start)) => Self::Known(start),
+                _ => Self::Unavailable,
+            };
+        }
+    }
+}
+
 impl DecoderData {
     /// 保留源时间原点后定位，并清空播放与频谱重采样器的旧数据
     /// @param position_secs - 文件内的目标秒数
@@ -27,9 +40,7 @@ impl DecoderData {
         if let Some(handle) = &self.cancel_handle {
             handle.reset();
         }
-        if self.file_origin.is_none() {
-            self.file_origin = file_origin_before_seek(&mut self.reader).ok().flatten();
-        }
+        self.file_origin.probe(&mut self.reader);
         seek_reader(&mut self.reader, &self.input_failure, position_secs)?;
         let _ = self.player_resampler.flush();
         let _ = self.fft_resampler.flush();
@@ -156,7 +167,7 @@ pub(super) fn run_decoding_loop(data: &mut DecoderData, shared: &Shared) {
 
     // 用于日志诊断：记录是否曾成功解码过帧
     let mut had_success = false;
-    let capture_origin = data.file_origin.is_none();
+    let capture_origin = matches!(data.file_origin, FileOrigin::Unread);
     let rate = f64::from(data.reader.source_info().sample_rate);
     let mut head_frames = 0;
     let mut head_samples = 0;
@@ -180,13 +191,16 @@ pub(super) fn run_decoding_loop(data: &mut DecoderData, shared: &Shared) {
         match frame_result {
             Ok(Some(frame)) => {
                 if head_frames < 2 {
+                    if matches!(data.file_origin, FileOrigin::Unread) {
+                        data.file_origin = FileOrigin::Unavailable;
+                    }
                     if let Some(position) = frame.pts() {
                         let start = position
                             .saturating_sub(Duration::from_secs_f64(head_samples as f64 / rate));
                         if capture_origin {
-                            data.file_origin = Some(start);
+                            data.file_origin = FileOrigin::Known(start);
                         }
-                        if let Some(origin) = data.file_origin {
+                        if let FileOrigin::Known(origin) = data.file_origin {
                             shared
                                 .vocal_balance
                                 .set_origin(start.saturating_sub(origin).as_secs_f64());
