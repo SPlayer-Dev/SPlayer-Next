@@ -1,4 +1,4 @@
-import { resolveQQMusicUrl } from "./playback";
+import { resolveQQMusicDownloadUrl, resolveQQMusicUrl } from "./playback";
 import type { PlatformAdapter } from "@/services/platform/types";
 import { qqmusic as qmApi } from "./request";
 import type { QMSong } from "@shared/types/platform/qqmusic";
@@ -11,7 +11,14 @@ import { auth } from "./auth";
 
 export const qqmusic = {
   id: "qqmusic",
-  playback: { pluginSource: "tx", resolveUrl: resolveQQMusicUrl },
+  playback: {
+    pluginSource: "tx",
+    resolveUrl: resolveQQMusicUrl,
+    /** 隔离账号、会员状态和不同媒体版本，旧键可能存有错误档位的文件 */
+    cacheKey: (track, level, profile) =>
+      `o:qqmusic:v2:${profile?.userId ?? "guest"}:${profile?.isVip ? 1 : 0}:${track.id}:${track.mediaId ?? ""}:${level}`,
+  },
+  download: resolveQQMusicDownloadUrl,
   lyric: {
     formats: ["qrc", "lrc"],
     ttml: "qqmusic",
@@ -26,7 +33,7 @@ export const qqmusic = {
   search,
   /** 按链接中的歌曲 MID 读取 QM 单曲 */
   async track(mid) {
-    const { song } = await qmApi.song_info<{ /** 单曲详情 */ song?: QMSong }>({ mid });
+    const { song } = await qmApi.song_info<{ song?: QMSong }>({ mid });
     return song ? qqSongToTrack(song) : undefined;
   },
   artist: { load: fetchQQMusicArtist, songs: fetchQQMusicArtistSongs },

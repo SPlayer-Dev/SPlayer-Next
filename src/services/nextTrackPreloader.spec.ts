@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
     shuffleMode: "off",
   },
   candidate: { track: { id: "next", source: "netease" } },
+  profile: vi.fn(),
   resolve: vi.fn(),
   prepare: vi.fn(),
   cancel: vi.fn(),
@@ -45,6 +46,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/stores/settings", () => ({ useSettingsStore: () => mocks.settings }));
 vi.mock("@/stores/status", () => ({ useStatusStore: () => mocks.status }));
+vi.mock("@/stores/account", () => ({ useAccountStore: () => ({ getProfile: mocks.profile }) }));
 vi.mock("@/stores/media", () => ({ useMediaStore: () => ({ track: { id: "current" } }) }));
 vi.mock("@/stores/streaming", () => ({ useStreamingStore: () => ({ activeServerId: "server" }) }));
 vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
@@ -107,6 +109,23 @@ describe("下一曲真实预载", () => {
     expect(preloader.consumePreloadedTrack(mocks.candidate.track as Track)?.preparedId).toEqual(
       expect.any(String),
     );
+  });
+
+  it("切换 QM 账号后不能交接上个账号已准备的音源", async () => {
+    mocks.candidate.track = { id: "next", source: "qqmusic" };
+    mocks.profile.mockReturnValue({ userId: "first", isVip: true });
+    mocks.resolve.mockResolvedValueOnce({
+      source: "C:/cache/song.bin",
+      provider: "cache",
+      fromCache: true,
+    });
+    const preloader = await import("./nextTrackPreloader");
+    const track = mocks.candidate.track as Track;
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(preloader.peekPreparedTrack(track)).not.toBeNull();
+    mocks.profile.mockReturnValue({ userId: "second", isVip: true });
+    expect(preloader.consumePreloadedTrack(track)).toBeNull();
   });
 
   it("无过渡模式要求原生预载保留曲尾，不裁剪交接点", async () => {

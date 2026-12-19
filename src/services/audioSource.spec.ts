@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
   lookup: vi.fn(),
   cacheLookup: vi.fn(),
+  cacheFetch: vi.fn(),
   settings: {
     player: { songLevel: "hq", allowTrialPlay: false, multiSource: false },
     system: { cache: { songCache: { enabled: false } } },
@@ -25,6 +26,7 @@ vi.mock("@/services/platform/adapters/netease/playback", () => ({
 }));
 vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({
   resolveQQMusicUrl: mocks.qqmusic,
+  resolveQQMusicDownloadUrl: vi.fn(),
 }));
 vi.mock("@/services/platform/adapters/kugou/playback", () => ({ resolveKugouUrl: mocks.kugou }));
 vi.mock("@/utils/errors", () => ({ handleError: mocks.error }));
@@ -35,13 +37,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.lookup.mockReset().mockResolvedValue(null);
   mocks.cacheLookup.mockReset().mockResolvedValue(null);
+  mocks.settings.player.songLevel = "hq";
   mocks.settings.player.allowTrialPlay = false;
   mocks.settings.player.multiSource = false;
   mocks.settings.system.cache.songCache.enabled = false;
   Object.assign(window, {
     api: {
       download: { lookup: mocks.lookup },
-      cache: { song: { lookup: mocks.cacheLookup } },
+      cache: { song: { lookup: mocks.cacheLookup, fetch: mocks.cacheFetch } },
     },
   });
 });
@@ -53,13 +56,36 @@ it("换源后按实际歌曲和音质读取缓存，保留匹配结果", async (
   const track: Track = { id: "1", title: "A", source: "netease", artists: [], duration: 1000 };
   const preferredTrack = { ...track, source: "qqmusic" as const, id: "2" };
   const result = await resolveTrackSource(track, { preferredTrack });
-  expect(mocks.cacheLookup).toHaveBeenCalledWith("o:qqmusic:2:hq");
+  expect(mocks.cacheLookup).toHaveBeenCalledWith("o:qqmusic:v2:guest:0:2::hq");
   expect(result).toMatchObject({
     source: "cached.mp3",
     fromCache: true,
     matchedTrack: preferredTrack,
   });
   expect(mocks.qqmusic).not.toHaveBeenCalled();
+});
+
+it("QM 降级返回的完整音频只缓存到实际档位", async () => {
+  mocks.settings.player.songLevel = "hi-res";
+  mocks.settings.system.cache.songCache.enabled = true;
+  const url = "https://qm.test/audio.ogg";
+  mocks.qqmusic.mockResolvedValueOnce({ available: true, isTrial: false, url, level: "sq" });
+  const result = await resolveTrackSource({
+    id: "song",
+    mediaId: "media",
+    source: "qqmusic",
+    title: "QM",
+    artists: [],
+    duration: 1000,
+  });
+  await result?.cacheRequest?.();
+  expect(mocks.cacheLookup).toHaveBeenCalledWith("o:qqmusic:v2:guest:0:song:media:hi-res");
+  expect(mocks.cacheFetch).toHaveBeenCalledWith(
+    "o:qqmusic:v2:guest:0:song:media:sq",
+    "qqmusic",
+    url,
+    undefined,
+  );
 });
 
 describe("KG 试听音源", () => {

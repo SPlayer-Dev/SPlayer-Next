@@ -1,4 +1,5 @@
 import type { PlatformProfile } from "./index";
+import type { PluginQuality } from "../plugin";
 
 /** QM 用户资料接口响应 */
 export type QMUserDetail =
@@ -83,4 +84,22 @@ export interface QMPlaylistItem {
   creator?: string;
   trackCount?: number;
   playCount?: number;
+}
+
+/** QM 当前会话可用的一首歌曲音源 */
+export interface QMSongUrl {
+  /** 原始歌曲标识 */
+  id: string;
+  /** 带有效期的媒体地址 */
+  url: string;
+  /** 实际返回的音质 */
+  level: PluginQuality;
+  /** 媒体文件扩展名 */
+  format: string;
+  /** 试听片段不参与缓存或下载 */
+  isTrial: boolean;
+  /** 实际档位与请求不一致 */
+  isFallback: boolean;
+  /** 重新取址的时间戳，单位为毫秒 */
+  refreshAt?: number;
 }

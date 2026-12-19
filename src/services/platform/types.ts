@@ -339,6 +339,8 @@ export type PlatformPlaybackResult =
       url: string;
       /** 是否仅供试听 */
       isTrial: boolean;
+      /** 平台实际签发的音质，可能低于偏好档位 */
+      level?: QualityLevel;
       /** 地址失效时间戳（毫秒） */
       refreshAt?: number;
     }
@@ -353,6 +355,8 @@ export type PlatformPlaybackResult =
 export interface DownloadSource {
   /** 完整音频的下载地址 */
   url: string;
+  /** 已确认的下载档位 */
+  level?: QualityLevel;
   /** 文件格式，用于确定扩展名 */
   format?: string;
   /** 文件大小（字节） */
@@ -393,11 +397,12 @@ export interface PlatformPlayback {
     session: PlaybackSession,
   ) => Promise<PlatformPlaybackResult>;
   /**
-   * 生成区别于默认规则的音频缓存键
+   * 按媒体身份和账号生成区别于默认规则的音频缓存键
    * @param track - 平台歌曲
    * @param level - 请求音质
+   * @param profile - 当前平台的登录资料
    */
-  cacheKey?: (track: Track, level: QualityLevel) => string;
+  cacheKey?: (track: Track, level: QualityLevel, profile?: PlatformProfile | null) => string;
 }
 
 /** 心动模式的种子和喜欢歌单信息 */

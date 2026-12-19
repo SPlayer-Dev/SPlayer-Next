@@ -26,7 +26,7 @@ import {
 } from "@main/utils/filename";
 import * as db from "@main/database/downloads";
 import { ErrorCode } from "@shared/types/errors";
-import type { JsTagWriteRequest } from "@splayer/audio-engine";
+import type { JsTagWriteRequest, JsTagWriteResult } from "@splayer/audio-engine";
 import type {
   DownloadRequest,
   DownloadResolvePayload,
@@ -167,8 +167,11 @@ const streamToFile = async (
 const positiveInt = (value: number | undefined): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 
-/** 写入标签（封面/元信息/歌词）；失败返回 false 但不影响音频文件 */
-const applyTags = async (req: DownloadRequest, filePath: string): Promise<boolean> => {
+/** 写入标签并复用引擎写后探测的音频信息，标签失败不影响下载结果 */
+const applyTags = async (
+  req: DownloadRequest,
+  filePath: string,
+): Promise<Pick<JsTagWriteResult, "success" | "track">> => {
   const { tagOptions, track } = req;
   const writeRequest: JsTagWriteRequest = { path: filePath };
   let hasWrite = false;
@@ -226,13 +229,13 @@ const applyTags = async (req: DownloadRequest, filePath: string): Promise<boolea
       downloadLog.warn(`封面下载失败，跳过封面: ${req.coverUrl}`);
     }
   }
-  if (!hasWrite) return true;
+  if (!hasWrite) return { success: true };
   try {
     const results = await getEngine().writeTrackTags([writeRequest], getCoverCacheDir());
-    return results[0]?.success === true;
+    return results[0] ?? { success: false };
   } catch (err) {
     downloadLog.warn(`写标签失败 ${filePath}:`, err);
-    return false;
+    return { success: false };
   }
 };
 
@@ -290,7 +293,7 @@ export const failResolution = (taskId: string): void => {
 };
 
 /**
- * 获取音频并落盘，成功后按设置写入标签
+ * 获取音频并落盘，成功后写入标签并记录下载源确认的音质
  * @param req - 下载参数与歌曲身份
  * @param task - 任务进度和最终结果
  * @param controller - 网络和文件写入的取消控制器
@@ -401,8 +404,24 @@ const runTask = async (
     await moveFile(partPath, finalPath);
 
     await writeLyricFiles(req, finalPath);
-    const tagOk = await applyTags(req, finalPath);
+    const { success: tagOk, track: metadata } = await applyTags(req, finalPath);
 
+    // 跳过已有文件和失败重试都不能把本次取址档位当作本地文件的音质
+    if (req.resolvedLevel) {
+      task.qualityLevel = req.resolvedLevel;
+      task.track = {
+        ...task.track,
+        downloadedLevel: req.resolvedLevel,
+        quality: metadata && {
+          codec: metadata.codec,
+          bitRate: metadata.bitRate,
+          bitsPerSample: metadata.bitsPerSample,
+          sampleRate: metadata.sampleRate,
+          channels: metadata.channels,
+        },
+        fileSize: metadata?.fileSize ?? received,
+      };
+    }
     task.status = "done";
     task.received = received;
     task.total = total || received;

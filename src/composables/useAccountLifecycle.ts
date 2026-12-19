@@ -1,6 +1,7 @@
 import type { SessionNotice } from "@shared/types/apis";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
-import { exitHeartMode } from "@/core/player";
+import { cancelPendingTransition, exitHeartMode } from "@/core/player";
+import { scheduleNextTrackPreload } from "@/services/nextTrackPreloader";
 import { getPlatformAdapter } from "@/services/platform/registry";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
@@ -36,6 +37,16 @@ export const useAccountLifecycle = (): void => {
       { flush: "sync" },
     );
   }
+
+  // 换号或会员权益变更后，已预载的 QM 地址可能不再属于当前会话
+  watch(
+    [() => accounts.getProfile("qqmusic")?.userId, () => accounts.getProfile("qqmusic")?.isVip],
+    () => {
+      cancelPendingTransition("qqmusic");
+      queueMicrotask(scheduleNextTrackPreload);
+    },
+    { flush: "sync" },
+  );
 
   onMounted(async () => {
     accounts.restore();

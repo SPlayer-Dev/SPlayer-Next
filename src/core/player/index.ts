@@ -74,6 +74,8 @@ interface LoadRuntimeOptions {
 interface ActiveTransition {
   id: string;
   token: number;
+  /** 换源后实际交接的音频来源 */
+  source: Track["source"];
   ended?: Extract<PlayerEvent, { type: "ended" }>;
 }
 
@@ -342,7 +344,7 @@ const canRefreshUrl = (track: Track, failure: { error?: string; httpStatus?: num
 };
 
 /**
- * 在当前播放请求内依次尝试可用的歌曲来源
+ * 在当前播放请求内依次尝试可用音源，显式切换音质时跳过不区分档位的已下载文件
  * @param track - 待播放的歌曲
  * @param options - 本次加载的上下文、起点和已尝试来源
  * @returns 加载结果或被新操作取代的状态
@@ -351,12 +353,12 @@ const loadTrackSourceWithFallback = async (
   track: Track,
   options: LoadRuntimeOptions & {
     failedProvider?: ResolvedTrackSource["provider"];
-    refreshing?: boolean;
+    refreshReason?: "quality" | "recovery";
   } = {},
 ): Promise<LoadSourceResult> => {
   const token = trackToken;
   const retry: SourceRetryState = {
-    skipDownloaded: options.failedProvider === "download",
+    skipDownloaded: options.failedProvider === "download" || options.refreshReason === "quality",
     skipCache: options.failedProvider === "cache",
     skipOfficialOnline: false,
     skippedPluginIds: new Set(),
@@ -364,7 +366,7 @@ const loadTrackSourceWithFallback = async (
   };
   let preferred = options.preservePlayback ? matchedTrack.value : undefined;
   let initial = options.resolved;
-  let refreshed = options.refreshing ?? false;
+  let refreshed = options.refreshReason !== undefined;
   let startPosition = options.startPosition;
   let lastFailure: LoadSourceResult | undefined;
   while (true) {
@@ -503,7 +505,7 @@ const loadTrack = async (
 /**
  * 热替换当前播放
  * 切换在线音质、或在线 URL 过期时调用：重新解析 URL 并从当前进度续播
- * @param forcePlay - 指定重载后的播放意图
+ * @param forcePlay - 自动恢复时指定播放意图，手动切换音质时留空并沿用当前状态
  * @param position - 换源后恢复的展示位置
  * @param failedProvider - 应跳过的损坏磁盘音源类型
  * @param restart - 是否为新一轮单曲重播
@@ -530,7 +532,7 @@ export const reloadCurrentTrack = async (
     startPosition: position,
     failedProvider,
     preservePlayback: !restart,
-    refreshing: true,
+    refreshReason: forcePlay === undefined ? "quality" : "recovery",
   });
   // 被更新的加载接管：由它负责结果，不算本次失败
   if (loaded.status === "cancelled") return true;
@@ -1161,9 +1163,15 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
 /** 当前曲目是否已提交原生曲目交接 */
 export const isSmartTransitionActive = (): boolean => activeTransition?.token === trackToken;
 
-/** 请求原生撤回在途交接，已完成的交接仍按原生结果同步 */
-export const cancelPendingTransition = (): void => {
-  if (activeTransition?.token === trackToken) {
+/**
+ * 请求原生撤回在途交接，已完成的交接仍按原生结果同步
+ * @param platform - 换号时仅撤回该平台的音源
+ */
+export const cancelPendingTransition = (platform?: Platform): void => {
+  if (
+    activeTransition?.token === trackToken &&
+    (!platform || activeTransition.source === platform)
+  ) {
     void window.api.player.cancelPrepared(activeTransition.id).catch(console.warn);
   }
 };
@@ -1240,7 +1248,11 @@ export const trySmartTransition = async (
   const oldIndex = status.playIndex;
   const oldTrack = status.currentTrack;
   const token = trackToken;
-  const transition: ActiveTransition = { id: prepared.preparedId, token };
+  const transition: ActiveTransition = {
+    id: prepared.preparedId,
+    token,
+    source: prepared.source.matchedTrack?.source ?? candidate.track.source,
+  };
   activeTransition = transition;
   let committed: LoadResult | undefined;
   try {

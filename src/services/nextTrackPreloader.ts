@@ -8,6 +8,7 @@ import { resolveTrackSource } from "@/services/audioSource";
 import { getNextTrackCandidate } from "@/core/player/candidate";
 import { invalidatePreloadedLyric, preloadLyricForTrack } from "@/services/lyric/preload";
 import { useStatusStore } from "@/stores/status";
+import { useAccountStore } from "@/stores/account";
 import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
@@ -38,7 +39,7 @@ let stopContextWatch: (() => void) | null = null;
 let stopAutoMixComponents: (() => void) | null = null;
 
 /**
- * 拼装上下文指纹，用于去重与作废
+ * 拼装预载指纹，可能使用 QM 音源时也校验账号与会员状态
  * @param track - 下一曲候选及其本地文件或 CUE 信息
  * @returns 包含音源、音质和解析环境的上下文指纹
  */
@@ -47,12 +48,18 @@ const buildContextKey = (track: Track): string => {
   const streaming = useStreamingStore();
   const plugins = usePluginsStore();
   const status = useStatusStore();
+  const qm =
+    track.source === "qqmusic" || settings.player.multiSource
+      ? useAccountStore().getProfile("qqmusic")
+      : null;
 
   const parts = [
     track.id,
     track.source,
     track.extId ?? "",
     track.mediaId ?? "",
+    qm?.userId ?? "",
+    qm?.isVip ?? false,
     track.serverId ?? "",
     track.originalId ?? "",
     track.serverRevision ?? "",

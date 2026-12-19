@@ -1,195 +1,119 @@
-/**
- * QM 单曲播放链接解析模块
- * 支持微信扫码与 QQ 扫码凭证的直链解析及多音质降级
- */
-
 import { randomUUID } from "node:crypto";
-import { getQQMusicCookies, getQQMusicUin, refreshQMCredential } from "../core/request";
-import { sessionToCookieHeader } from "../core/credential";
-import { coreLog } from "@main/utils/logger";
+import { getSessionVersion } from "@main/services/platformSessions";
+import type { QMSongUrl } from "@shared/types/platform/qqmusic";
+import { getQQMusicUin, qmRequest } from "../core/request";
 import type { QMModule } from "../core/types";
+import { fetchQMSongInfo } from "./song_info";
 
-interface QualityCandidate {
-  prefix: string;
-  ext: string;
-  level: string;
-  label: string;
-}
-
-const QQ_QUALITY_CANDIDATE_TEMPLATES: QualityCandidate[] = [
-  { prefix: "AI00", ext: ".flac", level: "hi-res", label: "Hi-Res FLAC" },
-  { prefix: "F000", ext: ".flac", level: "lossless", label: "无损 FLAC" },
-  { prefix: "M800", ext: ".mp3", level: "hq", label: "320k MP3" },
-  { prefix: "M500", ext: ".mp3", level: "sq", label: "128k MP3" },
-  { prefix: "C400", ext: ".m4a", level: "lq", label: "标准 AAC" },
-];
-
-/** 根据用户的首选音质生成顺位候选列表 */
-const getQualityCandidates = (preferredLevel: string): QualityCandidate[] => {
-  const target = String(preferredLevel || "hq").toLowerCase();
-  const targetIndex = QQ_QUALITY_CANDIDATE_TEMPLATES.findIndex((t) => t.level === target);
-  if (targetIndex >= 0) {
-    return QQ_QUALITY_CANDIDATE_TEMPLATES.slice(targetIndex);
-  }
-  return QQ_QUALITY_CANDIDATE_TEMPLATES;
-};
-
-const WEB_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
-/** QQ 系 CSRF token 算法 */
-const hash33 = (str: string, seed = 0): number => {
-  let h = seed;
-  for (const ch of str) h = (((h << 5) + h + ch.codePointAt(0)!) & 0xffffffff) >>> 0;
-  return h & 2147483647;
-};
+/** 只请求与播放器档位对应的文件，128 kbps MP3 和 96 kbps AAC 同属 LQ */
+const qualities = [
+  { level: "hi-res", prefix: "RS01", format: "flac" },
+  { level: "lossless", prefix: "F000", format: "flac" },
+  { level: "hq", prefix: "M800", format: "mp3" },
+  { level: "sq", prefix: "O600", format: "ogg" },
+  { level: "lq", prefix: "M500", format: "mp3" },
+  { level: "lq", prefix: "C400", format: "m4a" },
+] as const;
 
 interface MidUrlInfo {
   songmid?: string;
   filename?: string;
   purl?: string;
   result?: number;
+  pneed?: number;
+  pneedbuy?: number;
 }
 
 interface VkeyPayload {
+  retcode?: number;
   midurlinfo?: MidUrlInfo[];
   sip?: string[];
+  /** QM 返回的地址有效秒数 */
+  expiration?: number;
 }
 
-interface VkeyResponse {
-  code?: number;
-  req_0?: {
-    code?: number;
-    data?: VkeyPayload;
-  };
-}
-
+/**
+ * 只使用 QM 为当前会话签发的地址，完整歌曲优先于高档试听片段
+ * @param params - 歌曲标识、可选的媒体 MID 及最高音质
+ * @returns 实际音质、格式、试听状态与地址过期时间
+ */
 const songUrl: QMModule = async (params) => {
-  const mid = String(params.mid || params.id || "").trim();
-  if (!mid) return { code: 400, message: "missing mid" };
-
-  const mediaMid = String(params.mediaMid || "").trim();
-  const fileBase = mediaMid || `${mid}${mid}`;
-
-  const targetLevel = String(params.level || "hq");
-  const candidates = getQualityCandidates(targetLevel);
-  const filenames = candidates.map((c) => `${c.prefix}${fileBase}${c.ext}`);
-
-  const requestUrl = async () => {
-    const cookies = getQQMusicCookies();
-    const uin = getQQMusicUin();
-    const musickey = cookies.qm_keyst || cookies.qqmusic_key || "";
-    const cookieStr = sessionToCookieHeader(cookies);
-    const gtk = hash33(musickey, 5381);
-    const guid = randomUUID().replace(/-/g, "");
-
-    const body = {
-      comm: {
-        uin: uin !== "0" ? uin : "",
-        format: "json",
-        ct: 24,
-        cv: 4747474,
-        platform: "yqq.json",
-        chid: "0",
-        g_tk: gtk,
-        g_tk_new_20200303: gtk,
-        inCharset: "utf-8",
-        outCharset: "utf-8",
-        notice: 0,
-        needNewCode: 1,
-      },
-      req_0: {
-        module: "music.vkey.GetVkey",
-        method: "UrlGetVkey",
-        param: {
-          guid,
-          songmid: filenames.map(() => mid),
-          filename: filenames,
-          songtype: filenames.map(() => 0),
-          uin: uin !== "0" ? uin : "",
-          ctx: 0,
-        },
-      },
-    };
-
-    const res = await fetch("https://u.y.qq.com/cgi-bin/musicu.fcg", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(cookieStr ? { Cookie: cookieStr } : {}),
-        Referer: "https://y.qq.com/",
-        Origin: "https://y.qq.com",
-        "User-Agent": WEB_UA,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(8000),
-    });
-
-    const json = (await res.json()) as VkeyResponse;
-    const data = json.code === 0 && json.req_0?.code === 0 ? json.req_0.data : null;
-    const infos = data?.midurlinfo ?? [];
-    const sip =
-      data?.sip?.find((s) => s.startsWith("http")) || "https://isure.stream.qqmusic.qq.com/";
-
-    return candidates
-      .map((cand) => {
-        const matchFilename = `${cand.prefix}${fileBase}${cand.ext}`;
-        const found = infos.find((item) => item.filename === matchFilename && !!item.purl);
-        return found
-          ? {
-              cand,
-              url: found.purl!.startsWith("http") ? found.purl! : `${sip}${found.purl}`,
-            }
-          : undefined;
-      })
-      .find((item): item is NonNullable<typeof item> => !!item);
-  };
-
-  const cookies = getQQMusicCookies();
-  const hasCredential = !!(cookies.qm_keyst || cookies.qqmusic_key);
-
-  coreLog.debug("[qm-song-url] 发起直链解析:", mid, targetLevel, {
-    uin: getQQMusicUin(),
-    loggedIn: hasCredential,
-  });
-
-  try {
-    let matched = await requestUrl();
-    if (!matched && hasCredential) {
-      coreLog.warn("[qm-song-url] 携带凭据未命中播放直链，尝试刷新凭据重试");
-      const refreshed = await refreshQMCredential();
-      if (refreshed) {
-        matched = await requestUrl();
-      }
-    }
-
-    if (matched) {
-      coreLog.info(
-        `[qm-song-url] 成功命中直链: ${mid} -> ${matched.cand.label} (${matched.cand.level})`,
-      );
-
-      return {
-        code: 200,
-        data: [
-          {
-            id: mid,
-            url: matched.url,
-            level: matched.cand.level,
-            format: matched.cand.ext.replace(".", ""),
-            isFallback: matched.cand.level !== targetLevel,
-          },
-        ],
-      };
-    }
-  } catch (err) {
-    coreLog.error("[qm-song-url] 直链解析请求异常:", err);
+  const id = String(params.mid ?? params.id ?? "").trim();
+  const level = String(params.level ?? "hq").toLowerCase();
+  const start = qualities.findIndex((item) => item.level === level);
+  let mediaMid = String(params.mediaMid ?? "").trim();
+  if (start < 0 || !/^[a-zA-Z0-9]+$/.test(id) || !/^[a-zA-Z0-9]*$/.test(mediaMid)) {
+    return { code: 400, message: "QM 歌曲标识或音质无效" };
   }
 
-  return {
+  let mid = id;
+  if (/^\d+$/.test(id)) {
+    const version = getSessionVersion("qqmusic");
+    const track = await fetchQMSongInfo(id);
+    if (version !== getSessionVersion("qqmusic")) throw new Error("QM 账号已切换");
+    if (!track?.mid) return { code: 404, message: "歌曲不存在" };
+    mid = track.mid;
+    mediaMid = track.file?.media_mid || mediaMid;
+  }
+
+  // 旧缓存可能只有歌曲 MID，重复 MID 让 QM 自行定位实际媒体文件
+  const fileBase = mediaMid || mid + mid;
+  const candidates = qualities.slice(start);
+  const filename = candidates.map(({ prefix, format }) => `${prefix}${fileBase}.${format}`);
+  const requestedAt = Date.now();
+  const data = await qmRequest<VkeyPayload>(
+    "music.vkey.GetVkey",
+    "UrlGetVkey",
+    {
+      guid: randomUUID().replaceAll("-", ""),
+      songmid: filename.map(() => mid),
+      filename,
+      songtype: filename.map(() => 0),
+      uin: getQQMusicUin(),
+      ctx: 0,
+    },
+    { session: false },
+  );
+
+  const unavailable = {
     code: 403,
-    message: "无法获取播放链接，可能需要 VIP 或无版权",
-    data: [{ id: mid, url: "" }],
+    message: "没有可用的 QM 播放地址",
+    data: [{ id, url: "" }],
   };
+  if (data?.retcode || !data?.midurlinfo?.length) return unavailable;
+  const base =
+    data.sip?.find((sip) => sip.startsWith("https://")) ||
+    data.sip?.find((sip) => sip.startsWith("http://")) ||
+    "https://isure.stream.qqmusic.qq.com/";
+  const ttl = Number(data.expiration) * 1000;
+  const refreshAt = Number.isSafeInteger(ttl) && ttl > 0 ? requestedAt + ttl : undefined;
+
+  let trial: QMSongUrl | undefined;
+  for (const [index, candidate] of candidates.entries()) {
+    const item = data.midurlinfo.find(
+      (entry) =>
+        entry.filename === filename[index] &&
+        (!entry.songmid || entry.songmid === mid) &&
+        entry.result === 0 &&
+        entry.purl,
+    );
+    if (!item?.purl) continue;
+    const url = URL.parse(item.purl, base);
+    if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) continue;
+    const isTrial = item.pneed === 1 && item.pneedbuy === 1;
+    const source: QMSongUrl = {
+      id,
+      url: url.href,
+      level: candidate.level,
+      format: candidate.format,
+      isTrial,
+      isFallback: candidate.level !== level,
+      refreshAt,
+    };
+    if (!isTrial) return { code: 200, data: [source] };
+    trial ??= source;
+  }
+  return trial ? { code: 200, data: [trial] } : unavailable;
 };
 
 export default songUrl;

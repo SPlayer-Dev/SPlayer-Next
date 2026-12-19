@@ -35,7 +35,7 @@ export interface ResolveTrackSourceOptions {
 
 /**
  * 派生缓存键
- * 在线缓存按偏好档位隔离，KG 旧缓存可能在高音质键下保存基础文件
+ * 按音质和平台定义的媒体、账号身份隔离音频缓存
  * @param track - 要解析的 track
  * @param songLevel - 在线歌曲音质档位
  * @returns 派生缓存键，如果该 track 不参与歌曲缓存则返回 null
@@ -46,7 +46,7 @@ const cacheKeyForTrack = (track: Track, songLevel: QualityLevel): string | null 
   }
   if (isPlatform(track.source) && track.id) {
     const custom = getPlatformAdapter(track.source).playback.cacheKey;
-    if (custom) return custom(track, songLevel);
+    if (custom) return custom(track, songLevel, useAccountStore().getProfile(track.source));
     return `o:${track.source}:${track.id}:${songLevel}`;
   }
   return null;
@@ -60,6 +60,8 @@ export type OnlineResolveResult =
       /** 跨平台匹配到的实际音源 */
       matchedTrack?: Track;
       isTrial: boolean;
+      /** 官方音源实际返回的档位 */
+      level?: QualityLevel;
       refreshAt?: number;
       provider: "official" | "plugin" | "trial" | "cache";
       pluginId?: string;
@@ -215,13 +217,14 @@ const resolveMatched = async (
   if (!options.skipCache && useSettingsStore().system.cache?.songCache?.enabled) {
     const key = cacheKeyForTrack(track, level);
     const cached = key && (await window.api.cache.song.lookup(key));
-    if (cached) return { available: true, isTrial: false, url: cached, fromCache: true };
+    if (cached && key === cacheKeyForTrack(track, level))
+      return { available: true, isTrial: false, url: cached, fromCache: true };
   }
   return resolveOfficial(source, track, level);
 };
 
 /**
- * 解析在线音频源 URL
+ * 解析在线音频源，保留原平台或换源后实际获得的档位
  * @param track - 要解析的 track
  * @param songLevel - 在线歌曲音质档位（仅内置官方接口生效）
  * @param options - 音源重试及缓存选项
@@ -242,6 +245,7 @@ const resolveOnlineUrl = async (
         return {
           ok: true,
           url: resolved.url,
+          level: resolved.level,
           refreshAt: resolved.refreshAt,
           isTrial: false,
           provider: "official",
@@ -269,6 +273,7 @@ const resolveOnlineUrl = async (
         ok: true,
         provider: matched.result.fromCache ? "cache" : "official",
         url: matched.result.url,
+        level: matched.result.level,
         refreshAt: matched.result.refreshAt,
         isTrial: false,
         matchedTrack: matched.candidate,
@@ -323,7 +328,7 @@ const reportLoadError = (err: ErrorCode | string, options: ResolveTrackSourceOpt
 };
 
 /**
- * 按实际播放曲目写入缓存，避免将其他平台的音频记在原曲名下
+ * 按实际音源和返回档位写入缓存，避免降级文件污染更高音质
  * @param track - 队列中的歌曲
  * @param songLevel - 请求音质
  * @param resolved - 成功解析的在线音源
@@ -343,15 +348,17 @@ const onlineSource = (
     matchedTrack: resolved.matchedTrack,
   };
   const audioTrack = resolved.matchedTrack ?? track;
-  const audioKey = cacheKeyForTrack(audioTrack, songLevel);
+  const level = resolved.level ?? songLevel;
+  const audioKey = cacheKeyForTrack(audioTrack, level);
   if (
     !result.fromCache &&
     !resolved.isTrial &&
+    !(audioTrack.source === "qqmusic" && resolved.provider === "plugin") &&
     audioKey &&
     useSettingsStore().system.cache?.songCache?.enabled
   ) {
     result.cacheRequest = async (preloadId, signal) => {
-      if (signal?.aborted) return null;
+      if (signal?.aborted || audioKey !== cacheKeyForTrack(audioTrack, level)) return null;
       if (resolved.refreshAt != null && resolved.refreshAt <= Date.now()) return null;
       return window.api.cache.song.fetch(audioKey, audioTrack.source, url, preloadId);
     };
@@ -400,6 +407,7 @@ export const resolveTrackSource = async (
         return onlineSource(track, songLevel, {
           ok: true,
           url: result.url,
+          level: result.level,
           isTrial: false,
           matchedTrack: preferred,
           provider: result.fromCache ? "cache" : "official",
@@ -431,7 +439,8 @@ export const resolveTrackSource = async (
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
   if (cacheEnabled && !options.skipCache) {
     const cached = await window.api.cache.song.lookup(cacheKey!);
-    if (cached) return { source: cached, fromCache: true, provider: "cache" };
+    if (cached && cacheKey === cacheKeyForTrack(track, songLevel))
+      return { source: cached, fromCache: true, provider: "cache" };
   }
   // 流媒体
   if (track.source === "streaming") {

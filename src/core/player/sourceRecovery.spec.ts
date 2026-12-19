@@ -18,7 +18,10 @@ vi.mock("@/services/platform/adapters/netease/request", () => ({
   netease: {},
   neteaseCall: mocks.request,
 }));
-vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({ resolveQQMusicUrl: vi.fn() }));
+vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({
+  resolveQQMusicUrl: vi.fn(),
+  resolveQQMusicDownloadUrl: vi.fn(),
+}));
 vi.mock("@/services/platform/adapters/kugou/playback", () => ({ resolveKugouUrl: vi.fn() }));
 vi.mock("@/services/platform/search", () => ({ searchSongs: mocks.search }));
 vi.mock("@/stores/account", () => ({
@@ -312,6 +315,19 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     expect(mocks.seek).toHaveBeenCalledExactlyOnceWith(0, true);
     expect(mocks.play).toHaveBeenCalledOnce();
     expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("连续切换 QM 音质时不重新命中原来的下载文件", async () => {
+    const qq = vi.mocked(
+      (await import("@/services/platform/adapters/qqmusic/playback")).resolveQQMusicUrl,
+    );
+    qq.mockResolvedValue({ available: true, url: newUrl, isTrial: false });
+    media.setTrack({ ...tracks[0]!, source: "qqmusic" });
+    window.api.download.lookup = vi.fn().mockResolvedValue("C:/downloads/old.mp3");
+    await player.reloadCurrentTrack();
+    await player.reloadCurrentTrack();
+    expect(qq).toHaveBeenCalledTimes(2);
+    expect(window.api.download.lookup).not.toHaveBeenCalled();
   });
 
   it("没有有效期的 QM 地址遭拒时只刷新一次", async () => {
