@@ -1096,16 +1096,20 @@ export const clearPlaybackQueue = (): void => {
  * 启动私人 FM 播放
  * @param options - 可选的 FM 模式与场景选项
  * @param platform - 进入 FM 时的来源，切换模式时沿用原平台
+ * @param isCurrent - 检查发起播放的页面是否仍处于原平台会话
  * @returns 是否成功进入并开始播放
  */
 export const playPersonalFm = async (
   options?: PersonalFmOptions,
   platform?: Platform,
+  isCurrent?: () => boolean,
 ): Promise<boolean> => {
   const status = useStatusStore();
   const token = trackToken;
-  const track = await fm.start(options, platform);
-  if (!track || token !== trackToken) return false;
+  /** 异步取曲时用户可能已换号、切歌或切换浏览平台 */
+  const valid = () => token === trackToken && (!isCurrent || isCurrent());
+  const track = await fm.start(options, platform, valid);
+  if (!track || !valid()) return false;
   leaveHeartMode(false);
   status.fmMode = true;
   await loadTrack(track);
@@ -1113,25 +1117,28 @@ export const playPersonalFm = async (
 };
 
 /**
- * 标记当前私人 FM 曲目为不喜欢并切到下一首
+ * 只在当前 FM 仍有效时播放反馈后返回的下一首
  */
 export const dislikeFmTrack = async (): Promise<void> => {
-  if (!useStatusStore().fmMode) return;
+  const status = useStatusStore();
+  if (!status.fmMode) return;
+  const token = trackToken;
   const playedSec = Math.max(0, Math.round(playback.getCurrentTime() / 1000));
   const next = await fm.dislikeCurrent(playedSec);
-  if (next) await loadTrack(next);
+  if (next && status.fmMode && token === trackToken) await loadTrack(next);
 };
 
 /**
- * 播放下一首
+ * 播放下一首，等待心动尾曲的续推结果，异步返回不得覆盖后续播放操作
  * @param autoPlay - 是否自动播放
  */
 export const nextTrack = async (autoPlay = true): Promise<void> => {
   const status = useStatusStore();
   // 私人 FM
   if (status.fmMode) {
+    const token = trackToken;
     const next = await fm.next();
-    if (next) await loadTrack(next, undefined, autoPlay);
+    if (next && status.fmMode && token === trackToken) await loadTrack(next, undefined, autoPlay);
     return;
   }
   if (queue.queueLength.value === 0) return;
@@ -1140,8 +1147,7 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
     const current = status.currentTrack;
     const pending = heart.extend();
     if (pending) {
-      // 不因推荐服务响应缓慢阻塞手动切歌
-      await Promise.race([pending, new Promise<void>((resolve) => setTimeout(resolve, 1500))]);
+      await pending;
       if (token !== trackToken || !status.heartMode || status.currentTrack !== current) return;
     }
   }

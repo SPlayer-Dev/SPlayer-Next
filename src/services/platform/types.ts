@@ -297,7 +297,7 @@ export interface PlatformDiscover {
   /** 推荐歌单 */
   fetchRecommendPlaylists: (loggedIn: boolean) => Promise<CoverItem[]>;
   /** 雷达歌单 */
-  fetchRadarPlaylists: () => Promise<CoverItem[]>;
+  fetchRadarPlaylists?: () => Promise<CoverItem[]>;
   /** 推荐歌手 */
   fetchArtists: () => Promise<CoverItem[]>;
   /** 新碟上架 */
@@ -459,6 +459,8 @@ export interface PlatformAdapter {
   recommend?: {
     /** 获取今日曲目 */
     fetchDailySongs: () => Promise<Track[]>;
+    /** 首页可使用的公开歌曲推荐 */
+    fetchGuestSongs?: () => Promise<Track[]>;
     /** 推荐归档日期 */
     todayKey: () => string;
     /**
@@ -467,6 +469,8 @@ export interface PlatformAdapter {
      * @returns 本次推荐的歌曲
      */
     fetchPersonalFm?: (options?: PersonalFmOptions) => Promise<Track[]>;
+    /** 是否支持切换私人 FM 模式与场景 */
+    fmModeOptions?: boolean;
     /**
      * 减少相似歌曲推荐
      * @param songId - 当前歌曲 ID

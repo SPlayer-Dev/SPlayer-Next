@@ -359,6 +359,11 @@
       "addQueue": "Add to queue",
       "empty": "No playable tracks",
       "added": "Added {count} tracks to the queue",
+      "guest": {
+        "tag": "Song picks",
+        "title": "Start with “{song}”",
+        "subtitle": "Today’s picks · {count} tracks"
+      },
       "daily": {
         "tag": "Daily Mix",
         "title": "Start with “{song}”",

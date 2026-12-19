@@ -170,6 +170,16 @@ export interface KGPlaylistItem {
   trackCount: number;
   playCount: number;
 }
+
+/** KG 首页推荐资源的公开摘要 */
+export interface KGDiscoverItem {
+  id: string;
+  name: string;
+  cover?: string;
+  subtitle?: string;
+  trackCount?: number;
+}
+
 /** KG 播放接口返回的直链及试听状态 */
 export interface KGSongUrlResponse {
   code: number;

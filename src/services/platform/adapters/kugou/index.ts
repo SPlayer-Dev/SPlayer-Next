@@ -7,6 +7,8 @@ import { fetchKugouArtist } from "./artist";
 import { fetchKugouAlbum } from "./album";
 import { fetchKugouPlaylist } from "./playlist";
 import { auth } from "./auth";
+import * as discover from "./discover";
+import * as recommend from "./recommend";
 import { createSuggest } from "@/services/platform/shared/search";
 import type { KGSong } from "@shared/types/platform/kugou";
 import { kgSongToTrack } from "@shared/utils/platform/kugou";
@@ -26,6 +28,8 @@ export const kugou = {
   auth,
   checkIn,
   library,
+  discover,
+  recommend,
   search,
   suggest: createSuggest(kgApi.search_suggest),
   /** 按歌曲哈希或分享链接中的短码读取 KG 单曲 */

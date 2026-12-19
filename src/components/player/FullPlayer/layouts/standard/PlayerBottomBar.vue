@@ -9,6 +9,7 @@ import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useTimeFormat } from "@/composables/useTimeFormat";
 import { useProgressLyric } from "@/composables/useProgressLyric";
 import * as player from "@/core/player";
+import { canDislikeFm } from "@/core/player/fm";
 import { setPlayerExpanded } from "@/services/playerTransition";
 import { useFullPlayer } from "../../context";
 
@@ -132,6 +133,7 @@ const showComments = (): void => {
           type="cover"
           variant="ghost"
           circle
+          :disabled="fmMode && !canDislikeFm"
           @click="
             fmMode
               ? player.dislikeFmTrack()

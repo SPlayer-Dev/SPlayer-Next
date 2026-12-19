@@ -16,7 +16,7 @@ export interface DailyRecommendEntry {
 }
 
 /**
- * 按账号和逻辑日维护每日推荐
+ * 按账号和平台日期维护每日推荐，公开推荐独立读取
  * @param adapter - 平台提供的业务接口
  * @param profile - 当前账号资料
  * @param session - 切换账号时取消的信号
@@ -57,7 +57,7 @@ export const createDaily = (
   /**
    * 优先读取当日归档，缓存过期后请求最新推荐
    * 新一天的数据会把旧数据沉淀进历史归档（IndexedDB 持久化，保留近 14 天）
-   * 逻辑日以 6:00 为界，失败返回空数组。各处可直接调用，已就绪时即时返回
+   * 跨日后先归档上一天的曲目，避免新请求失败时误作今日推荐
    * @param force - 强制重新拉取并覆盖当天归档
    */
   const ensureDailyRecommend = async (force = false): Promise<Track[]> => {
@@ -66,6 +66,7 @@ export const createDaily = (
     const version = session.value;
 
     const head = dailyArchive[0];
+    if (head && head.date !== adapter.todayKey()) syncDaily();
     if (!force && head?.date === adapter.todayKey() && head.tracks.length > 0) {
       return dailyRecommend.value;
     }
@@ -111,5 +112,11 @@ export const createDaily = (
     return dailyRecommendLoading;
   };
 
-  return { dailyRecommend, dailyHistory, ensureDailyRecommend, clearDaily };
+  return {
+    dailyRecommend,
+    dailyHistory,
+    ensureDailyRecommend,
+    clearDaily,
+    fetchGuestSongs: adapter.fetchGuestSongs,
+  };
 };

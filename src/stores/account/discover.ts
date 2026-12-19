@@ -57,7 +57,7 @@ export const createDiscover = (
     const loggedIn = isLoggedIn.value;
     pending = Promise.all([
       safe("recommend playlists", fetchRecommendPlaylists(loggedIn)),
-      loggedIn ? safe("radar playlists", fetchRadarPlaylists()) : undefined,
+      loggedIn && fetchRadarPlaylists ? safe("radar playlists", fetchRadarPlaylists()) : undefined,
       safe("artists", fetchArtists()),
       safe("new albums", fetchNewAlbums()),
     ])

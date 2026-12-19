@@ -359,6 +359,11 @@
       "addQueue": "添加到队列",
       "empty": "暂无可播放的曲目",
       "added": "已添加 {count} 首到播放队列",
+      "guest": {
+        "tag": "歌曲推荐",
+        "title": "从「{song}」听起",
+        "subtitle": "今日精选 · {count} 首"
+      },
       "daily": {
         "tag": "每日推荐",
         "title": "从「{song}」听起",

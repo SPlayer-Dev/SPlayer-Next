@@ -57,6 +57,12 @@ export const useStatusStore = defineStore(
     const shuffleMode = ref<ShuffleMode>("off");
     /** 心动模式 */
     const heartMode = ref(false);
+    /** 使用心动队列的推荐来源，手动插播其他平台曲目不改变归属 */
+    const heartProvider = computed(() => {
+      if (!heartMode.value) return;
+      const last = queue.queueEntries.value.findLast((item) => item.context?.heartMode);
+      return last?.context?.provider ?? last?.track.source;
+    });
     /** 私人 FM 模式 */
     const fmMode = ref(false);
     /** 私人 FM 选项偏好 */
@@ -198,6 +204,7 @@ export const useStatusStore = defineStore(
       repeatMode,
       shuffleMode,
       heartMode,
+      heartProvider,
       fmMode,
       fmOptions,
       speed,

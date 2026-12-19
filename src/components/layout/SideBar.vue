@@ -36,9 +36,11 @@ const { enterHeartMode } = useHeartMode();
 const { sidebarCollapsed } = useResponsiveLayout();
 const settingsDialog = useSettingsDialog();
 
-/** 心动模式 */
+/** 侧栏只切换当前浏览平台的心动模式 */
+const activeHeartMode = computed(() => status.heartProvider === accounts.activeProviderId);
+/** 同一平台再次点击时退出，切换平台后按当前账号重新取曲 */
 const toggleHeartMode = useThrottleFn((): void => {
-  if (status.heartMode) player.exitHeartMode();
+  if (activeHeartMode.value) player.exitHeartMode();
   else void enterHeartMode();
 }, 800);
 
@@ -158,12 +160,12 @@ const subscribedItems = computed<SMenuItem[]>(() => {
   );
 });
 
-/** 「我喜欢」行尾的心动模式按钮 */
+/** 「我喜欢」行尾显示当前平台的心动状态 */
 const renderHeartModeTrailing = () =>
   h(
     SButton,
     {
-      type: status.heartMode ? "primary" : "default",
+      type: activeHeartMode.value ? "primary" : "default",
       variant: "tertiary",
       size: 26,
       iconSize: 16,
@@ -198,7 +200,7 @@ const navItems = computed<SMenuItem[]>(() => {
       const entry = SIDEBAR_NAV_META[key];
       if (!entry || isNavFeatureOff(entry, systemSettings)) continue;
       const item: SMenuItem = { key, label: t(entry.labelKey), icon: markRaw(entry.icon) };
-      if (key === "/liked" && (accounts.activeRecommendations || status.heartMode))
+      if (key === "/liked" && (accounts.activeRecommendations || activeHeartMode.value))
         item.trailing = renderHeartModeTrailing;
       if (key === "/download" && downloadStore.activeCount > 0)
         item.trailing = renderDownloadTrailing;

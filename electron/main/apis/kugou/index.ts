@@ -101,7 +101,13 @@ export const callKugou = async <T = unknown>(name: string, params: KGParams = {}
   if (NON_CACHEABLE.has(name)) return (await fn(params)) as T;
 
   const version = getSessionVersion("kugou");
-  const key = name.startsWith("user_") ? undefined : `${version}|${name}|${hashParams(params)}`;
+  // 推荐流每次翻到新的一批，切换账号后仍需丢弃旧结果
+  const dynamic =
+    name.startsWith("user_") ||
+    name === "personal_fm" ||
+    name === "recommend_songs" ||
+    name === "ai_recommend";
+  const key = dynamic ? undefined : `${version}|${name}|${hashParams(params)}`;
   const hit = key ? cacheGet(key) : undefined;
   if (hit !== undefined) return hit as T;
 

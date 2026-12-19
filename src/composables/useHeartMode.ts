@@ -1,4 +1,5 @@
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { useAccountStore } from "@/stores/account";
 import { useMediaStore } from "@/stores/media";
 import { queueEntries } from "@/stores/queue";
@@ -19,34 +20,30 @@ export const useHeartMode = () => {
   const status = useStatusStore();
 
   /**
-   * 进入心动模式
+   * 进入当前平台的心动模式，排除无曲库编号的 KG 私人文件
    * @param seed - 指定种子歌曲；缺省时取当前平台正在播放的歌曲，再退而取随机红心歌曲 id
    */
   const enterHeartMode = async (seed?: Track): Promise<void> => {
-    if (status.heartMode) {
+    const provider = accounts.activeProviderId;
+    const previousProvider = status.heartProvider;
+    if (previousProvider === provider) {
       toast.info(t("player.heartMode.already"));
       return;
     }
     const user = accounts.activeLibrary;
-    const fetchHeartModeList = getPlatformAdapter(accounts.activeProviderId).recommend
-      ?.fetchHeartModeList;
-    if (!fetchHeartModeList || !user || (seed && seed.source !== accounts.activeProviderId)) return;
+    const fetchHeartModeList = getPlatformAdapter(provider).recommend?.fetchHeartModeList;
+    if (!fetchHeartModeList || !user || (seed && seed.source !== provider)) return;
     if (!user.isLoggedIn) {
       toast.warning(t("player.heartMode.needLogin"));
       return;
     }
     const session = user.session;
-    const provider = accounts.activeProviderId;
-    const playlistId = user.likedPlaylistId;
     const current = media.track;
     const previousQueue = queueEntries.value;
-    const selected = seed ?? (current?.source === provider ? current : undefined);
-    if (!playlistId) {
-      toast.warning(t("player.heartMode.noSeed"));
-      return;
-    }
+    const candidate = seed ?? (current?.source === provider ? current : undefined);
+    const selected = isKGCloudTrack(candidate) ? undefined : candidate;
     const id = ++requestId;
-    /** 加载期间用户可能已切歌、换号或切换平台 */
+    /** 加载期间用户可能已切歌、换号、退出旧心动队列或切换平台 */
     const stale = () =>
       id !== requestId ||
       session.aborted ||
@@ -57,19 +54,26 @@ export const useHeartMode = () => {
             (entry, index) => !sameTrack(entry.track, queueEntries.value[index].track),
           ))) ||
       (media.track !== current && !sameTrack(media.track, current)) ||
-      status.heartMode;
+      status.heartProvider !== previousProvider;
     const loading = toast.loading(t("player.heartMode.loading"), { duration: 0 });
     try {
-      if (!selected && !user.likedPlaylistTracks.length && !user.likedSongIds.size)
+      if (
+        !user.likedPlaylistId ||
+        (provider === "kugou" &&
+          !user.likedPlaylistTracks.length &&
+          (user.likedPlaylistLoading || user.likedPlaylistFailed)) ||
+        (!selected && !user.likedPlaylistTracks.length && !user.likedSongIds.size)
+      )
         await user.ensureLikedPlaylist?.();
       if (stale()) return;
+      const playlistId = user.likedPlaylistId;
       const liked = user.likedPlaylistTracks;
       const ids = selected || liked.length ? [] : [...user.likedSongIds];
       const seedId =
         selected?.id ??
         liked[Math.floor(Math.random() * liked.length)]?.id ??
         ids[Math.floor(Math.random() * ids.length)];
-      if (!seedId) {
+      if (!playlistId || !seedId) {
         toast.warning(t("player.heartMode.noSeed"));
         return;
       }
@@ -88,7 +92,7 @@ export const useHeartMode = () => {
         return;
       }
       await player.playHeartMode(tracks);
-      if (session.aborted || !status.heartMode) return;
+      if (session.aborted || status.heartProvider !== provider) return;
       toast.success(t("player.heartMode.entered"));
     } catch (error) {
       if (session.aborted || id !== requestId || accounts.activeProviderId !== provider) return;

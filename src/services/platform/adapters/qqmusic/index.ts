@@ -9,6 +9,8 @@ import { fetchQQMusicAlbum } from "./album";
 import { fetchQQMusicPlaylist } from "./playlist";
 import { auth } from "./auth";
 import * as library from "./library";
+import * as recommend from "./recommend";
+import * as discover from "./discover";
 import { createSuggest } from "@/services/platform/shared/search";
 
 export const qqmusic = {
@@ -33,6 +35,8 @@ export const qqmusic = {
   },
   auth,
   library,
+  recommend,
+  discover,
   suggest: createSuggest(qmApi.search_suggest),
   search,
   /** 按链接中的歌曲 MID 读取 QM 单曲 */

@@ -5,6 +5,9 @@ import { songsToTracks } from "@/utils/format/netease";
 
 export { fetchHeartModeList } from "./heartMode";
 
+/** NCM 支持选择私人 FM 模式与场景 */
+export const fmModeOptions = true;
+
 /** 每日推荐歌曲（每日 30 首，需登录） */
 export const fetchDailySongs = async (): Promise<Track[]> => {
   const body = await neteaseApi.recommend_songs({ timestamp: Date.now() });

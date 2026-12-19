@@ -4,7 +4,7 @@ import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 
 /** hero 源类型 */
-type HeroKind = "daily" | "liked" | "local";
+type HeroKind = "daily" | "guest" | "liked" | "local";
 
 /** hero 渲染内容 */
 export interface HeroContent {
@@ -41,11 +41,7 @@ const toSource = (kind: HeroKind, tracks: Track[]): HeroSource | null =>
   tracks.length > 0 ? { kind, featuredIndex: randomIndex(tracks.length), tracks } : null;
 
 /**
- * 首页 hero「每日推荐」
- *
- * 来源：每日推荐曲目 / 我喜欢的音乐 / 本地曲库随机
- * 每次进首页随机选一种展示，该来源无内容则顺延下一种。
- * 每日推荐数据由 账号中心 按天缓存（IndexedDB），此处不再额外缓存。
+ * 首页轮换展示个人日推、红心和本地曲目，未登录时可展示公开推荐
  */
 export const useDailyRecommend = () => {
   const { t } = useI18n();
@@ -79,9 +75,11 @@ export const useDailyRecommend = () => {
     );
   });
 
-  /** 构建单个来源，失败返回 null */
+  /** 按来源读取歌曲，公开推荐与账号日推分开 */
   const tryBuild = async (kind: HeroKind): Promise<HeroSource | null> => {
     try {
+      if (kind === "guest")
+        return toSource("guest", (await accounts.activeRecommendations?.fetchGuestSongs?.()) ?? []);
       if (kind === "daily")
         return toSource(
           "daily",
@@ -97,14 +95,15 @@ export const useDailyRecommend = () => {
     }
   };
 
-  /** 随机来源展示，无内容则顺延下一种 */
+  /** 未登录且平台提供公开推荐时优先展示歌曲，否则按原有来源轮换 */
   const load = async (): Promise<void> => {
     const current = ++generation;
     loading.value = true;
     const kinds: HeroKind[] = ["local"];
     if (accounts.activeRecommendations?.isLoggedIn) kinds.push("daily");
+    else if (accounts.activeRecommendations?.fetchGuestSongs) kinds.unshift("guest");
     if (accounts.activeLibrary?.likedPlaylistTracks.length) kinds.push("liked");
-    const start = randomIndex(kinds.length);
+    const start = kinds[0] === "guest" ? 0 : randomIndex(kinds.length);
     for (let offset = 0; offset < kinds.length; offset++) {
       const built = await tryBuild(kinds[(start + offset) % kinds.length]);
       if (current !== generation) return;

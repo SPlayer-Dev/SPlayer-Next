@@ -77,6 +77,8 @@ export const kgRequest = async <T = unknown>(
 };
 
 export interface GatewayRequestOptions {
+  /** 公开歌曲等资源无需携带登录凭据 */
+  anonymous?: boolean;
   method?: "GET" | "POST";
   baseURL?: string;
   params?: Record<string, unknown>;
@@ -89,7 +91,7 @@ export interface GatewayRequestOptions {
 }
 
 /**
- * 发送带 Android 签名的 KG 网关请求
+ * 发送带 Android 签名的 KG 网关请求，公开资源可按游客身份获取
  * @param path - 网关相对路径（如 /v1/search/album）
  * @param options - 请求配置项
  * @returns 解析后的 JSON body
@@ -110,7 +112,7 @@ export const kgGatewayRequest = async <T = KGRawBody>(
 
   const clienttime = Math.floor(Date.now() / 1000);
   const mid = getDeviceMid();
-  const session = getKugouSession();
+  const session = options.anonymous ? {} : getKugouSession();
   const dfid = session.dfid || "-";
   const uuid = "-";
 

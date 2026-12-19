@@ -2,13 +2,14 @@ import type { SessionNotice } from "@shared/types/apis";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import { cancelPendingTransition, exitHeartMode } from "@/core/player";
 import { scheduleNextTrackPreload } from "@/services/nextTrackPreloader";
-import { getPlatformAdapter } from "@/services/platform/registry";
 import { useAccountStore } from "@/stores/account";
+import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 
-/** 在应用根作用域恢复账号并维护会话，不依赖顶栏或设置页挂载 */
+/** 恢复账号，会话结束时退出关联的心动队列 */
 export const useAccountLifecycle = (): void => {
   const accounts = useAccountStore();
+  const status = useStatusStore();
   const { t } = useI18n();
 
   /** 登录失效仅清理对应平台，存储故障保留已有资料并提示处理方式 */
@@ -30,10 +31,11 @@ export const useAccountLifecycle = (): void => {
   };
 
   for (const platform of ALL_PLATFORMS) {
-    if (!getPlatformAdapter(platform).recommend?.fetchHeartModeList) continue;
     watch(
       () => accounts.getLibrary(platform)?.session,
-      () => exitHeartMode(),
+      () => {
+        if (status.heartProvider === platform) exitHeartMode();
+      },
       { flush: "sync" },
     );
   }

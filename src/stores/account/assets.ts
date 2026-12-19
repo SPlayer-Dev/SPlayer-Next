@@ -1,5 +1,4 @@
 import { reset as resetFm } from "@/core/player/fm";
-import { useStatusStore } from "@/stores/status";
 import type { AccountSnapshot } from "./snapshots";
 import type { PlatformAdapter } from "@/services/platform/types";
 import { createAccountCache } from "@/services/account/cache";
@@ -73,17 +72,14 @@ export const createAccountAssets = (
   const discover = adapter.discover
     ? createDiscover(adapter.discover, isLoggedIn, session)
     : undefined;
-  /** 清理当前会话的任务及页面状态 */
+  /** 清理本平台的会话任务、页面状态和 FM 曲池 */
   const clearContent = () => {
     if (sync && "clearContent" in sync) sync.clearContent();
     cloudUpload?.clearUploads();
     cloud?.clearCloud();
     daily?.clearDaily();
     discover?.clear();
-    if (adapter.recommend?.fetchPersonalFm) {
-      resetFm();
-      useStatusStore().fmMode = false;
-    }
+    if (adapter.recommend?.fetchPersonalFm) resetFm(adapter.id);
   };
   return {
     library: sync ? reactive({ ...state.view, ...sync.actions }) : undefined,

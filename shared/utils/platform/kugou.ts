@@ -2,6 +2,15 @@ import type { AudioQuality, Track, TrackFee } from "@shared/types/player";
 import type { KGSong } from "@shared/types/platform/kugou";
 import { trackQuality } from "./quality";
 
+/**
+ * 区分 KG 私有云盘文件与使用曲库哈希的普通歌曲
+ * @param track - 待检查的歌曲
+ * @returns 是否属于 KG 私有云盘
+ */
+export const isKGCloudTrack = (
+  track: Pick<Track, "source" | "id" | "cloud"> | null | undefined,
+): boolean => track?.source === "kugou" && track.cloud === true && track.id.startsWith("cloud:");
+
 /** HTML 实体反转义 */
 const ENTITY_MAP: Record<string, string> = {
   "&nbsp;": " ",

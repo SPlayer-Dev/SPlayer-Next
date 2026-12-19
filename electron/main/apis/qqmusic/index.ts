@@ -28,6 +28,8 @@ const CACHEABLE: ReadonlySet<string> = new Set([
   "lyric",
   "leaderboard",
   "match",
+  "top_artists",
+  "new_albums",
 ]);
 
 const hashParams = (params: unknown): string =>
