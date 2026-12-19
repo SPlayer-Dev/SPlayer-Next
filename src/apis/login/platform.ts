@@ -11,12 +11,13 @@ import { fetchKugouLoginStatus, kugouQrLoginAdapter, logoutKugou, setKugouCookie
 export type QrLoginState = "expired" | "waiting" | "scanned" | "success";
 
 export interface QrLoginAdapter {
-  create: () => Promise<{ key: string; content: string }>;
+  create: (signal: AbortSignal) => Promise<{ key: string; content: string }>;
   check: (key: string) => Promise<{
     state: QrLoginState;
     nickname?: string;
     avatarUrl?: string;
   }>;
+  commit?: (key: string) => Promise<PlatformProfile>;
 }
 
 export interface QrLoginOption {
@@ -26,11 +27,9 @@ export interface QrLoginOption {
 }
 
 export interface PlatformAccountAdapter {
-  displayName: string;
   userIdLabel: string;
   fetchProfile: () => Promise<PlatformProfile | null>;
   logout: () => Promise<void>;
-  openWebLogin?: () => Promise<boolean>;
   setCookie?: (cookie: string) => Promise<boolean>;
   qrLogin?: QrLoginAdapter;
   qrLoginOptions?: QrLoginOption[];
@@ -38,7 +37,6 @@ export interface PlatformAccountAdapter {
 
 const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
   qqmusic: {
-    displayName: "QM",
     userIdLabel: "UIN",
     fetchProfile: fetchQQMusicLoginStatus,
     logout: logoutQQMusic,
@@ -58,7 +56,6 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
     ],
   },
   kugou: {
-    displayName: "KG",
     userIdLabel: "ID",
     fetchProfile: fetchKugouLoginStatus,
     logout: logoutKugou,

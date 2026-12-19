@@ -3,8 +3,8 @@ name: Beta Release
 
 on:
   schedule:
-    # 每周五 UTC 10:00，避开 Nightly 的 UTC 18:00 构建
-    - cron: "0 10 * * 5"
+    # 每周五 UTC 10:37，避开整点高峰及 Nightly 的构建时段
+    - cron: "37 10 * * 5"
   workflow_dispatch:
 
 permissions:

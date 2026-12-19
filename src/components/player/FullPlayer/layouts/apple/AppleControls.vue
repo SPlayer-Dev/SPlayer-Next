@@ -90,12 +90,12 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
           <IconSpExplicit
             v-if="displayTrack?.explicit && !settings.preset.hideExplicitTag"
             :aria-label="t('songList.explicitTagLabel')"
-            class="inline-block align-[-0.12em] ml-1 size-[0.85em] text-cover/70"
+            class="shrink-0 ml-1 size-[0.85em] translate-y-[0.05em] text-cover/70"
           />
         </SMarquee>
         <div class="truncate tracking-[0.4px] text-cover/45">
           <template v-if="artists.length">
-            <template v-for="(artist, index) in artists" :key="artist.id ?? index">
+            <template v-for="(artist, index) in artists" :key="`${artist.id ?? ''}-${index}`">
               <span
                 :class="
                   canNavigateToResource(artistTarget(artist))

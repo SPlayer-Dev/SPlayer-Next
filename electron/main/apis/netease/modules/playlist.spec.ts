@@ -36,13 +36,20 @@ describe("收藏模块使用公共网页请求配置", () => {
       expect.objectContaining({ client: "web", crypto: "weapi" }),
     ]);
   });
-  it.each([1, "1", 2, "2"])("歌单订阅参数 %s 选择正确路径，SDK 是否启用交给公共层", async (t) => {
-    await playlistSubscribe({ id: 1, t }, request);
+  it.each([1, "1", 2, "2"])("歌单订阅参数 %s 选择正确路径，写入走客户端通道", async (t) => {
+    await playlistSubscribe({ id: 1, t, client: "web", cookie: { MUSIC_U: "test" } }, request);
     expect(request.mock.calls[0][0]).toBe(
       Number(t) === 2 ? "/api/playlist/unsubscribe" : "/api/playlist/subscribe",
     );
     expect(request.mock.calls[0][1]).toEqual({ id: 1 });
-    expect(request.mock.calls[0][2]).toMatchObject({ client: "web", crypto: "weapi" });
+    expect(request.mock.calls[0][2]).toMatchObject({ crypto: "eapi", retry: false });
+    expect(request.mock.calls[0][2].client).toBeUndefined();
+  });
+  it("游客不能提交歌单订阅写入", async () => {
+    await expect(playlistSubscribe({ id: 1, t: 1 }, request)).rejects.toMatchObject({
+      response: { status: 301 },
+    });
+    expect(request).not.toHaveBeenCalled();
   });
   it.each([1, "1", 2, "2"])("歌手和专辑参数 %s 都通过公共路径匹配", async (t) => {
     await artistSub({ id: 1, t }, request);

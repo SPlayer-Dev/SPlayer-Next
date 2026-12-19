@@ -39,7 +39,7 @@ let stopContextWatch: (() => void) | null = null;
 let stopAutoMixComponents: (() => void) | null = null;
 
 /**
- * 只为允许交叉过渡的模式分析曲尾和预读人声
+ * 仅在允许交叉过渡时传递曲尾分析偏好
  * @param player - 当前播放设置
  * @returns 可用的交接偏好，关闭交叉过渡时为空
  */
@@ -308,16 +308,15 @@ export const scheduleNextTrackPreload = (): void => {
       let preparedId: string | undefined;
       let autoMixStartMs: number | undefined;
       if (source.provider === "local" || source.provider === "download" || source.fromCache) {
-        const mode = settings.player.transitionMode;
+        const mode =
+          settings.player.transitionMode === "none" ? "gapless" : settings.player.transitionMode;
         const { cueStartMs, cueEndMs } = candidateTrack;
         const result = await window.api.player.prepareNext(
           id,
           source.source,
           cueStartMs,
           crossfadePreference(settings.player),
-          mode === "automix" || (mode === "crossfade" && cueEndMs != null)
-            ? { mode, endMs: cueEndMs }
-            : undefined,
+          mode === "crossfade" && cueEndMs == null ? undefined : { mode, endMs: cueEndMs },
         );
         if (token !== currentToken) return;
         if (result.ready) preparedId = id;
@@ -382,8 +381,8 @@ export const installNextTrackPreloadWatchers = (): void => {
       settings.lyric.smartPreferOnline,
       settings.lyric.preferPluginLyric,
       settings.system.lyric.enableOnlineTTMLLyric,
-      settings.system.localLyric.enableLocalTTMLOverride,
-      settings.system.localLyric.repoDir,
+      settings.system.localLyric.enableLocalLyricOverride,
+      settings.system.localLyric.repoDirs.join(","),
       plugins.list
         .map((plugin) =>
           JSON.stringify([

@@ -20,6 +20,8 @@ import { ALL_PLATFORMS } from "@shared/types/platform";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import { setByPath } from "@shared/utils/path";
 import { DEFAULT_SKIP_TRACK_KEYWORDS } from "@/utils/preset/skipKeywords";
+import { toast } from "@/composables/useToast";
+import i18n from "@/i18n";
 
 /**
  * 对账有序集合：保留存档中仍有效的项（顺序不变），
@@ -248,6 +250,24 @@ export const useSettingsStore = defineStore(
       amllResetLineTimestamps: true,
     });
 
+    const defaultPreferences = structuredClone({
+      locale: locale.value,
+      appearance: toRaw(appearance),
+      player: toRaw(player),
+      preset: toRaw(preset),
+      lyric: toRaw(lyric),
+    });
+
+    /** 重置渲染端偏好，保留主进程维护的配置和窗口状态 */
+    const $reset = (): void => {
+      const defaults = structuredClone(defaultPreferences);
+      locale.value = defaults.locale;
+      Object.assign(appearance, defaults.appearance);
+      Object.assign(player, defaults.player);
+      Object.assign(preset, defaults.preset);
+      Object.assign(lyric, defaults.lyric);
+    };
+
     /** 系统配置 - 传递主进程 */
     const system = reactive<SystemConfig>(structuredClone(defaultSystemConfig));
 
@@ -261,13 +281,19 @@ export const useSettingsStore = defineStore(
     const isTaskbarLyricOpen = ref(false);
 
     /**
-     * 深合并：嵌套对象原地 mutate，叶子值不变就不写
-     * 避免浅 Object.assign 替换嵌套引用，导致依赖路径的 watcher 误触
+     * 对齐主进程快照，保留内容相同的响应式字段
+     * @param target - 当前的配置镜像
+     * @param source - 主进程返回的完整配置或分组
      */
-    const deepAssign = (target: Record<string, unknown>, source: Record<string, unknown>): void => {
-      for (const key of Object.keys(source)) {
-        const next = source[key];
-        const cur = target[key];
+    const deepAssign = (target: object, source: object): void => {
+      const current = target as Record<string, unknown>;
+      const incoming = source as Record<string, unknown>;
+      for (const key of Object.keys(current)) {
+        if (!Object.hasOwn(incoming, key)) delete current[key];
+      }
+      for (const key of Object.keys(incoming)) {
+        const next = incoming[key];
+        const cur = current[key];
         if (
           next &&
           typeof next === "object" &&
@@ -276,28 +302,67 @@ export const useSettingsStore = defineStore(
           typeof cur === "object" &&
           !Array.isArray(cur)
         ) {
-          deepAssign(cur as Record<string, unknown>, next as Record<string, unknown>);
-        } else if (cur !== next) {
-          target[key] = next;
+          deepAssign(cur, next);
+        } else if (
+          Array.isArray(next) && Array.isArray(cur)
+            ? JSON.stringify(cur) !== JSON.stringify(next)
+            : cur !== next
+        ) {
+          current[key] = next;
         }
       }
     };
 
-    /** 从主进程拉取后端配置 */
+    let pendingWrites = Promise.resolve();
+    let readSequence = 0;
+    let latestApplied = 0;
+
+    /**
+     * 串行提交配置，保证快速修改和整盘操作按发起顺序生效
+     * @param write - 写入并应用已确认配置的操作
+     * @returns 本次操作的结果
+     */
+    const queueWrite = <T>(write: () => Promise<T>): Promise<T> => {
+      const result = pendingWrites.then(write);
+      pendingWrites = result.then(
+        () => {},
+        () => {},
+      );
+      return result;
+    };
+
+    /**
+     * 应用已确认的完整配置或分组，丢弃早于已应用变更的快照
+     * @param target - 当前配置镜像
+     * @param snapshot - 主进程返回的同类型配置
+     * @param revision - 主动读取时生成的序号，省略时为新变更
+     */
+    const applySystemConfig = <T extends object>(
+      target: T,
+      snapshot: NoInfer<T>,
+      revision = ++readSequence,
+    ): void => {
+      if (revision < latestApplied) return;
+      latestApplied = revision;
+      deepAssign(target, snapshot);
+    };
+
+    /** 拉取主进程配置，等待已发起的写入提交 */
     const syncSystem = async (): Promise<void> => {
+      await pendingWrites;
+      const request = ++readSequence;
       try {
-        deepAssign(
-          system as unknown as Record<string, unknown>,
-          (await window.api.config.getAll()) as unknown as Record<string, unknown>,
-        );
-      } catch {}
+        applySystemConfig(system, await window.api.config.getAll(), request);
+      } catch (error) {
+        console.error("[settings] config.getAll failed", error);
+      }
     };
 
     /** IPC 订阅取消回调集合 */
     const unsubscribers: Array<() => void> = [
       // 订阅桌面歌词配置变化：歌词窗口点锁定按钮等场景需要回流到主窗口设置页
       window.api.desktopLyric.onConfigChange((next) => {
-        Object.assign(system.desktopLyric, next as object);
+        applySystemConfig(system.desktopLyric, next);
       }),
       // 订阅桌面歌词窗口开关状态
       window.api.window.onDesktopLyricVisibilityChange((open) => {
@@ -305,7 +370,7 @@ export const useSettingsStore = defineStore(
       }),
       // 订阅灵动岛配置变化
       window.api.dynamicIsland.onConfigChange((next) => {
-        Object.assign(system.dynamicIsland, next as object);
+        applySystemConfig(system.dynamicIsland, next);
       }),
       // 订阅灵动岛窗口开关状态
       window.api.window.onDynamicIslandVisibilityChange((open) => {
@@ -343,22 +408,37 @@ export const useSettingsStore = defineStore(
       .catch(() => {});
 
     /**
-     * 写入后端配置并同步本地
-     * 先就地 mutate 叶子保证 UI 即时反馈，IPC 落盘异步执行
+     * 保存配置，主进程确认落盘后再更新界面
+     * @param keyPath - 主进程配置路径
+     * @param value - 待保存的值
+     * @returns 配置是否已保存
      */
-    const setSystem = async (keyPath: string, value: unknown): Promise<void> => {
-      setByPath(system, keyPath, value);
+    const setSystem = async (keyPath: string, value: unknown): Promise<boolean> => {
       try {
-        await window.api.config.set(keyPath, value);
-      } catch (err) {
-        console.error("[settings] config.set failed", keyPath, err);
-      }
-      if (keyPath === "player.fadeEnabled" || keyPath === "player.fadeDuration") {
-        await window.api.player.setFadeDuration(
-          system.player.fadeEnabled ? system.player.fadeDuration : 0,
-        );
+        const next = structuredClone(toRaw(value));
+        await queueWrite(async () => {
+          await window.api.config.set(keyPath, next);
+          latestApplied = ++readSequence;
+          setByPath(system, keyPath, next);
+        });
+        return true;
+      } catch (error) {
+        console.error("[settings] config.set failed", keyPath, error);
+        toast.error(i18n.global.t("settings.saveFailed"));
+        return false;
       }
     };
+
+    /** 重置主进程配置并应用落盘后的快照 */
+    const resetSystem = (): Promise<void> =>
+      queueWrite(async () => applySystemConfig(system, await window.api.config.reset()));
+
+    /**
+     * 恢复主进程配置并应用迁移后的快照
+     * @param config - 备份中的主进程配置
+     */
+    const restoreSystem = (config: unknown): Promise<void> =>
+      queueWrite(async () => applySystemConfig(system, await window.api.config.replaceAll(config)));
 
     /** 本地配置写入后处理 */
     const afterLocalChange = (path: string, value: unknown): void => {
@@ -383,13 +463,16 @@ export const useSettingsStore = defineStore(
       isTaskbarLyricOpen,
       syncSystem,
       setSystem,
+      resetSystem,
+      restoreSystem,
+      $reset,
       afterLocalChange,
     };
   },
   {
     persist: {
       storage: localStorage,
-      omit: ["system"],
+      pick: ["locale", "appearance", "player", "preset", "lyric"],
       afterHydrate: ({ store }) => {
         const { lyric, appearance, player } = store as unknown as {
           lyric: LyricSettings;

@@ -12,7 +12,7 @@ import { clearQQMusicCookies, mergeQQMusicCookies, qmRequest } from "./request";
 
 const fetchMock = vi.fn();
 
-describe("QQ 搜索签名请求", () => {
+describe("QM 搜索签名请求", () => {
   beforeEach(() => {
     clearQQMusicCookies();
     mergeQQMusicCookies({ uin: "123456", qm_keyst: "saved-key" });

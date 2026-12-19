@@ -40,8 +40,12 @@ export const defaultSystemConfig: SystemConfig = {
   },
   library: {
     scanDirs: [],
+    hiddenFolders: [],
+    minDurationMs: 30_000,
+    artistSeparators: ["/", "&", ";", ",", "×", "|", "、", "，", "feat.", "ft."],
   },
   desktopLyric: {
+    orientation: "horizontal",
     fontSize: 24,
     fontWeight: 600,
     fontFamily: "",
@@ -100,8 +104,8 @@ export const defaultSystemConfig: SystemConfig = {
     amllDbServer: "",
   },
   localLyric: {
-    enableLocalTTMLOverride: false,
-    repoDir: "",
+    enableLocalLyricOverride: false,
+    repoDirs: [],
   },
   cache: {
     dir: null,
@@ -161,7 +165,7 @@ export const defaultSystemConfig: SystemConfig = {
     onboardingCompleted: false,
     agreedAgreementVersion: 1,
     neteaseRealIp: false,
-    kugouLoginVersion: "standard",
+    kugouLoginVersion: "concept",
     networkProxy: {
       protocol: "off",
       host: "127.0.0.1",
@@ -198,5 +202,9 @@ export const defaultSystemConfig: SystemConfig = {
     },
   },
   plugins: defaultPluginsConfig,
-  hotkeys: defaultHotkeyConfig,
+  // 仅保存用户覆盖项
+  hotkeys: {
+    globalEnabled: defaultHotkeyConfig.globalEnabled,
+    bindings: {},
+  },
 };

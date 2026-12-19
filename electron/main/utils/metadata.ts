@@ -1,17 +1,33 @@
+import { defaultSystemConfig } from "@shared/defaults/settings";
 import type { Artist, Album } from "@shared/types/player";
 
-/** 常见的歌手分隔符：/ & ; , × | 、 ， feat. ft. */
-const ARTIST_SEPARATOR = /\s*(?:\bfeat\.?|\bft\.?)\s+|\s*[/&;,×|、，]\s*/i;
+// 配置保存时会替换数组，只保留最近一次解析使用的规则
+let cached: { values: string[]; separator: RegExp | null } | undefined;
 
 /**
- * 将歌手字符串按常见分隔符拆分为 Artist 数组
- * @param raw - 原始歌手字符串（可能含多个歌手，如 "周杰伦/林俊杰"）
- * @returns Artist 数组，空字符串返回空数组
+ * 按分隔符拆分歌手，空列表保留完整名称
+ * @param raw - 音频标签中的歌手文本
+ * @param separators - 歌手分隔符，省略时使用默认规则
+ * @returns 去除空项的歌手列表
  */
-export const parseArtists = (raw: string): Artist[] => {
+export const parseArtists = (raw: string, separators?: string[]): Artist[] => {
   if (!raw) return [];
-  return raw
-    .split(ARTIST_SEPARATOR)
+  const values = Array.isArray(separators)
+    ? separators
+    : defaultSystemConfig.library.artistSeparators;
+  if (cached?.values !== values) {
+    const patterns = values
+      .filter((value) => typeof value === "string" && value.trim())
+      .sort((a, b) => b.length - a.length)
+      .map((value) => {
+        // 保留原有合作署名的单词边界、可选句点和尾随空格规则
+        if (/^(feat|ft)\.$/i.test(value)) return "\\b" + value.slice(0, -1) + "\\.?\\s+";
+        return RegExp.escape(value);
+      });
+    cached = { values, separator: patterns.length ? new RegExp(patterns.join("|"), "i") : null };
+  }
+  const { separator } = cached;
+  return (separator ? raw.split(separator) : [raw])
     .map((name) => name.trim())
     .filter(Boolean)
     .map((name) => ({ name }));

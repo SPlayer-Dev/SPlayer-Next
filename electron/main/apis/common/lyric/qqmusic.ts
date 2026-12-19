@@ -1,8 +1,8 @@
 /**
- * QQMusic 歌词匹配
+ * QM 歌词匹配
  *
  * 两个入口：
- *  - getByPlatformId(id)    按 QQMusic song id 直取
+ *  - getByPlatformId(id)    按 QM 歌曲 ID 直取
  *  - getByQuery(track)      search → pickBestCandidate → 单次请求拿歌词
  *
  * 返回只带原生格式文本（qrc / lrc + 翻译 / 罗马音），不做解析，交给渲染端。
@@ -30,7 +30,7 @@ const pickFormatted = (
 };
 
 /**
- * 按 QQMusic 数字 songID 直取歌词
+ * 按 QM 的数字 songID 直取歌词
  * @param id  数字 songID
  * @param mid 字符串 mid（用于 AMLL TTML DB 等外部映射）
  * @param prefetch 是否预热 TTML，手动选择的歌词不做 TTML 升级，不需要预热

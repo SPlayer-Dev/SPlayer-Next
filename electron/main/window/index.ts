@@ -25,9 +25,11 @@ export {
   toggleDesktopLyricWindow,
   getDesktopLyricWindow,
   applyDesktopLyricLock,
+  toggleDesktopLyricLock,
   applyDesktopLyricAlwaysOnTop,
   applyDesktopLyricUnlockButtonBounds,
   applyDesktopLyricHeight,
+  applyDesktopLyricLayout,
   moveDesktopLyricWindow,
   saveDesktopLyricState,
 } from "./desktopLyric";

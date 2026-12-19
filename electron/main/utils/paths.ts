@@ -4,16 +4,27 @@ import path from "node:path";
 import type { AutoMixComponentId } from "@shared/types/automix";
 
 /**
- * 便携模式：将 userData 重定向到 exe 同级 UserData 目录
+ * 解析并初始化便携模式
  *
- * electron-builder 的便携版会注入 PORTABLE_EXECUTABLE_DIR，此时把整个 userData
- * （含 Chromium 缓存与下方 app-data）落到 exe 同级目录，实现免安装、可整体拷贝
+ * 仅在打包后的 Windows 环境生效：exe 同级存在 `.portable` 标记文件或 `UserData` 目录时，
+ * 将 `userData` 重定向到 exe 同级 `UserData` 目录并设置 `SPLAYER_PORTABLE` 标记，
+ * 使配置、数据库、缓存、日志与 Chromium 数据全部随目录迁移，同时避免安装版在只读目录误建文件夹
+ * @returns 是否处于便携模式
  */
-if (process.env.PORTABLE_EXECUTABLE_DIR) {
-  const portableUserData = path.join(process.env.PORTABLE_EXECUTABLE_DIR, "UserData");
+const resolvePortableMode = (): boolean => {
+  if (!app.isPackaged || process.platform !== "win32") return false;
+  const exeDir = path.dirname(app.getPath("exe"));
+  const sentinelPath = path.join(exeDir, ".portable");
+  const portableUserData = path.join(exeDir, "UserData");
+  if (!existsSync(sentinelPath) && !existsSync(portableUserData)) return false;
   if (!existsSync(portableUserData)) mkdirSync(portableUserData, { recursive: true });
   app.setPath("userData", portableUserData);
-}
+  process.env.SPLAYER_PORTABLE = "1";
+  return true;
+};
+
+/** 当前是否以便携模式运行 */
+export const isPortableMode = resolvePortableMode();
 
 /**
  * 统一数据根目录

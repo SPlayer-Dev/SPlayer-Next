@@ -1,6 +1,7 @@
 import type {
   IpcResponse,
   LoadResult,
+  PlayerEvent,
   PlaybackFailure,
   PlaybackContext,
   RepeatMode,
@@ -8,6 +9,7 @@ import type {
   Track,
 } from "@shared/types/player";
 import { AUTOMIX_LOOKAHEAD_MS, TRANSITION_LOOKAHEAD_MS } from "@shared/constants/playback";
+import type { PlaybackTransitionMode } from "@shared/types/automix";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import { handleEvent } from "./events";
@@ -64,6 +66,13 @@ interface LoadRuntimeOptions {
   preservePlayback?: boolean;
 }
 
+/** 等待原生交接时暂存曲尾，由交接结果确认归属 */
+interface ActiveTransition {
+  id: string;
+  token: number;
+  ended?: Extract<PlayerEvent, { type: "ended" }>;
+}
+
 /** 单次音源兜底过程的重试状态 */
 interface SourceRetryState {
   /** 已下载文件加载失败后不再重复命中 */
@@ -93,7 +102,7 @@ let stoppedByUser = false;
 /** 仅在等待原生加载响应期间暂存故障，由响应中的代次确认归属 */
 let pendingLoad: { failure?: PlaybackFailure; ended?: number } | undefined;
 let activeSourceProvider: ResolvedTrackSource["provider"] | undefined;
-let transitionInFlight = false;
+let activeTransition: ActiveTransition | undefined;
 let lastLoggedTransitionId: string | null = null;
 /** 连续播放失败计数，实际播放推进后重置 */
 let consecutiveFailures = 0;
@@ -538,11 +547,13 @@ export const confirmPlaybackProgress = (position: number, previousPosition: numb
 };
 
 /**
- * 暂存先于原生加载响应到达的曲尾，归属由提交代次确认
+ * 暂存先于加载或交接响应到达的曲尾，由所属操作结算
  * @param generation - 发出曲尾事件的原生代次
  */
 export const deferTrackEnd = (generation?: number): void => {
-  if (pendingLoad) pendingLoad.ended = generation;
+  if (activeTransition?.token === trackToken)
+    activeTransition.ended = { type: "ended", generation };
+  else if (pendingLoad) pendingLoad.ended = generation;
 };
 
 /** 是否还有意图进入自然结束后的下一次播放 */
@@ -1074,11 +1085,18 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
   await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay);
 };
 
-/** 当前曲目是否已提交原生交叉过渡 */
-export const isSmartTransitionActive = (): boolean => transitionInFlight;
+/** 当前曲目是否已提交原生曲目交接 */
+export const isSmartTransitionActive = (): boolean => activeTransition?.token === trackToken;
+
+/** 请求原生撤回在途交接，已完成的交接仍按原生结果同步 */
+export const cancelPendingTransition = (): void => {
+  if (activeTransition?.token === trackToken) {
+    void window.api.player.cancelPrepared(activeTransition.id).catch(console.warn);
+  }
+};
 
 /**
- * 以可靠对拍计划或现有交叉过渡交接备用槽位
+ * 按过渡设置交接备用槽位
  * @param positionMs - 当前曲目的展示位置
  * @param preparedId - 后台通知对应的槽位，用于拒绝迟到通知
  * @param endPositionMs - 后台确认的当前曲目有效终点
@@ -1091,8 +1109,7 @@ export const trySmartTransition = async (
   const settings = useSettingsStore();
   const status = useStatusStore();
   if (
-    transitionInFlight ||
-    settings.player.transitionMode === "none" ||
+    activeTransition ||
     !status.isPlaying ||
     status.trackLoading ||
     status.fmMode ||
@@ -1102,15 +1119,17 @@ export const trySmartTransition = async (
   ) {
     return;
   }
-  const remainingMs = (endPositionMs ?? status.duration) - positionMs;
+  const gapless = settings.player.transitionMode === "none";
+  const remainingMs = (gapless ? status.duration : (endPositionMs ?? status.duration)) - positionMs;
   const remainingWallMs = remainingMs / Math.max(status.speed, 0.1);
   if (
     !Number.isFinite(remainingWallMs) ||
     remainingWallMs >
       (settings.player.transitionMode === "automix"
         ? AUTOMIX_LOOKAHEAD_MS
-        : TRANSITION_LOOKAHEAD_MS[settings.player.transitionPreference]) ||
-    remainingWallMs < 1000
+        : TRANSITION_LOOKAHEAD_MS[gapless ? "standard" : settings.player.transitionPreference]) ||
+    remainingWallMs <= 0 ||
+    (!gapless && remainingWallMs < 1000)
   )
     return;
   const candidate = getNextTrackCandidate({
@@ -1124,13 +1143,20 @@ export const trySmartTransition = async (
   if (!candidate) return;
   const slot = peekPreparedTrack(candidate.track);
   const autoMix = settings.player.transitionMode === "automix" && slot?.autoMixStartMs != null;
+  const transitionModeArg: PlaybackTransitionMode | undefined = autoMix
+    ? "automix"
+    : gapless
+      ? "gapless"
+      : undefined;
   // 不适合 AutoMix 的曲目对按设置改用交叉过渡，关闭时交给曲尾正常切歌
   if (
     (!autoMix &&
       settings.player.transitionMode === "automix" &&
       !settings.player.automixCrossfadeFallback) ||
     (autoMix && (Math.abs(status.speed - 1) >= 0.0001 || status.pitch !== 0)) ||
-    (!autoMix && remainingWallMs > TRANSITION_LOOKAHEAD_MS[settings.player.transitionPreference])
+    (!autoMix &&
+      !gapless &&
+      remainingWallMs > TRANSITION_LOOKAHEAD_MS[settings.player.transitionPreference])
   )
     return;
   const prepared = beginPreparedTransition(candidate.track, preparedId, positionMs);
@@ -1140,8 +1166,9 @@ export const trySmartTransition = async (
   const oldIndex = status.playIndex;
   const oldTrackId = status.currentTrack?.id;
   const token = trackToken;
-  transitionInFlight = true;
-  let completed = false;
+  const transition: ActiveTransition = { id: prepared.preparedId, token };
+  activeTransition = transition;
+  let committed: LoadResult | undefined;
   try {
     const result = await window.api.player.transitionPrepared(
       prepared.preparedId,
@@ -1153,13 +1180,13 @@ export const trySmartTransition = async (
         context: status.currentPlaybackContext,
         autoPlay: true,
       },
-      ...(autoMix ? ["automix" as const] : []),
+      ...(transitionModeArg ? [transitionModeArg] : []),
     );
     if (token !== trackToken) return;
     if (!result.success || !result.data) {
       if (shouldLog) {
         console.warn(
-          "[player:transition] 未能完成交叉过渡，等待正常切歌",
+          "[player:transition] 未能完成曲目交接，等待正常切歌",
           result.error ?? "备用槽位未命中或播放器状态已变化",
         );
       }
@@ -1176,18 +1203,26 @@ export const trySmartTransition = async (
       return;
     }
     onTrackEnded(false);
-    const stopAfterTrack = autoClose.onTrackEnded();
     status.playIndex = candidate.index;
-    await loadTrack(candidate.track, status.currentPlaybackContext, true, {
+    const loading = loadTrack(candidate.track, status.currentPlaybackContext, true, {
       transitionResult: result,
       resolved: prepared.source,
     });
-    completed = true;
-    if (stopAfterTrack) await pause();
+    committed = result.data;
+    transition.token = trackToken;
+    await loading;
   } finally {
-    transitionInFlight = false;
-    if (completed || token !== trackToken) finishPreparedTransition(prepared.preparedId);
+    activeTransition = undefined;
+    if (committed || token !== trackToken) finishPreparedTransition(prepared.preparedId);
     else finishPreparedTransition(prepared.preparedId, prepared);
+    const ended = transition.ended;
+    if (
+      ended &&
+      transition.token === trackToken &&
+      (!committed || (ended.generation != null && ended.generation === committed.generation))
+    ) {
+      await handleEvent(ended);
+    }
   }
 };
 
@@ -1247,7 +1282,7 @@ const syncPlayMode = (): void => {
 };
 
 /**
- * 设置循环模式
+ * 设置循环模式，开启单曲循环时撤回在途交接
  * @param mode - list（列表循环）、one（单曲循环）
  */
 export const setRepeatMode = (mode: RepeatMode): void => {
@@ -1259,6 +1294,7 @@ export const setRepeatMode = (mode: RepeatMode): void => {
   }
   const changed = status.repeatMode !== mode;
   status.repeatMode = mode;
+  if (changed && mode === "one") cancelPendingTransition();
   // 无变化时也回推：系统媒体控件可能请求了应用不支持的模式，需要把真实模式纠正回去
   syncPlayMode();
   if (changed) toast.info(i18n.global.t(`player.repeatMode.${mode}`), { icon: false });
@@ -1525,9 +1561,7 @@ export const initPlayer = async (): Promise<void> => {
   // 恢复上次的音量和播放模式到主进程
   await window.api.player.setVolume(status.volume);
   syncPlayMode();
-  // 应用渐入渐出配置
-  const { fadeEnabled, fadeDuration, loudnessNormalization, equalizer } = settings.system.player;
-  await window.api.player.setFadeDuration(fadeEnabled ? fadeDuration : 0);
+  const { loudnessNormalization, equalizer } = settings.system.player;
   // 应用音量均衡配置
   await window.api.player.setNormalizationEnabled(loudnessNormalization ?? false);
   // 应用均衡器配置

@@ -342,7 +342,7 @@ const onPointerUp = (): void => {
                   height: currentTrackSize,
                   left: '0',
                   width: '100%',
-                  clipPath: 'inset(0 calc(100% - var(--s-slider-progress)) 0 0)',
+                  clipPath: 'inset(0 calc(100% - var(--s-slider-progress)) 0 0 round 9999px)',
                 }
           "
         />
@@ -411,7 +411,7 @@ const onPointerUp = (): void => {
                   width: currentTrackSize,
                   bottom: '0',
                   height: '100%',
-                  clipPath: 'inset(calc(100% - var(--s-slider-progress)) 0 0 0)',
+                  clipPath: 'inset(calc(100% - var(--s-slider-progress)) 0 0 0 round 9999px)',
                 }
           "
         />

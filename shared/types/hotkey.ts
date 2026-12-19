@@ -18,6 +18,7 @@ export type HotkeyActionId =
   | "window.toggleTaskbarLyric"
   | "view.openPlayer"
   | "view.closePlayer"
+  | "view.togglePlayer"
   | "view.togglePlaylist"
   | "view.openSearch"
   | "view.searchInPage"

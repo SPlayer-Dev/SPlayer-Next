@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackContext, Track } from "@shared/types/player";
+import type { TransitionMode } from "@shared/types/automix";
 
 const mocks = vi.hoisted(() => {
   const track = { id: "next", source: "netease", title: "Next", artists: [], duration: 1000 };
@@ -13,7 +14,7 @@ const mocks = vi.hoisted(() => {
   return {
     track,
     transitionPreference: "standard" as "conservative" | "standard" | "eager",
-    transitionMode: "crossfade" as "crossfade" | "automix",
+    transitionMode: "crossfade" as TransitionMode,
     automixCrossfadeFallback: false,
     media,
     status: {
@@ -37,6 +38,7 @@ const mocks = vi.hoisted(() => {
     consume: vi.fn(),
     peek: vi.fn(),
     transition: vi.fn(),
+    cancel: vi.fn(),
     finishTransition: vi.fn(),
     onTrackEnded: vi.fn(),
     resolve: vi.fn(),
@@ -45,7 +47,6 @@ const mocks = vi.hoisted(() => {
     invalidate: vi.fn(),
   };
 });
-vi.mock("./events", () => ({ handleEvent: vi.fn() }));
 vi.mock("./fm", () => ({}));
 vi.mock("./stats", () => ({ installPlayStats: vi.fn(), onTrackEnded: mocks.onTrackEnded }));
 vi.mock("@/stores/settings", () => ({
@@ -355,8 +356,17 @@ describe("交叉过渡的队列交接", () => {
       success: true,
       data: { detail: {}, mediaInfo: { duration: 1000 } },
     });
+    mocks.cancel.mockResolvedValue(undefined);
     Object.assign(window, {
-      api: { player: { load: mocks.load, stop: mocks.stop, transitionPrepared: mocks.transition } },
+      api: {
+        player: {
+          load: mocks.load,
+          stop: mocks.stop,
+          transitionPrepared: mocks.transition,
+          cancelPrepared: mocks.cancel,
+          syncPlayMode: vi.fn(),
+        },
+      },
     });
   });
 
@@ -375,6 +385,127 @@ describe("交叉过渡的队列交接", () => {
     expect(mocks.load).not.toHaveBeenCalled();
     expect(mocks.stop).not.toHaveBeenCalled();
     expect(mocks.onTrackEnded).toHaveBeenCalledWith(false);
+  });
+
+  it.each([
+    [10000, 5000],
+    [10000, 9500],
+    [900, 0],
+  ])("无过渡模式在时长 %s、位置 %s 时提交原生无缝交接", async (duration, position) => {
+    mocks.transitionMode = "none";
+    mocks.status.duration = duration;
+    const { trySmartTransition } = await import("./index");
+    await trySmartTransition(position);
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "next-slot",
+      "C:/cache/next.bin",
+      duration - position,
+      "standard",
+      expect.objectContaining({ meta: mocks.track }),
+      "gapless",
+    );
+    expect(mocks.status.playIndex).toBe(1);
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.stop).not.toHaveBeenCalled();
+  });
+
+  it("无过渡模式保留完整曲尾，等待原生交接成功后更新队列", async () => {
+    mocks.transitionMode = "none";
+    let complete!: (value: unknown) => void;
+    mocks.transition.mockImplementationOnce(() => new Promise((resolve) => (complete = resolve)));
+    const { trySmartTransition } = await import("./index");
+    const pending = trySmartTransition(5000, "next-slot", 6500);
+    expect(mocks.transition.mock.calls[0][2]).toBe(5000);
+    expect(mocks.status.playIndex).toBe(0);
+    expect(mocks.media.track.id).toBe("old");
+    expect(mocks.onTrackEnded).not.toHaveBeenCalled();
+    complete({ success: true, data: { detail: {}, mediaInfo: { duration: 1000 } } });
+    await pending;
+    expect(mocks.status.playIndex).toBe(1);
+    expect(mocks.media.track.id).toBe("next");
+  });
+
+  it.each([false, true])(
+    "定时关闭到点时按原生接续结果停在当前曲，接续已完成=%s",
+    async (committed) => {
+      mocks.transitionMode = "none";
+      Object.assign(mocks.status, { autoClose: { enable: false } });
+      const pause = vi.fn().mockResolvedValue({ success: true });
+      Object.assign(window.api.player, { pause });
+      let finish!: (value: unknown) => void;
+      mocks.transition.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+      const autoClose = await import("@/services/autoClose");
+      const { handleEvent } = await import("./events");
+      const { trySmartTransition } = await import("./index");
+      vi.useFakeTimers();
+      try {
+        autoClose.start(1, true);
+        vi.advanceTimersByTime(56_000);
+        const pending = trySmartTransition(5000);
+        expect(mocks.transition.mock.calls[0][5]).toBe("gapless");
+        vi.advanceTimersByTime(4_000);
+        const cancelledBeforeResponse = mocks.cancel.mock.calls.length === 1;
+
+        if (committed) {
+          finish({ success: true, data: { detail: {}, mediaInfo: { duration: 1000 } } });
+          await pending;
+          expect(mocks.media.track.id).toBe("next");
+          expect(pause).not.toHaveBeenCalled();
+          await handleEvent({ type: "ended", generation: 2 });
+        } else {
+          await handleEvent({ type: "ended", generation: 1 });
+          expect(pause).not.toHaveBeenCalled();
+          finish({ success: false });
+          await pending;
+          expect(mocks.media.track.id).toBe("old");
+        }
+
+        expect(cancelledBeforeResponse).toBe(true);
+        expect(mocks.cancel).toHaveBeenCalledWith("next-slot");
+        expect(pause).toHaveBeenCalledOnce();
+        expect(autoClose.shouldStopAfterCurrentTrack()).toBe(false);
+        expect(mocks.load).not.toHaveBeenCalled();
+      } finally {
+        autoClose.cancel();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "无过渡模式拒绝无效剩余时间 %s",
+    async (remaining) => {
+      mocks.transitionMode = "none";
+      const { trySmartTransition } = await import("./index");
+      await trySmartTransition(mocks.status.duration - remaining);
+      expect(mocks.transition).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["conservative", "eager"] as const)(
+    "无过渡模式不受隐藏的 %s 混音倾向影响",
+    async (preference) => {
+      mocks.transitionMode = "none";
+      mocks.transitionPreference = preference;
+      const { trySmartTransition } = await import("./index");
+      await trySmartTransition(4500);
+      expect(mocks.transition.mock.calls[0][5]).toBe("gapless");
+    },
+  );
+
+  it("交叉过渡仍要求至少一秒的剩余时间", async () => {
+    const { trySmartTransition } = await import("./index");
+    await trySmartTransition(9500);
+    expect(mocks.transition).not.toHaveBeenCalled();
+  });
+
+  it("无过渡模式没有就绪槽位时等待曲尾正常切歌", async () => {
+    mocks.transitionMode = "none";
+    mocks.peek.mockReturnValue(null);
+    const { trySmartTransition } = await import("./index");
+    await trySmartTransition(5000);
+    expect(mocks.transition).not.toHaveBeenCalled();
+    expect(mocks.status.playIndex).toBe(0);
   });
 
   it.each([true, false])(
@@ -549,6 +680,30 @@ describe("交叉过渡的队列交接", () => {
     await trySmartTransition(5000);
     expect(mocks.transition).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "开启单曲循环后按原生结果同步实际曲目，接续已完成=%s",
+    async (committed) => {
+      mocks.transitionMode = "none";
+      let finish!: (value: unknown) => void;
+      mocks.transition.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+      const player = await import("./index");
+      const pending = player.trySmartTransition(5000);
+      player.setRepeatMode("one");
+      const cancelledBeforeResponse = mocks.cancel.mock.calls.length === 1;
+      finish(
+        committed
+          ? { success: true, data: { detail: {}, mediaInfo: { duration: 1000 } } }
+          : { success: false },
+      );
+      await pending;
+      expect(cancelledBeforeResponse).toBe(true);
+      expect(mocks.cancel).toHaveBeenCalledWith("next-slot");
+      expect(mocks.status.repeatMode).toBe("one");
+      expect(mocks.status.playIndex).toBe(committed ? 1 : 0);
+      expect(mocks.media.track.id).toBe(committed ? "next" : "old");
+    },
+  );
 
   it("停止后迟到的交接成功响应不能推进队列或恢复播放", async () => {
     let finish!: (value: unknown) => void;

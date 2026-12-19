@@ -1,5 +1,5 @@
 use super::*;
-use crate::player::crossfade::TransitionDsp;
+use crate::player::crossfade::{TransitionDsp, TransitionKind};
 use crate::player::preload::PreparedPlayback;
 
 /// 建立独立的下一曲队列和音效状态，无需启动输出设备或解码线程
@@ -25,7 +25,10 @@ fn prepared_track(player: &InnerPlayer) -> PreparedPlayback {
 #[test]
 fn transition_updates_both_dsp_slots_and_releases_them_on_stop() {
     let mut player = InnerPlayer::new().unwrap();
-    player.transition_dsp = Some(TransitionDsp::new(&prepared_track(&player), false));
+    player.transition_dsp = Some(TransitionDsp::new(
+        &prepared_track(&player),
+        TransitionKind::Crossfade,
+    ));
     player.set_speed(1.5);
     player.set_pitch(2);
     player.set_pitch_sync(false);
@@ -64,7 +67,7 @@ fn prepared_vocals_follow_only_the_matching_transition() {
     assert!(player.push_prepared_vocal_segment("next", segment(88_198)));
     assert!(player.push_prepared_vocal_segment("next", segment(88_200)));
     let ready = player.take_prepared(Some("next"), "album.flac").unwrap();
-    player.transition_dsp = Some(TransitionDsp::new(&ready, false));
+    player.transition_dsp = Some(TransitionDsp::new(&ready, TransitionKind::Gapless));
     assert!(!player.push_prepared_vocal_segment("old", segment(88_202)));
     // 预载分片跨交接继续占用原区间，归零后该区间才可重新投递
     assert!(!player.push_prepared_vocal_segment("next", segment(88_201)));
@@ -134,4 +137,30 @@ fn cancelling_prepared_releases_installed_stems_for_that_generation() {
     player.cancel_prepared("current");
     assert!(weak.upgrade().is_none());
     assert!(cancelled.load(Ordering::Acquire));
+}
+
+/// 在途交接只接受所属代次的取消，并释放当前曲的有限声部
+#[test]
+fn cancelling_armed_transition_releases_installed_stems_for_that_generation() {
+    let mut player = InnerPlayer::new().unwrap();
+    let shared = Shared::new(44_100, 2);
+    let path = std::env::temp_dir().join(format!(
+        "splayer-cancel-armed-stems-{}.bin",
+        std::process::id()
+    ));
+    std::fs::write(&path, vec![0_u8; 88_200 * 24]).unwrap();
+    let result = crate::decoder::stems::StemWindow::load(&path.to_string_lossy(), 0.0, 88_200);
+    std::fs::remove_file(path).unwrap();
+    let window = result.unwrap();
+    let weak = Arc::downgrade(&window);
+    shared.set_stems(Some(window));
+    player.shared = Some(shared);
+    player.transition_dsp = Some(TransitionDsp::new(
+        &prepared_track(&player),
+        TransitionKind::Gapless,
+    ));
+    player.cancel_prepared("old");
+    assert!(weak.upgrade().is_some());
+    player.cancel_prepared("next");
+    assert!(weak.upgrade().is_none());
 }

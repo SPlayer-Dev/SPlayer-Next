@@ -16,6 +16,12 @@ export interface KGSong {
   disc?: number;
   /** 碟片名称 */
   discTitle?: string;
+  /** 音轨号，从 1 开始 */
+  track?: number;
+  /** 发行年份 */
+  year?: number;
+  /** 专辑艺术家 */
+  albumArtist?: string;
   cover?: string;
   coverOriginal?: string;
   interval: number;
@@ -62,4 +68,10 @@ export interface KGPlaylistItem {
   creator: string;
   trackCount: number;
   playCount: number;
+}
+/** KG 播放接口返回的直链及试听状态 */
+export interface KGSongUrlResponse {
+  code: number;
+  message?: string;
+  data?: { url: string; isTrial: boolean };
 }

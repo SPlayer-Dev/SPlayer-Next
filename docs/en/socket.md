@@ -34,15 +34,16 @@ Commands are JSON objects identified by `op`:
 { "op": "play" }
 ```
 
-| `op`        | Additional fields          | Description            |
-| ----------- | -------------------------- | ---------------------- |
-| `play`      | —                          | Play                   |
-| `pause`     | —                          | Pause                  |
-| `stop`      | —                          | Stop                   |
-| `next`      | —                          | Next track             |
-| `prev`      | —                          | Previous track         |
-| `seek`      | `{ "positionMs": number }` | Seek in milliseconds   |
-| `setVolume` | `{ "volume": number }`     | Set volume from 0 to 1 |
+| `op`         | Additional fields          | Description                            |
+| ------------ | -------------------------- | -------------------------------------- |
+| `play`       | —                          | Play                                   |
+| `pause`      | —                          | Pause                                  |
+| `stop`       | —                          | Stop                                   |
+| `next`       | —                          | Next track                             |
+| `prev`       | —                          | Previous track                         |
+| `toggleLike` | —                          | Toggle like state of the current track |
+| `seek`       | `{ "positionMs": number }` | Seek in milliseconds                   |
+| `setVolume`  | `{ "volume": number }`     | Set volume from 0 to 1                 |
 
 Invalid JSON or an unknown `op` receives an error message.
 

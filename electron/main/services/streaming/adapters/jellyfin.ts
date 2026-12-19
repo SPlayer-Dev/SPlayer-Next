@@ -31,9 +31,12 @@ interface JellyItem {
   Artists?: string[];
   ArtistItems?: { Id: string; Name: string }[];
   RunTimeTicks?: number;
+  /** 音轨号 */
+  IndexNumber?: number;
   /** 碟号 */
   ParentIndexNumber?: number;
   ProductionYear?: number;
+  Genres?: string[];
   ChildCount?: number;
   /** 媒体条目标签（如 iTunes 脏标 ITUNESADVISORY） */
   Tags?: string[];
@@ -240,6 +243,12 @@ const toTrack = (config: StreamingRuntimeConfig, item: JellyItem): Track => {
     explicitFromTitle
       ? true
       : undefined;
+  const year = item.ProductionYear && item.ProductionYear > 0 ? item.ProductionYear : undefined;
+  const genre =
+    item.Genres?.map((value) => value.trim())
+      .filter(Boolean)
+      .join(" / ") || undefined;
+  const albumArtist = item.AlbumArtist?.trim() || undefined;
   return {
     id: `${config.id}:${item.Id}`,
     source: "streaming",
@@ -258,8 +267,13 @@ const toTrack = (config: StreamingRuntimeConfig, item: JellyItem): Track => {
         : undefined) ??
       item.Artists?.map((name) => ({ name })) ??
       [],
-    album: item.Album ? { id: item.AlbumId, name: item.Album, serverId: config.id } : undefined,
-    disc: item.ParentIndexNumber || undefined,
+    album: item.Album
+      ? { id: item.AlbumId, name: item.Album, serverId: config.id, artist: albumArtist, year }
+      : undefined,
+    disc: item.ParentIndexNumber && item.ParentIndexNumber > 0 ? item.ParentIndexNumber : undefined,
+    track: item.IndexNumber && item.IndexNumber > 0 ? item.IndexNumber : undefined,
+    year,
+    genre,
     duration: item.RunTimeTicks ? Math.floor(item.RunTimeTicks / 10_000) : 0,
     cover: coverId ? imageUrl(config, coverId, imageTag, 300) : undefined,
     coverOriginal: coverId ? imageUrl(config, coverId, imageTag, 1500) : undefined,
@@ -445,7 +459,7 @@ export const jellyfinAdapter: StreamingAdapter = {
       Recursive: "true",
       SortBy: "SortName",
       SortOrder: "Ascending",
-      Fields: "MediaSources,Tags",
+      Fields: "MediaSources,Tags,Genres",
       Limit: params?.limit ?? 100,
       StartIndex: params?.offset ?? 0,
     });
@@ -508,7 +522,7 @@ export const jellyfinAdapter: StreamingAdapter = {
     const items = await fetchAllItems(config, {
       ParentId: albumId,
       IncludeItemTypes: "Audio",
-      Fields: "MediaSources,Tags",
+      Fields: "MediaSources,Tags,Genres",
       SortBy: "ParentIndexNumber,IndexNumber,SortName",
     });
     return items.map((item) => toTrack(config, item));
@@ -523,7 +537,7 @@ export const jellyfinAdapter: StreamingAdapter = {
   async getPlaylistSongs(config, playlistId) {
     const items = await fetchAllItems(
       config,
-      { Fields: "MediaSources,Tags" },
+      { Fields: "MediaSources,Tags,Genres" },
       `Playlists/${playlistId}/Items`,
       (item) => item.PlaylistItemId,
     );
@@ -558,7 +572,7 @@ export const jellyfinAdapter: StreamingAdapter = {
       ArtistIds: artistId,
       IncludeItemTypes: "Audio",
       Recursive: "true",
-      Fields: "MediaSources,Tags",
+      Fields: "MediaSources,Tags,Genres",
       SortBy: "Album,ParentIndexNumber,IndexNumber,SortName",
     });
     return items.map((item) => toTrack(config, item));

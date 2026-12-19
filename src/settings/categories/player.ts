@@ -173,7 +173,7 @@ const playerCategory: SettingCategory = {
             type: "warning",
           },
           action: async (mode) => {
-            if (mode !== "crossfade" && mode !== "automix") return;
+            if (mode === "none") return;
             const settings = useSettingsStore();
             settings.player.preloadNextTrack = true;
             if (!settings.system.cache.songCache.enabled) {
@@ -210,36 +210,6 @@ const playerCategory: SettingCategory = {
             },
           ],
           childrenCondition: () => useSettingsStore().player.transitionMode !== "none",
-        },
-      ],
-    },
-    {
-      id: "scrobble",
-      tag: { text: "Beta" },
-      items: [
-        {
-          key: "neteaseScrobbleEnabled",
-          type: "switch",
-          binding: { store: "settings", path: "system.system.neteaseScrobbleEnabled" },
-          defaultValue: false,
-          confirm: {
-            when: (next) => next === true,
-            titleKey: "settings.confirm.enableTitle",
-            contentKey: "settings.confirm.scrobbleRiskContent",
-            type: "warning",
-          },
-          children: [
-            {
-              key: "neteaseScrobbleMode",
-              type: "select",
-              binding: { store: "settings", path: "system.system.neteaseScrobbleMode" },
-              options: [
-                { value: "legacy", labelKey: "settings.neteaseScrobbleMode.legacy" },
-                { value: "ncbl", labelKey: "settings.neteaseScrobbleMode.ncbl" },
-              ],
-              defaultValue: "legacy",
-            },
-          ],
         },
       ],
     },

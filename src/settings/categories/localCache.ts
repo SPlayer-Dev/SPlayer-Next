@@ -1,5 +1,10 @@
 import type { SettingCategory } from "@/types/settings-schema";
+import { defaultSystemConfig } from "@shared/defaults/settings";
+import { useLibraryStore } from "@/stores/library";
 import { useSettingsStore } from "@/stores/settings";
+import FolderManagerDialog from "@/components/library/FolderManagerDialog.vue";
+import FolderVisibilityConfig from "@/components/settings/custom/FolderVisibilityConfig.vue";
+import ArtistSeparatorsConfig from "@/components/settings/custom/ArtistSeparatorsConfig.vue";
 import FileCacheManager from "@/components/settings/custom/FileCacheManager.vue";
 import DbCacheManager from "@/components/settings/custom/DbCacheManager.vue";
 import IconLucideHardDrive from "~icons/lucide/hard-drive";
@@ -8,6 +13,36 @@ const localCacheCategory: SettingCategory = {
   id: "localCache",
   icon: IconLucideHardDrive,
   sections: [
+    {
+      id: "localLibrary",
+      items: [
+        {
+          key: "musicFolders",
+          type: "custom",
+          component: FolderManagerDialog,
+          componentProps: { showTrigger: true },
+        },
+        { key: "folderVisibility", type: "custom", component: FolderVisibilityConfig },
+        { key: "artistSeparators", type: "custom", component: ArtistSeparatorsConfig },
+        {
+          key: "shortAudioFilter",
+          type: "select",
+          binding: { store: "settings", path: "system.library.minDurationMs" },
+          defaultValue: defaultSystemConfig.library.minDurationMs,
+          options: [
+            { value: 0, labelKey: "settings.shortAudioFilter.off" },
+            ...[15, 30, 60, 90, 120].map((seconds) => ({
+              value: seconds * 1000,
+              labelKey: "settings.shortAudioFilter.seconds" + seconds,
+            })),
+          ],
+          action: async () => {
+            const library = useLibraryStore();
+            if (library.initialized) await library.refreshTracks();
+          },
+        },
+      ],
+    },
     {
       id: "songCache",
       items: [

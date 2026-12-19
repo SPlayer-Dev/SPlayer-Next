@@ -91,6 +91,17 @@ export const registerPluginIpc = (): void => {
     }
   });
 
+  // 市场安装只接受标识和版本，下载地址由主进程根据官方索引确定
+  ipcMain.handle("plugin:installFromMarket", async (_evt, id: string, version: string) => {
+    try {
+      const info = await pluginRegistry.installFromMarket(id, version);
+      return { ok: true, id: info.manifest.id };
+    } catch (err) {
+      coreLog.warn("[plugin] installFromMarket failed:", err);
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
   ipcMain.handle("plugin:uninstall", async (_evt, id: string) => {
     try {
       await pluginRegistry.uninstall(id);
@@ -111,7 +122,7 @@ export const registerPluginIpc = (): void => {
     await pluginRegistry.setSetting(id, key, value);
   });
 
-  // 手动检查更新：拉 @updateUrl(raw .js) 读其 @version 与本地比对，有新版则置 updateInfo
+  // 手动检查所属渠道的更新
   ipcMain.handle("plugin:checkUpdate", async (_evt, id: string) => {
     try {
       return await pluginRegistry.checkUpdate(id);
@@ -125,20 +136,16 @@ export const registerPluginIpc = (): void => {
     }
   });
 
-  // 一键更新：拉取 updateUrl(raw .js) 原地覆盖；失败回退到手动打开下载页
+  // 应用已检查的更新；市场来源和手动来源分别处理
   ipcMain.handle("plugin:applyUpdate", async (_evt, id: string) => {
-    const updateUrl = pluginRegistry.getUpdateUrl(id);
-    if (!updateUrl) return { ok: false, error: "PLUGIN_NO_UPDATE_URL" };
     try {
-      const source = await fetchScript(updateUrl);
-      const plugin = await pluginRegistry.applyUpdateFromSource(id, source);
+      const plugin = await pluginRegistry.applyUpdate(id);
       return { ok: true, plugin };
     } catch (err) {
       coreLog.warn("[plugin] applyUpdate failed:", err);
       return {
         ok: false,
         error: err instanceof Error ? err.message : String(err),
-        fallbackUrl: updateUrl,
       };
     }
   });

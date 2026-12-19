@@ -4,30 +4,26 @@ title: 下载
 
 # 下载 SPlayer-Next
 
-下方会自动从 GitHub 拉取对应更新通道的最新版本，并根据你的系统推荐合适的安装包。默认选择 Stable 正式版；若下载缓慢，可切换镜像线路。
-
 <DownloadPage />
 
 ## 更新通道
 
-| 通道        | 适合人群           | 可收到的版本      | 版本格式示例         |
-| ----------- | ------------------ | ----------------- | -------------------- |
-| **Stable**  | 日常使用           | Stable            | `1.2.0`              |
-| **Beta**    | 愿意提前体验新功能 | Beta、后续 Stable | `1.3.0-beta.1`       |
-| **Nightly** | 开发测试与问题反馈 | 每日构建          | `1.3.0-nightly.1100` |
+可在 **设置 → 关于软件 → 更新通道** 中切换通道，应用不会自动降级，只有新通道发布更高版本时才会收到更新
 
-Beta 每周从 Nightly 自动晋升，Nightly 每天自动构建。应用内可在 **设置 → 通用 → 更新通道** 中切换。Nightly 版本可能非常不稳定，切换到更稳定的通道时，需要等到该通道发布更高的版本号。
+- **正式版（Stable）** 只接收正式发布的版本，例如 `1.2.0`
+- **Beta** 接收预览版和后续正式版，例如 `1.3.0-beta.1` 和 `1.3.0`，每周从最新的 Nightly 发布预览版，相同提交不重复发布
+- **Nightly** 接收开发分支的最新构建，例如 `1.3.0-nightly.1100`，每天检查一次，有新提交时才会构建
 
 ## 其他获取方式
 
-- **历史版本**：前往 [GitHub Releases](https://github.com/SPlayer-Dev/SPlayer-Next/releases) 查看全部归档。
-- **开发版**：可在 [GitHub Actions](https://github.com/SPlayer-Dev/SPlayer-Next/actions) 工作流产物中获取最新构建（需登录 GitHub）。
+- 在 [GitHub Releases](https://github.com/SPlayer-Dev/SPlayer-Next/releases) 查看历史版本
+- 登录 GitHub 后可在 [GitHub Actions](https://github.com/SPlayer-Dev/SPlayer-Next/actions) 下载工作流构建产物
 
 ## 安装提示
 
-- **Windows**：提供安装版（含自动更新）与单文件便携版，按需选择。
-- **macOS**：首次打开若提示「应用已损坏」或无法验证，请参考 [Mac 应用显示已损坏](/troubleshooting/macos-damaged)。
-- **Linux**：不确定发行版格式时优先选择 AppImage；启动异常可参考 [Ubuntu 沙箱启动失败](/troubleshooting/ubuntu-sandbox)。
+- **Windows** 推荐使用支持自动更新的安装版，使用便携版时请先完整解压 ZIP，再运行 `SPlayer-Next.exe`
+- **macOS** 首次打开若提示「应用已损坏」或无法验证，请参考 [Mac 应用显示已损坏](/troubleshooting/macos-damaged)
+- **Linux** 不确定安装包格式时可选 AppImage，遇到沙箱问题请参考 [Ubuntu 沙箱启动失败](/troubleshooting/ubuntu-sandbox)
 
 ## Linux 安装
 

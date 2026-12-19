@@ -22,6 +22,7 @@ interface PreparedTrack {
   endMs?: number;
   ready: boolean;
   preference?: TransitionPreference;
+  gapless: boolean;
   automix?: AutoMixPlan;
   intro?: AbortController;
   /** 槽位取消、曲目范围变化和播放器重建都会终止该信号 */
@@ -89,7 +90,7 @@ export const installPreparedAutoMixStems = async (id: string): Promise<boolean> 
  * @returns 包含交接余量的源时间终点
  */
 export const getTransitionEndMs = (fallbackMs: number, positionMs = 0, speed = 1): number => {
-  if (currentRange?.tailEndMs == null) return fallbackMs;
+  if (prepared?.gapless || currentRange?.tailEndMs == null) return fallbackMs;
   // 分析完成时可能已经进入静音，仍留出短暂交接时间，避免错过提前切换
   return Math.min(
     Math.max(currentRange.tailEndMs, positionMs + 1500 * Math.max(1, speed)),
@@ -113,7 +114,7 @@ export const setPreparedVocalBalance = (
 };
 
 /**
- * 只在临近交叉过渡时准备下一曲的有限人声片段，不等待模型或影响正常交接
+ * 临近交叉过渡或无缝接续时预读下一曲开头的人声，不阻塞交接
  * @param task - 已就绪的本地预载槽位
  * @param untilArmMs - 按当前倍速距离安排交接的时间
  */
@@ -152,8 +153,13 @@ export const takeTransitionReady = (remainingMs: number, speed = 1, pitch = 0): 
         (currentRange?.endMs ?? 0) - prepared.automix.outStartMs + AUTOMIX_ARM_LEAD_MS,
       )
     : TRANSITION_LOOKAHEAD_MS[prepared.preference ?? "standard"];
-  if (!Number.isFinite(remainingWallMs) || remainingWallMs < 1000) return null;
-  if (prepared.preference && !prepared.automix)
+  if (
+    !Number.isFinite(remainingWallMs) ||
+    remainingWallMs <= 0 ||
+    (!prepared.gapless && remainingWallMs < 1000)
+  )
+    return null;
+  if (!prepared.automix && (prepared.gapless || prepared.preference))
     prepareTransitionVocals(prepared, remainingWallMs - lookahead);
   if (remainingWallMs > lookahead) {
     notifiedId = null;
@@ -208,6 +214,7 @@ export const prepareNextTrack = async (
     endMs: options?.endMs,
     ready: false,
     preference,
+    gapless: options?.mode === "gapless",
     analysis: new AbortController(),
   };
   prepared = task;
@@ -274,7 +281,7 @@ export const prepareNextTrack = async (
       return false;
     }
     task.ready = true;
-    if (!task.automix && preference && range && !range.analyzed) {
+    if (!task.automix && options?.mode !== "gapless" && preference && range && !range.analyzed) {
       range.analyzed = true;
       const began = performance.now();
       void player

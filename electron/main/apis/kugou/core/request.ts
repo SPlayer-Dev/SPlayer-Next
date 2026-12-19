@@ -25,6 +25,25 @@ export interface KGRawBody {
   [key: string]: unknown;
 }
 
+export class KugouGatewayError extends Error {
+  /**
+   * 保留 KG 网关业务错误码，供调用方区分过期会话和单档音质不可用
+   * @param code - 上游错误码
+   * @param message - 上游错误描述
+   */
+  constructor(
+    readonly code: number,
+    message: string,
+  ) {
+    super(`KG Gateway API error: code=${code}, msg=${message}`);
+  }
+
+  /** 是否需要续期当前登录 */
+  get sessionExpired(): boolean {
+    return this.code === 20017 || this.code === 20018;
+  }
+}
+
 /**
  * 基础 GET 请求
  * @param url - 请求 URL
@@ -150,10 +169,11 @@ export const kgGatewayRequest = async <T = KGRawBody>(
   const cleaned = cleanKgResponse(rawText);
   const body = JSON.parse(cleaned) as KGRawBody;
 
-  const code = body.error_code ?? body.errcode ?? body.err_code ?? 0;
+  const code = Number(body.error_code ?? body.errcode ?? body.err_code ?? 0);
   if (code !== 0 && code !== 200) {
-    throw new Error(
-      `KG Gateway API error: code=${code}, msg=${body.msg || body.errmsg || body.error_msg || body.error || "unknown"}`,
+    throw new KugouGatewayError(
+      code,
+      String(body.msg || body.errmsg || body.error_msg || body.error || "unknown"),
     );
   }
 

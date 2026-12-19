@@ -100,9 +100,12 @@
     "cancel": "Cancel",
     "close": "Close",
     "configure": "Configure",
+    "manage": "Manage",
     "more": "More",
     "save": "Save",
     "add": "Add",
+    "clearList": "Clear list",
+    "enterKeyword": "Enter keyword",
     "edit": "Edit",
     "delete": "Delete",
     "enable": "Enable",
@@ -403,17 +406,20 @@
     }
   },
   "login": {
-    "qrTipWaiting": "Open the app and scan the QR code",
+    "platformTitle": "Log in to {name}",
+    "qrTipWaiting": "Scan the QR code with the mobile app",
+    "qrScanned": "QR code scanned",
     "qrTipScanned": "Scanned, please confirm in the app",
     "qrTipExpired": "QR code expired, refreshing",
     "qrTipDone": "Signed in",
     "qrTipUnknown": "Unknown state, please retry",
+    "qrLoadFailed": "Couldn't load the QR code",
+    "qrCheckFailed": "Couldn't check the sign-in status",
     "qrRefresh": "Refresh QR code",
     "autoFetch": "Auto fetch",
     "autoFetchTitle": "Before you continue",
     "autoFetchTip": "This feature can't guarantee account safety — use it at your own discretion. If the official page goes blank or unresponsive, close it and try again.",
     "autoFetchConfirm": "I understand",
-    "manualCookie": "Manual cookie",
     "cookieHint": "Only the MUSIC_U field from your cookie is needed. e.g. MUSIC_U=xxxx;",
     "cookiePlaceholder": "Paste cookie, must contain MUSIC_U=xxx;",
     "cookieInvalid": "Invalid cookie. MUSIC_U is required.",
@@ -693,6 +699,26 @@
     "removeTitle": "Remove from Cloud",
     "removeConfirmOne": "Remove \"{title}\" from your cloud? This cannot be undone.",
     "removeConfirm": "Remove {count} songs from your cloud? This cannot be undone.",
+    "match": {
+      "action": "Match song info",
+      "title": "Match Cloud Song Info",
+      "sourceId": "Source Song ID",
+      "targetId": "Target Song ID",
+      "targetIdPlaceholder": "Enter the song ID to match",
+      "verify": "Verify",
+      "verified": "Verified",
+      "confirm": "Confirm Match",
+      "inputRequired": "Please enter a song ID to match",
+      "invalidId": "Please enter a valid numeric song ID",
+      "notFound": "Song not found, please try again",
+      "verifySuccess": "Verification succeeded",
+      "verifyFailed": "Verification failed, please try again",
+      "needLogin": "Please sign in to your NCM account first",
+      "sameId": "Target ID is the same as the source song ID",
+      "needVerify": "Please verify the target song ID first",
+      "success": "Cloud song info matched successfully",
+      "failed": "Match failed, please try again"
+    },
     "upload": {
       "button": "Upload",
       "title": "Upload to Cloud",
@@ -797,6 +823,7 @@
       "player": "Player",
       "lyric": "Lyrics",
       "externalLyric": "External Lyrics",
+      "platformConfig": "Platform Config",
       "appearance": "Appearance",
       "hotkeys": "Hotkey Settings",
       "services": "Services",
@@ -809,8 +836,9 @@
       "about": "About"
     },
     "section": {
-      "platformLogin": "Platform Login",
-      "platformConfig": "Platform Config",
+      "ncmPlatform": "NCM Platform",
+      "qmPlatform": "QM Platform",
+      "kgPlatform": "KG Platform",
       "network": "Network & Proxy",
       "aboutApp": "About",
       "specialThanks": "Special Thanks",
@@ -823,9 +851,8 @@
       "playBehavior": "Playback Behavior",
       "playbackTransition": "Playback Transition",
       "audioSource": "Audio Source",
-      "scrobble": "Scrobble",
       "lyricContent": "Lyric Content",
-      "lyricTTML": "TTML Lyrics",
+      "lyricExtensions": "Lyric Extensions",
       "lyricExclude": "Metadata Stripping",
       "lyricGeneral": "Content & Style",
       "lyricDisplay": "Display Effects",
@@ -852,6 +879,7 @@
       "externalApi": "External API",
       "mcp": "MCP",
       "aiModel": "AI Models",
+      "localLibrary": "Local library",
       "systemConfig": "System",
       "pluginManage": "Import Plugins",
       "pluginsList": "Plugin Management",
@@ -880,7 +908,7 @@
       "commit": "Commit",
       "date": "Date",
       "dependencies": {
-        "lyrics": "Apple Music-style lyrics display library",
+        "lyrics": "AM-style lyrics display library",
         "neteaseApi": "NCM API backup and enhancements"
       }
     },
@@ -896,18 +924,13 @@
     "skipKeywordsSongs": {
       "label": "Skip Songs by Keywords",
       "description": "Automatically skip tracks when title or artist matches specified keywords",
-      "button": "Manage",
       "enable": "Enable Skip by Keywords",
       "enableDesc": "Automatically skip to next track when keywords match"
     },
     "skipKeywordsRules": {
       "label": "Keyword List",
       "description": "Customize song keywords to skip",
-      "button": "Manage",
       "hint": "Tracks containing these keywords in title or artist will be skipped",
-      "placeholder": "Enter keyword",
-      "add": "Add",
-      "clear": "Clear list",
       "empty": "No keywords configured",
       "duplicate": "Keyword already exists"
     },
@@ -1163,18 +1186,14 @@
     "excludeLyricsRules": {
       "label": "Custom Rules",
       "description": "Append keywords and regex patterns on top of the built-in defaults",
-      "button": "Manage",
       "hint": "User rules are merged with the built-in defaults",
       "tabKeywords": "Keywords",
       "tabRegexes": "Regex Patterns",
       "keywordHint": "Keyword filter — matches the content before the colon",
-      "keywordPlaceholder": "Enter keyword",
       "regexHint": "JavaScript regex — compiled with the case-insensitive flag",
       "regexPlaceholder": "Enter regex pattern",
-      "add": "Add",
       "remove": "Remove",
       "empty": "No rules configured",
-      "clear": "Clear current list",
       "duplicate": "Rule already exists",
       "invalidRegex": "Invalid regex pattern"
     },
@@ -1218,6 +1237,7 @@
         "toggleTaskbarLyric": "Toggle taskbar lyric",
         "openPlayer": "Open player view",
         "closePlayer": "Close player view",
+        "togglePlayer": "Expand / collapse player view",
         "togglePlaylist": "Show / hide playlist",
         "openSearch": "Open search",
         "searchInPage": "Search in page",
@@ -1473,12 +1493,20 @@
       "label": "Double Line",
       "description": "Show current and next line together"
     },
+    "desktopLyricOrientation": {
+      "label": "Orientation",
+      "description": "Switch desktop lyric between horizontal and vertical layout",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
     "desktopLyricAlign": {
       "label": "Alignment",
       "description": "Horizontal alignment of lyric text",
       "left": "Left",
       "center": "Center",
       "right": "Right",
+      "top": "Top",
+      "bottom": "Bottom",
       "justify": "Justify"
     },
     "desktopLyricWordByWord": {
@@ -1922,16 +1950,18 @@
         "disconnected": "Disconnected from Last.fm"
       }
     },
+    "ncmAccount": {
+      "label": "NCM Account"
+    },
     "qmAccount": {
-      "label": "QQ Music Account"
+      "label": "QM Account"
     },
     "kgAccount": {
-      "label": "Kugou Music Account"
+      "label": "KG Account"
     },
     "platformLogin": {
       "title": "Log in to {name} Account",
-      "desc": "Log in to retrieve playback streams directly from the platform",
-      "loginWeb": "Web Login",
+      "desc": "Log in to use this platform’s music features",
       "loginQr": "QR Login",
       "loginQrQQ": "QQ QR Login",
       "loginQrWX": "WeChat QR Login",
@@ -1940,7 +1970,7 @@
       "logout": "Log Out",
       "logoutTitle": "Log Out from {name}",
       "logoutConfirm": "Are you sure you want to log out of current {name} account ({user})?",
-      "cookieTitle": "Set {name} Cookie",
+      "cookieTitle": "{name} Cookie Login",
       "cookiePlaceholder": "Please enter Cookie",
       "toast": {
         "loginSuccess": "{name} login successful: {user}",
@@ -1949,6 +1979,37 @@
         "cookieSuccess": "{name} Cookie set successfully",
         "cookieInvalid": "Invalid Cookie, please check and retry"
       }
+    },
+    "musicFolders": {
+      "label": "Music folders",
+      "description": "Choose which folders to scan for local music"
+    },
+    "folderVisibility": {
+      "label": "Folder visibility",
+      "description": "Choose which folders appear in your local library",
+      "hint": "Hiding a folder also hides its subfolders. Showing it again restores their previous settings.",
+      "search": "Search by folder name or path",
+      "empty": "No folders scanned yet",
+      "failed": "Could not load folders"
+    },
+    "shortAudioFilter": {
+      "label": "Filter short audio",
+      "description": "Hide tracks shorter than the selected duration in your local library.",
+      "off": "No filter",
+      "seconds15": "15 seconds",
+      "seconds30": "30 seconds",
+      "seconds60": "60 seconds",
+      "seconds90": "90 seconds",
+      "seconds120": "120 seconds"
+    },
+    "artistSeparators": {
+      "label": "Artist separators",
+      "description": "Choose how to split multiple artists in local music tags",
+      "hint": "Clear the list to keep artist names together. After saving, run a full scan in your local library to update existing tracks.",
+      "placeholder": "Enter a separator",
+      "duplicate": "This separator already exists",
+      "empty": "Artist names will stay together",
+      "reset": "Restore defaults"
     },
     "rememberWindowState": {
       "label": "Remember Window State",
@@ -2131,6 +2192,7 @@
       "quit": "Quit application",
       "hide": "Minimize to tray"
     },
+    "saveFailed": "Settings could not be saved. Please try again.",
     "storageManager": {
       "label": "Data Management",
       "description": "Backup, restore, reset settings, or clear all data"
@@ -2155,17 +2217,15 @@
       "label": "Reset Settings",
       "description": "Restore all settings to defaults. Playlists and local library are not affected.",
       "button": "Reset",
-      "confirmTitle": "Reset settings?",
-      "confirmDesc": "All settings will be restored to their defaults. This cannot be undone.",
-      "done": "Settings have been reset"
+      "confirmTitle": "Reset settings and relaunch?",
+      "confirmDesc": "System settings, interface preferences and theme will be restored to their defaults, and the app will relaunch."
     },
     "resetAll": {
       "label": "Clear All Data",
       "description": "Wipe all playlists, sign-in state and caches, then reset settings",
       "button": "Clear",
-      "confirmTitle": "Clear all data?",
-      "confirmDesc": "All playlists, sign-in state and caches will be wiped and settings reset. This cannot be undone.",
-      "done": "All data has been cleared"
+      "confirmTitle": "Clear all data and relaunch?",
+      "confirmDesc": "All playlists, sign-in state and caches will be wiped, settings will be reset, and the app will relaunch. This cannot be undone."
     },
     "pluginImport": {
       "label": "Import Plugins"
@@ -2269,16 +2329,16 @@
       "label": "Plugin Manager",
       "description": "Import, enable, or uninstall extension scripts"
     },
-    "enableLocalTTMLOverride": {
-      "label": "Enable Local TTML Library",
-      "description": "Match .ttml in a chosen folder by song metadata; takes priority over online lyrics when found"
+    "enableLocalLyricOverride": {
+      "label": "Enable Local Lyrics Library",
+      "description": "Match lyric files in the chosen folders by song metadata or the song ID in the file name; takes priority over online lyrics when found"
     },
-    "localLyricRepoDir": {
-      "label": "Library Folder",
-      "description": "Choose a folder containing TTML lyrics; the app searches it by metadata",
-      "choose": "Choose",
-      "clear": "Clear",
-      "unset": "Not set"
+    "localLyricRepoDirs": {
+      "label": "Library Folders",
+      "description": "Choose folders containing lyric files (.ttml / .lrc / .lys / .ass / .srt); scans recursively by metadata, or by \"songID.ext\" / \"prefix.songID.ext\" to match online music platform song IDs",
+      "choose": "Add Folder",
+      "clear": "Remove",
+      "unset": "No folder added"
     },
     "fileCacheManager": {
       "label": "Cache Manager",
@@ -2380,7 +2440,7 @@
     },
     "downloadEmbedMeta": {
       "label": "Embed Metadata",
-      "description": "Write title, artist, and album into file tags"
+      "description": "Write title, artist, album, track/disc number, year, genre, etc. into file tags"
     },
     "downloadEmbedLyric": {
       "label": "Embed Lyrics",
@@ -2501,7 +2561,8 @@
   },
   "folder": {
     "label": "Folders",
-    "totalFolders": "{count} folders"
+    "totalFolders": "{count} folders",
+    "resizeTree": "Resize folder tree"
   },
   "stats": {
     "label": "Stats",

@@ -14,7 +14,8 @@ const onAccept = async (): Promise<void> => {
   if (accepting.value) return;
   accepting.value = true;
   try {
-    await settings.setSystem("system.agreedAgreementVersion", CURRENT_AGREEMENT_VERSION);
+    if (!(await settings.setSystem("system.agreedAgreementVersion", CURRENT_AGREEMENT_VERSION)))
+      return;
     await router.replace("/");
   } finally {
     accepting.value = false;

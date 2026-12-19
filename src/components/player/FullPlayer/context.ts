@@ -4,15 +4,17 @@ import type { InjectionKey, Ref } from "vue";
 export interface FullPlayerContext {
   /** 是否处于沉浸模式 */
   immersive: Readonly<Ref<boolean>>;
+  /** 播放器是否仍在屏幕上，包含收起过渡 */
+  playerVisible: Readonly<Ref<boolean>>;
   /** 是否已允许挂载歌词引擎 */
   lyricMounted: Readonly<Ref<boolean>>;
   /** 展开完成且窗口可见，允许运行高频渲染 */
   contentActive: Readonly<Ref<boolean>>;
   /** 歌词完成首次布局 */
   onLyricReady: () => void;
-  /** 鼠标进入顶栏或底栏 */
+  /** 鼠标进入播放器控制区 */
   onBarEnter: () => void;
-  /** 鼠标离开顶栏或底栏 */
+  /** 鼠标离开播放器控制区 */
   onBarLeave: () => void;
 }
 

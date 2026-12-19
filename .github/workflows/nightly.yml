@@ -3,8 +3,8 @@ name: Nightly Build
 
 on:
   schedule:
-    # 每天 UTC 18:00 触发
-    - cron: "0 18 * * *"
+    # 每天 UTC 18:23，避开 Actions 的整点调度高峰
+    - cron: "23 18 * * *"
   workflow_dispatch:
 
 permissions:
@@ -82,7 +82,7 @@ jobs:
             runner: macos-latest
             target: macos-arm64
           - name: Linux x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             target: linux-x64
           - name: Linux arm64
             runner: ubuntu-24.04-arm
@@ -109,6 +109,8 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
+          # 避免 Linux x64 复用其他 Ubuntu 版本编译的原生依赖
+          key: ${{ matrix.target == 'linux-x64' && matrix.runner || '' }}
           workspaces: ". -> target"
 
       # Linux: 安装系统构建/打包依赖
@@ -178,6 +180,8 @@ jobs:
         with:
           name: SPlayer-Next-${{ matrix.target }}
           path: dist/*.*
+          compression-level: 0
+          if-no-files-found: error
 
   # 合并多架构更新清单并滚动覆盖发布至单一固定 Tag
   release:

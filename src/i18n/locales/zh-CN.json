@@ -100,9 +100,12 @@
     "cancel": "取消",
     "close": "关闭",
     "configure": "配置",
+    "manage": "管理",
     "more": "更多",
     "save": "保存",
     "add": "添加",
+    "clearList": "清空列表",
+    "enterKeyword": "输入关键词",
     "edit": "编辑",
     "delete": "删除",
     "enable": "启用",
@@ -403,17 +406,20 @@
     }
   },
   "login": {
-    "qrTipWaiting": "请打开 APP 扫码登录",
+    "platformTitle": "登录 {name} 平台",
+    "qrTipWaiting": "请使用手机客户端扫码登录",
+    "qrScanned": "已扫码",
     "qrTipScanned": "扫描成功，请在 APP 中确认登录",
     "qrTipExpired": "二维码已过期，正在重试",
     "qrTipDone": "登录成功",
     "qrTipUnknown": "状态异常，请重试",
+    "qrLoadFailed": "二维码加载失败",
+    "qrCheckFailed": "扫码状态查询失败",
     "qrRefresh": "刷新二维码",
     "autoFetch": "自动获取",
     "autoFetchTitle": "使用前告知",
     "autoFetchTip": "该功能无法保证账号绝对安全，请自行判断是否使用。打开窗口后如出现白屏或无法点击，请关闭并重试",
     "autoFetchConfirm": "我已了解",
-    "manualCookie": "手动输入",
     "cookieHint": "只需 Cookie 中的 MUSIC_U 字段，例如：MUSIC_U=xxxx;",
     "cookiePlaceholder": "粘贴 Cookie，至少需要 MUSIC_U=xxx;",
     "cookieInvalid": "Cookie 无效，必须包含 MUSIC_U",
@@ -693,6 +699,26 @@
     "removeTitle": "删除云盘歌曲",
     "removeConfirmOne": "确认从云盘删除「{title}」？此操作不可撤销",
     "removeConfirm": "确认从云盘删除选中的 {count} 首歌？此操作不可撤销",
+    "match": {
+      "action": "歌曲信息纠错",
+      "title": "云盘歌曲信息纠错",
+      "sourceId": "原歌曲 ID",
+      "targetId": "匹配的 ID",
+      "targetIdPlaceholder": "请输入要匹配的歌曲 ID",
+      "verify": "验证",
+      "verified": "验证成功",
+      "confirm": "确认纠正",
+      "inputRequired": "请输入要匹配的歌曲 ID",
+      "invalidId": "请输入有效的数字歌曲 ID",
+      "notFound": "未找到该歌曲，请重试",
+      "verifySuccess": "验证成功",
+      "verifyFailed": "验证失败，请重试",
+      "needLogin": "请先登录 NCM 账号",
+      "sameId": "与原歌曲 ID 一致，无需纠正",
+      "needVerify": "歌曲未通过验证，请先点击验证",
+      "success": "歌曲信息纠正成功",
+      "failed": "纠正失败，请重试"
+    },
     "upload": {
       "button": "上传",
       "title": "上传到云盘",
@@ -797,6 +823,7 @@
       "player": "播放设置",
       "lyric": "歌词设置",
       "externalLyric": "外部歌词",
+      "platformConfig": "平台配置",
       "appearance": "外观设置",
       "hotkeys": "快捷键配置",
       "services": "网络与服务",
@@ -809,8 +836,9 @@
       "about": "关于软件"
     },
     "section": {
-      "platformLogin": "平台登录",
-      "platformConfig": "平台配置",
+      "ncmPlatform": "NCM 平台",
+      "qmPlatform": "QM 平台",
+      "kgPlatform": "KG 平台",
       "network": "网络代理",
       "aboutApp": "关于软件",
       "specialThanks": "特别致谢",
@@ -823,9 +851,8 @@
       "playBehavior": "播放行为",
       "playbackTransition": "播放过渡",
       "audioSource": "播放音源",
-      "scrobble": "听歌打卡",
       "lyricContent": "歌词内容",
-      "lyricTTML": "TTML 歌词",
+      "lyricExtensions": "歌词扩展",
       "lyricExclude": "歌词排除",
       "lyricGeneral": "内容样式",
       "lyricDisplay": "显示效果",
@@ -852,6 +879,7 @@
       "externalApi": "外部 API",
       "mcp": "MCP",
       "aiModel": "AI 模型",
+      "localLibrary": "本地曲库",
       "systemConfig": "系统配置",
       "pluginManage": "导入插件",
       "pluginsList": "插件管理",
@@ -880,7 +908,7 @@
       "commit": "提交",
       "date": "日期",
       "dependencies": {
-        "lyrics": "类 Apple Music 歌词显示组件库",
+        "lyrics": "AM 风格歌词显示组件库",
         "neteaseApi": "NCM API 备份 + 增强"
       }
     },
@@ -896,18 +924,13 @@
     "skipKeywordsSongs": {
       "label": "跳过指定关键词歌曲",
       "description": "检测到歌曲标题或歌手名包含指定关键词时自动跳过",
-      "button": "管理",
       "enable": "启用跳过关键词歌曲",
       "enableDesc": "播放时若命中关键词列表则自动跳至下一首"
     },
     "skipKeywordsRules": {
       "label": "关键词列表",
       "description": "自定义需要跳过的歌曲关键词列表",
-      "button": "管理",
       "hint": "当歌曲标题或歌手名包含以下关键词时将自动跳过",
-      "placeholder": "输入关键词",
-      "add": "添加",
-      "clear": "清空当前列表",
       "empty": "尚未配置任何关键词",
       "duplicate": "已存在该关键词"
     },
@@ -1163,18 +1186,14 @@
     "excludeLyricsRules": {
       "label": "自定义规则",
       "description": "在内置默认规则之外追加关键词与正则表达式",
-      "button": "管理",
       "hint": "用户规则会与内置规则合并使用",
       "tabKeywords": "关键词",
       "tabRegexes": "正则表达式",
       "keywordHint": "元数据关键词过滤，匹配冒号前的内容",
-      "keywordPlaceholder": "输入关键词",
       "regexHint": "支持 JavaScript 正则表达式，编译时忽略大小写",
       "regexPlaceholder": "输入正则字符串",
-      "add": "添加",
       "remove": "移除",
       "empty": "尚未配置任何规则",
-      "clear": "清空当前列表",
       "duplicate": "已存在该规则",
       "invalidRegex": "无效的正则表达式"
     },
@@ -1218,6 +1237,7 @@
         "toggleTaskbarLyric": "切换任务栏歌词",
         "openPlayer": "打开播放界面",
         "closePlayer": "关闭播放界面",
+        "togglePlayer": "展开 / 收起播放界面",
         "togglePlaylist": "展开 / 收起播放列表",
         "openSearch": "打开搜索",
         "searchInPage": "页面内搜索",
@@ -1473,12 +1493,20 @@
       "label": "双行显示",
       "description": "同时显示当前行与下一行"
     },
+    "desktopLyricOrientation": {
+      "label": "排列方向",
+      "description": "切换桌面歌词横排或竖排显示",
+      "horizontal": "横排",
+      "vertical": "竖排"
+    },
     "desktopLyricAlign": {
       "label": "对齐方式",
       "description": "歌词文本的水平对齐",
       "left": "居左",
       "center": "居中",
       "right": "居右",
+      "top": "靠上",
+      "bottom": "靠下",
       "justify": "两端对齐"
     },
     "desktopLyricWordByWord": {
@@ -1922,16 +1950,18 @@
         "disconnected": "已断开 Last.fm 连接"
       }
     },
+    "ncmAccount": {
+      "label": "NCM 账号"
+    },
     "qmAccount": {
-      "label": "QQ 音乐账号"
+      "label": "QM 账号"
     },
     "kgAccount": {
-      "label": "酷狗音乐账号"
+      "label": "KG 账号"
     },
     "platformLogin": {
       "title": "登录 {name} 账号",
-      "desc": "登录后可获取对应平台播放地址",
-      "loginWeb": "网页登录",
+      "desc": "登录后可使用对应平台音乐能力",
       "loginQr": "扫码登录",
       "loginQrQQ": "QQ 扫码登录",
       "loginQrWX": "微信扫码登录",
@@ -1940,7 +1970,7 @@
       "logout": "退出登录",
       "logoutTitle": "退出 {name} 登录",
       "logoutConfirm": "确定要退出当前 {name} 账号（{user}）吗？",
-      "cookieTitle": "设置 {name} Cookie",
+      "cookieTitle": "{name} Cookie 登录",
       "cookiePlaceholder": "请输入 Cookie",
       "toast": {
         "loginSuccess": "{name} 登录成功：{user}",
@@ -1949,6 +1979,37 @@
         "cookieSuccess": "{name} Cookie 设置成功",
         "cookieInvalid": "Cookie 无效，请检查后重试"
       }
+    },
+    "musicFolders": {
+      "label": "音乐目录",
+      "description": "管理本地曲库扫描的文件夹"
+    },
+    "folderVisibility": {
+      "label": "文件夹可见性",
+      "description": "选择在本地曲库中显示的文件夹",
+      "hint": "关闭文件夹会同时隐藏其子文件夹，重新开启后保留子文件夹原有设置",
+      "search": "搜索文件夹名称或路径",
+      "empty": "暂无已扫描的文件夹",
+      "failed": "读取文件夹失败"
+    },
+    "shortAudioFilter": {
+      "label": "过滤短音频",
+      "description": "在本地曲库中隐藏短于所选时长的音频",
+      "off": "不过滤",
+      "seconds15": "15 秒",
+      "seconds30": "30 秒",
+      "seconds60": "60 秒",
+      "seconds90": "90 秒",
+      "seconds120": "120 秒"
+    },
+    "artistSeparators": {
+      "label": "歌手分隔符",
+      "description": "设置本地音乐标签中用于拆分多位歌手的分隔符",
+      "hint": "清空列表后不再拆分歌手。修改后，请在本地曲库中执行全量扫描以更新已有歌曲",
+      "placeholder": "输入分隔符",
+      "duplicate": "该分隔符已存在",
+      "empty": "不拆分歌手名称",
+      "reset": "恢复默认"
     },
     "rememberWindowState": {
       "label": "记忆窗口状态",
@@ -2131,6 +2192,7 @@
       "quit": "退出应用",
       "hide": "最小化到托盘"
     },
+    "saveFailed": "设置未能保存，请重试",
     "storageManager": {
       "label": "数据管理",
       "description": "备份、恢复、重置设置或清除全部数据"
@@ -2155,17 +2217,15 @@
       "label": "重置设置",
       "description": "将全部设置项还原为默认值，不影响歌单与本地音乐库",
       "button": "重置",
-      "confirmTitle": "重置设置？",
-      "confirmDesc": "全部设置项将还原为默认值，操作不可恢复",
-      "done": "设置已重置"
+      "confirmTitle": "重置设置并重启？",
+      "confirmDesc": "系统设置、界面偏好和主题将恢复为默认值，应用将重启"
     },
     "resetAll": {
       "label": "清除全部数据",
       "description": "清空全部歌单、登录状态、缓存并重置设置",
       "button": "清除",
-      "confirmTitle": "清除全部数据？",
-      "confirmDesc": "将清空全部歌单、登录状态、缓存并重置设置，操作不可恢复",
-      "done": "全部数据已清除"
+      "confirmTitle": "清除全部数据并重启？",
+      "confirmDesc": "将清空全部歌单、登录状态、缓存并重置设置，应用将重启，操作不可恢复"
     },
     "pluginImport": {
       "label": "导入插件"
@@ -2269,16 +2329,16 @@
       "label": "插件管理",
       "description": "导入、启用或卸载扩展脚本"
     },
-    "enableLocalTTMLOverride": {
-      "label": "启用本地 TTML 歌词库",
-      "description": "从指定目录按歌曲元信息匹配 .ttml，命中后优先于在线歌词"
+    "enableLocalLyricOverride": {
+      "label": "启用本地歌词库",
+      "description": "从指定目录按歌曲元信息或文件名中的歌曲 ID 匹配歌词文件，命中后优先于在线歌词"
     },
-    "localLyricRepoDir": {
+    "localLyricRepoDirs": {
       "label": "歌词库目录",
-      "description": "选择一个存放 TTML 歌词的目录，软件会按元信息在其中查找",
-      "choose": "选择目录",
-      "clear": "清除",
-      "unset": "未设置目录"
+      "description": "选择存放歌词文件的目录（支持 .ttml / .lrc / .lys / .ass / .srt），递归按元信息匹配，或命名为「歌曲ID.后缀」/「任意前缀.歌曲ID.后缀」匹配在线音乐平台歌曲 ID",
+      "choose": "添加目录",
+      "clear": "移除",
+      "unset": "尚未添加目录"
     },
     "fileCacheManager": {
       "label": "缓存管理",
@@ -2380,7 +2440,7 @@
     },
     "downloadEmbedMeta": {
       "label": "内嵌元信息",
-      "description": "将标题、艺术家、专辑写入文件标签"
+      "description": "将标题、艺术家、专辑、音轨号、碟号、年份、流派等写入文件标签"
     },
     "downloadEmbedLyric": {
       "label": "内嵌歌词",
@@ -2501,7 +2561,8 @@
   },
   "folder": {
     "label": "文件夹",
-    "totalFolders": "共 {count} 个"
+    "totalFolders": "共 {count} 个",
+    "resizeTree": "调整文件夹树宽度"
   },
   "stats": {
     "label": "统计",

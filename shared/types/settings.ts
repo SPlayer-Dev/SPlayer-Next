@@ -1,5 +1,5 @@
 import type { PluginsConfig, PluginQuality } from "./plugin";
-import type { HotkeyConfig } from "./hotkey";
+import type { HotkeyBindingsMap } from "./hotkey";
 import type { DownloadLyricFormat, DownloadFolderScheme } from "./download";
 
 /** 支持的语言代码 */
@@ -101,8 +101,13 @@ export interface MediaSettings {
 /** 桌面歌词对齐方式 */
 export type DesktopLyricAlign = "left" | "center" | "right" | "justify";
 
+/** 桌面歌词排列方向 */
+export type DesktopLyricOrientation = "horizontal" | "vertical";
+
 /** 桌面歌词配置 */
 export interface DesktopLyricSettings {
+  /** 排列方向 */
+  orientation: DesktopLyricOrientation;
   /** 字号 */
   fontSize: number;
   /** 字重 */
@@ -222,6 +227,12 @@ export interface TaskbarLyricSettings {
 export interface LibrarySettings {
   /** 扫描目录列表 */
   scanDirs: string[];
+  /** 在曲库中隐藏的文件夹 */
+  hiddenFolders: string[];
+  /** 本地曲库最短曲目时长，单位毫秒，0 表示不过滤 */
+  minDurationMs: number;
+  /** 本地音乐标签中的歌手分隔符 */
+  artistSeparators: string[];
 }
 
 /** 流媒体总开关 */
@@ -321,10 +332,10 @@ export interface OnlineLyricSettings {
 
 /** 本地歌词配置 */
 export interface LocalLyricSettings {
-  /** 启用本地 TTML 歌词库：从指定目录按元信息匹配 .ttml，命中优先于在线源 */
-  enableLocalTTMLOverride: boolean;
-  /** 本地 TTML 歌词库目录 */
-  repoDir: string;
+  /** 启用本地歌词库：从指定目录按元信息或文件名中的歌曲 ID 匹配，命中优先于在线源 */
+  enableLocalLyricOverride: boolean;
+  /** 本地歌词库目录列表，靠前的目录优先 */
+  repoDirs: string[];
 }
 
 /** 歌曲缓存配置 */
@@ -509,21 +520,24 @@ export interface SystemConfig {
   /** 插件系统配置 */
   plugins: PluginsConfig;
   /** 快捷键配置（独立于其他配置，由 hotkey 模块独占） */
-  hotkeys: HotkeyConfig;
+  hotkeys: {
+    globalEnabled: boolean;
+    bindings: Partial<HotkeyBindingsMap>;
+  };
 }
 
 /** 配置 API */
 export interface ConfigApi {
   /** 获取单个配置项（点号路径，如 "player.fadeDuration"） */
   get: (keyPath: string) => Promise<unknown>;
-  /** 写入单个配置项 */
+  /** 单项配置完成原子写盘后返回 */
   set: (keyPath: string, value: unknown) => Promise<void>;
   /** 获取全部配置 */
   getAll: () => Promise<SystemConfig>;
-  /** 重置为默认值 */
-  reset: () => Promise<void>;
-  /** 整盘替换主进程配置 */
-  replaceAll: (config: unknown) => Promise<void>;
+  /** 重置配置并返回已落盘的快照 */
+  reset: () => Promise<SystemConfig>;
+  /** 恢复备份并返回补全、迁移后已落盘的快照 */
+  replaceAll: (config: unknown) => Promise<SystemConfig>;
   /** 写入用户选择的备份文件 */
   exportToFile: (payload: unknown) => Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }>;
   /** 读取用户选择的备份文件 */

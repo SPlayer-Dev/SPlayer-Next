@@ -1,6 +1,7 @@
 /** 按客户端协议装配请求并统一处理响应 */
 
 import { randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   API_DOMAIN,
   DOMAIN,
@@ -42,6 +43,10 @@ export interface RequestOptions {
   e_r?: boolean;
   /** 强制附加 anti-cheat token（如 "v3"） */
   checkToken?: string | boolean;
+  /** 写入结果不明确时由调用方核对业务状态 */
+  retry?: false;
+  /** 主进程账号切换后取消旧会话的请求 */
+  signal?: AbortSignal;
 }
 
 interface NeteaseBody {
@@ -141,6 +146,7 @@ export const createRequest = async (
   data: Record<string, unknown>,
   options: RequestOptions,
 ): Promise<RequestResponse> => {
+  options.signal?.throwIfAborted();
   if (options.client === "web") return requestWithWebClient(uri, data, options);
   const headers: Record<string, string> = {};
   const ip = options.realIP || options.ip || "";
@@ -285,21 +291,24 @@ export const createRequest = async (
 
   let res: Response | null = null;
   let lastErr: unknown = null;
-  const maxAttempts = 3;
+  const maxAttempts = options.retry === false ? 1 : 3;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    options.signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(8000);
     try {
       res = await fetchWithProxy(url, {
         method: "POST",
         headers,
         body,
-        signal: AbortSignal.timeout(8000),
+        signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
       });
       break;
     } catch (err) {
+      options.signal?.throwIfAborted();
       lastErr = err;
       if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, attempt * 200));
+        await delay(attempt * 200, undefined, { signal: options.signal });
       }
     }
   }
@@ -313,6 +322,7 @@ export const createRequest = async (
     throw new NeteaseRequestError(answer);
   }
 
+  options.signal?.throwIfAborted();
   /** 收集 set-cookie 并提取服务端下发的 NMTID */
   const setCookie =
     (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ??
@@ -366,6 +376,7 @@ export const createRequest = async (
     answer.body = { code: answer.status, msg: "平台响应解析失败" };
   }
 
+  options.signal?.throwIfAborted();
   answer.status = answer.status > 100 && answer.status < 600 ? answer.status : 400;
 
   if (answer.status === 200) return answer;

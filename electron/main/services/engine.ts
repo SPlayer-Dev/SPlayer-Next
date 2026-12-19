@@ -83,6 +83,14 @@ export const resetPlayer = (): void => {
   playerInstance = null;
 };
 
+/**
+ * 将已保存的渐变时长应用到当前实例
+ * @param durationMs - 渐变时长，0 表示关闭
+ */
+export const setFadeDuration = (durationMs: number): void => {
+  playerInstance?.setFadeDuration(durationMs);
+};
+
 /** 同步音量均衡设置到播放器 */
 export const setNormalizationEnabled = (enabled: boolean): void => {
   if (playerInstance) {

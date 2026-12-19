@@ -4,11 +4,15 @@ import type { AlbumSummary, ArtistSummary, ScanProgress } from "@shared/types/li
 import type { Collection } from "@/types/collection";
 import type { ArtistProfile, CoverItem } from "@/types/artist";
 import { buildFolderTree, countFolders } from "@/utils/folderTree";
+import { useSettingsStore } from "@/stores/settings";
 
 const trackDb = localforage.createInstance({ name: "splayer", storeName: "library" });
 
 /** 本地喜欢 id 在 trackDb 内的持久化 key */
 const LIKED_IDS_KEY = "liked-ids";
+
+/** 音乐库和文件夹页面共用的自动扫描间隔 */
+const AUTO_SCAN_INTERVAL_MS = 5 * 60 * 1000;
 
 export const useLibraryStore = defineStore("library", () => {
   /** 曲目列表 */
@@ -27,6 +31,9 @@ export const useLibraryStore = defineStore("library", () => {
   const likedOrderedIds = shallowRef<string[]>([]);
   /** 本地红心 id 集合 */
   const likedIdSet = shallowRef<Set<string>>(new Set());
+  let pendingLoad: Promise<void> | undefined;
+  let lastScanCompletedAt = 0;
+  let tracksInSync = false;
 
   /** 持久化喜欢列表 */
   const persistLiked = (): void => {
@@ -80,14 +87,22 @@ export const useLibraryStore = defineStore("library", () => {
     artistAvatars.value = { ...artistAvatars.value, [key]: avatar };
   };
 
-  /** 批量预取头像 */
-  const loadArtistAvatars = async (): Promise<void> => {
-    const list = await getArtistList();
-    const names = list
-      .filter((item) => !artistAvatars.value[normalizeArtistName(item.name)])
-      .map((item) => item.name);
-    if (!names.length) return;
-    const res = await window.api.library.prefetchArtistAvatars(names);
+  /**
+   * 从已加载的歌手或曲目中预取缺失的头像
+   * @param list - 曲库未初始化时由歌手页提供的列表
+   */
+  const loadArtistAvatars = async (list?: ArtistSummary[]): Promise<void> => {
+    const names = new Set<string>();
+    if (list) {
+      for (const artist of list) names.add(artist.name);
+    } else {
+      for (const track of tracks.value) {
+        for (const artist of track.artists) names.add(artist.name);
+      }
+    }
+    const missing = [...names].filter((name) => !artistAvatars.value[normalizeArtistName(name)]);
+    if (!missing.length) return;
+    const res = await window.api.library.prefetchArtistAvatars(missing);
     if (!res.success || !res.data) return;
     const patch: Record<string, string> = {};
     for (const [key, avatar] of Object.entries(res.data)) {
@@ -104,7 +119,7 @@ export const useLibraryStore = defineStore("library", () => {
   };
 
   /** 加载曲目和目录列表 */
-  const load = async (): Promise<void> => {
+  const loadLibrary = async (): Promise<void> => {
     // 先从 IndexedDB 读缓存，立即渲染
     const [cached, likedCached] = await Promise.all([
       trackDb.getItem<Track[]>("tracks").catch(() => null),
@@ -120,6 +135,7 @@ export const useLibraryStore = defineStore("library", () => {
       window.api.library.getTracks(),
       window.api.library.getScanDirs(),
     ]);
+    tracksInSync = Boolean(tracksRes.success && tracksRes.data);
     if (tracksRes.success && tracksRes.data) {
       tracks.value = tracksRes.data;
       cacheTracks(tracksRes.data);
@@ -130,9 +146,16 @@ export const useLibraryStore = defineStore("library", () => {
     loadArtistAvatars();
   };
 
-  /** 开始扫描 */
+  /** 两个页面同时初始化时共享一次曲库读取 */
+  const load = (): Promise<void> =>
+    (pendingLoad ??= loadLibrary().finally(() => {
+      pendingLoad = undefined;
+    }));
+
+  /** 发起扫描并复用正在运行的任务 */
   const startScan = async (incremental = true): Promise<void> => {
     if (scanning.value) return;
+    subscribeScanProgress();
     scanning.value = true;
     scanProgress.value = { phase: "scanning", total: 0, scanned: 0 };
     try {
@@ -164,48 +187,61 @@ export const useLibraryStore = defineStore("library", () => {
     return res;
   };
 
-  /** 移除扫描目录 */
+  /** 移除扫描目录并同步主进程清理后的隐藏规则 */
   const removeScanDir = async (dir: string): Promise<void> => {
-    await window.api.library.removeScanDir(dir);
+    const res = await window.api.library.removeScanDir(dir);
+    if (!res.success) return;
     scanDirs.value = scanDirs.value.filter((d) => d !== dir);
+    const settings = useSettingsStore();
+    if (settings.system.library.hiddenFolders.length) await settings.syncSystem();
     // 移除目录取消正在进行的扫描
     if (scanning.value) {
       scanning.value = false;
       scanProgress.value = null;
     }
+    await refreshTracks();
+  };
+
+  /** 从曲库索引重新读取可见歌曲，无需扫描磁盘 */
+  const refreshTracks = async (): Promise<void> => {
+    tracksInSync = false;
     const res = await window.api.library.getTracks();
     if (res.success && res.data) {
       tracks.value = res.data;
       cacheTracks(res.data);
+      tracksInSync = true;
       loadArtistAvatars();
     }
   };
 
   let unsubscribe: (() => void) | null = null;
 
-  /** 监听扫描进度 */
+  /** 共享扫描监听，已有最新曲目且本轮无变更时复用列表 */
   const subscribeScanProgress = (): void => {
-    unsubscribe?.();
+    if (unsubscribe) return;
     unsubscribe = window.api.library.onScanProgress((data) => {
       scanProgress.value = data;
       if (data.phase === "done") {
+        if (scanning.value) lastScanCompletedAt = Date.now();
         scanning.value = false;
-        window.api.library.getTracks().then((res) => {
-          if (res.success && res.data) {
-            tracks.value = res.data;
-            cacheTracks(res.data);
-            loadArtistAvatars();
-          }
-        });
+        if (data.hasChanges === false && tracksInSync) return;
+        void refreshTracks().catch(() => {});
       } else if (data.phase === "error") {
         scanning.value = false;
       }
     });
   };
 
-  const unsubscribeScanProgress = (): void => {
-    unsubscribe?.();
-    unsubscribe = null;
+  onScopeDispose(() => unsubscribe?.());
+
+  /** 进入曲库页面时复用近期结果，过期后才启动自动扫描 */
+  const loadAndScan = async (): Promise<void> => {
+    if (!initialized.value) await load();
+    const elapsed = Date.now() - lastScanCompletedAt;
+    if (scanDirs.value.length > 0 && (elapsed < 0 || elapsed >= AUTO_SCAN_INTERVAL_MS)) {
+      // 全部曲目被过滤时索引仍然有效，继续使用增量扫描
+      await startScan();
+    }
   };
 
   /** 删除曲目文件并刷新列表 */
@@ -336,12 +372,12 @@ export const useLibraryStore = defineStore("library", () => {
     isLiked,
     toggleLike,
     load,
+    refreshTracks,
     startScan,
     cancelScan,
     addScanDir,
     removeScanDir,
-    subscribeScanProgress,
-    unsubscribeScanProgress,
+    loadAndScan,
     deleteTracks,
     applyTrackUpdates,
     getArtistAvatar,

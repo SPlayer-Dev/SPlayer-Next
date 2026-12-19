@@ -134,6 +134,10 @@ export interface Track {
   discTitle?: string;
   /** 曲目编号 */
   track?: number;
+  /** 发行年份 */
+  year?: number;
+  /** 流派/风格 */
+  genre?: string;
   /** 时长（毫秒） */
   duration: number;
   /** 封面 */
@@ -248,7 +252,7 @@ export type PlayerEvent =
   | { type: "status"; data: PlayerStatus; terminal?: boolean }
   | { type: "position"; data: { position: number; duration: number } }
   | { type: "transitionReady"; data: { id: string; position: number; endPosition?: number } }
-  | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" } }
+  | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" | "gapless" } }
   | { type: "seekTo"; data: { position: number; requestId?: string } }
   | { type: "ended"; generation?: number }
   | { type: "sourceError"; data: PlaybackFailure }
@@ -369,7 +373,7 @@ export interface PlayerApi {
     remainingMs: number,
     preference: TransitionPreference,
     options: LoadOptions,
-    mode?: import("./automix").TransitionMode,
+    mode?: import("./automix").PlaybackTransitionMode,
   ): Promise<IpcResponse<LoadResult>>;
   /** 加载音频（本地路径或网络地址）；可选下发权威 meta 用于 SMTC/托盘 */
   load: (source: string, options?: LoadOptions) => Promise<IpcResponse<LoadResult>>;

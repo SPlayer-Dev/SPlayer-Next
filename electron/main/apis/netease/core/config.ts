@@ -1,5 +1,5 @@
 /**
- * Netease API 通用常量（密钥、域名、客户端伪装标识等）
+ * NCM API 通用常量（密钥、域名、客户端伪装标识等）
  */
 
 import { release, type as osType } from "node:os";

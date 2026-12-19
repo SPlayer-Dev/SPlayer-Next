@@ -14,6 +14,19 @@ pub const TRANSITION_DECISION_QUIET: u8 = 1;
 const TRANSITION_DECISION_DEADLINE: u8 = 2;
 const TRANSITION_DECISION_SOURCE_END: u8 = 3;
 pub const TRANSITION_DECISION_BEAT: u8 = 4;
+
+/// 把回调测得的交接点来源转成事件名
+/// @param decision - 输出回调写入的决策码
+/// @returns 稳定的事件名，未知码按最迟边界处理
+pub fn transition_reason(decision: u8) -> &'static str {
+    match decision {
+        TRANSITION_DECISION_QUIET => "quiet",
+        TRANSITION_DECISION_BEAT => "planned",
+        TRANSITION_DECISION_SOURCE_END => "eof",
+        _ => "deadline",
+    }
+}
+
 /// 前导静音每个输出帧最多扫描的下一曲帧数，长静音可在过渡起点前跳完
 const INTRO_SCAN_FRAMES: u64 = 8;
 
@@ -43,6 +56,7 @@ struct TransitionCommand {
     level_ratio: f32,
     envelopes: Option<[MixEnvelope; 8]>,
     kick: KickSplit,
+    gapless: bool,
 }
 
 pub struct TransitionSignals {
@@ -79,6 +93,8 @@ pub struct TransitionPlan {
     pub auto_start_sample: Option<u64>,
     pub level_ratio: Option<f32>,
     pub envelopes: Option<[MixEnvelope; 8]>,
+    /// 接续点为源音频终点
+    pub gapless: bool,
 }
 
 struct ActiveTransition {
@@ -150,6 +166,7 @@ impl TransitionControl {
             cancelled: Arc::clone(&cancelled),
             level_ratio: plan.level_ratio.unwrap_or(1.0),
             envelopes: plan.envelopes,
+            gapless: plan.gapless,
         };
         self.commands
             .push(command)
@@ -274,7 +291,8 @@ impl TransitionSource {
         if self.transition.is_none() {
             if let Some(command) = self.control.commands.pop() {
                 let automix = command.auto_start_sample.is_some();
-                let head_index = if automix {
+                let passthrough = automix || command.gapless;
+                let head_index = if passthrough {
                     command.intro_frame.len()
                 } else {
                     0
@@ -292,7 +310,7 @@ impl TransitionSource {
                     energy_samples: 0,
                     quiet_windows: 0,
                     intro_scanned: 0,
-                    intro_done: automix,
+                    intro_done: passthrough,
                     head_index,
                     gains: [[1.0; 5], [0.0; 5]],
                     levels: [1.0; 2],
@@ -348,18 +366,20 @@ impl TransitionSource {
                 }
             }
         }
-        if transition.command.auto_start_sample.is_none()
+        if !transition.command.gapless
+            && transition.command.auto_start_sample.is_none()
             && transition.timeline_elapsed < transition.command.earliest_sample as f64
         {
             return a;
         }
 
         let sample = a.unwrap_or(0.0);
+        let gapless = transition.command.gapless;
         if self.active.is_underrun() {
             transition.energy_sum = 0.0;
             transition.energy_samples = 0;
             transition.quiet_windows = 0;
-        } else if a.is_some() && transition.faded == 0 {
+        } else if a.is_some() && transition.faded == 0 && !gapless {
             transition.energy_sum += sample * sample;
             transition.energy_samples += 1;
             if transition.energy_samples >= self.energy_window_samples {
@@ -375,15 +395,16 @@ impl TransitionSource {
             }
         }
         let quiet_found = transition.quiet_windows >= transition.command.quiet_windows_required;
-        let start = transition.faded > 0
-            || (frame_start
-                && (if let Some(target) = transition.command.auto_start_sample {
-                    source_position >= target || a.is_none()
-                } else {
-                    quiet_found
-                        || transition.timeline_elapsed >= transition.command.latest_sample as f64
-                        || a.is_none()
-                }));
+        let due = if gapless {
+            a.is_none()
+        } else if let Some(target) = transition.command.auto_start_sample {
+            source_position >= target || a.is_none()
+        } else {
+            quiet_found
+                || transition.timeline_elapsed >= transition.command.latest_sample as f64
+                || a.is_none()
+        };
+        let start = transition.faded > 0 || (due && (gapless || frame_start));
         if !start || !transition.intro_done {
             return a;
         }
