@@ -47,6 +47,7 @@ export interface QMSong {
     payalbum?: number;
     payplay?: number;
   };
+  size96?: number;
   size128?: number;
   size320?: number;
   sizeApe?: number;

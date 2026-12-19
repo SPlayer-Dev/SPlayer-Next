@@ -18,7 +18,7 @@ import comment from "./comment";
 import { qrLogin } from "../core/request";
 import { login_qr_key, login_qr_check } from "./login_qr";
 
-export const modules: Record<string, QMModule> = {
+export const modules = {
   leaderboard,
   lyric,
   match,
@@ -36,4 +36,4 @@ export const modules: Record<string, QMModule> = {
   login_qr_commit: async ({ key }) => qrLogin.commit(String(key ?? "")),
   /** 只取消指定的 QM 二维码 */
   login_qr_cancel: async ({ key }) => qrLogin.cancel(String(key ?? "")),
-};
+} satisfies Record<string, QMModule>;

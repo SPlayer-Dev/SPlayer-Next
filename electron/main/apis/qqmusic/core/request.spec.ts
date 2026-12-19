@@ -19,6 +19,8 @@ import { qqmusicAuth } from "../auth";
 import search from "../modules/search";
 import userDetail from "../modules/user_detail";
 import { credentialToSession } from "./credential";
+import { normalizeQMSong } from "./song";
+import { qqSongToTrack } from "@shared/utils/platform/qqmusic";
 import {
   clearQQMusicCookies,
   getQQMusicCookies,
@@ -128,6 +130,28 @@ describe("QM 登录与业务请求", () => {
     expect(url).toBe("https://u.y.qq.com/cgi-bin/musicu.fcg");
     expect(JSON.parse(init.body).comm).toMatchObject({ uin: "123456", authst: "saved-key" });
     expect(init.headers.Cookie).toBe("uin=123456; qm_keyst=saved-key");
+  });
+
+  it("歌曲收费按播放权限判断，母带和专辑价格不能推断 Hi-Res 或单曲付费", () => {
+    const file = { size_new: [1024], size_flac: 512, size_hires: 0 };
+    const pay = { price_album: 1000, pay_month: 0, pay_play: 0 };
+    expect(qqSongToTrack(normalizeQMSong({ file, pay }))).toMatchObject({
+      fee: 0,
+      fileSize: 512,
+      quality: { codec: "flac", bitsPerSample: 0, sampleRate: 0 },
+    });
+    pay.pay_play = 1;
+    expect(qqSongToTrack(normalizeQMSong({ pay })).fee).toBe(4);
+    pay.pay_month = 1;
+    expect(
+      qqSongToTrack(
+        normalizeQMSong({
+          file: { ...file, size_hires: 2048, hires_bitdepth: 24, hires_sample: 96000 },
+          pay,
+        }),
+      ),
+    ).toMatchObject({ fee: 1, fileSize: 2048, quality: { bitsPerSample: 24, sampleRate: 96000 } });
+    expect(qqSongToTrack(normalizeQMSong({ pay: { ...pay, time_free: 1 } })).fee).toBe(0);
   });
 
   it.each([true, false])("四类搜索保留签名、分页和映射，已登录：%s", async (loggedIn) => {

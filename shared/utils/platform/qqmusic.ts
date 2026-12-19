@@ -22,26 +22,30 @@ const qqTrackFee = (song: QMSong): TrackFee => {
 };
 
 /**
- * 根据 QM 搜索结果选择最高可用音质
+ * 按 QM 曲库文件标记音质，未知采样率和位深留给解码器读取
  * @param song - QM 歌曲
  * @returns 音质和对应文件大小
  */
 const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number } | undefined => {
   const create = trackQuality(song.duration);
-  if (song.sizeHiRes) {
-    return create(
-      "flac",
-      song.sizeHiRes,
-      0,
-      song.hiResBitDepth || 24,
-      song.hiResSampleRate || 96000,
-    );
+  const {
+    sizeHiRes = 0,
+    sizeFlac = 0,
+    sizeApe = 0,
+    size320 = 0,
+    sizeOgg = 0,
+    size128 = 0,
+    size96 = 0,
+  } = song;
+  if (sizeHiRes > 0) {
+    return create("flac", sizeHiRes, 0, song.hiResBitDepth ?? 0, song.hiResSampleRate ?? 0);
   }
-  if (song.sizeFlac) return create("flac", song.sizeFlac, 0, 16);
-  if (song.sizeApe) return create("ape", song.sizeApe, 0, 16);
-  if (song.size320) return create("mp3", song.size320, 320000, 16);
-  if (song.sizeOgg) return create("ogg", song.sizeOgg, 0, 16);
-  if (song.size128) return create("mp3", song.size128, 128000, 16);
+  if (sizeFlac > 0) return create("flac", sizeFlac, 0, 0, 0);
+  if (sizeApe > 0) return create("ape", sizeApe, 0, 0, 0);
+  if (size320 > 0) return create("mp3", size320, 320000, 0, 0);
+  if (sizeOgg > 0) return create("ogg", sizeOgg, 192000, 0, 0);
+  if (size128 > 0) return create("mp3", size128, 128000, 0, 0);
+  if (size96 > 0) return create("aac", size96, 96000, 0, 0);
   return undefined;
 };
 

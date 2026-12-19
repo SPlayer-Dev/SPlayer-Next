@@ -88,7 +88,7 @@ export const getByPlatformId = async (
 };
 
 /**
- * 搜索歌词候选
+ * 搜索 QM 歌词候选，缺少 MID 时仍可按数字 ID 取词
  * @param keyword - 搜索关键词
  * @returns 归一化后的候选列表
  */
@@ -102,7 +102,7 @@ export const searchCandidates = async (
     artist: song.artist,
     album: song.album,
     duration: song.duration,
-    extra: { id: song.id, mid: song.mid },
+    extra: { id: song.id, mid: song.mid ?? "" },
   }));
 };
 

@@ -4,7 +4,6 @@ import { callQQMusic } from "@main/apis/qqmusic";
 import type { Track } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
 import type { NeteaseSong } from "@shared/types/platform/netease";
-import type { QMSong } from "@shared/types/platform/qqmusic";
 import type { KGSong } from "@shared/types/platform/kugou";
 import type { OnlineSearchResult } from "@shared/types/music";
 
@@ -70,12 +69,12 @@ export const searchOnlineTracks = async (
   }
 
   if (platform === "qqmusic") {
-    const body = (await callQQMusic("search", {
+    const body = await callQQMusic("search", {
       keywords: query,
       type: 0,
       page,
       limit,
-    })) as { code?: number; message?: string; total?: number; songs?: QMSong[] };
+    });
     if (body.code !== 200) throw new Error(body.message ?? "QM search failed");
     const songs = body.songs ?? [];
     return result(platform, page, limit, body.total ?? songs.length, songs.map(qqSongToTrack));

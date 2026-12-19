@@ -43,7 +43,8 @@ const tryDecrypt = (hex: string | undefined): string | undefined => {
   }
 };
 
-const lyric: QMModule = async (params) => {
+/** 读取 QM 歌词，按平台标识保留原有歌词格式 */
+const lyric: QMModule<LyricResponse> = async (params) => {
   const { id, name = "", artist = "", album = "", duration = 0 } = params;
 
   const baseParam = {

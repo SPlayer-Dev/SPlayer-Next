@@ -3,7 +3,7 @@
 import { getSessionVersion } from "@main/services/platformSessions";
 import { createHash } from "node:crypto";
 import { modules } from "./modules";
-import type { QMParams } from "./core/types";
+import type { QMModule, QMParams } from "./core/types";
 
 export { clearQQMusicCookies, mergeQQMusicCookies } from "./core/request";
 
@@ -18,15 +18,15 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 
-/** 不缓存的实时接口 */
-const NON_CACHEABLE: ReadonlySet<string> = new Set([
-  "user_detail",
-  "song_url",
-  "comment",
-  "login_qr_key",
-  "login_qr_check",
-  "login_qr_commit",
-  "login_qr_cancel",
+/** 仅缓存可重复读取的公开资源，避免曲库变更被去重或旧数据覆盖 */
+const CACHEABLE: ReadonlySet<string> = new Set([
+  "search",
+  "song_info",
+  "artist",
+  "album",
+  "lyric",
+  "leaderboard",
+  "match",
 ]);
 
 const hashParams = (params: unknown): string =>
@@ -55,22 +55,30 @@ const cacheSet = (key: string, value: unknown, ttl = DEFAULT_TTL): void => {
   cache.set(key, { value, expireAt: Date.now() + ttl });
 };
 
+/** 内部按模块名推导响应，动态 IPC 请求保留 unknown */
+type QMResult<Name extends string> = Name extends keyof typeof modules
+  ? Awaited<ReturnType<(typeof modules)[Name]>>
+  : unknown;
+
 /**
  * 调用任意 QM API
- * @param name  见 modules/index.ts 中的 key（search / song_info / lyric / match / leaderboard / song_list / user_detail / song_url）
- * @param params 业务参数；不想命中缓存可传 `timestamp: Date.now()`
+ * @param name - 已注册的模块名
+ * @param params - 业务参数
+ * @returns 对应模块的业务响应
  */
-export const callQQMusic = async (name: string, params: QMParams = {}): Promise<any> => {
-  // hasOwn 守卫
-  const fn = Object.hasOwn(modules, name) ? modules[name] : undefined;
-  if (!fn) throw new Error(`unknown qm api: ${name}`);
+export const callQQMusic = async <Name extends string>(
+  name: Name,
+  params: QMParams = {},
+): Promise<QMResult<Name>> => {
+  if (!Object.hasOwn(modules, name)) throw new Error(`unknown qm api: ${name}`);
+  const fn = modules[name as keyof typeof modules] as QMModule<QMResult<Name>>;
 
-  if (NON_CACHEABLE.has(name)) return fn(params);
+  if (!CACHEABLE.has(name)) return fn(params);
 
   const version = getSessionVersion("qqmusic");
   const key = `${version}|${name}|${hashParams(params)}`;
   const hit = cacheGet(key);
-  if (hit !== undefined) return hit;
+  if (hit !== undefined) return hit as QMResult<Name>;
 
   const value = await fn(params);
   if (version !== getSessionVersion("qqmusic")) throw new Error("平台账号已切换");
