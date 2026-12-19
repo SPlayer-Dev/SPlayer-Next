@@ -75,6 +75,8 @@ export const createCollectionLibrary = (
   let forceRefresh = false;
   let pending: Promise<void> | undefined;
   let loaded = false;
+  // 旧 QM 快照把母带统一标成 Hi-Res，同一歌单版本也需要重新读取
+  const collectionKey = state.view.provider === "qqmusic" ? "collections-v2" : "collections";
   let collectionVersion: number | undefined;
   let hydration: Promise<void> | undefined;
 
@@ -87,7 +89,7 @@ export const createCollectionLibrary = (
     if (hydration) return hydration;
     const signal = session.value;
     hydration = cache
-      .read<CollectionCache>(userId, "collections")
+      .read<CollectionCache>(userId, collectionKey)
       .then((saved) => {
         if (signal.aborted || !saved) return;
         const { playlists: items, albums: savedAlbums, likedTracks } = saved;
@@ -129,7 +131,7 @@ export const createCollectionLibrary = (
       likedTracks: likedPlaylistTracks.value.map((track) => toRaw(track)),
     };
     void cache
-      .write(userId, "collections", payload)
+      .write(userId, collectionKey, payload)
       .catch(() => console.warn("[account] 保存曲库缓存失败"));
   };
 
@@ -250,7 +252,7 @@ export const createCollectionLibrary = (
     kind: Category,
     id: string,
     submit: (userId: string, signal: AbortSignal) => Promise<void>,
-    matches: () => boolean,
+    matches: () => boolean | Promise<boolean>,
   ): Promise<void> => {
     const userId = getUserId();
     const signal = session.value;
@@ -264,7 +266,8 @@ export const createCollectionLibrary = (
       await (isArtist ? artistPending : pending);
       signal.throwIfAborted();
       if (state.value !== "ready") throw new Error("请先刷新收藏列表");
-      if (matches()) return;
+      if (await matches()) return;
+      signal.throwIfAborted();
       let failure: unknown;
       try {
         await submit(userId, signal);
@@ -281,7 +284,12 @@ export const createCollectionLibrary = (
         signal.throwIfAborted();
         await sync();
         signal.throwIfAborted();
-        if (matches()) return;
+        try {
+          if (await matches()) return;
+        } catch (error) {
+          signal.throwIfAborted();
+          failure ??= error;
+        }
       }
       throw failure ?? new Error("平台暂未确认更改，请刷新后查看");
     } finally {
@@ -334,9 +342,12 @@ export const createCollectionLibrary = (
         if (!item) throw new Error("歌单不可编辑");
         await editPlaylist(item, data);
       },
-      () => {
+      /** 优先使用能返回完整简介的接口，避免将目录中的空字段误判为已清空 */
+      async () => {
         const item = current();
-        return item?.name === data.name && (item.description ?? "") === (data.description ?? "");
+        if (!item || item.name !== data.name) return false;
+        const info = adapter.readPlaylistInfo ? await adapter.readPlaylistInfo(item) : item;
+        return info.name === data.name && (info.description ?? "") === (data.description ?? "");
       },
     );
   };

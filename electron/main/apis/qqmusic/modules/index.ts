@@ -15,6 +15,18 @@ import song_list from "./song_list";
 import user_detail from "./user_detail";
 import song_url from "./song_url";
 import comment from "./comment";
+import {
+  userPlaylist,
+  userPlaylistTracks,
+  userAlbums,
+  userFollow,
+  userPlaylistCreate,
+  userPlaylistUpdate,
+  userPlaylistDelete,
+  userPlaylistChangeTracks,
+  userSubscribe,
+  userFollowArtist,
+} from "./library";
 import { qrLogin } from "../core/request";
 import { login_qr_key, login_qr_check } from "./login_qr";
 
@@ -27,6 +39,16 @@ export const modules = {
   artist,
   song_info,
   song_list,
+  user_playlist: userPlaylist,
+  user_playlist_tracks: userPlaylistTracks,
+  user_albums: userAlbums,
+  user_follow: userFollow,
+  user_playlist_create: userPlaylistCreate,
+  user_playlist_update: userPlaylistUpdate,
+  user_playlist_delete: userPlaylistDelete,
+  user_playlist_change_tracks: userPlaylistChangeTracks,
+  user_subscribe: userSubscribe,
+  user_follow_artist: userFollowArtist,
   user_detail,
   song_url,
   comment,

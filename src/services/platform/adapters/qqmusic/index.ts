@@ -8,6 +8,7 @@ import { fetchQQMusicArtist, fetchQQMusicArtistSongs } from "./artist";
 import { fetchQQMusicAlbum } from "./album";
 import { fetchQQMusicPlaylist } from "./playlist";
 import { auth } from "./auth";
+import * as library from "./library";
 
 export const qqmusic = {
   id: "qqmusic",
@@ -30,6 +31,7 @@ export const qqmusic = {
     lookupId: (track) => track.extId ?? track.id,
   },
   auth,
+  library,
   search,
   /** 按链接中的歌曲 MID 读取 QM 单曲 */
   async track(mid) {

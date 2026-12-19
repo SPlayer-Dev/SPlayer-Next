@@ -204,6 +204,8 @@ export interface CollectionLibrary {
     playlist: AccountPlaylist,
     data: Pick<Playlist, "name" | "description">,
   ) => Promise<void>;
+  /** 目录不返回完整简介的平台使用详情核对写入结果 */
+  readPlaylistInfo?: (playlist: AccountPlaylist) => Promise<Pick<Playlist, "name" | "description">>;
   /** 获取收藏歌手 */
   fetchUserArtists: (signal: AbortSignal, userId: string) => Promise<Artist[]>;
 }
