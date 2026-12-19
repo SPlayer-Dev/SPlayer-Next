@@ -5,6 +5,8 @@ import { promisify } from "node:util";
 import { gzip, gunzip } from "node:zlib";
 import { store } from "@main/store";
 import { getVocalSegmentCacheDir } from "@main/utils/config";
+import { defaultSystemConfig } from "@shared/defaults/settings";
+import { vocalSampleCount, type VocalWindow } from "./windows";
 
 const compress = promisify(gzip);
 const decompress = promisify(gunzip);
@@ -16,6 +18,7 @@ let saving = false;
 interface CacheEntry {
   file: string;
   revision: number;
+  byteLength: number;
   samples?: Float32Array;
 }
 
@@ -25,7 +28,12 @@ interface CacheEntry {
  * @param addedBytes - 本次写入的字节数，省略时重新统计已有缓存
  */
 const trimDirectory = async (directory: string, addedBytes?: number): Promise<void> => {
-  const limit = store.get("cache.vocalSegmentSizeLimitMb") * 1024 * 1024;
+  const configured = store.get("cache.vocalSegmentSizeLimitMb");
+  const limitMb =
+    Number.isInteger(configured) && configured > 0 && configured <= 1024
+      ? configured
+      : defaultSystemConfig.cache.vocalSegmentSizeLimitMb;
+  const limit = limitMb * 1024 * 1024;
   if (addedBytes !== undefined && usage?.directory === directory) {
     usage.bytes += addedBytes;
     if (usage.bytes <= limit) return;
@@ -68,26 +76,31 @@ export const trimVocalCache = (): Promise<void> => {
 
 /**
  * 使用实际模型输入和算法版本匹配结果，不同音质或同路径换歌均会自然失效
- * @param pcm - 含上下文的原曲窗口
+ * @param window - 含上下文的原曲窗口和有效区位置
  * @returns 本次读取对应的缓存凭据与可选人声
  */
-export const readVocalCache = async (pcm: Float32Array): Promise<CacheEntry> => {
+export const readVocalCache = async (window: VocalWindow): Promise<CacheEntry> => {
+  const { pcm, offset, frames } = window;
   const key = createHash("sha256")
-    .update("mdx9482-v1")
-    .update(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+    .update(`mdx9482-v2:${offset}:${frames}:`)
+    .update(pcm)
     .digest("hex");
   const file = path.join(getVocalSegmentCacheDir(), key);
-  const entry = { file, revision };
+  const byteLength = vocalSampleCount(window) * Float32Array.BYTES_PER_ELEMENT;
+  const entry = { file, revision, byteLength };
   try {
     // Gzip 不可压缩数据的上界略大于原始长度，只读取本应用可能写出的窗口
-    if ((await stat(file)).size > pcm.byteLength + Math.ceil(pcm.byteLength / 1000) + 32)
-      return entry;
-    const bytes = await decompress(await readFile(file), { maxOutputLength: pcm.byteLength });
-    if (bytes.byteLength !== pcm.byteLength) return entry;
+    if ((await stat(file)).size > byteLength + Math.ceil(byteLength / 1000) + 32) return entry;
+    const bytes = await decompress(await readFile(file), { maxOutputLength: byteLength });
+    if (bytes.byteLength !== byteLength) return entry;
+    const samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    // 新预测已由推理进程逐样本校验，磁盘读入的数据仍需独立检查
+    for (let i = 0; i < samples.length; i++) {
+      if (!Number.isFinite(samples[i])) return entry;
+    }
     const now = new Date();
     // 只读缓存也可以播放，维护淘汰顺序无需阻塞当前分片
     void utimes(file, now, now).catch(() => {});
-    const samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
     return { ...entry, samples };
   } catch {
     return entry;
@@ -97,12 +110,12 @@ export const readVocalCache = async (pcm: Float32Array): Promise<CacheEntry> => 
 /**
  * 将无损人声写入当前缓存目录，缓存不可写时继续正常播放
  * @param entry - 推理开始前记录的目标文件和清理代次
- * @param samples - 与输入逐帧对齐的双声道预测
+ * @param samples - 尚未拼接的有效区和可用尾部
  * @returns 写入与必要的淘汰结束时完成
  */
 export const saveVocalCache = (entry: CacheEntry, samples: Float32Array): Promise<void> => {
   // 慢磁盘或连续跳播时直接放弃本次写入，避免旧结果在内存中排队
-  if (saving) return Promise.resolve();
+  if (saving || samples.byteLength !== entry.byteLength) return Promise.resolve();
   saving = true;
   const task = writes.then(async () => {
     const directory = path.dirname(entry.file);
@@ -110,8 +123,7 @@ export const saveVocalCache = (entry: CacheEntry, samples: Float32Array): Promis
     await mkdir(directory, { recursive: true });
     const partial = path.join(directory, randomUUID() + ".part");
     try {
-      const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
-      const compressed = await compress(bytes, { level: 1 });
+      const compressed = await compress(samples, { level: 1 });
       await writeFile(partial, compressed);
       await rename(partial, entry.file);
       await trimDirectory(directory, compressed.byteLength);

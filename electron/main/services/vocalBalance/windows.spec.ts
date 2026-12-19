@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { joinVocals, readStart, SEGMENT_FRAMES, vocalWindows } from "./windows";
+import { joinVocals, readStart, SEGMENT_FRAMES, trimVocals, vocalWindows } from "./windows";
 
 /**
  * 生成每帧左右声道不同的信号，以发现边界丢帧、重复和左右交换
@@ -17,14 +17,15 @@ const stereoSignal = (frames: number): Float32Array => {
 
 describe("人声分窗与源帧拼接", () => {
   it.each([
-    { first: 0, cueEnd: Infinity },
-    { first: SEGMENT_FRAMES, cueEnd: SEGMENT_FRAMES * 2 + 7 },
-  ])("从 $first 读取到文件或 CUE 末尾，不重复读取上下文", async ({ first, cueEnd }) => {
+    { first: 0, cueEnd: Infinity, count: 2 },
+    { first: SEGMENT_FRAMES, cueEnd: SEGMENT_FRAMES * 2 + 7, count: 1 },
+  ])("从 $first 连续读取到文件或 CUE 末尾并合并短尾", async ({ first, cueEnd, count }) => {
     const source = stereoSignal(SEGMENT_FRAMES * 2 + 113);
     let cursor = readStart(first);
     const end = Math.min(cueEnd, source.length / 2);
     const actual = new Float32Array((end - first) * 2);
     let published = first;
+    let windows = 0;
     let tail: Float32Array | undefined;
     for await (const window of vocalWindows(
       async (frames) => {
@@ -37,11 +38,15 @@ describe("人声分窗与源帧拼接", () => {
     )) {
       expect(window.start).toBe(published);
       expect(window.offset).toBe(window.start - readStart(window.start));
-      const segment = joinVocals(window, window.pcm, tail);
+      windows++;
+      const prediction = trimVocals(window, window.pcm);
+      expect(prediction.length).toBe(Math.min(window.frames + 8192, end - published) * 2);
+      const segment = joinVocals(window, prediction, tail);
       actual.set(segment.vocals, (window.start - first) * 2);
       tail = segment.tail;
       published += window.frames;
     }
+    expect(windows).toBe(count);
     expect(cursor).toBe(end);
     expect(published).toBe(end);
     expect(
@@ -61,10 +66,11 @@ describe("人声分窗与源帧拼接", () => {
     const window = { start: 20, offset: 1, frames: 2, pcm: new Float32Array(8) };
     const next = new Float32Array([9, 9, 0.5, -0.25, 0.5, -0.25, 0.125, -0.125]);
     const previous = new Float32Array([-0.5, 0.25, -0.5, 0.25, -0.5, 0.25]);
-    const { vocals, tail } = joinVocals(window, next, previous);
+    const { vocals, tail } = joinVocals(window, trimVocals(window, next), previous);
     expect(Array.from(vocals)).toEqual([0, 0, 0.5, -0.25]);
     expect(Array.from(tail)).toEqual([0.125, -0.125]);
     expect(Array.from(next)).toEqual([9, 9, 0.5, -0.25, 0.5, -0.25, 0.125, -0.125]);
-    expect(() => joinVocals(window, new Float32Array(7))).toThrow("分轨输出未对齐");
+    expect(() => trimVocals(window, new Float32Array(7))).toThrow("分轨输出未对齐");
+    expect(() => joinVocals(window, next)).toThrow("分轨输出未对齐");
   });
 });

@@ -47,7 +47,9 @@ export async function* vocalWindows(
     }
     cursor += next.length / 2;
     end = next.length / 2 < needed ? cursor : end;
-    const frames = Math.min(SEGMENT_FRAMES, end - start);
+    // 曲尾完全落在已有的拼接区内时直接使用本次预测，避免为几帧音频再推理一次
+    const remaining = end - start;
+    const frames = remaining <= SEGMENT_FRAMES + BLEND ? remaining : SEGMENT_FRAMES;
     if (frames <= 0) return;
     yield { start, pcm, offset, frames };
     start += frames;
@@ -56,23 +58,41 @@ export async function* vocalWindows(
 }
 
 /**
+ * 计算有效区与实际存在的拼接尾部占用的交错采样数
+ * @param window - 含模型上下文的源窗口
+ * @returns 裁去上下文后需要保留的双声道采样数
+ */
+export const vocalSampleCount = ({ pcm, offset, frames }: VocalWindow): number =>
+  Math.min(pcm.length - offset * 2, (frames + BLEND) * 2);
+
+/**
+ * 丢弃仅供模型推理的上下文，保留尚未交叉淡化的预测供缓存复用
+ * @param window - 模型输入窗口
+ * @param prediction - 与输入等长的双声道人声
+ * @returns 有效区及下一窗口需要的拼接尾部
+ */
+export const trimVocals = (window: VocalWindow, prediction: Float32Array): Float32Array => {
+  if (prediction.length !== window.pcm.length) throw new Error("分轨输出未对齐");
+  const start = window.offset * 2;
+  return prediction.subarray(start, start + vocalSampleCount(window));
+};
+
+/**
  * 拼接相邻模型预测，保证已缓存窗口和新推理窗口可以连续衔接
  * @param window - 当前窗口的源时间范围
- * @param prediction - 与模型输入逐帧对齐的人声预测
+ * @param prediction - 裁去上下文的人声预测
  * @param previous - 上一窗口对当前开头的预测
- * @returns 可直接播放的有效区和下一次交叉淡化所需的尾部
+ * @returns 有效人声、同相位的原声参考及下次交叉淡化所需的尾部
  */
 export const joinVocals = (
   window: VocalWindow,
   prediction: Float32Array,
   previous?: Float32Array,
 ) => {
-  const { offset, frames } = window;
-  if (prediction.length !== window.pcm.length) throw new Error("分轨输出未对齐");
-  const vocals = previous
-    ? prediction.slice(offset * 2, (offset + frames) * 2)
-    : prediction.subarray(offset * 2, (offset + frames) * 2);
-  const tail = prediction.slice((offset + frames) * 2, (offset + frames + BLEND) * 2);
+  const { frames } = window;
+  if (prediction.length !== vocalSampleCount(window)) throw new Error("分轨输出未对齐");
+  const vocals = previous ? prediction.slice(0, frames * 2) : prediction.subarray(0, frames * 2);
+  const tail = prediction.slice(frames * 2);
   const blendFrames = Math.min(frames, (previous?.length ?? 0) / 2);
   if (previous) {
     for (let frame = 0; frame < blendFrames; frame++) {
@@ -83,5 +103,6 @@ export const joinVocals = (
       }
     }
   }
-  return { vocals, tail };
+  const reference = window.pcm.subarray(window.offset * 2, (window.offset + frames) * 2);
+  return { vocals, reference, tail };
 };
