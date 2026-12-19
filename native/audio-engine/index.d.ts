@@ -185,6 +185,21 @@ export declare class AudioPlayer {
    * @returns 当前会话接收该片段时为真
    */
   pushVocalSegment(generation: number, startFrame: number, samples: Float32Array, reference: Float32Array): boolean
+  /**
+   * 设置下一曲是否沿用当前偏向，不改变正在播放的歌曲
+   * @param id - 备用槽位标识
+   * @param keep - 是否沿用当前偏向
+   */
+  setPreparedVocalBalance(id: string, keep: boolean): void
+  /**
+   * 将已准备的下一曲人声分片投递到对应的备用槽位
+   * @param id - 备用槽位标识
+   * @param startFrame - 从音源起点计数的 44100 Hz 帧号
+   * @param samples - 双声道交错人声
+   * @param reference - 同一时间区间的原曲
+   * @returns 槽位仍应继续预读时为真，已渲染的片段会跳过
+   */
+  pushPreparedVocalSegment(id: string, startFrame: number, samples: Float32Array, reference: Float32Array): boolean
   /** 创建新的播放器实例 */
   constructor()
 }

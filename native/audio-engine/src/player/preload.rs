@@ -8,6 +8,7 @@ pub struct PreparedPlayback {
     pub(crate) source: String,
     pub(crate) config: PreloadConfig,
     pub(crate) start_position: f64,
+    pub(crate) keep_vocal_balance: bool,
     pub(crate) metadata: AudioMetadata,
     pub(crate) shared: Arc<Shared>,
     pub(crate) decoder: Option<JoinHandle<decoder::DecoderData>>,
@@ -90,6 +91,7 @@ impl InnerPlayer {
     /// 取消指定备用代次，同时释放为该次交接安装的当前曲声部
     /// @param id - 需要取消的备用槽位标识
     pub(crate) fn cancel_prepared(&mut self, id: &str) {
+        self.set_prepared_vocal_balance(id, false);
         if self.preload.id.as_deref() == Some(id) {
             self.preload.clear();
             if let Some(shared) = &self.shared {

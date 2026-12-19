@@ -1,8 +1,19 @@
-use crate::decoder::vocal_balance::VocalSegment;
+use crate::decoder::vocal_balance::{VocalSegment, MODEL_RATE};
 
-use super::{InnerPlayer, PlayerState};
+use super::{InnerPlayer, PlayerState, Shared};
 
 impl InnerPlayer {
+    /// 根据标识查找就绪或交接中的下一曲，避免迟到的控制和分片影响新槽位
+    /// @param id - 预载槽位标识
+    /// @returns 对应音频队列、文件起点秒数和偏向继承开关
+    fn prepared_vocals(&mut self, id: &str) -> Option<(&Shared, f64, &mut bool)> {
+        if let Some(p) = self.preload.ready.as_mut().filter(|item| item.id == id) {
+            return Some((&p.shared, p.start_position, &mut p.keep_vocal_balance));
+        }
+        let p = self.transition_dsp.as_mut().filter(|item| item.id == id)?;
+        Some((&p.shared, p.start_position, &mut p.keep_vocal_balance))
+    }
+
     /// 将用户选择的人声偏向应用到已提交的播放会话
     /// @param balance - 伴奏端为负一，人声端为正一
     pub fn set_vocal_balance(&mut self, balance: f32) {
@@ -13,18 +24,49 @@ impl InnerPlayer {
                 shared.vocal_balance.release_paused_lookahead();
             }
         }
-        if let Some(ready) = &self.preload.ready {
-            ready.shared.vocal_balance.set_target(balance);
+        if let Some(next) = &self.preload.ready {
+            if next.keep_vocal_balance {
+                next.shared.vocal_balance.set_target(balance);
+            }
         }
-        if let Some(transition) = &self.transition_dsp {
-            transition.shared.vocal_balance.set_target(balance);
+        if let Some(next) = &self.transition_dsp {
+            if next.keep_vocal_balance {
+                next.shared.vocal_balance.set_target(balance);
+            }
         }
     }
 
-    /// 获取最新偏向供异步准备中的下一曲继承
-    /// @returns 当前用户设置的目标偏向
-    pub fn vocal_balance(&self) -> f32 {
-        self.vocal_balance
+    /// 仅更新指定下一曲的偏向，关闭继承时释放尚未使用的预读分片
+    /// @param id - 备用槽位标识
+    /// @param keep - 是否跟随当前曲目的偏向
+    pub fn set_prepared_vocal_balance(&mut self, id: &str, keep: bool) {
+        let target = if keep { self.vocal_balance } else { 0.0 };
+        if let Some((shared, _, enabled)) = self.prepared_vocals(id) {
+            *enabled = keep;
+            shared.vocal_balance.set_target(target);
+        }
+    }
+
+    /// 将首段投递到同一槽位，允许交叉过渡已开始但尚未完成
+    /// @param id - 启动预读时的备用槽位标识
+    /// @param segment - 下一曲音源上的绝对帧区间
+    /// @returns 槽位仍在接收预读分片时为真
+    pub fn push_prepared_vocal_segment(&mut self, id: &str, segment: VocalSegment) -> bool {
+        if self.vocal_balance == 0.0 {
+            return false;
+        }
+        let Some((shared, start, true)) = self.prepared_vocals(id) else {
+            return false;
+        };
+        let rendered = shared.vocal_balance.rendered_position(shared.sample_rate());
+        let origin = shared.vocal_balance.source_origin(start);
+        // CUE 起点可能紧邻分片末端，首片已完全渲染也要允许预读下一片
+        let end = segment.start + (segment.vocals.len() / 2) as i64;
+        if end as f64 <= (origin + rendered) * f64::from(MODEL_RATE) {
+            return true;
+        }
+        shared.vocal_balance.prepare(shared.sample_rate());
+        shared.vocal_balance.push(segment, start, rendered)
     }
 
     /// 获取已提交会话的音源与绝对源时间，加载或定位途中没有可分析会话

@@ -29,6 +29,7 @@ vi.mock("@main/utils/broadcast", () => ({}));
 vi.mock("@main/services/media", () => ({}));
 vi.mock("@main/services/lastfm", () => ({}));
 vi.mock("@main/services/engine", () => ({}));
+vi.mock("@main/services/playerPreload", () => ({ setPreparedVocalBalance: vi.fn() }));
 vi.mock("@main/window", () => ({}));
 vi.mock("@main/server", () => ({}));
 vi.mock("@main/services/mcp/http", () => ({}));

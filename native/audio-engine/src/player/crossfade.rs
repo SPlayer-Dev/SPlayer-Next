@@ -13,11 +13,32 @@ use parking_lot::Mutex;
 
 /// 在途过渡的第二路 DSP，供用户调整音效时同步两路参数
 pub(super) struct TransitionDsp {
+    pub id: String,
+    pub start_position: f64,
+    pub keep_vocal_balance: bool,
     pub initial_speed: f32,
     pub shared: Arc<Shared>,
     pub equalizer: Arc<Mutex<Equalizer>>,
     pub tempo: Arc<Mutex<StretchProcessor>>,
     pub automix: bool,
+}
+
+impl TransitionDsp {
+    /// 交接期间只共享音效句柄，解码线程和队列仍由后台任务负责释放
+    /// @param ready - 本次交接使用的预载资源
+    /// @param automix - 是否采用自动混音计划
+    pub(super) fn new(ready: &PreparedPlayback, automix: bool) -> Self {
+        Self {
+            id: ready.id.clone(),
+            start_position: ready.start_position,
+            keep_vocal_balance: ready.keep_vocal_balance,
+            initial_speed: ready.config.speed,
+            shared: Arc::clone(&ready.shared),
+            equalizer: Arc::clone(&ready.equalizer),
+            tempo: Arc::clone(&ready.tempo),
+            automix,
+        }
+    }
 }
 
 /// 已分析的自动混音参数，源时间使用秒
@@ -82,7 +103,10 @@ impl InnerPlayer {
         current_end_seconds: Option<f64>,
         automix: Option<AutoMixSettings>,
     ) -> Result<Option<ArmedTransition>> {
-        if self.state != PlayerState::Playing || self.transitioning.load(Ordering::Acquire) {
+        if self.state != PlayerState::Playing
+            || self.transitioning.load(Ordering::Acquire)
+            || self.preload.id.as_deref() != Some(id)
+        {
             return Ok(None);
         }
         if automix.is_some() && ((self.speed() - 1.0).abs() >= 0.0001 || self.pitch() != 0) {
@@ -197,13 +221,7 @@ impl InnerPlayer {
             }
         };
         self.tempo.lock().set_automix_rate(auto_rate);
-        self.transition_dsp = Some(TransitionDsp {
-            initial_speed: ready.config.speed,
-            shared: Arc::clone(&ready.shared),
-            equalizer: Arc::clone(&ready.equalizer),
-            tempo: Arc::clone(&ready.tempo),
-            automix: automix.is_some(),
-        });
+        self.transition_dsp = Some(TransitionDsp::new(&ready, automix.is_some()));
         Ok(Some(ArmedTransition {
             ready,
             started: signals.started,
@@ -238,7 +256,9 @@ impl InnerPlayer {
         }
     }
 
-    /// 输出回调完成交接后，切换播放器的曲目状态和解码资源
+    /// 输出回调完成交接后，接管同一备用槽位的音效参数和解码资源
+    /// @param transition - 已提交到输出回调的队列与交接信号
+    /// @returns 交接仍有效时返回新曲目的元信息
     pub fn commit_prepared_transition(
         &mut self,
         mut transition: ArmedTransition,
@@ -252,11 +272,6 @@ impl InnerPlayer {
         if let Some(handle) = self.pending_load_handle.take() {
             handle.cancel();
         }
-        transition
-            .ready
-            .shared
-            .vocal_balance
-            .set_target(self.vocal_balance);
         if let Some(shared) = self.shared.replace(Arc::clone(&transition.ready.shared)) {
             shared.stop();
         }

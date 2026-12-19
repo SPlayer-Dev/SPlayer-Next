@@ -39,9 +39,6 @@ impl Task for PrepareNextTask {
             prepared.seek_start(self.start_position)?;
             let config = &self.config;
             let shared = Shared::new(config.sample_rate, config.channels);
-            shared
-                .vocal_balance
-                .set_target(self.inner.lock().vocal_balance());
             shared.set_preloading(true);
             shared.set_normalization_enabled(config.normalization);
             if let Some(stems) = &self.stems {
@@ -72,6 +69,7 @@ impl Task for PrepareNextTask {
                 source: self.source.clone(),
                 config: config.clone(),
                 start_position: self.start_position,
+                keep_vocal_balance: false,
                 metadata,
                 shared,
                 decoder: Some(decoder),
@@ -106,10 +104,6 @@ impl Task for PrepareNextTask {
         {
             return Ok(false);
         }
-        ready
-            .shared
-            .vocal_balance
-            .set_target(player.vocal_balance());
         player.preload.ready = Some(ready);
         Ok(true)
     }

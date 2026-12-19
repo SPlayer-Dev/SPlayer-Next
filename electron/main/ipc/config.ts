@@ -36,6 +36,7 @@ import { startMcpServer, stopMcpServer } from "@main/services/mcp/http";
 import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { trimVocalCache } from "@main/services/vocalBalance/cache";
+import { setPreparedVocalBalance } from "@main/services/playerPreload";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
@@ -50,6 +51,8 @@ const applyConfigChange = (keyPath: string, value: unknown): void | Promise<void
   switch (keyPath) {
     case "cache.vocalSegmentSizeLimitMb":
       return trimVocalCache();
+    case "system.keepVocalBalanceOnTrackChange":
+      return setPreparedVocalBalance();
     case "player.keepScreenAwake":
       refreshPowerBlocker();
       break;
@@ -169,6 +172,7 @@ export const registerConfigIpc = (): void => {
   ipcMain.handle("config:reset", () => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法重置配置");
     store.clear();
+    setPreparedVocalBalance();
     syncUpdateChannel();
     refreshPowerBlocker();
   });
@@ -177,6 +181,7 @@ export const registerConfigIpc = (): void => {
   ipcMain.handle("config:replaceAll", (_event, payload: unknown) => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法替换配置");
     store.replaceAll(payload);
+    setPreparedVocalBalance();
     syncUpdateChannel();
     refreshPowerBlocker();
   });

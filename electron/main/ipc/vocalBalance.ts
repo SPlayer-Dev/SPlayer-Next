@@ -1,6 +1,7 @@
 import { app, ipcMain } from "electron";
 import type { VocalBalanceState } from "@shared/types/vocalBalance";
 import { getPlayer, onPlayerReset } from "@main/services/engine";
+import { setPreparedVocalBalance } from "@main/services/playerPreload";
 import {
   hasVocalModels,
   installVocalModels,
@@ -43,7 +44,10 @@ const publish = (): void => {
  */
 const applyBalance = (value: number): void => {
   const previousStatus = state.status;
+  const wasOff = state.balance === 0;
   setVocalTarget(getPlayer(), value);
+  if (value === 0) setPreparedVocalBalance(false);
+  else if (wasOff) setPreparedVocalBalance();
   if (state.status === previousStatus) publish();
 };
 

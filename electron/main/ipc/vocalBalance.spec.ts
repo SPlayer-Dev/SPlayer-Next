@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   install: vi.fn<(signal: AbortSignal, progress: (n: number) => void) => Promise<void>>(),
   remove: vi.fn<() => Promise<void>>(),
   target: vi.fn(),
+  preparedBalance: vi.fn(),
   balance: 0,
   publish: vi.fn(),
 }));
@@ -15,6 +16,7 @@ vi.mock("electron", () => ({
   ipcMain: { handle: (key: string, handler: () => unknown) => mock.handlers.set(key, handler) },
 }));
 vi.mock("@main/services/engine", () => ({ getPlayer: () => "player", onPlayerReset: vi.fn() }));
+vi.mock("@main/services/playerPreload", () => ({ setPreparedVocalBalance: mock.preparedBalance }));
 vi.mock("@main/services/vocalBalance/assets", () => ({
   hasVocalModels: mock.exists,
   installVocalModels: mock.install,
