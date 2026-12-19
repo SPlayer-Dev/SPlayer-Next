@@ -66,7 +66,12 @@ const fmModeOpen = ref(false);
 const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   { key: "audioInfo", label: t("quality.outputInfo"), icon: IconLucideAudioWaveform },
   { key: "equalizer", label: t("equalizer.title"), icon: IconLucideSliders },
-  { key: "vocalBalance", label: t("vocalBalance.title"), icon: IconLucideMic },
+  {
+    key: "vocalBalance",
+    label: t("vocalBalance.title"),
+    icon: IconLucideMic,
+    show: settings.system.system.vocalSeparationEnabled,
+  },
   { key: "speed", label: t("speed.title"), icon: IconLucideGauge },
   { key: "abLoop", label: t("abLoop.title"), icon: IconLucideRepeat2 },
   { key: "autoClose", label: t("autoClose.title"), icon: IconLucideClock },

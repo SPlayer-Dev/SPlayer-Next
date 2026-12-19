@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
+import { useSettingsStore } from "@/stores/settings";
 import { setPlayerExpanded } from "@/services/playerTransition";
 import { useFullPlayer } from "../../context";
 
 const { t } = useI18n();
 const status = useStatusStore();
 const media = useMediaStore();
+const settings = useSettingsStore();
 const { showLyric } = storeToRefs(status);
 const { onBarEnter, onBarLeave } = useFullPlayer();
 
@@ -100,6 +102,7 @@ const toggleLyric = (): void => {
     @mouseleave="onBarLeave"
   >
     <SButton
+      v-if="settings.system.system.vocalSeparationEnabled"
       type="cover"
       variant="text"
       circle

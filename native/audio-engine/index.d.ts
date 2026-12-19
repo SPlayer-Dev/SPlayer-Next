@@ -178,29 +178,21 @@ export declare class AudioPlayer {
    */
   getVocalBalancePosition(): JsVocalBalancePosition | null
   /**
-   * 将分离后的连续有效区投递到当前播放会话
-   * @param generation - 开始分析该音源时的播放代次
-   * @param startFrame - 从源文件起点计数的 44100 Hz 帧号
-   * @param samples - 44100 Hz 双声道交错人声
-   * @param reference - 与声部处于同一重采样相位的立体声原曲
-   * @returns 当前会话接收该片段时为真
-   */
-  pushVocalSegment(generation: number, startFrame: number, samples: Float32Array, reference: Float32Array): boolean
-  /**
    * 设置下一曲是否沿用当前偏向，不改变正在播放的歌曲
    * @param id - 备用槽位标识
    * @param keep - 是否沿用当前偏向
    */
   setPreparedVocalBalance(id: string, keep: boolean): void
   /**
-   * 将已准备的下一曲人声分片投递到对应的备用槽位
-   * @param id - 备用槽位标识
-   * @param startFrame - 从音源起点计数的 44100 Hz 帧号
-   * @param samples - 双声道交错人声
-   * @param reference - 同一时间区间的原曲
-   * @returns 槽位仍应继续预读时为真，已渲染的片段会跳过
+   * 校验并复制同一时间轴的人声与原曲，拒收过期会话
+   * @param destination - 当前播放代次或预载槽位标识
+   * @param startFrame - 从源文件起点计数的 44100 Hz 帧号
+   * @param samples - 交错双声道人声
+   * @param reference - 与人声同相位的原曲
+   * @param fileOrigin - 分离读头校准的时间原点（秒）
+   * @returns 当前会话是否接收分片，预读时表示是否继续投递
    */
-  pushPreparedVocalSegment(id: string, startFrame: number, samples: Float32Array, reference: Float32Array): boolean
+  pushVocalSegment(destination: number | string, startFrame: number, samples: Float32Array, reference: Float32Array, fileOrigin?: number | undefined | null): boolean
   /** 创建新的播放器实例 */
   constructor()
 }
@@ -220,6 +212,11 @@ export declare class VocalAnalysisReader {
    * @returns 44100 Hz 交错双声道浮点样本，到达末尾后为空
    */
   read(frameCount: number): Promise<Float32Array>
+  /**
+   * 读取独立读头已解析的文件时间原点，不等待后台解码
+   * @returns 首个有效采样的容器时间（秒），缺少时间戳时为空
+   */
+  get fileOrigin(): number | null
   /** 立即中断在途网络请求并释放空闲解码器 */
   cancel(): void
 }

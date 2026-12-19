@@ -100,10 +100,8 @@ const api = {
      * @param callback - 主窗口的状态回调
      * @returns 取消订阅的方法
      */
-    onStateChanged: (callback: (state: VocalBalanceState) => void) => {
-      ipcRenderer.removeAllListeners("vocalBalance:state");
-      return subscribe("vocalBalance:state", callback);
-    },
+    onStateChanged: (callback: (state: VocalBalanceState) => void) =>
+      subscribe("vocalBalance:state", callback),
   },
   automix: {
     /**

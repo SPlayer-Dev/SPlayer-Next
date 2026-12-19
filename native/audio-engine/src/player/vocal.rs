@@ -58,15 +58,13 @@ impl InnerPlayer {
         let Some((shared, start, true)) = self.prepared_vocals(id) else {
             return false;
         };
-        let rendered = shared.vocal_balance.rendered_position(shared.sample_rate());
-        let origin = shared.vocal_balance.source_origin(start);
-        // CUE 起点可能紧邻分片末端，首片已完全渲染也要允许预读下一片
+        let balance = &shared.vocal_balance;
+        let rendered = balance.rendered_position(shared.sample_rate());
+        // 首片携带文件时间原点，校准后才能判断 CUE 起点是否已越过该片
         let end = segment.start + (segment.vocals.len() / 2) as i64;
-        if end as f64 <= (origin + rendered) * f64::from(MODEL_RATE) {
-            return true;
-        }
-        shared.vocal_balance.prepare(shared.sample_rate());
-        shared.vocal_balance.push(segment, start, rendered)
+        balance.prepare(shared.sample_rate());
+        balance.push(segment, start, rendered)
+            || end as f64 <= (balance.source_origin(start) + rendered) * f64::from(MODEL_RATE)
     }
 
     /// 获取已提交会话的音源与绝对源时间，加载或定位途中没有可分析会话
@@ -92,11 +90,10 @@ impl InnerPlayer {
             return false;
         }
         shared.vocal_balance.prepare(shared.sample_rate());
-        let position = if self.state == PlayerState::Playing {
-            shared.vocal_balance.rendered_position(shared.sample_rate())
-        } else {
-            shared.consumed_position()
-        };
+        let mut position = shared.consumed_position();
+        if self.state == PlayerState::Playing {
+            position = position.max(shared.vocal_balance.rendered_position(shared.sample_rate()));
+        }
         shared.vocal_balance.push(segment, self.seek_base, position)
     }
 }

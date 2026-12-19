@@ -1,3 +1,7 @@
+/*!
+ * 人声推理使用 Sherpa-ONNX（Apache-2.0）和 ONNX Runtime（MIT，Copyright (c) Microsoft Corporation）
+ * 条款随 Electron 的 LICENSES.chromium.html 分发，UVR-MDX 权重由用户另行下载
+ */
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";

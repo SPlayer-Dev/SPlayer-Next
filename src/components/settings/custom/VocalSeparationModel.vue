@@ -8,21 +8,40 @@ const { t } = useI18n();
 
 const open = ref(false);
 const { state, error, refresh } = useVocalBalanceState(open);
-type ModelAction = "install" | "cancelInstall" | "remove";
+const actions = {
+  install: { type: "primary", label: "settings.vocalSeparationModel.download", failure: "error" },
+  cancelInstall: { type: "default", label: "common.cancel", failure: "cancelFailed" },
+  remove: { type: "error", label: "common.delete", failure: "removeFailed" },
+} as const;
+type ModelAction = keyof typeof actions;
 const pending = ref<ModelAction | null>(null);
 const failedAction = ref<ModelAction | null>(null);
+const action = computed<ModelAction | undefined>(() => {
+  const component = state.value?.component;
+  if (component === "ready") return "remove";
+  if (component === "downloading") return "cancelInstall";
+  if (component === "missing" || component === "error") return "install";
+  return undefined;
+});
 
 const statusText = computed(() => {
   if (error.value) return t("settings.vocalSeparationModel.unavailable");
-  const component = state.value?.component;
-  if (!component) return t("common.loading");
-  if (component === "downloading" && failedAction.value === "cancelInstall")
-    return t("settings.vocalSeparationModel.cancelFailed");
-  if (component === "ready" && failedAction.value === "remove")
-    return t("settings.vocalSeparationModel.removeFailed");
-  if (component === "missing" && failedAction.value === "install")
-    return t("settings.vocalSeparationModel.error");
-  return t(`settings.vocalSeparationModel.${component}`);
+  if (!state.value) return t("common.loading");
+  const { component, received, total } = state.value;
+  if (action.value && action.value === failedAction.value)
+    return t(`settings.vocalSeparationModel.${actions[action.value].failure}`);
+  const label = t(`settings.vocalSeparationModel.${component}`);
+  if (component === "downloading")
+    return `${label} · ${formatFileSize(received)} / ${formatFileSize(total)}`;
+  return component === "missing" || component === "ready"
+    ? `${label} · ${formatFileSize(total)}`
+    : label;
+});
+const actionLabel = computed(() => {
+  if (!action.value) return "";
+  if (action.value === "install" && (state.value?.component === "error" || failedAction.value))
+    return t("common.retry");
+  return t(actions[action.value].label);
 });
 
 /**
@@ -55,69 +74,24 @@ const updateInstallation = async (action: ModelAction): Promise<void> => {
         {{ t("settings.vocalSeparationModel.manage") }}
       </SButton>
     </template>
-    <SCard variant="settings">
-      <div class="flex flex-wrap items-center gap-3">
-        <div class="min-w-0 flex-1">
-          <div class="text-sm text-on-surface">UVR-MDXNET-9482</div>
-          <div class="mt-1 text-xs text-on-surface-variant tabular-nums">
-            <template
-              v-if="
-                state?.component === 'downloading' && !error && failedAction !== 'cancelInstall'
-              "
-            >
-              <span class="sr-only" role="status">{{ statusText }}</span>
-              {{ formatFileSize(state.received) }} / {{ formatFileSize(state.total) }}
-            </template>
-            <template v-else>
-              <span role="status">{{ statusText }}</span>
-              <span
-                v-if="state?.component === 'missing' || state?.component === 'ready'"
-                class="ml-2"
-              >
-                {{ formatFileSize(state.total) }}
-              </span>
-            </template>
-          </div>
-        </div>
-        <SButton v-if="error" variant="secondary" size="small" @click="refresh">
-          {{ t("common.retry") }}
-        </SButton>
-        <SButton
-          v-else-if="state?.component === 'missing' || state?.component === 'error'"
-          variant="secondary"
-          type="primary"
-          size="small"
-          :loading="pending === 'install'"
-          @click="updateInstallation('install')"
-        >
-          {{
-            t(
-              state.component === "error" || failedAction
-                ? "common.retry"
-                : "settings.vocalSeparationModel.download",
-            )
-          }}
-        </SButton>
-        <SButton
-          v-else-if="state?.component === 'downloading'"
-          variant="secondary"
-          size="small"
-          :loading="pending === 'cancelInstall'"
-          @click="updateInstallation('cancelInstall')"
-        >
-          {{ t("common.cancel") }}
-        </SButton>
-        <SButton
-          v-else-if="state?.component === 'ready'"
-          variant="secondary"
-          type="error"
-          size="small"
-          :loading="pending === 'remove'"
-          @click="updateInstallation('remove')"
-        >
-          {{ t("common.delete") }}
-        </SButton>
+    <SCard variant="settings" class="flex flex-wrap items-center gap-3">
+      <div class="min-w-0 flex-1">
+        UVR-MDXNET-9482
+        <div class="mt-1 text-xs text-on-surface-variant tabular-nums">{{ statusText }}</div>
       </div>
+      <SButton v-if="error" variant="secondary" size="small" @click="refresh">
+        {{ t("common.retry") }}
+      </SButton>
+      <SButton
+        v-else-if="action"
+        variant="secondary"
+        :type="actions[action].type"
+        size="small"
+        :loading="pending === action"
+        @click="updateInstallation(action)"
+      >
+        {{ actionLabel }}
+      </SButton>
     </SCard>
     <template #footer="{ close }">
       <SButton variant="secondary" @click="close">{{ t("common.close") }}</SButton>

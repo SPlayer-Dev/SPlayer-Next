@@ -356,8 +356,6 @@ export interface CacheSettings {
   songCache: SongCacheSettings;
   /** 动态封面缓存上限（MB），超限按最近使用淘汰 */
   motionCoverSizeLimitMb: number;
-  /** 人声与伴奏缓存上限（MB） */
-  vocalSegmentSizeLimitMb: number;
 }
 
 /** 下载配置 */
@@ -510,7 +508,9 @@ export interface SystemConfig {
     neteaseScrobbleEnabled: boolean;
     /** 播放日志上报协议 */
     neteaseScrobbleMode: NeteaseScrobbleMode;
-    /** 切歌时保留当前的人声与伴奏比例 */
+    /** 启用人声分离 */
+    vocalSeparationEnabled: boolean;
+    /** 切歌时保留人声分离效果 */
     keepVocalBalanceOnTrackChange: boolean;
     /** 注册为 Orpheus 协议处理程序，抢占网页端「用客户端打开」 */
     registerOrpheusProtocol: boolean;

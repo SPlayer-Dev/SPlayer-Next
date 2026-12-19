@@ -57,22 +57,36 @@ const playerCategory: SettingCategory = {
     },
     {
       id: "vocalBalance",
+      tag: { text: "Beta" },
       items: [
         {
-          key: "vocalSeparationModel",
-          type: "custom",
-          component: VocalSeparationModel,
-          keywords: [
-            "settings.section.vocalBalance",
-            "vocalBalance.vocals",
-            "vocalBalance.backing",
-          ],
-        },
-        {
-          key: "keepVocalBalanceOnTrackChange",
+          key: "vocalSeparationEnabled",
           type: "switch",
-          binding: { store: "settings", path: "system.system.keepVocalBalanceOnTrackChange" },
-          defaultValue: true,
+          binding: { store: "settings", path: "system.system.vocalSeparationEnabled" },
+          defaultValue: false,
+          keywords: ["vocalBalance.vocals", "vocalBalance.backing"],
+          confirm: {
+            when: (next) => next === true,
+            titleKey: "settings.confirm.highResourceTitle",
+            contentKey: "settings.confirm.highResourceContent",
+            type: "warning",
+          },
+          hideChildren: true,
+          children: [
+            {
+              key: "vocalSeparationModel",
+              type: "custom",
+              component: VocalSeparationModel,
+              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
+            },
+            {
+              key: "keepVocalBalanceOnTrackChange",
+              type: "switch",
+              binding: { store: "settings", path: "system.system.keepVocalBalanceOnTrackChange" },
+              defaultValue: true,
+              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
+            },
+          ],
         },
       ],
     },

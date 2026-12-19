@@ -15,6 +15,7 @@ const RAMP_SECONDS: f64 = 0.025;
 
 pub(crate) struct VocalSegment {
     pub start: i64,
+    pub file_origin: Option<f64>,
     pub vocals: Vec<f32>,
     pub reference: Vec<f32>,
 }
@@ -43,7 +44,7 @@ impl VocalSegment {
 #[derive(Default)]
 struct Segments {
     queue: VecDeque<VocalSegment>,
-    origin: Option<f64>,
+    seek_base: f64,
     mixing: bool,
     primary_mix: f32,
     history: [[f32; 4]; WING],
@@ -53,6 +54,8 @@ struct Segments {
 #[derive(Default)]
 pub(crate) struct VocalBalance {
     target: AtomicU32,
+    decoded_at: OnceLock<f64>,
+    file_origin: OnceLock<f64>,
     rendered_frames: AtomicU64,
     segments: Mutex<Segments>,
     resampler: OnceLock<VocalResampler>,
@@ -63,10 +66,10 @@ impl VocalBalance {
     /// @param seek_base - 未提供时间戳时使用的定位秒数
     /// @returns 零号输出帧在源文件上的时间
     pub fn source_origin(&self, seek_base: f64) -> f64 {
-        self.segments
-            .lock()
-            .origin
-            .map_or(seek_base, |frame| frame / f64::from(MODEL_RATE))
+        match (self.decoded_at.get(), self.file_origin.get()) {
+            (Some(pts), Some(origin)) if seek_base > 0.0 => (pts - origin).max(0.0),
+            _ => seek_base,
+        }
     }
 
     /// 在首次分片送入 DSP 前准备设备采样率对应的插值表
@@ -78,12 +81,15 @@ impl VocalBalance {
     /// 记录首个解码帧的实际时间戳，避免粗定位或容器预卷导致错位
     /// @param seconds - 解码器首帧在音源时间轴上的秒数
     pub fn set_origin(&self, seconds: f64) {
-        self.segments.lock().origin = Some(seconds * f64::from(MODEL_RATE));
+        let _ = self.decoded_at.set(seconds);
     }
 
     /// 更新目标偏向，音频线程按设备采样率平滑过渡
     /// @param value - 负值偏向伴奏，正值偏向人声
     pub fn set_target(&self, value: f32) {
+        if f32::from_bits(self.target.load(Ordering::Relaxed)) == value {
+            return;
+        }
         self.target.store(value.to_bits(), Ordering::Relaxed);
         if value == 0.0 {
             let mut state = self.segments.lock();
@@ -113,29 +119,25 @@ impl VocalBalance {
     /// @param position - 播放中的渲染位置或暂停时的听者位置，单位为秒
     /// @returns 分片被接收时为真
     pub fn push(&self, segment: VocalSegment, seek_base: f64, position: f64) -> bool {
-        let mut state = self.segments.lock();
-        let origin = *state
-            .origin
-            .get_or_insert_with(|| seek_base * f64::from(MODEL_RATE));
+        if let Some(origin) = segment.file_origin {
+            let _ = self.file_origin.set(origin);
+        }
+        let origin = self.source_origin(seek_base);
         let end = segment.end();
         // 暂停时 DSP 已填满输出缓冲，按听者位置接受跨过缓冲边界的分片
-        if end as f64 <= origin + position * f64::from(MODEL_RATE) {
+        if end as f64 <= (origin + position) * f64::from(MODEL_RATE) {
             return false;
         }
+        let mut state = self.segments.lock();
+        state.seek_base = seek_base;
+        // 队列按时间排列且互不重叠，只需检查第一个尚未结束的分片
         let index = state
             .queue
-            .partition_point(|item| item.start < segment.start);
-        if state
-            .queue
-            .get(index)
-            .is_some_and(|item| item.start == segment.start && item.end() == end)
-        {
-            return true;
+            .partition_point(|item| item.end() <= segment.start);
+        if let Some(item) = state.queue.get(index).filter(|item| item.start < end) {
+            return item.start == segment.start && item.end() == end;
         }
-        if state.queue.len() == MAX_SEGMENTS
-            || index > 0 && state.queue[index - 1].end() > segment.start
-            || state.queue.get(index).is_some_and(|next| next.start < end)
-        {
+        if state.queue.len() == MAX_SEGMENTS {
             return false;
         }
         state.queue.insert(index, segment);
@@ -144,7 +146,7 @@ impl VocalBalance {
 
     /// 在公共均衡和变速处理前按源帧混音，并将同一增益应用到 AutoMix 的包络输入
     /// @param chunk - 已应用当前响度增益的播放块与可选 AutoMix 声部
-    /// @param offset - 此块第一帧相对本次解码起点的设备帧号
+    /// @param source_samples - 此块之前已处理的交错源样本数
     /// @param rate - 播放设备的采样率
     /// @param channels - 播放输出声道数
     /// @param balance - 跨块延续的实际人声偏向
@@ -153,23 +155,24 @@ impl VocalBalance {
     pub fn mix(
         &self,
         chunk: &mut AudioChunk,
-        offset: u64,
+        source_samples: u64,
         rate: u32,
         channels: u16,
         balance: &mut f32,
         auto_mix_range: Option<Range<f64>>,
     ) -> bool {
-        let channels = usize::from(channels);
-        let end_frame = offset + (chunk.player_samples.len() / channels) as u64;
-        self.rendered_frames.store(end_frame, Ordering::Relaxed);
         let target = f32::from_bits(self.target.load(Ordering::Relaxed));
         if target == 0.0 && *balance == 0.0 {
             return false;
         }
+        let offset = source_samples / u64::from(channels);
+        let channels = usize::from(channels);
+        let end_frame = offset + (chunk.player_samples.len() / channels) as u64;
+        self.rendered_frames.store(end_frame, Ordering::Relaxed);
         let ratio = f64::from(MODEL_RATE) / f64::from(rate);
         let step = (1.0 / (RAMP_SECONDS * f64::from(rate))) as f32;
         let mut state = self.segments.lock();
-        let base = state.origin.unwrap_or_default();
+        let base = self.source_origin(state.seek_base) * f64::from(MODEL_RATE);
         let block_end = base + end_frame as f64 * ratio;
         if auto_mix_range.is_none()
             && state
@@ -184,28 +187,23 @@ impl VocalBalance {
             }
             return false;
         }
+        let ramp = RAMP_SECONDS * f64::from(MODEL_RATE);
         let mut changed = false;
         for (frame, output) in chunk.player_samples.chunks_exact_mut(channels).enumerate() {
             let position = base + (offset + frame as u64) as f64 * ratio;
             let index = position.floor() as i64;
-            while state.queue.front().is_some_and(|item| item.end() <= index) {
-                if let Some(past) = state.queue.pop_front() {
-                    let end = past.vocals.len() / 2;
-                    state.history =
-                        std::array::from_fn(|i| past.frame((end + i).saturating_sub(WING)));
-                    state.history_end = Some(past.end());
-                }
+            while let Some(past) = state.queue.pop_front_if(|item| item.end() <= index) {
+                let end = past.vocals.len() / 2;
+                state.history = std::array::from_fn(|i| past.frame((end + i).saturating_sub(WING)));
+                state.history_end = Some(past.end());
             }
             let relative = position - base;
-            let ramp = RAMP_SECONDS * f64::from(MODEL_RATE);
             let fallback = auto_mix_range.as_ref().map_or(0.0, |range| {
                 ((relative - range.start).min(range.end - relative) / ramp).clamp(0.0, 1.0) as f32
             });
             let segment = state.queue.front().filter(|item| item.start <= index);
-            let next = state
-                .queue
-                .get(1)
-                .filter(|item| segment.is_some_and(|previous| item.start == previous.end()));
+            let next =
+                segment.and_then(|item| state.queue.get(1).filter(|s| s.start == item.end()));
             let coverage = segment.map_or(0.0, |item| {
                 if next.is_some() {
                     1.0
@@ -272,7 +270,3 @@ impl VocalBalance {
         changed
     }
 }
-
-#[cfg(test)]
-#[path = "tests/vocal_balance.rs"]
-mod tests;

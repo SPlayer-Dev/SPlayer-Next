@@ -9,7 +9,7 @@ export interface VocalBalanceState {
   total: number;
 }
 
-/** 播放器内的人声与伴奏调节接口 */
+/** 播放器内的人声分离调节接口 */
 export interface VocalBalanceApi {
   /**
    * 查询分离组件、当前声部和下载进度

@@ -43,24 +43,6 @@ pub(super) struct TransitionDsp {
     pub kind: TransitionKind,
 }
 
-impl TransitionDsp {
-    /// 交接期间只共享音效句柄，解码线程和队列仍由后台任务负责释放
-    /// @param ready - 本次交接使用的预载资源
-    /// @param kind - 本次交接采用的过渡模式
-    pub(super) fn new(ready: &PreparedPlayback, kind: TransitionKind) -> Self {
-        Self {
-            id: ready.id.clone(),
-            start_position: ready.start_position,
-            keep_vocal_balance: ready.keep_vocal_balance,
-            initial_speed: ready.config.speed,
-            shared: Arc::clone(&ready.shared),
-            equalizer: Arc::clone(&ready.equalizer),
-            tempo: Arc::clone(&ready.tempo),
-            kind,
-        }
-    }
-}
-
 /// 已分析的自动混音参数，源时间使用秒
 pub struct AutoMixSettings {
     pub out_start: f64,
@@ -255,14 +237,22 @@ impl InnerPlayer {
             }
         };
         self.tempo.lock().set_automix_rate(auto_rate);
-        let kind = if automix.is_some() {
-            TransitionKind::AutoMix
-        } else if gapless {
-            TransitionKind::Gapless
-        } else {
-            TransitionKind::Crossfade
-        };
-        self.transition_dsp = Some(TransitionDsp::new(&ready, kind));
+        self.transition_dsp = Some(TransitionDsp {
+            id: id.to_owned(),
+            start_position: ready.start_position,
+            keep_vocal_balance: ready.keep_vocal_balance,
+            initial_speed: ready.config.speed,
+            shared: Arc::clone(&ready.shared),
+            equalizer: Arc::clone(&ready.equalizer),
+            tempo: Arc::clone(&ready.tempo),
+            kind: if automix.is_some() {
+                TransitionKind::AutoMix
+            } else if gapless {
+                TransitionKind::Gapless
+            } else {
+                TransitionKind::Crossfade
+            },
+        });
         Ok(Some(ArmedTransition {
             ready,
             started: signals.started,
@@ -297,9 +287,7 @@ impl InnerPlayer {
         }
     }
 
-    /// 输出回调完成交接后，接管同一备用槽位的音效参数和解码资源
-    /// @param transition - 已提交到输出回调的队列与交接信号
-    /// @returns 交接仍有效时返回新曲目的元信息
+    /// 输出回调完成交接后，切换播放器的曲目状态和解码资源
     pub fn commit_prepared_transition(
         &mut self,
         mut transition: ArmedTransition,

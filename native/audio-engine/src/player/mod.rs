@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
 use anyhow::Result;
@@ -9,7 +9,7 @@ use tracing::{debug, info};
 
 use crate::decoder;
 use crate::decoder::buffer::Shared;
-use crate::dsp::equalizer::{Equalizer, EQ_BAND_COUNT};
+use crate::dsp::equalizer::{EQ_BAND_COUNT, Equalizer};
 use crate::dsp::fft::FftAnalyzer;
 use crate::dsp::tempo::StretchProcessor;
 use crate::output::playback::PlaybackHandle;

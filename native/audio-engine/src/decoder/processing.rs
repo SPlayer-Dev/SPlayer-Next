@@ -4,6 +4,8 @@ use crate::dsp::limiter::OutputLimiter;
 
 struct DspState {
     limiter: OutputLimiter,
+    vocal_mixed: bool,
+    release_vocals: bool,
     scratch: Vec<f32>,
     stems: Option<StemProcessors>,
 }
@@ -14,6 +16,8 @@ impl DspState {
     fn new(scratch: Vec<f32>) -> Self {
         Self {
             limiter: OutputLimiter::new(),
+            vocal_mixed: false,
+            release_vocals: false,
             scratch,
             stems: None,
         }
@@ -26,7 +30,7 @@ impl DspState {
 /// @param tempo - 用户和自动混音使用的变速处理器
 /// @param state - 单路保护、复用缓冲及声部处理器
 /// @param channels - 输出声道数
-/// @param protect_mix - 是否需要保护响度归一化或人声调节后的峰值
+/// @param normalization_enabled - 是否启用响度归一化
 /// @returns 已处理且源计数准确的音频块
 fn process_audio_chunk(
     mut chunk: AudioChunk,
@@ -34,7 +38,7 @@ fn process_audio_chunk(
     tempo: &Mutex<StretchProcessor>,
     state: &mut DspState,
     channels: u16,
-    protect_mix: bool,
+    normalization_enabled: bool,
 ) -> AudioChunk {
     if chunk.player_samples.is_empty() {
         return chunk;
@@ -66,12 +70,20 @@ fn process_audio_chunk(
     if let Some(stems) = &mut state.stems {
         std::mem::swap(&mut chunk.player_samples, &mut stems.mix);
     }
-    state.limiter.process(
-        &mut chunk.player_samples,
-        channels,
-        chunk.stem_samples.as_deref_mut(),
-        stretched || eq_enabled || protect_mix,
-    );
+    if stretched || eq_enabled || normalization_enabled || state.vocal_mixed {
+        state.limiter.process(
+            &mut chunk.player_samples,
+            channels,
+            chunk.stem_samples.as_deref_mut(),
+        );
+        state.release_vocals = state.vocal_mixed;
+    } else if state.release_vocals {
+        state.release_vocals = state.limiter.release(
+            &mut chunk.player_samples,
+            channels,
+            chunk.stem_samples.as_deref_mut(),
+        );
+    }
     chunk
 }
 
@@ -106,9 +118,9 @@ fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<Str
                     .for_each(|sample| *sample *= gain);
             }
         }
-        let adjusted = shared.vocal_balance.mix(
+        state.vocal_mixed = shared.vocal_balance.mix(
             &mut chunk,
-            source_samples / u64::from(shared.channels()),
+            source_samples,
             shared.sample_rate(),
             shared.channels(),
             &mut balance,
@@ -126,7 +138,7 @@ fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<Str
             tempo,
             &mut state,
             shared.channels(),
-            adjusted || shared.is_normalization_enabled(),
+            shared.is_normalization_enabled(),
         );
         shared.push_output(chunk);
         if shared.is_stopping() {
@@ -146,7 +158,6 @@ fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<Str
                 &mut state.scratch,
                 shared.channels(),
                 stem_samples.as_deref_mut(),
-                true,
             );
             shared.push_output(AudioChunk {
                 normalization_gain: 1.0,

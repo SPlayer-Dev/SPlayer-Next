@@ -4,7 +4,6 @@ import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useOrpheusProtocol } from "@/composables/useOrpheusProtocol";
 import { useExternalFileHandler } from "@/composables/useExternalFileHandler";
-import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useRouteScrollMemory } from "@/composables/useRouteScrollMemory";
 import { coverTransitionActive, installCoverTransitions } from "@/services/coverTransition";
@@ -18,14 +17,6 @@ const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
 const settings = useSettingsStore();
-const settingsDialog = useSettingsDialog();
-
-/** 从人声与伴奏面板定位到设置里的分离模型 */
-const openVocalModelSettings = (): void => {
-  status.vocalBalanceOpen = false;
-  settingsDialog.show("player", "vocalSeparationModel");
-};
-
 const { sidebarCollapsed } = useResponsiveLayout();
 
 // 接入 orpheus 协议唤起与外部音频文件播放
@@ -35,6 +26,13 @@ useExternalFileHandler();
 /** 有歌曲信息时显示播放栏 */
 const showPlayerBar = computed(() => !!useMediaStore().track);
 const { isPlayerExpanded } = storeToRefs(status);
+
+watch(
+  () => settings.system.system.vocalSeparationEnabled,
+  (enabled) => {
+    if (!enabled) status.vocalBalanceOpen = false;
+  },
+);
 
 /** 播放页展开状态同步与懒加载 */
 const FullPlayer = defineAsyncComponent(() => import("@/components/player/FullPlayer/index.vue"));
@@ -239,7 +237,7 @@ const playerBarInnerClass = computed(() => {
   <!-- 输出信息弹窗 -->
   <AudioInfoDialog />
   <VocalBalanceControl
+    v-if="settings.system.system.vocalSeparationEnabled"
     v-model:open="status.vocalBalanceOpen"
-    @open-settings="openVocalModelSettings"
   />
 </template>

@@ -11,40 +11,57 @@ impl OutputLimiter {
         Self { gain: 1.0 }
     }
 
+    /// 退出混音后平滑释放已有衰减，不对原声检测新峰值
+    /// @param samples - 恢复旁路的交错采样
+    /// @param channels - 输出声道数
+    /// @param stems - 需要同步释放的自动混音声部
+    /// @returns 下一块是否仍需释放
+    pub(crate) fn release(
+        &mut self,
+        samples: &mut [f32],
+        channels: u16,
+        mut stems: Option<&mut [Vec<f32>; 3]>,
+    ) -> bool {
+        let channels = usize::from(channels);
+        for (index, sample) in samples.iter_mut().enumerate() {
+            if index.is_multiple_of(channels) {
+                self.gain = (self.gain + LIMITER_RELEASE).min(1.0);
+                if self.gain == 1.0 {
+                    return false;
+                }
+            }
+            *sample *= self.gain;
+            if let Some(stems) = &mut stems {
+                for stem in stems.iter_mut() {
+                    stem[index] *= self.gain;
+                }
+            }
+        }
+        self.gain < 1.0
+    }
+
     /// 对整帧及其声部施加相同增益，保留相减重组时的幅度关系
     /// @param samples - 当前块的完整混音
     /// @param channels - 交错声道数
     /// @param stems - 可选的同时间轴鼓、贝斯、人声
-    /// @param enabled - 是否限制新峰值，关闭时只平滑释放已有衰减
     pub(crate) fn process(
         &mut self,
         samples: &mut [f32],
         channels: u16,
         mut stems: Option<&mut [Vec<f32>; 3]>,
-        enabled: bool,
     ) {
         let channels = usize::from(channels);
         debug_assert!(channels > 0 && samples.len().is_multiple_of(channels));
         for (index, frame) in samples.chunks_exact_mut(channels).enumerate() {
-            if !enabled && self.gain == 1.0 {
-                break;
-            }
-            let peak = if enabled {
-                frame
-                    .iter()
-                    .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
-            } else {
-                0.0
-            };
+            let peak = frame
+                .iter()
+                .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
             let target_gain = if peak > OUTPUT_CEILING {
                 OUTPUT_CEILING / peak
             } else {
                 1.0
             };
-            if !enabled {
-                // 旁路线性回到单位增益，满幅原曲不再触发限幅
-                self.gain = (self.gain + LIMITER_RELEASE).min(1.0);
-            } else if peak * self.gain >= OUTPUT_CEILING {
+            if peak * self.gain >= OUTPUT_CEILING {
                 self.gain = target_gain;
             } else {
                 self.gain += (1.0 - self.gain) * LIMITER_RELEASE;

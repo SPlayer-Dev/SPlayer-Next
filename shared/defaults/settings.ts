@@ -115,7 +115,6 @@ export const defaultSystemConfig: SystemConfig = {
       sizeLimitGb: 10,
     },
     motionCoverSizeLimitMb: 300,
-    vocalSegmentSizeLimitMb: 200,
   },
   download: {
     enabled: false,
@@ -173,6 +172,7 @@ export const defaultSystemConfig: SystemConfig = {
     },
     neteaseScrobbleEnabled: false,
     neteaseScrobbleMode: "legacy",
+    vocalSeparationEnabled: false,
     keepVocalBalanceOnTrackChange: true,
     registerOrpheusProtocol: false,
   },

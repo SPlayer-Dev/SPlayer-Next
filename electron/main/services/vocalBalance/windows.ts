@@ -6,7 +6,7 @@ const CONTEXT = 32 * 1024;
 const BLEND = 8 * 1024;
 
 /** 读取一段可发布的中心音频及其两端的模型上下文 */
-export interface VocalWindow {
+interface VocalWindow {
   start: number;
   pcm: Float32Array;
   offset: number;
@@ -58,29 +58,9 @@ export async function* vocalWindows(
 }
 
 /**
- * 计算有效区与实际存在的拼接尾部占用的交错采样数
- * @param window - 含模型上下文的源窗口
- * @returns 裁去上下文后需要保留的双声道采样数
- */
-export const vocalSampleCount = ({ pcm, offset, frames }: VocalWindow): number =>
-  Math.min(pcm.length - offset * 2, (frames + BLEND) * 2);
-
-/**
- * 丢弃仅供模型推理的上下文，保留尚未交叉淡化的预测供缓存复用
- * @param window - 模型输入窗口
- * @param prediction - 与输入等长的双声道人声
- * @returns 有效区及下一窗口需要的拼接尾部
- */
-export const trimVocals = (window: VocalWindow, prediction: Float32Array): Float32Array => {
-  if (prediction.length !== window.pcm.length) throw new Error("分轨输出未对齐");
-  const start = window.offset * 2;
-  return prediction.subarray(start, start + vocalSampleCount(window));
-};
-
-/**
- * 拼接相邻模型预测，保证已缓存窗口和新推理窗口可以连续衔接
+ * 裁去上下文，在模型输出上直接拼接，仅复制下一片需要的淡化尾部
  * @param window - 当前窗口的源时间范围
- * @param prediction - 裁去上下文的人声预测
+ * @param prediction - 当前窗口独占的双声道人声预测
  * @param previous - 上一窗口对当前开头的预测
  * @returns 有效人声、同相位的原声参考及下次交叉淡化所需的尾部
  */
@@ -89,12 +69,13 @@ export const joinVocals = (
   prediction: Float32Array,
   previous?: Float32Array,
 ) => {
-  const { frames } = window;
-  if (prediction.length !== vocalSampleCount(window)) throw new Error("分轨输出未对齐");
-  const vocals = previous ? prediction.slice(0, frames * 2) : prediction.subarray(0, frames * 2);
-  const tail = prediction.slice(frames * 2);
-  const blendFrames = Math.min(frames, (previous?.length ?? 0) / 2);
+  const { frames, pcm, offset } = window;
+  if (prediction.length !== pcm.length) throw new Error("分轨输出未对齐");
+  const start = offset * 2;
+  const end = start + frames * 2;
+  const vocals = prediction.subarray(start, end);
   if (previous) {
+    const blendFrames = Math.min(frames, previous.length / 2);
     for (let frame = 0; frame < blendFrames; frame++) {
       const gain = (frame + 1) / blendFrames;
       for (let channel = 0; channel < 2; channel++) {
@@ -103,6 +84,9 @@ export const joinVocals = (
       }
     }
   }
-  const reference = window.pcm.subarray(window.offset * 2, (window.offset + frames) * 2);
-  return { vocals, reference, tail };
+  return {
+    vocals,
+    reference: pcm.subarray(start, end),
+    tail: prediction.slice(end, end + BLEND * 2),
+  };
 };

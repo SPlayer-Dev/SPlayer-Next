@@ -20,10 +20,10 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use ffmpeg_audio::{
-    sys, AudioError, AudioReader, HttpAudioSource, HttpCancelHandle, HttpProxy, ResampleOptions,
-    Resampler, SeekMode,
+    AudioError, AudioReader, HttpAudioSource, HttpCancelHandle, HttpProxy, ResampleOptions,
+    Resampler, SeekMode, sys,
 };
 use parking_lot::{Mutex, RwLock};
 use tracing::debug;
@@ -51,15 +51,6 @@ const FFT_CHANNELS: u16 = 2;
 /// 自定义 File IO 读取失败时，ffmpeg_audio 的 read 回调可能映射为此错误码
 const AVERROR_EIO: i32 = sys::averror(libc::EIO);
 
-type InputFailure = Arc<Mutex<Option<AudioErrorKind>>>;
-
-/// 只有尚未读过的文件头能建立时间原点，定位后缺失的原点沿用请求位置
-enum FileOrigin {
-    Unread,
-    Unavailable,
-    Known(Duration),
-}
-
 /// 解码会话所需的资源（跨 seek 复用，避免重建 ffmpeg_audio 上下文）
 ///
 /// 此处必须进行 1-to-N 分发，因为需要两个可能存在采样率差异的音源
@@ -67,31 +58,26 @@ enum FileOrigin {
 ///  - FFT 重采样器输出 48kHz 的 stereo f32
 pub struct DecoderData {
     reader: AudioReader,
-    file_origin: FileOrigin,
     player_resampler: Resampler,
     fft_resampler: Resampler,
     /// 网络中断句柄仅由远端源持有，stop() 取消后可在 seek 前重置
     cancel_handle: Option<HttpCancelHandle>,
-    input_failure: InputFailure,
+    input_failure: Arc<Mutex<Option<AudioErrorKind>>>,
 }
 
 /// 已打开且完成元数据读取的音源，等待按实际输出流采样率创建重采样器
 pub struct PreparedDecoder {
     reader: AudioReader,
-    file_origin: FileOrigin,
     metadata: AudioMetadata,
     replay_gain_db: Option<f32>,
     cancel_handle: Option<HttpCancelHandle>,
-    input_failure: InputFailure,
+    input_failure: Arc<Mutex<Option<AudioErrorKind>>>,
 }
 
 impl PreparedDecoder {
-    /// 保留文件首样本时间戳，再从 CUE 或恢复位置准备播放
-    /// @param position_secs - 文件内的绝对起点秒数
-    /// @returns 定位或读取失败时的错误
+    /// CUE 预载从子曲目起点准备，避免切入时丢弃已经准备的 PCM
     pub fn seek_start(&mut self, position_secs: f64) -> Result<()> {
         if position_secs > 0.0 {
-            self.file_origin.probe(&mut self.reader);
             seek_reader(&mut self.reader, &self.input_failure, position_secs)?;
         }
         Ok(())
@@ -168,7 +154,6 @@ pub fn prepare_decode(
 
     Ok(PreparedDecoder {
         reader,
-        file_origin: FileOrigin::Unread,
         metadata,
         replay_gain_db,
         cancel_handle,
@@ -189,7 +174,6 @@ pub fn start_prepared_decode(
 )> {
     let PreparedDecoder {
         reader,
-        file_origin,
         mut metadata,
         replay_gain_db,
         cancel_handle,
@@ -209,7 +193,6 @@ pub fn start_prepared_decode(
 
     let data = DecoderData {
         reader,
-        file_origin,
         player_resampler,
         fft_resampler,
         cancel_handle: cancel_handle.clone(),

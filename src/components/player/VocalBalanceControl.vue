@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useVocalBalanceState } from "@/services/vocalBalance";
+import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import type { STagProps } from "@/components/ui/STag.vue";
 
 const open = defineModel<boolean>("open", { required: true });
-const emit = defineEmits<{ "open-settings": [] }>();
 const { t } = useI18n();
 const { state, error, refresh } = useVocalBalanceState(open);
 const percent = ref(0);
@@ -11,6 +11,7 @@ const failedPercent = ref<number | null>(null);
 let sending = false;
 
 const available = computed(() => state.value?.component === "ready");
+const canRetry = computed(() => state.value?.status === "error" || failedPercent.value !== null);
 const marks = computed(() => ({
   [-100]: t("vocalBalance.backing"),
   [-50]: "",
@@ -50,21 +51,23 @@ const feedback = computed<{ key: string; type: STagProps["type"] }>(() => {
 });
 const hint = computed(() => t(feedback.value.key));
 
-watch(
-  state,
-  (snapshot) => {
-    if (!sending && snapshot) percent.value = Math.round(snapshot.balance * 100);
-  },
-  { immediate: true },
-);
+/** 关闭调节面板并定位到播放设置中的分离模型 */
+const openModelSettings = (): void => {
+  open.value = false;
+  useSettingsDialog().show("player", "vocalSeparationModel");
+};
+
+watchImmediate(state, (snapshot) => {
+  if (!snapshot) failedPercent.value = null;
+  if (!sending) percent.value = Math.round((snapshot?.balance ?? 0) * 100);
+});
 
 /**
  * 拖动时实时调整人声偏向，等待主进程期间仅保留最新值
  * @param value - 从伴奏端负一百到人声端正一百的滑块位置
  */
 const setBalance = async (value: number): Promise<void> => {
-  if (value === percent.value && failedPercent.value === null && state.value?.status !== "error")
-    return;
+  if (!available.value || (value === percent.value && !canRetry.value)) return;
   percent.value = value;
   if (sending) return;
   sending = true;
@@ -79,7 +82,7 @@ const setBalance = async (value: number): Promise<void> => {
     } catch {
       if (submitted === percent.value) failedPercent.value = submitted;
     }
-  } while (submitted !== percent.value);
+  } while (available.value && submitted !== percent.value);
   sending = false;
   if (state.value && (failedPercent.value !== null || state.value !== beforeWrite))
     percent.value = Math.round(state.value.balance * 100);
@@ -93,7 +96,10 @@ const centerTimer = useTimeoutFn(() => setBalance(0), 80, { immediate: false });
  * @param committed - 是否已松手或点击刻度
  */
 const previewBalance = (value: number, committed = false): void => {
-  if (value === 0 && !committed) return centerTimer.start();
+  if (value === 0 && !committed) {
+    if (!centerTimer.isPending.value) centerTimer.start();
+    return;
+  }
   centerTimer.stop();
   if (!committed || value === 0) void setBalance(value);
 };
@@ -105,77 +111,55 @@ const previewBalance = (value: number, committed = false): void => {
     :title="t('vocalBalance.title')"
     width="min(440px, calc(100vw - 32px))"
   >
-    <div class="flex flex-col gap-2.5" :aria-busy="!state && !error">
-      <output
-        class="block min-h-5 text-center text-sm font-medium leading-5 tabular-nums"
-        :class="state ? 'text-on-surface' : 'text-on-surface-variant/50'"
-        :aria-hidden="!state || undefined"
-        aria-live="off"
-      >
-        {{ state ? selected : "—" }}
-      </output>
-      <SSlider
-        :model-value="percent"
-        :min="-100"
-        :max="100"
-        :step="1"
-        :marks="marks"
-        :disabled="!available"
-        :hide-thumb="!state"
-        :aria-hidden="!state || undefined"
-        :aria-label="state ? t('vocalBalance.title') : undefined"
-        :aria-valuetext="state ? selected : undefined"
-        aria-describedby="vocal-balance-hint"
-        center-fill
-        dots
-        @change="previewBalance"
-        @update:model-value="previewBalance($event, true)"
-      />
-    </div>
+    <output class="mb-2.5 block text-center font-medium tabular-nums" aria-live="off">
+      {{ state ? selected : "—" }}
+    </output>
+    <SSlider
+      :model-value="percent"
+      :min="-100"
+      :marks="marks"
+      :show-popover="false"
+      :disabled="!available"
+      :hide-thumb="!state"
+      role="slider"
+      :aria-label="t('vocalBalance.title')"
+      aria-valuemin="-100"
+      :aria-valuenow="percent"
+      :aria-valuetext="selected"
+      center-fill
+      dots
+      @change="previewBalance"
+      @update:model-value="previewBalance($event, true)"
+    />
     <template #footer>
-      <div class="flex w-full min-h-8 items-center gap-2">
-        <STag
-          id="vocal-balance-hint"
-          role="status"
-          size="small"
-          :type="feedback.type"
-          :title="hint"
-          class="mr-auto min-w-0"
-        >
-          <span class="truncate">{{ hint }}</span>
-        </STag>
-        <SButton v-if="error" variant="secondary" size="small" class="shrink-0" @click="refresh">
-          {{ t("common.retry") }}
-        </SButton>
-        <SButton
-          v-else-if="available && (state?.status === 'error' || failedPercent !== null)"
-          variant="ghost"
-          size="small"
-          class="shrink-0"
-          @click="setBalance(failedPercent ?? percent)"
-        >
-          {{ t("common.retry") }}
-        </SButton>
-        <SButton
-          v-if="available"
-          variant="secondary"
-          size="small"
-          class="shrink-0"
-          :disabled="percent === 0"
-          @click="setBalance(0)"
-        >
-          {{ t("vocalBalance.reset") }}
-        </SButton>
-        <SButton
-          v-else-if="state && state.component !== 'unsupported'"
-          variant="secondary"
-          size="small"
-          class="shrink-0"
-          @click="emit('open-settings')"
-        >
-          {{ t("vocalBalance.openSettings") }}
-        </SButton>
-      </div>
+      <STag
+        size="small"
+        :type="feedback.type"
+        :title="hint"
+        class="mr-auto my-1.5 min-w-0"
+        role="status"
+      >
+        <span class="truncate">{{ hint }}</span>
+      </STag>
+      <SButton
+        v-if="error || (available && canRetry)"
+        :variant="error ? 'secondary' : 'ghost'"
+        size="small"
+        class="shrink-0"
+        @click="error ? refresh() : setBalance(failedPercent ?? percent)"
+      >
+        {{ t("common.retry") }}
+      </SButton>
+      <SButton
+        v-if="state && state.component !== 'unsupported'"
+        variant="secondary"
+        size="small"
+        class="shrink-0"
+        :disabled="available && percent === 0"
+        @click="available ? setBalance(0) : openModelSettings()"
+      >
+        {{ t(available ? "vocalBalance.reset" : "vocalBalance.openSettings") }}
+      </SButton>
     </template>
   </SDialog>
 </template>

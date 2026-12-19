@@ -37,8 +37,7 @@ import { startServer, stopServer } from "@main/server";
 import { startMcpServer, stopMcpServer } from "@main/services/mcp/http";
 import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
-import { trimVocalCache } from "@main/services/vocalBalance/cache";
-import { setPreparedVocalBalance } from "@main/services/playerPreload";
+import { syncVocalSettings } from "./vocalBalance";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
 import type { EqualizerSettings } from "@shared/types/settings";
@@ -50,18 +49,18 @@ import { cancelKugouQrLogin } from "@main/apis/kugou/modules/login_qr";
  * @param keyPath - 配置路径
  * @param value - 新值
  * @param previousEqualizer - 整组均衡器保存前的配置
- * @returns 需要等待的后台任务
  */
 const applyConfigChange = (
   keyPath: string,
   value: unknown,
   previousEqualizer?: EqualizerSettings,
-): void | Promise<void> => {
+): void => {
   switch (keyPath) {
-    case "cache.vocalSegmentSizeLimitMb":
-      return trimVocalCache();
+    case "system":
+    case "system.vocalSeparationEnabled":
     case "system.keepVocalBalanceOnTrackChange":
-      return setPreparedVocalBalance();
+      syncVocalSettings();
+      break;
     case "localLyric":
     case "localLyric.repoDirs":
     case "localLyric.enableLocalLyricOverride":
@@ -190,7 +189,7 @@ const applyConfigChange = (
 /** 注册配置相关 IPC */
 export const registerConfigIpc = (): void => {
   ipcMain.handle("config:get", (_event, keyPath: string) => store.get(keyPath as ConfigPath));
-  ipcMain.handle("config:set", async (_event, keyPath: string, value: unknown) => {
+  ipcMain.handle("config:set", (_event, keyPath: string, value: unknown) => {
     if (keyPath === "update.channel" && getUpdateState().phase === "installing") {
       throw new Error("安装启动中，无法切换更新通道");
     }
@@ -201,7 +200,7 @@ export const registerConfigIpc = (): void => {
       keyPath === "player.equalizer" ? store.get("player.equalizer") : undefined;
     store.setAndFlush(keyPath, value);
     try {
-      await applyConfigChange(keyPath, value, previousEqualizer);
+      applyConfigChange(keyPath, value, previousEqualizer);
     } catch (error) {
       systemLog.error(`[config] 应用已保存的配置失败: ${keyPath}`, error);
     }
@@ -211,7 +210,7 @@ export const registerConfigIpc = (): void => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法重置配置");
     store.clear();
     pruneLocalLyricRepos();
-    setPreparedVocalBalance();
+    syncVocalSettings();
     syncUpdateChannel();
     refreshPowerBlocker();
     return store.store;
@@ -222,7 +221,7 @@ export const registerConfigIpc = (): void => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法替换配置");
     store.replaceAll(payload);
     pruneLocalLyricRepos();
-    setPreparedVocalBalance();
+    syncVocalSettings();
     syncUpdateChannel();
     refreshPowerBlocker();
     return store.store;

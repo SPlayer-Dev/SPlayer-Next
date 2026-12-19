@@ -74,6 +74,13 @@ impl VocalAnalysisReader {
         .into_napi()
     }
 
+    /// 读取独立读头已解析的文件时间原点，不等待后台解码
+    /// @returns 首个有效采样的容器时间（秒），缺少时间戳时为空
+    #[napi(getter)]
+    pub fn file_origin(&self) -> Option<f64> {
+        self.state.try_lock()?.as_ref()?.file_origin()
+    }
+
     /// 立即中断在途网络请求并释放空闲解码器
     #[napi]
     pub fn cancel(&self) {

@@ -11,7 +11,6 @@ import IconLucideImage from "~icons/lucide/image";
 import IconLucideUserRound from "~icons/lucide/user-round";
 import IconLucideImagePlus from "~icons/lucide/image-plus";
 import IconLucideMusic from "~icons/lucide/music";
-import IconLucideMic from "~icons/lucide/mic";
 import IconLucideClapperboard from "~icons/lucide/clapperboard";
 import IconLucideDatabase from "~icons/lucide/database";
 import { useCacheStats } from "@/composables/useCacheStats";
@@ -27,7 +26,6 @@ const iconMap: Record<string, Component> = {
   artists: IconLucideUserRound,
   backgrounds: IconLucideImagePlus,
   songs: IconLucideMusic,
-  vocalSegments: IconLucideMic,
   motionCovers: IconLucideClapperboard,
 };
 

@@ -12,11 +12,6 @@ const mocks = vi.hoisted(() => ({
   speed: vi.fn(),
   pitch: vi.fn(),
   stems: vi.fn(),
-  keep: true,
-  balance: 0,
-  intro: vi.fn(),
-  inherit: vi.fn(),
-  segment: vi.fn(),
 }));
 vi.mock("@main/services/engine", () => ({
   onPlayerReset: vi.fn(),
@@ -27,8 +22,6 @@ vi.mock("@main/services/engine", () => ({
     getSpeed: mocks.speed,
     getPitch: mocks.pitch,
     installAutoMixStems: mocks.stems,
-    setPreparedVocalBalance: mocks.inherit,
-    pushPreparedVocalSegment: mocks.segment,
   }),
 }));
 vi.mock("@main/services/songCache", () => ({
@@ -36,13 +29,8 @@ vi.mock("@main/services/songCache", () => ({
   cancelPreload: vi.fn(),
   invalidate: vi.fn(),
 }));
-vi.mock("@main/store", () => ({
-  store: { get: (key: string) => key === "system.keepVocalBalanceOnTrackChange" && mocks.keep },
-}));
-vi.mock("./vocalBalance/playback", () => ({
-  getVocalTarget: () => mocks.balance,
-  prepareVocalIntro: mocks.intro,
-}));
+vi.mock("@main/store", () => ({ store: { get: () => false } }));
+vi.mock("./vocalBalance/playback", () => ({ getVocalTarget: () => 0 }));
 vi.mock("@main/utils/logger", () => ({ playerLog: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("./automix/analysisHost", () => ({ analyzeAutoMixTracks: mocks.automix }));
 vi.mock("./automix/enhancement", () => ({ enhanceAutoMixPlan: mocks.enhance }));
@@ -84,51 +72,6 @@ describe("后台曲尾交接通知", () => {
     mocks.speed.mockReturnValue(1);
     mocks.pitch.mockReturnValue(0);
     mocks.stems.mockResolvedValue(true);
-    mocks.keep = true;
-    mocks.balance = 0;
-    mocks.intro.mockResolvedValue(undefined);
-  });
-
-  it("保留偏向时临近交接才预读 CUE 范围，槽位取消会中止预读", async () => {
-    const service = await import("./playerPreload");
-    await service.prepareNextTrack("next", "album.flac", 5000, "standard", {
-      mode: "crossfade",
-      endMs: 40_000,
-    });
-    service.takeTransitionReady(9000);
-    mocks.balance = -0.5;
-    mocks.keep = false;
-    service.takeTransitionReady(9000);
-    mocks.keep = true;
-    service.takeTransitionReady(21_000, 2);
-    expect(mocks.intro).not.toHaveBeenCalled();
-    expect(service.takeTransitionReady(18_000, 2)).toBeNull();
-    expect(service.takeTransitionReady(11_000, 2)).toBe("next");
-    expect(mocks.intro).toHaveBeenCalledOnce();
-    const [source, start, end, signal, publish] = mocks.intro.mock.calls[0]!;
-    expect([source, start, end]).toEqual(["album.flac", 5000, 40_000]);
-    const pcm = new Float32Array(2);
-    publish(220_500, pcm, pcm);
-    expect(mocks.segment).toHaveBeenCalledWith("next", 220_500, pcm, pcm);
-    service.cancelPreparedTrack();
-    expect(signal.aborted).toBe(true);
-  });
-
-  it("预读失败不随进度重复推理，定位取消后可以重新预读并交接", async () => {
-    const service = await import("./playerPreload");
-    mocks.balance = 1;
-    mocks.intro.mockRejectedValueOnce(new Error("模型异常"));
-    await service.prepareNextTrack("next", "next.wav", 0, "standard");
-    service.takeTransitionReady(8000);
-    await flushPromises();
-    service.takeTransitionReady(7000);
-    expect(mocks.intro).toHaveBeenCalledOnce();
-    service.setPreparedVocalBalance(false);
-    expect(service.takeTransitionReady(6000)).toBe("next");
-    expect(mocks.intro).toHaveBeenCalledTimes(2);
-    service.takeTransitionReady(500);
-    service.setPreparedVocalBalance(false);
-    expect(mocks.intro.mock.calls[1]![3].aborted).toBe(true);
   });
 
   it.each([
@@ -159,16 +102,10 @@ describe("后台曲尾交接通知", () => {
     expect(service.getTransitionEndMs(40000, 30000, 0.5)).toBe(31500);
   });
 
-  it("直接接续保留完整曲尾，按下一首 CUE 范围预读人声", async () => {
+  it("直接接续准备完整曲尾且不启动尾部分析", async () => {
     const service = await import("./playerPreload");
-    mocks.balance = -1;
     service.setCurrentTransitionRange(0, 40000);
-    await service.prepareNextTrack("next", "album.flac", 40_000, undefined, {
-      mode: "gapless",
-      endMs: 80_000,
-    });
-    expect(service.takeTransitionReady(900)).toBe("next");
-    expect(mocks.intro.mock.calls[0]?.slice(0, 3)).toEqual(["album.flac", 40_000, 80_000]);
+    await service.prepareNextTrack("next", "next.wav", 0, undefined, { mode: "gapless" });
     expect(mocks.analyze).not.toHaveBeenCalled();
     expect(service.getTransitionEndMs(40000)).toBe(40000);
   });
@@ -237,7 +174,6 @@ describe("后台曲尾交接通知", () => {
     finish(25.25);
     await flushPromises();
     expect(service.getTransitionEndMs(90000)).toBe(90000);
-    expect(service.takeTransitionReady(5000)).toBeNull();
   });
 
   it("未启用交叉或分析失败时使用原始结尾", async () => {
@@ -253,11 +189,9 @@ describe("后台曲尾交接通知", () => {
 
   it("关闭歌曲缓存也允许本地文件进入备用槽位", async () => {
     const service = await import("./playerPreload");
-    mocks.balance = 1;
     expect(await service.prepareNextTrack("local", "C:/music/album.flac", 120000)).toBe(true);
     expect(mocks.prepare).toHaveBeenCalledWith("local", "C:/music/album.flac", 120);
     expect(service.takeTransitionReady(5000)).toBe("local");
-    expect(mocks.intro).not.toHaveBeenCalled();
   });
 
   it("就绪槽位在曲尾只通知一次，回退进度后可再次通知", async () => {
@@ -312,7 +246,6 @@ describe("后台曲尾交接通知", () => {
   );
 
   it("按 AutoMix 计划通知交接，提交时复用分析并安装当前解码会话的声部", async () => {
-    mocks.balance = 1;
     mocks.automix.mockResolvedValue([profile(), profile()]);
     const service = await import("./playerPreload");
     service.setCurrentTransitionRange(0, 20_000, "current.wav");
@@ -324,10 +257,6 @@ describe("后台曲尾交接通知", () => {
     expect(mocks.analyze).not.toHaveBeenCalled();
     expect(service.takeTransitionReady(19_000)).toBeNull();
     expect(service.takeTransitionReady(17_000)).toBe("next");
-    expect(mocks.intro).not.toHaveBeenCalled();
-    mocks.keep = false;
-    service.setPreparedVocalBalance();
-    expect(mocks.inherit).toHaveBeenCalledWith("next", false);
     expect(service.takeTransitionReady(16_000, 1.2)).toBeNull();
     expect(service.takeTransitionReady(16_000, 1, 2)).toBeNull();
     expect(mocks.stems).not.toHaveBeenCalled();

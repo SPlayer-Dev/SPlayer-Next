@@ -41,31 +41,6 @@ fn playback_and_fft_resamplers_use_independent_channel_counts() {
     assert_eq!(fft_samples.len() % usize::from(FFT_CHANNELS), 0);
 }
 
-/// 文件头缺失时间戳时，中途恢复出的有效时间戳不能重新定义文件零点
-#[test]
-fn missing_file_origin_keeps_seek_base_after_later_timestamps() {
-    let mut reader = AudioReader::new(Cursor::new(mono_wav(48_000))).unwrap();
-    reader
-        .seek(Duration::from_millis(200), SeekMode::Accurate)
-        .unwrap();
-    let (player_resampler, fft_resampler) = build_resamplers(&reader, 48_000, 2).unwrap();
-    let mut data = DecoderData {
-        reader,
-        file_origin: FileOrigin::Unavailable,
-        player_resampler,
-        fft_resampler,
-        cancel_handle: None,
-        input_failure: Arc::new(Mutex::new(None)),
-    };
-    data.seek(0.5).unwrap();
-    let shared = Shared::new(48_000, 2);
-    run_decode_safely(&shared, || run_decoding_loop(&mut data, &shared));
-    assert!(!shared.is_decode_failed());
-    assert!(shared.pop_decoded().is_some());
-    assert!(matches!(data.file_origin, FileOrigin::Unavailable));
-    assert_eq!(shared.vocal_balance.source_origin(0.5), 0.5);
-}
-
 #[test]
 fn range_denial_survives_ffmpeg_seek() {
     use crate::error::AudioErrorKind;

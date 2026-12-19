@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -55,11 +56,8 @@ async function within(promise) {
 }
 
 test("取消人声分析读头时中断挂起的 HTTP 打开与后续读取", async (t) => {
-  let requestArrived;
-  const received = new Promise((resolve) => {
-    requestArrived = resolve;
-  });
-  const server = http.createServer(() => requestArrived());
+  const server = http.createServer();
+  const received = once(server, "request");
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.closeAllConnections();
@@ -71,29 +69,6 @@ test("取消人声分析读头时中断挂起的 HTTP 打开与后续读取", as
   reader.cancel();
   await within(assert.rejects(pending));
   await assert.rejects(reader.read(44100));
-});
-
-test("同一文件跳播后拒绝上一代的人声分片", async (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "splayer-vocal-seek-"));
-  const fixture = createFixture(directory);
-  const player = new AudioPlayer();
-  t.after(() => {
-    player.stop();
-    fs.rmSync(directory, { recursive: true, force: true });
-  });
-  player.setVocalBalance(1);
-  await player.load(fixture, false);
-  const initial = player.getVocalBalancePosition();
-  assert.equal(initial.source, fixture);
-  await player.seek(0.5);
-  const current = player.getVocalBalancePosition();
-  assert.ok(Math.abs(current.position - 0.5) < 0.001);
-  assert.notEqual(current.generation, initial.generation);
-  const samples = new Float32Array(44100);
-  assert.equal(player.pushVocalSegment(initial.generation, 22050, samples, samples), false);
-  assert.equal(player.pushVocalSegment(current.generation, 22050, samples, samples), true);
-  player.stop();
-  assert.equal(player.getVocalBalancePosition(), null);
 });
 
 for (const action of ["stop", "replace"]) {

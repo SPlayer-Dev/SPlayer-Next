@@ -1,64 +1,42 @@
-import { onBeforeUnmount, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from "vue";
+import { ref, shallowRef, type Ref } from "vue";
+import { watchImmediate } from "@vueuse/core";
 import type { VocalBalanceState } from "@shared/types/vocalBalance";
 
-const state = shallowRef<VocalBalanceState | null>(null);
-const error = ref("");
-let observers = 0;
-let unsubscribe: (() => void) | undefined;
-let pending: Promise<void> | undefined;
-
 /**
- * 后台校准上次显示的状态，优先保留查询期间推送的播放与下载进度
- * @returns 本次状态读取结束时完成
- */
-const refresh = (): Promise<void> => {
-  if (pending) return pending;
-  const previous = state.value;
-  const request = window.api.vocalBalance
-    .getState()
-    .then((snapshot) => {
-      if (pending !== request || state.value !== previous) return;
-      state.value = snapshot;
-      error.value = "";
-    })
-    .catch((reason: unknown) => {
-      if (pending === request && state.value === previous)
-        error.value = reason instanceof Error ? reason.message : String(reason);
-    })
-    .finally(() => {
-      if (pending === request) pending = undefined;
-    });
-  pending = request;
-  return request;
-};
-
-/**
- * 在播放面板和模型管理面板之间共享一次 IPC 订阅
- * @param active - 面板是否正在显示
+ * 仅在面板显示时订阅人声分离状态，重新打开时以最新快照为准
+ * @param open - 面板是否打开
  * @returns 当前状态、读取错误及重试方法
  */
-export const useVocalBalanceState = (active: MaybeRefOrGetter<boolean> = true) => {
-  const stop = watch(
-    () => toValue(active),
-    (visible, _, onCleanup) => {
-      if (!visible) return;
-      if (++observers === 1) {
-        unsubscribe = window.api.vocalBalance.onStateChanged((snapshot) => {
-          error.value = "";
-          state.value = snapshot;
-        });
-        void refresh();
-      }
-      onCleanup(() => {
-        if (--observers !== 0) return;
-        // 保留上次确认的状态，仅断开推送并让在途查询失效
-        unsubscribe?.();
-        unsubscribe = undefined;
-        pending = undefined;
-      });
-    },
-    { immediate: true },
-  );
-  onBeforeUnmount(stop);
+export const useVocalBalanceState = (open: Ref<boolean>) => {
+  const state = shallowRef<VocalBalanceState | null>(null);
+  const error = ref(false);
+  let revision = 0;
+
+  /** 读取面板快照，查询期间收到的新推送优先 */
+  const refresh = async (): Promise<void> => {
+    const request = ++revision;
+    error.value = false;
+    try {
+      const snapshot = await window.api.vocalBalance.getState();
+      if (request === revision) state.value = snapshot;
+    } catch {
+      if (request === revision) error.value = true;
+    }
+  };
+
+  watchImmediate(open, (visible, _, onCleanup) => {
+    if (!visible) return;
+    state.value = null;
+    const unsubscribe = window.api.vocalBalance.onStateChanged((snapshot) => {
+      revision++;
+      error.value = false;
+      state.value = snapshot;
+    });
+    onCleanup(() => {
+      revision++;
+      unsubscribe();
+    });
+    void refresh();
+  });
   return { state, error, refresh };
 };

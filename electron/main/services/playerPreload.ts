@@ -12,7 +12,12 @@ import type { AutoMixPlan, AutoMixPrepareOptions } from "@shared/types/automix";
 import { canAutoMix, planAutoMix, planAutoMixBridge } from "./automix/planner";
 import { analyzeAutoMixTracks } from "./automix/analysisHost";
 import { enhanceAutoMixPlan } from "./automix/enhancement";
-import { getVocalTarget, prepareVocalIntro } from "./vocalBalance/playback";
+import {
+  getVocalTarget,
+  prepareVocalIntro,
+  updateVocalPlayback,
+  type VocalIntro,
+} from "./vocalBalance/playback";
 
 interface PreparedTrack {
   id: string;
@@ -25,6 +30,7 @@ interface PreparedTrack {
   gapless: boolean;
   automix?: AutoMixPlan;
   intro?: AbortController;
+  vocals?: VocalIntro;
   /** 槽位取消、曲目范围变化和播放器重建都会终止该信号 */
   analysis: AbortController;
 }
@@ -102,15 +108,24 @@ export const getTransitionEndMs = (fallbackMs: number, positionMs = 0, speed = 1
  * 同步备用和正在交接的下一曲偏向，关闭时仅撤销分离预读
  * @param keep - 默认沿用切歌设置，定位或恢复原声时传 false
  */
-export const setPreparedVocalBalance = (
-  keep = store.get("system.keepVocalBalanceOnTrackChange"),
-): void => {
-  if (!prepared?.ready) return;
+export const setPreparedVocalBalance = (keep?: boolean): void => {
+  if (!prepared?.ready || (keep !== false && !getVocalTarget())) return;
+  keep ??= store.get("system.keepVocalBalanceOnTrackChange");
   if (!keep) {
     prepared.intro?.abort();
     prepared.intro = undefined;
+    prepared.vocals = undefined;
   }
   prepared.player.setPreparedVocalBalance(prepared.id, keep);
+};
+
+/**
+ * 仅在原生播放器实际复用槽位时接续实时分离
+ * @param id - 已成功交接的槽位标识
+ */
+export const resumePreparedVocals = (id: string): void => {
+  if (prepared?.id === id && prepared.vocals)
+    updateVocalPlayback(prepared.player, undefined, prepared.endMs, prepared.vocals);
 };
 
 /**
@@ -124,14 +139,11 @@ const prepareTransitionVocals = (task: PreparedTrack, untilArmMs: number): void 
     return;
   }
   // 成功和失败均只尝试一次，明确取消后才重新准备
-  if (task.intro || !getVocalTarget() || !store.get("system.keepVocalBalanceOnTrackChange")) return;
-  const { player, id, source, startMs, endMs } = task;
+  if (task.intro || !store.get("system.keepVocalBalanceOnTrackChange")) return;
   task.intro = new AbortController();
   const signal = AbortSignal.any([task.analysis.signal, task.intro.signal]);
-  player.setPreparedVocalBalance(id, true);
-  void prepareVocalIntro(source, startMs, endMs, signal, (...segment) =>
-    player.pushPreparedVocalSegment(id, ...segment),
-  ).catch(() => {
+  task.player.setPreparedVocalBalance(task.id, true);
+  void prepareVocalIntro(task, signal).catch(() => {
     if (!signal.aborted) playerLog.warn("下一曲人声预读失败，继续正常交接");
   });
 };
@@ -159,7 +171,7 @@ export const takeTransitionReady = (remainingMs: number, speed = 1, pitch = 0): 
     (!prepared.gapless && remainingWallMs < 1000)
   )
     return null;
-  if (!prepared.automix && (prepared.gapless || prepared.preference))
+  if (getVocalTarget() && !prepared.automix && (prepared.gapless || prepared.preference))
     prepareTransitionVocals(prepared, remainingWallMs - lookahead);
   if (remainingWallMs > lookahead) {
     notifiedId = null;
