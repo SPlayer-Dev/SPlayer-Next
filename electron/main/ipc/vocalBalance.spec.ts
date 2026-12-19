@@ -6,6 +6,7 @@ const mock = vi.hoisted(() => ({
   exists: vi.fn<() => Promise<boolean>>(),
   install: vi.fn<(signal: AbortSignal, progress: (n: number) => void) => Promise<void>>(),
   remove: vi.fn<() => Promise<void>>(),
+  onStatus: vi.fn<(listener: (status: VocalBalanceState["status"]) => void) => void>(),
   target: vi.fn(),
   preparedBalance: vi.fn(),
   balance: 0,
@@ -25,7 +26,7 @@ vi.mock("@main/services/vocalBalance/assets", () => ({
 }));
 vi.mock("@main/services/vocalBalance/playback", () => ({
   getVocalTarget: () => mock.balance,
-  onVocalStatus: vi.fn(),
+  onVocalStatus: mock.onStatus,
   resetVocalPlayback: vi.fn(),
   setVocalTarget: mock.target,
 }));
@@ -47,10 +48,32 @@ beforeEach(async () => {
   mock.balance = 0;
   mock.target.mockImplementation((_player: unknown, balance: number) => {
     mock.balance = balance;
+    if (balance === 0) mock.onStatus.mock.calls[0][0]("idle");
   });
   mock.handlers.clear();
   const { registerVocalBalanceIpc } = await import("./vocalBalance");
   registerVocalBalanceIpc();
+});
+
+it("推理时模型丢失，即使复检期间切歌也恢复原声，重装不自动恢复偏向", async () => {
+  const recheck = Promise.withResolvers<boolean>();
+  mock.exists.mockResolvedValueOnce(true).mockReturnValueOnce(recheck.promise);
+  await call("setBalance", 0.75);
+  const notify = mock.onStatus.mock.calls[0][0];
+  notify("error");
+  notify("preparing");
+  recheck.resolve(false);
+  await recheck.promise;
+  expect(mock.target).toHaveBeenLastCalledWith("player", 0);
+  expect(mock.preparedBalance).toHaveBeenLastCalledWith(false);
+  expect(await call("getState")).toMatchObject({
+    component: "missing",
+    status: "idle",
+    balance: 0,
+  });
+  await expect(call("setBalance", 0.5)).rejects.toThrow("安装");
+  await call("install");
+  expect(await call("getState")).toMatchObject({ component: "ready", balance: 0 });
 });
 
 it("检查模型尚未完成时取消，不能迟到启动下载", async () => {

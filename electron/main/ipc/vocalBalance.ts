@@ -79,13 +79,20 @@ export const registerVocalBalanceIpc = (): void => {
     if (removing) return;
     publish();
     if (status === "error") {
+      const inspected = check;
       void hasVocalModels().then((available) => {
-        if (available || removing || state.status !== "error" || state.component !== "ready")
-          return;
+        if (available || removing || check !== inspected || state.component !== "ready") return;
         check = Promise.resolve(false);
         state.component = "missing";
         state.received = 0;
-        publish();
+        // 模型丢失后控件不可操作，切歌时也不能继续应用旧缓存或重启推理
+        if (!state.balance) return publish();
+        try {
+          resetVocalBalance();
+        } catch {
+          resetVocalPlayback(true);
+          publish();
+        }
       });
     }
   });
@@ -125,7 +132,6 @@ export const registerVocalBalanceIpc = (): void => {
       check = Promise.resolve(true);
       state.component = "ready";
       state.received = state.total;
-      if (state.balance) applyBalance(state.balance);
     })().finally(() => {
       installation = undefined;
       download = undefined;
