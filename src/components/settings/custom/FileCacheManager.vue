@@ -14,10 +14,12 @@ import IconLucideMusic from "~icons/lucide/music";
 import IconLucideClapperboard from "~icons/lucide/clapperboard";
 import IconLucideDatabase from "~icons/lucide/database";
 import { useCacheStats } from "@/composables/useCacheStats";
+import { useThemeStore } from "@/stores/theme";
 
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
+const theme = useThemeStore();
 const { stats, cacheDir, loading, clearingId, clearingKind, load, refresh, setCacheDir } =
   useCacheStats();
 
@@ -78,6 +80,11 @@ const requestClear = async (id: string): Promise<void> => {
   if (!confirmed) return;
   clearingId.value = id;
   try {
+    if (id === "backgrounds") {
+      theme.imageBackground.src = "";
+      theme.clearVideoBackgrounds();
+      await nextTick();
+    }
     await window.api.cache.clear(id);
     await refresh();
   } finally {
@@ -94,6 +101,9 @@ const requestClearAll = async (): Promise<void> => {
   if (!confirmed) return;
   clearingKind.value = "file";
   try {
+    theme.imageBackground.src = "";
+    theme.clearVideoBackgrounds();
+    await nextTick();
     await window.api.cache.clearAllByKind("file");
     await refresh();
   } finally {

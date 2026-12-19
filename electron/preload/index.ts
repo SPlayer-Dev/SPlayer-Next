@@ -677,11 +677,22 @@ const api = {
       ipcRenderer.invoke("motionCover:resolve", track, source),
   },
   theme: {
-    // 弹出文件选择框
+    // 弹出图片文件选择框
     pickBackgroundImage: (): Promise<string | null> =>
       ipcRenderer.invoke("theme:pickBackgroundImage"),
     // 清空已缓存的背景图
     clearBackgroundImages: (): Promise<void> => ipcRenderer.invoke("theme:clearBackgroundImages"),
+    // 弹出视频文件选择框
+    pickBackgroundVideo: (): Promise<string | null> =>
+      ipcRenderer.invoke("theme:pickBackgroundVideo"),
+    // 向壁纸库追加一个或多个背景视频
+    addBackgroundVideos: (): Promise<Array<{ src: string; name: string }>> =>
+      ipcRenderer.invoke("theme:addBackgroundVideos"),
+    // 删除单个缓存的背景视频
+    removeBackgroundVideo: (cacheUrl: string): Promise<void> =>
+      ipcRenderer.invoke("theme:removeBackgroundVideo", cacheUrl),
+    // 清空已缓存的背景视频
+    clearBackgroundVideos: (): Promise<void> => ipcRenderer.invoke("theme:clearBackgroundVideos"),
   },
   cache: {
     // 各类别占用统计

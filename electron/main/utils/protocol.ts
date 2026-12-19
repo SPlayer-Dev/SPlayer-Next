@@ -1,6 +1,7 @@
 import path from "node:path";
 import { net, protocol, session } from "electron";
 import { getAppCacheDir } from "./config";
+import { resolveCacheResponse } from "./cacheResponse";
 
 /** cache:// 协议方案名 */
 const SCHEME = "cache";
@@ -38,20 +39,13 @@ export const registerCacheScheme = (): void => {
   ]);
 };
 
-/** cache:// 协议的处理函数 */
-const cacheHandler = (request: Request): Response | Promise<Response> => {
-  // 剥离查询串：?v=xxx 仅用于封面替换后的缓存失效，不参与路径解析
-  const withoutQuery = request.url.split("?")[0];
-  const relativePath = decodeURIComponent(withoutQuery.slice(`${SCHEME}://`.length));
-  const root = getAppCacheDir();
-  const resolved = path.resolve(root, relativePath);
-  // 防 cache://../ 逃逸：解析后的绝对路径必须仍在缓存根目录内
-  const rootWithSep = root.endsWith(path.sep) ? root : root + path.sep;
-  if (resolved !== root && !resolved.startsWith(rootWithSep)) {
-    return new Response(null, { status: 403 });
-  }
-  return net.fetch(`file://${resolved.replace(/\\/g, "/")}`);
-};
+/**
+ * 处理 cache:// 协议请求
+ * @param request - 协议请求对象
+ * @returns 协议响应
+ */
+const cacheHandler = (request: Request): Promise<Response> =>
+  resolveCacheResponse(request, getAppCacheDir(), SCHEME, (fileUrl) => net.fetch(fileUrl));
 
 /**
  * 注册 cache:// 协议处理
