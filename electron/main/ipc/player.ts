@@ -120,7 +120,7 @@ const httpStatusFromError = (error: unknown): number | undefined => {
 };
 
 /**
- * 将当前引擎传出的错误映射为界面和恢复流程可用的错误码
+ * 区分输出初始化失败、设备缺失和音源错误，供播放恢复与界面提示使用
  * @param error - 原生错误或运行期失败原因
  * @returns 对应的播放错误码
  */
@@ -128,6 +128,9 @@ const classifyPlaybackError = (error: unknown): ErrorCode => {
   const msg = error instanceof Error ? error.message : String(error);
   if (isNativeCancelledError(error)) {
     return ErrorCode.LOAD_SUPERSEDED;
+  }
+  if (isNativeDeviceError(error) && /failed to initialize audio client/i.test(msg)) {
+    return ErrorCode.DEVICE_INIT_FAILED;
   }
   if (isNativeDeviceError(error) || /output device|NoDevice|DeviceNotAvailable/i.test(msg)) {
     return ErrorCode.DEVICE_NOT_FOUND;

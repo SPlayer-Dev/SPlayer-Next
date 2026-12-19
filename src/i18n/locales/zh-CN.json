@@ -2565,7 +2565,7 @@
   "errors": {
     "PERMISSION_DENIED": "当前账号没有执行此操作的权限",
     "dialogTitle": "出错了",
-    "deviceHint": "未检测到可用的音频输出设备，请连接耳机或音箱后重试。",
+    "deviceHint": "请检查耳机或音箱连接，或在设置中切换输出设备后重试。",
     "DEVICE_NOT_FOUND": "未找到音频输出设备",
     "DEVICE_INIT_FAILED": "音频设备初始化失败",
     "FILE_NOT_FOUND": "文件不存在或无法访问",
