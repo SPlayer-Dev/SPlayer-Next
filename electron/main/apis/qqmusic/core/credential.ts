@@ -19,6 +19,32 @@ export interface QQMusicCredential {
 }
 
 /**
+ * 统一手动登录、资料和个人曲库接受的 QM 授权字段
+ * @param cookies - 当前会话或待提交的登录数据
+ * @returns 是否带有可供平台校验的凭据
+ */
+export const hasQMCredential = (cookies: Record<string, string>): boolean =>
+  !!(cookies.qm_keyst || cookies.qqmusic_key || cookies.pskey || cookies.p_skey || cookies.skey);
+
+/**
+ * 去掉网页 UIN 的 o 前缀和补位零，超长账号只接受未丢失精度的原始字符串
+ * @param value - 平台账号标识
+ * @returns 规范的数字串，无法识别时返回空串
+ */
+const normalizeMusicId = (value: string | number | undefined): string => {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) return "";
+  return /^o?0*([1-9]\d*)$/.exec(String(value ?? "").trim())?.[1] ?? "";
+};
+
+/**
+ * 读取手动导入或已保存会话的音乐账号，微信优先使用真实音乐 ID
+ * @param cookies - 待识别的登录字段
+ * @returns 规范的账号标识
+ */
+export const getSessionMusicId = (cookies: Record<string, string>): string =>
+  normalizeMusicId(cookies.qm_str_musicid || cookies.uin || cookies.wxuin || cookies.p_uin);
+
+/**
  * 生成发送给 QM 的 Cookie 请求头
  * @param session - 本地保存的 QM 会话
  * @returns Cookie 请求头；没有可发送字段时返回 undefined
@@ -29,15 +55,6 @@ export const sessionToCookieHeader = (session: Record<string, string>): string |
     ? entries.map(([key, value]) => `${key}=${value}`).join("; ")
     : undefined;
 };
-
-/**
- * 获取凭据对应的真实音乐账号 ID
- * @param credential - QM 登录凭据
- * @param fallback - 未返回账号 ID 时的回退值
- * @returns 音乐账号 ID
- */
-export const getCredentialMusicId = (credential: QQMusicCredential, fallback = ""): string =>
-  String(credential.str_musicid || credential.musicid || fallback).replace(/^o/, "");
 
 /**
  * 将登录凭据转换为持久化会话字段
@@ -51,7 +68,7 @@ export const credentialToSession = (
   loginType: 1 | 2,
   fallbackMusicId = "",
 ): Record<string, string> => {
-  const musicId = getCredentialMusicId(credential, fallbackMusicId);
+  const musicId = normalizeMusicId(credential.str_musicid || credential.musicid || fallbackMusicId);
   const session: Record<string, string> = {
     uin: musicId,
     qm_str_musicid: musicId,

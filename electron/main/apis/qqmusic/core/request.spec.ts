@@ -15,12 +15,23 @@ vi.mock("@main/services/platformSessions", () => {
 });
 vi.mock("@main/utils/logger", () => ({ coreLog: { info: vi.fn(), warn: vi.fn() } }));
 
+import { qqmusicAuth } from "../auth";
 import search from "../modules/search";
-import { clearQQMusicCookies, mergeQQMusicCookies, qmRequest } from "./request";
+import userDetail from "../modules/user_detail";
+import { credentialToSession } from "./credential";
+import {
+  clearQQMusicCookies,
+  getQQMusicCookies,
+  getQQMusicUin,
+  mergeQQMusicCookies,
+  qmRequest,
+  refreshQMCredential,
+} from "./request";
+import { normalizeQQMusicVip } from "./vip";
 
 const fetchMock = vi.fn();
 
-describe("QM 搜索签名请求", () => {
+describe("QM 登录与业务请求", () => {
   beforeEach(() => {
     clearQQMusicCookies();
     mergeQQMusicCookies({ uin: "123456", qm_keyst: "saved-key" });
@@ -33,6 +44,59 @@ describe("QM 搜索签名请求", () => {
     vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("手动登录和扫码统一去掉账号补位零，微信优先使用真实字符串账号", () => {
+    expect(qqmusicAuth.setCookie({ uin: "o000123456", qm_keyst: "test" }).ok).toBe(true);
+    expect(getQQMusicUin()).toBe("123456");
+    expect(qqmusicAuth.setCookie({ uin: "o000", qm_keyst: "test" }).ok).toBe(false);
+    expect(getQQMusicUin()).toBe("123456");
+    const login = credentialToSession({ musicid: 1, str_musicid: "o09007199254740993" }, 1);
+    expect(login.wxuin).toBe("9007199254740993");
+  });
+
+  it("会员权益缺失不等于非会员，普通账号等级不能当会员等级", () => {
+    expect(normalizeQQMusicVip({ identity: { level: 1 } })).toBeUndefined();
+    expect(normalizeQQMusicVip({ identity: { vip: 0, level: 1 } })).toEqual({ isVip: false });
+    expect(normalizeQQMusicVip({ identity: { twelve: 1, level: 3 } })).toEqual({
+      isVip: true,
+      vipLevel: 3,
+    });
+  });
+
+  it("空会员回包不能单独确认登录，也不清除原有会话", async () => {
+    await expect(userDetail({})).rejects.toThrow("暂时无法校验");
+    expect(getQQMusicUin()).toBe("123456");
+  });
+
+  it("业务拒绝 2001 不触发账号刷新", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 0, request: { code: 2001 } }));
+    await qmRequest("test.module", "Read", {}, { session: false });
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).request.method)).toEqual([
+      "Read",
+      "Read",
+    ]);
+  });
+
+  it("并发续期复用同一请求，迟到的成功响应不能覆盖新登录", async () => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(promise);
+    const pending = Promise.all([refreshQMCredential(), refreshQMCredential()]);
+    mergeQQMusicCookies({ uin: "789", qm_keyst: "new-session" });
+    resolve(Response.json({ code: 0, request: { code: 0, data: { musickey: "old-session" } } }));
+    await pending;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getQQMusicCookies()).toEqual({ uin: "789", qm_keyst: "new-session" });
+  });
+
+  it.each(["timeout", "auth"])("写请求遭遇 %s 时不重放", async (failure) => {
+    if (failure === "timeout") fetchMock.mockRejectedValueOnce(new Error("timeout"));
+    else fetchMock.mockResolvedValueOnce(new Response('{"code":0,"request":{"code":1000}}'));
+    await expect(
+      qmRequest("test.module", "Write", {}, { session: false, retry: false }),
+    ).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].headers.Referer).toBe("https://y.qq.com/");
+  });
 
   it("按实际 UTF-8 请求体签名，匿名请求不携带保存的账号", async () => {
     await expect(

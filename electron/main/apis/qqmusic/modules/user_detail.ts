@@ -12,6 +12,7 @@ import {
   QQMusicAuthError,
 } from "../core/request";
 import { normalizeQQMusicVip, type QQMusicVipData } from "../core/vip";
+import { hasQMCredential } from "../core/credential";
 import { getSessionVersion } from "@main/services/platformSessions";
 import type { QMModule } from "../core/types";
 import type { QMUserDetail } from "@shared/types/platform/qqmusic";
@@ -32,13 +33,11 @@ const fetchCgiProfile = async (): Promise<ProfileCreator | null> => {
     };
   }>("music.UserInfo.userInfoServer", "GetLoginUserInfo", {});
   const info = data?.info;
-  if (info && (info.nick || info.nickname || info.name || info.logo)) {
-    return {
-      nick: info.nick || info.nickname || info.name,
-      headpic: info.logo,
-    };
-  }
-  return null;
+  const nick = [info?.nick, info?.nickname, info?.name].find(
+    (value) => typeof value === "string" && value.trim().length > 0,
+  );
+  const headpic = typeof info?.logo === "string" ? info.logo.trim() : "";
+  return nick || headpic ? { nick, headpic } : null;
 };
 
 /** 仅在资料与会员接口均明确拒绝原登录时清除凭据 */
@@ -47,15 +46,7 @@ const userDetail: QMModule = async (): Promise<QMUserDetail> => {
   const uin = getQQMusicUin();
   const cookies = getQQMusicCookies();
 
-  const hasKey = !!(
-    cookies.qm_keyst ||
-    cookies.qqmusic_key ||
-    cookies.pskey ||
-    cookies.p_skey ||
-    cookies.skey
-  );
-
-  if (!uin || uin === "0" || !hasKey) {
+  if (uin === "0" || !hasQMCredential(cookies)) {
     return {
       code: 301,
       loggedIn: false,
@@ -70,8 +61,8 @@ const userDetail: QMModule = async (): Promise<QMUserDetail> => {
   if (version !== getSessionVersion("qqmusic") || uin !== getQQMusicUin())
     throw new Error("QM 账号已切换");
   const creator = results[0].status === "fulfilled" ? results[0].value : null;
-  const vipData = results[1].status === "fulfilled" ? results[1].value : null;
-  if (!creator && !vipData) {
+  const vip = results[1].status === "fulfilled" ? normalizeQQMusicVip(results[1].value) : undefined;
+  if (!creator && !vip) {
     if (
       cookies !== getQQMusicCookies() ||
       !results.every(
@@ -90,18 +81,14 @@ const userDetail: QMModule = async (): Promise<QMUserDetail> => {
   }
 
   const avatarUrl = creator?.headpic?.replace(/^http:\/\//, "https://");
-  const nickname = creator?.nick || "";
-  const vip = normalizeQQMusicVip(vipData);
-
   return {
     code: 200,
     loggedIn: true,
     profile: {
       userId: uin,
-      nickname,
+      nickname: creator?.nick || "",
       avatarUrl: avatarUrl || "",
-      isVip: vip.isVip,
-      vipLevel: vip.vipLevel,
+      ...vip,
     },
   };
 };

@@ -6,11 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 import { qmRequest, mergeQQMusicCookies, qrLogin } from "../core/request";
-import {
-  credentialToSession,
-  getCredentialMusicId,
-  type QQMusicCredential,
-} from "../core/credential";
+import { credentialToSession, type QQMusicCredential } from "../core/credential";
 import { coreLog } from "@main/utils/logger";
 import type { QMModule, QMParams } from "../core/types";
 
@@ -157,9 +153,9 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
    * @returns 不含凭据的扫码结果
    */
   const confirm = (credential: QQMusicCredential, fallbackId = "", fallbackName = "") => {
-    const userId = getCredentialMusicId(credential, fallbackId);
-    if (!userId || !credential.musickey) throw new Error("QM 登录响应缺少有效凭据");
     const cookies = credentialToSession(credential, type === "wx" ? 1 : 2, fallbackId);
+    const userId = cookies.qm_str_musicid;
+    if (!userId || !credential.musickey) throw new Error("QM 登录响应缺少有效凭据");
     const nickname = credential.nick || credential.nickname || fallbackName;
     const avatarUrl =
       credential.logo ||
@@ -167,7 +163,7 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
       (type === "qq" ? `https://q.qlogo.cn/headimg_dl?dst_uin=${userId}&spec=100` : "");
     stageLogin(() => {
       mergeQQMusicCookies(cookies);
-      return { userId, nickname, avatarUrl, isVip: false };
+      return { userId, nickname, avatarUrl };
     });
     return { code: 200, status: 4, nickname, avatarUrl };
   };
@@ -203,7 +199,7 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
         "music.login.LoginServer",
         "Login",
         { code: wxCode, strAppid: "wx48db31d50e334801" },
-        { session: false, auth: false, comm: { tmeLoginType: 1 } },
+        { session: false, auth: false, retry: false, comm: { tmeLoginType: 1 } },
       );
 
       return confirm(wxLoginData);
@@ -255,10 +251,11 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
     return { code: 200, status: 2, nickname }; // 正在验证中
   }
   if (statusCode === "0") {
-    const jumpUrl = args[2] ?? "";
-    if (!jumpUrl || !jumpUrl.startsWith("http")) {
-      throw new Error(`无效的跳转链接: ${jumpUrl}`);
-    }
+    const address = args[2] ?? "";
+    if (!URL.canParse(address)) throw new Error("QM 登录跳转地址无效");
+    const jumpUrl = new URL(address);
+    if (jumpUrl.protocol !== "https:" || !jumpUrl.hostname.endsWith(".qq.com"))
+      throw new Error("QM 登录跳转地址无效");
 
     // 收集 ptqrlogin 返回的所有 cookies 并附带 qrsig
     const initialCookies = extractCookies(res, { qrsig: key });
@@ -328,11 +325,10 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
       "QQConnectLogin.LoginServer",
       "QQLogin",
       { code },
-      { session: false, auth: false, comm: { tmeLoginType: 2 } },
+      { session: false, auth: false, retry: false, comm: { tmeLoginType: 2 } },
     );
 
-    const uinMatch = /(?:\?|&)uin=(.+?)&/.exec(jumpUrl);
-    const uin = uinMatch?.[1] || "";
+    const uin = jumpUrl.searchParams.get("uin") ?? "";
     return confirm(qqLoginData, uin, nickname);
   }
 

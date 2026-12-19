@@ -126,8 +126,21 @@ export const useAccountStore = defineStore(
             const changed = previous?.userId !== result.profile.userId;
             if (changed) reset(platform);
             const snapshot = snapshots.value[platform];
-            if (snapshot) snapshot.profile = result.profile;
-            else snapshots.value[platform] = { profile: result.profile };
+            const { profile } = result;
+            if (!snapshot) snapshots.value[platform] = { profile };
+            else if (platform === "qqmusic") {
+              // QM 的资料和会员分开请求，仅在同一账号下沿用本次未确认的字段
+              const saved = snapshot.profile;
+              snapshot.profile = {
+                ...profile,
+                nickname: profile.nickname || saved.nickname,
+                avatarUrl: profile.avatarUrl || saved.avatarUrl,
+                ...(profile.isVip === undefined && {
+                  isVip: saved.isVip,
+                  vipLevel: saved.vipLevel,
+                }),
+              };
+            } else snapshot.profile = profile;
             if (changed || contentRequested.has(platform)) {
               contentRequested.delete(platform);
               void providers[platform]?.loadContent?.(result.profile.userId);
