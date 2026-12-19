@@ -66,14 +66,12 @@ fn process_audio_chunk(
     if let Some(stems) = &mut state.stems {
         std::mem::swap(&mut chunk.player_samples, &mut stems.mix);
     }
-    // 无均衡、变速或响度处理时保留满幅母带，声部重组不额外启用限幅
-    if stretched || eq_enabled || protect_mix {
-        state.limiter.process(
-            &mut chunk.player_samples,
-            channels,
-            chunk.stem_samples.as_deref_mut(),
-        );
-    }
+    state.limiter.process(
+        &mut chunk.player_samples,
+        channels,
+        chunk.stem_samples.as_deref_mut(),
+        stretched || eq_enabled || protect_mix,
+    );
     chunk
 }
 
@@ -148,6 +146,7 @@ fn run_dsp_loop(shared: &Shared, equalizer: &Mutex<Equalizer>, tempo: &Mutex<Str
                 &mut state.scratch,
                 shared.channels(),
                 stem_samples.as_deref_mut(),
+                true,
             );
             shared.push_output(AudioChunk {
                 normalization_gain: 1.0,

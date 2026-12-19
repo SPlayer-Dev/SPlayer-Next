@@ -215,10 +215,13 @@ impl VocalBalance {
             });
             let primary_mix = if segment.is_none() {
                 0.0
-            } else if fallback == 0.0 {
-                1.0
-            } else {
+            } else if fallback > 0.0 {
                 state.primary_mix + (coverage - state.primary_mix).clamp(-step, step)
+            } else if auto_mix_range.is_some() && *balance != 0.0 {
+                // 迟到的分片可借声部窗口末端的淡出余量完成交接
+                (state.primary_mix + step).min(1.0)
+            } else {
+                1.0
             };
             let desired = target * coverage.max(fallback);
             *balance += (desired - *balance).clamp(-step, step);

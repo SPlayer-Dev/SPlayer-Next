@@ -149,6 +149,24 @@ fn automix_fallback_serves_both_solo_endpoints() {
     }
 }
 
+/// 分离分片在 AutoMix 有效区最后半个淡化周期才到达时仍应连续交接
+#[test]
+fn late_segment_finishes_blending_past_automix_range() {
+    let session = VocalBalance::default();
+    session.set_target(1.0);
+    assert!(session.push(segment(9450, 5000), 0.0, 0.0));
+    let mut block = chunk(11_450, 2);
+    let range = Some(0.0..10_000.0);
+    session.mix(&mut block, 0, MODEL_RATE, 2, &mut 0.0, range);
+    assert!(block
+        .player_samples
+        .as_chunks::<2>()
+        .0
+        .windows(2)
+        .all(|pair| (pair[0][1] - pair[1][1]).abs() < 0.002));
+    assert_eq!(block.player_samples.last(), Some(&-0.25));
+}
+
 /// 检查在分片边界前暂停时，仍能安装听者所处的分片与紧接的下一段
 #[test]
 fn paused_output_can_accept_a_segment_already_seen_by_dsp() {
