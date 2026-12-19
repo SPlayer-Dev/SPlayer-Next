@@ -20,11 +20,15 @@ import userDetail from "./user_detail";
 import { loginQrCancel, loginQrCheck, loginQrCommit, loginQrKey } from "./login_qr";
 import songUrl from "./song_url";
 import comment from "./comment";
+import { search_suggest } from "./suggest";
+import { song_info } from "./song_info";
 
 /** KG 模块注册表 */
 export const modules: Record<string, KGModule> = {
   lyric,
   search,
+  search_suggest,
+  song_info,
   album,
   artist,
   playlist,

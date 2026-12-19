@@ -2,7 +2,7 @@ import type { Track, TrackSource } from "@shared/types/player";
 import type { Collection, CollectionType } from "@/types/collection";
 
 /**
- * 取在线平台的歌曲分享链接
+ * 取在线平台的歌曲分享链接，KG 文件哈希使用播放器地址
  * @param track - 当前歌曲，本地/流媒体/不支持平台返回 null
  */
 export const getTrackShareUrl = (track: Track | null | undefined): string | null => {
@@ -13,7 +13,8 @@ export const getTrackShareUrl = (track: Track | null | undefined): string | null
     case "qqmusic":
       return `https://y.qq.com/n/ryqq_v2/songDetail/${track.id}`;
     case "kugou":
-      return `https://www.kugou.com/mixsong/${track.id}.html`;
+      if (!/^[a-f\d]{32}$/i.test(track.id)) return null;
+      return `https://www.kugou.com/song/#hash=${track.id}${track.album?.id ? `&album_id=${encodeURIComponent(track.album.id)}` : ""}`;
     default:
       return null;
   }

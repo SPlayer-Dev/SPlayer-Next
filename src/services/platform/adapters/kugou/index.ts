@@ -7,6 +7,10 @@ import { fetchKugouArtist } from "./artist";
 import { fetchKugouAlbum } from "./album";
 import { fetchKugouPlaylist } from "./playlist";
 import { auth } from "./auth";
+import { createSuggest } from "@/services/platform/shared/search";
+import type { KGSong } from "@shared/types/platform/kugou";
+import { kgSongToTrack } from "@shared/utils/platform/kugou";
+import { kugou as kgApi } from "./request";
 
 export const kugou = {
   id: "kugou",
@@ -23,6 +27,12 @@ export const kugou = {
   checkIn,
   library,
   search,
+  suggest: createSuggest(kgApi.search_suggest),
+  /** 按歌曲哈希或分享链接中的短码读取 KG 单曲 */
+  async track(id) {
+    const { song } = await kgApi.song_info<{ song?: KGSong }>({ id });
+    return song ? kgSongToTrack(song) : undefined;
+  },
   artist: { load: fetchKugouArtist },
   album: fetchKugouAlbum,
   playlist: fetchKugouPlaylist,

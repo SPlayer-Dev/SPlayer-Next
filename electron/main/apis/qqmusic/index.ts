@@ -21,6 +21,7 @@ const cache = new Map<string, CacheEntry>();
 /** 仅缓存可重复读取的公开资源，避免曲库变更被去重或旧数据覆盖 */
 const CACHEABLE: ReadonlySet<string> = new Set([
   "search",
+  "search_suggest",
   "song_info",
   "artist",
   "album",

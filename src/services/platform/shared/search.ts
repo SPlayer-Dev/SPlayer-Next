@@ -1,6 +1,16 @@
 import type { Platform } from "@shared/types/platform";
 import type { Album, Artist, Playlist, Track } from "@shared/types/player";
-import type { PlatformSearch, SearchResult } from "../resources";
+import type { PlatformSearch, SearchResult, Suggestion } from "../resources";
+
+/**
+ * 为 QM 和 KG 复用已由主进程归一化的搜索联想
+ * @param request - 所属平台的联想请求
+ * @returns 按关键词获取可跳转资源的查询方法
+ */
+export const createSuggest =
+  (request: (params: { keywords: string }) => Promise<{ suggestions: Suggestion[] }>) =>
+  async (keywords: string): Promise<Suggestion[]> =>
+    (await request({ keywords })).suggestions;
 
 /** 页码型接口的单页数据 */
 interface Page<T> {
