@@ -1,10 +1,11 @@
 //! Windows 任务栏缩略图自定义原生模块
 //!
-//! 借助 DWM 的 iconic representation，把任务栏悬停缩略图 / Peek 全尺寸预览
-//! 替换为指定图片（专辑封面），而非默认的实时窗口内容。
+//! 借助 DWM 的 iconic representation，把任务栏悬停缩略图替换为指定图片（专辑封面），
+//! 同时保留系统默认的实时窗口 Peek 预览。
 //!
 //! 工作原理：对主窗 HWND 打开 `DWMWA_FORCE_ICONIC_REPRESENTATION` +
-//! `DWMWA_HAS_ICONIC_BITMAP`，并子类化窗口拦截两条 DWM 消息，被动应答位图。
+//! `DWMWA_HAS_ICONIC_BITMAP`，仅拦截 `WM_DWMSENDICONICTHUMBNAIL` 应答封面位图，
+//! 将 `WM_DWMSENDICONICLIVEPREVIEWBITMAP` 交还默认窗口过程显示正常窗口。
 //! 所有访问都在主线程（NAPI 调用与窗口消息同线程），故用 `thread_local` 保存状态。
 
 use std::cell::RefCell;
@@ -12,26 +13,28 @@ use std::ffi::c_void;
 
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP, DwmInvalidateIconicBitmaps,
-    DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail, DwmSetWindowAttribute,
+    DWMWA_DISALLOW_PEEK, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
+    DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
-    HGDIOBJ,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, HBITMAP, HGDIOBJ, SelectObject,
 };
+use windows::Win32::Storage::Xps::{PW_CLIENTONLY, PrintWindow};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic, IsWindow, WM_SIZE};
 
 /// DWM 请求缩略图位图（lParam 低 32 位打包了请求尺寸，宽高顺序与常规相反）
 const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
-/// DWM 请求 Peek 全尺寸预览位图
+/// DWM 请求 Peek 全尺寸实时预览位图
 const WM_DWMSENDICONICLIVEPREVIEWBITMAP: u32 = 0x0326;
+/// PrintWindow 扩展标志：捕获 D3D/Chromium 硬件加速渲染内容（Windows 8.1+）
+const PW_RENDERFULLCONTENT: u32 = 0x0000_0002;
 /// 子类标识
 const SUBCLASS_ID: usize = 1;
-/// Peek 预览位图的尺寸上限
-const PREVIEW_MAX: i32 = 600;
 
 /// 当前封面（BGRA、顶向下、不透明）
 struct CoverData {
@@ -127,8 +130,8 @@ unsafe fn create_dib(bgra: &[u8], w: i32, h: i32) -> Option<HBITMAP> {
     Some(hbmp)
 }
 
-/// 应答一次位图请求：缩放当前封面到目标上限并交给 DWM
-unsafe fn provide_bitmap(hwnd: HWND, max_w: i32, max_h: i32, is_preview: bool) {
+/// 应答一次缩略图位图请求：缩放当前封面到目标上限并交给 DWM
+unsafe fn provide_thumbnail(hwnd: HWND, max_w: i32, max_h: i32) {
     COVER.with(|cell| {
         let guard = cell.borrow();
         let Some(cover) = guard.as_ref() else {
@@ -142,17 +145,72 @@ unsafe fn provide_bitmap(hwnd: HWND, max_w: i32, max_h: i32, is_preview: bool) {
         };
         let data: &[u8] = scaled.as_deref().unwrap_or(&cover.bgra);
         if let Some(hbmp) = unsafe { create_dib(data, dw, dh) } {
-            let _ = if is_preview {
-                unsafe { DwmSetIconicLivePreviewBitmap(hwnd, hbmp, None, 0) }
-            } else {
-                unsafe { DwmSetIconicThumbnail(hwnd, hbmp, 0) }
-            };
+            let _ = unsafe { DwmSetIconicThumbnail(hwnd, hbmp, 0) };
             let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
         }
     });
 }
 
-/// 窗口子类过程：仅拦截两条 DWM 位图请求，其余透传
+/// 截取当前真实窗口客户区画面并交给 DWM 作为 Peek 实时预览，避免显示空白加载框或小封面
+unsafe fn provide_live_preview(hwnd: HWND) {
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return;
+    }
+    let mut rect = RECT::default();
+    if unsafe { GetClientRect(hwnd, &mut rect) }.is_err() {
+        return;
+    }
+    let w = rect.right - rect.left;
+    let h = rect.bottom - rect.top;
+    if w <= 0 || h <= 0 {
+        return;
+    }
+
+    let mut bmi: BITMAPINFO = unsafe { std::mem::zeroed() };
+    bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB.0;
+
+    let mut bits: *mut c_void = std::ptr::null_mut();
+    let Ok(hbmp) = (unsafe { CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) })
+    else {
+        return;
+    };
+    if bits.is_null() {
+        let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+        return;
+    }
+
+    let mem_dc = unsafe { CreateCompatibleDC(None) };
+    if mem_dc.is_invalid() {
+        let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+        return;
+    }
+
+    let prev = unsafe { SelectObject(mem_dc, HGDIOBJ(hbmp.0)) };
+    let captured = unsafe {
+        PrintWindow(
+            hwnd,
+            mem_dc,
+            windows::Win32::Storage::Xps::PRINT_WINDOW_FLAGS(
+                PW_CLIENTONLY.0 | PW_RENDERFULLCONTENT,
+            ),
+        )
+    }
+    .as_bool();
+    let _ = unsafe { SelectObject(mem_dc, prev) };
+    let _ = unsafe { DeleteDC(mem_dc) };
+
+    if captured {
+        let _ = unsafe { DwmSetIconicLivePreviewBitmap(hwnd, hbmp, None, 0) };
+    }
+    let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+}
+
+/// 窗口子类过程：缩略图返回专辑封面，Peek 实时预览返回真实窗口；最小化时禁用 Peek
 unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -162,16 +220,20 @@ unsafe extern "system" fn subclass_proc(
     _ref_data: usize,
 ) -> LRESULT {
     match msg {
+        WM_SIZE => {
+            unsafe { set_dwm_flag(hwnd, DWMWA_DISALLOW_PEEK, IsIconic(hwnd).as_bool()) };
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
         WM_DWMSENDICONICTHUMBNAIL => {
             // 坑：宽在 HIWORD、高在 LOWORD（与常规相反）
             let packed = lparam.0 as u32;
             let w = (packed >> 16) as i32;
             let h = (packed & 0xFFFF) as i32;
-            unsafe { provide_bitmap(hwnd, w, h, false) };
+            unsafe { provide_thumbnail(hwnd, w, h) };
             LRESULT(0)
         }
         WM_DWMSENDICONICLIVEPREVIEWBITMAP => {
-            unsafe { provide_bitmap(hwnd, PREVIEW_MAX, PREVIEW_MAX, true) };
+            unsafe { provide_live_preview(hwnd) };
             LRESULT(0)
         }
         _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
@@ -204,6 +266,7 @@ pub fn enable(hwnd_ptr: f64) -> bool {
     unsafe {
         set_dwm_flag(hwnd, DWMWA_FORCE_ICONIC_REPRESENTATION, true);
         set_dwm_flag(hwnd, DWMWA_HAS_ICONIC_BITMAP, true);
+        set_dwm_flag(hwnd, DWMWA_DISALLOW_PEEK, IsIconic(hwnd).as_bool());
         let ok = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0).as_bool();
         if ok {
             TARGET_HWND.with(|cell| *cell.borrow_mut() = Some(hwnd));
@@ -218,6 +281,7 @@ pub fn disable() {
     TARGET_HWND.with(|cell| {
         if let Some(hwnd) = cell.borrow_mut().take() {
             unsafe {
+                set_dwm_flag(hwnd, DWMWA_DISALLOW_PEEK, false);
                 set_dwm_flag(hwnd, DWMWA_FORCE_ICONIC_REPRESENTATION, false);
                 set_dwm_flag(hwnd, DWMWA_HAS_ICONIC_BITMAP, false);
                 let _ = RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID);
