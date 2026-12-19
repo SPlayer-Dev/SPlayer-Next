@@ -53,6 +53,7 @@ mod seek;
 mod tail;
 mod transition;
 mod types;
+mod vocal;
 pub use types::*;
 
 #[napi]

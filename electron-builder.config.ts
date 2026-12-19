@@ -66,6 +66,11 @@ const config: Configuration = {
   asarUnpack: ["public/**"],
   extraResources: [
     {
+      from: "target/release",
+      to: "native",
+      filter: [process.platform === "win32" ? "vocal-worker.exe" : "vocal-worker"],
+    },
+    {
       from: "native/audio-engine",
       to: "native",
       filter: ["audio-engine.node"],

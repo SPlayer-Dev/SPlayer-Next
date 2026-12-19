@@ -1,11 +1,14 @@
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { AudioPlayer } = require(process.env.SPLAYER_AUDIO_ENGINE_MODULE || "../audio-engine.node");
+const { AudioPlayer, VocalAnalysisReader } = require(
+  process.env.SPLAYER_AUDIO_ENGINE_MODULE || "../audio-engine.node",
+);
 
 /**
  * 创建无需外部音源的静音 WAV，避免测试依赖网络服务。
@@ -51,6 +54,22 @@ async function within(promise) {
     clearTimeout(timer);
   }
 }
+
+test("取消人声分析读头时中断挂起的 HTTP 打开与后续读取", async (t) => {
+  const server = http.createServer();
+  const received = once(server, "request");
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const reader = new VocalAnalysisReader(`http://127.0.0.1:${server.address().port}/analysis`, 0);
+  const pending = reader.read(44100);
+  await within(received);
+  reader.cancel();
+  await within(assert.rejects(pending));
+  await assert.rejects(reader.read(44100));
+});
 
 for (const action of ["stop", "replace"]) {
   test(`挂起 HTTP 加载后 ${action} 不提交过期音源`, { timeout: 30000 }, async (t) => {

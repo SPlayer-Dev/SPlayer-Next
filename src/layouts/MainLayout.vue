@@ -27,6 +27,13 @@ useExternalFileHandler();
 const showPlayerBar = computed(() => !!useMediaStore().track);
 const { isPlayerExpanded } = storeToRefs(status);
 
+watch(
+  () => settings.system.system.vocalSeparationEnabled,
+  (enabled) => {
+    if (!enabled) status.vocalBalanceOpen = false;
+  },
+);
+
 /** 播放页展开状态同步与懒加载 */
 const FullPlayer = defineAsyncComponent(() => import("@/components/player/FullPlayer/index.vue"));
 const fullPlayerLoaded = ref(isPlayerExpanded.value);
@@ -229,4 +236,8 @@ const playerBarInnerClass = computed(() => {
   <MusicCommentsDialog />
   <!-- 输出信息弹窗 -->
   <AudioInfoDialog />
+  <VocalBalanceControl
+    v-if="settings.system.system.vocalSeparationEnabled"
+    v-model:open="status.vocalBalanceOpen"
+  />
 </template>

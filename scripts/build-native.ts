@@ -125,3 +125,9 @@ for (const mod of modules) {
     process.exit(result.status ?? 1);
   }
 }
+
+// 实时推理始终使用优化构建，调试版的频谱变换无法跟上播放
+const worker = spawnSync("cargo", ["build", "--release", "--locked", "-p", "vocal-worker"], {
+  stdio: "inherit",
+});
+if (worker.status !== 0) process.exit(1);

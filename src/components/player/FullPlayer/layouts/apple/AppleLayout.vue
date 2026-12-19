@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
+import { useSettingsStore } from "@/stores/settings";
 import { setPlayerExpanded } from "@/services/playerTransition";
 import { useFullPlayer } from "../../context";
 
 const { t } = useI18n();
 const status = useStatusStore();
 const media = useMediaStore();
+const settings = useSettingsStore();
 const { showLyric } = storeToRefs(status);
 const { onBarEnter, onBarLeave } = useFullPlayer();
 
@@ -99,6 +101,19 @@ const toggleLyric = (): void => {
     @mouseenter="onBarEnter"
     @mouseleave="onBarLeave"
   >
+    <SButton
+      v-if="settings.system.system.vocalSeparationEnabled"
+      type="cover"
+      variant="text"
+      circle
+      size="large"
+      class="opacity-45 hover:opacity-80"
+      :aria-label="t('vocalBalance.title')"
+      :title="t('vocalBalance.title')"
+      @click="status.vocalBalanceOpen = true"
+    >
+      <IconLucideMic class="size-6" />
+    </SButton>
     <SButton
       type="cover"
       variant="text"
