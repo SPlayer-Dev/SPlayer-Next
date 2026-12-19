@@ -1,38 +1,26 @@
 import { app } from "electron";
-import { fork } from "node:child_process";
-import { createRequire } from "node:module";
-import { delimiter, dirname, join } from "node:path";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { playerLog } from "@main/utils/logger";
 
 export type VocalSeparator = ReturnType<typeof createVocalSeparator>;
 
 /**
  * 创建可中断的独立推理进程，在同一进程上连续提交播放窗口
- * @param modelDirectory - 包含双轨模型文件的目录
+ * @param modelDirectory - 已校验的模型和动态库目录
  * @returns 一次处理一个窗口的分离器
  */
 export const createVocalSeparator = (modelDirectory: string) => {
-  const require = createRequire(import.meta.url);
-  const platform = process.platform === "win32" ? "win" : process.platform;
-  const runtime = createRequire(require.resolve("sherpa-onnx-node")).resolve(
-    `sherpa-onnx-${platform}-${process.arch}/package.json`,
-  );
-  const unpack = /([\\/])app\.asar(?=[\\/]|$)/;
-  const libraryDirectory = dirname(runtime).replace(unpack, "$1app.asar.unpacked");
-  const root = app.getAppPath().replace(unpack, "$1app.asar.unpacked");
-  const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" } as NodeJS.ProcessEnv;
-  const pathKey =
-    process.platform === "win32"
-      ? Object.keys(env).find((key) => key.toLowerCase() === "path") || "PATH"
-      : process.platform === "darwin"
-        ? "DYLD_LIBRARY_PATH"
-        : "LD_LIBRARY_PATH";
-  env[pathKey] = [libraryDirectory, env[pathKey]].filter(Boolean).join(delimiter);
-  const child = fork(join(root, "out", "main", "vocal-balance.worker.mjs"), [modelDirectory], {
-    env,
-    execArgv: [],
-    serialization: "advanced",
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  const binary = process.platform === "win32" ? "vocal-worker.exe" : "vocal-worker";
+  const root = app.isPackaged
+    ? join(process.resourcesPath, "native")
+    : join(process.cwd(), "target", "release");
+  const child = spawn(join(root, binary), [modelDirectory], {
+    windowsHide: true,
+    cwd: modelDirectory,
   });
+  let output = new Uint8Array();
+  let received = 0;
   let closed: Error | undefined;
   let pending: PromiseWithResolvers<Float32Array> | undefined;
 
@@ -48,12 +36,19 @@ export const createVocalSeparator = (modelDirectory: string) => {
   };
 
   child.on("error", () => stop(new Error("人声分离进程异常")));
-  child.on("disconnect", () => stop(new Error("人声分离进程已断开")));
+  child.stdin.on("error", stop);
+  child.stdout.on("error", stop);
+  child.stderr.on("data", (chunk: Buffer) => playerLog.warn("人声分离", chunk.toString().trim()));
   child.on("exit", (code, signal) => stop(new Error(`人声分离进程已退出 (${signal ?? code})`)));
-  child.on("message", (reply: { vocals?: Float32Array } | null) => {
-    if (!pending) return;
-    if (!(reply?.vocals instanceof Float32Array)) return stop(new Error("人声分离进程输出无效"));
-    pending.resolve(reply.vocals);
+  child.stdout.on("data", (chunk: Buffer) => {
+    if (!pending || received + chunk.length > output.length)
+      return stop(new Error("人声分离进程输出无效"));
+    output.set(chunk, received);
+    received += chunk.length;
+    if (received === output.length) {
+      pending.resolve(new Float32Array(output.buffer));
+      output = new Uint8Array();
+    }
   });
 
   return {
@@ -68,9 +63,12 @@ export const createVocalSeparator = (modelDirectory: string) => {
       pending = Promise.withResolvers<Float32Array>();
       const timeout = setTimeout(() => stop(new Error("人声分离推理超时")), 60_000);
       try {
-        child.send(pcm, (error) => {
-          if (error) stop(new Error("人声分离请求发送失败"));
-        });
+        output = new Uint8Array(pcm.byteLength);
+        received = 0;
+        const header = Buffer.allocUnsafe(4);
+        header.writeUInt32LE(pcm.length / 2);
+        child.stdin.write(header);
+        child.stdin.write(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
         return await pending.promise;
       } finally {
         clearTimeout(timeout);

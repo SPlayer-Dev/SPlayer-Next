@@ -1,0 +1,16 @@
+[package]
+name = "vocal-worker"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+rustfft = "6"
+ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "load-dynamic", "directml", "coreml", "half"] }
+half = "2"
+onnx-protobuf = "0.2.3"
+# 与 onnx-protobuf 生成代码的版本一致
+protobuf = "=3.4.0"
+
+[lints]
+workspace = true

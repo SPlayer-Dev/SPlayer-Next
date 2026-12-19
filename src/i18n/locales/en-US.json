@@ -155,8 +155,8 @@
     "writeFailed": "Adjustment failed",
     "waiting": "Waiting for playback",
     "component": {
-      "missing": "Model not downloaded",
-      "downloading": "Downloading model",
+      "missing": "Components not downloaded",
+      "downloading": "Downloading components",
       "error": "Installation failed",
       "unsupported": "Unavailable on this system"
     },
@@ -1019,11 +1019,11 @@
       "description": "Enable vocal separation features"
     },
     "vocalSeparationModel": {
-      "label": "Vocal Separation Model",
-      "description": "Download the model before first use. Removing it restores the original mix.",
-      "hint": "The model runs on your device. Removing it restores the original mix.",
-      "manage": "Manage model",
-      "download": "Download model",
+      "label": "Vocal Separation Components",
+      "description": "Download the model and runtime before first use. Removing them restores the original mix.",
+      "hint": "Download the model and runtime for offline use.",
+      "manage": "Manage components",
+      "download": "Download components",
       "missing": "Not installed",
       "ready": "Installed",
       "downloading": "Downloading",
@@ -1031,7 +1031,7 @@
       "unsupported": "Unavailable on this device",
       "unavailable": "Couldn’t check installation status",
       "cancelFailed": "Couldn’t cancel. Try again.",
-      "removeFailed": "Couldn’t delete the model. Try again."
+      "removeFailed": "Couldn’t delete the components. Try again."
     },
     "keepVocalBalanceOnTrackChange": {
       "label": "Keep vocal separation when switching tracks",

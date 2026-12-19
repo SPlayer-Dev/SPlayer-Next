@@ -63,13 +63,13 @@ const config: Configuration = {
   ],
   // 保留的语言
   electronLanguages: ["zh-CN", "en-US"],
-  asarUnpack: [
-    "public/**",
-    "out/main/vocal-balance.worker.mjs",
-    "out/main/chunks/model-cpu-*.conf",
-    "node_modules/sherpa-onnx-*/**",
-  ],
+  asarUnpack: ["public/**"],
   extraResources: [
+    {
+      from: "target/release",
+      to: "native",
+      filter: [process.platform === "win32" ? "vocal-worker.exe" : "vocal-worker"],
+    },
     {
       from: "native/audio-engine",
       to: "native",

@@ -36,10 +36,6 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           index: resolve(__dirname, "electron/main/index.ts"),
-          "vocal-balance.worker": resolve(
-            __dirname,
-            "electron/main/services/vocalBalance/worker.ts",
-          ),
           // 插件 host worker
           "host.worker": resolve(__dirname, "electron/main/plugins/host.worker.ts"),
           // 听歌识曲指纹 worker
@@ -47,11 +43,6 @@ export default defineConfig({
             __dirname,
             "electron/main/services/recognition/fingerprint.worker.ts",
           ),
-        },
-        // 分离进程从 asar 外独立启动，显式声明 ESM 以兼容便携安装目录
-        output: {
-          entryFileNames: ({ name }) =>
-            name === "vocal-balance.worker" ? "[name].mjs" : "[name].js",
         },
       },
     },

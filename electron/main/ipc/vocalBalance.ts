@@ -23,9 +23,7 @@ import { playerLog } from "@main/utils/logger";
 
 const supported =
   ["win32", "darwin", "linux"].includes(process.platform) &&
-  (process.arch === "x64" ||
-    process.arch === "arm64" ||
-    (process.platform === "win32" && process.arch === "ia32"));
+  (process.arch === "x64" || process.arch === "arm64");
 const state: VocalBalanceState = {
   /** 随快照读取引擎已接受的偏向，避免拖动失败后显示未生效的值 */
   get balance() {
@@ -148,6 +146,7 @@ export const activeVocals = () => (state.balance ? playback : undefined);
 /** 注册独立的模型安装与人声调节入口，首次使用时才检查磁盘 */
 export const registerVocalBalanceIpc = (): void => {
   let check: Promise<boolean> | undefined;
+  let verified = false;
   let installation: Promise<void> | undefined;
   let removing = false;
   /**
@@ -162,12 +161,18 @@ export const registerVocalBalanceIpc = (): void => {
     return ready;
   };
   /**
-   * 获取组件状态并复用正在执行的完整性校验
+   * 复用安装状态，首次调节时才核对完整内容
+   * @param verify - 是否即将启动推理
    * @returns 模型是否可用
    */
-  const inspect = (): Promise<boolean> => {
-    if (!supported || !store.get("system.vocalSeparationEnabled")) return Promise.resolve(false);
-    return (check ??= hasVocalModels().then(setInstalled));
+  const inspect = async (verify = false): Promise<boolean> => {
+    if (!supported || !store.get("system.vocalSeparationEnabled")) return false;
+    if (verify && check && !verified) await check;
+    if (!check || (verify && !verified && state.component === "ready")) {
+      verified = verify;
+      check = hasVocalModels(verify).then(setInstalled);
+    }
+    return check;
   };
   onVocalStatus((status) => {
     state.status = status;
@@ -203,10 +208,13 @@ export const registerVocalBalanceIpc = (): void => {
   ipcMain.handle("vocalBalance:setBalance", async (_event, value: number) => {
     if (!Number.isFinite(value) || Math.abs(value) > 1) throw new Error("无效的人声偏向");
     if (value !== 0) {
-      await inspect();
+      await inspect(true);
       if (!store.get("system.vocalSeparationEnabled")) throw new Error("人声分离已关闭");
       if (removing) throw new Error("模型正在移除");
-      if (state.component !== "ready") throw new Error("请先安装人声分离模型");
+      if (state.component !== "ready") {
+        publish();
+        throw new Error("请先安装人声分离组件");
+      }
     } else if (!state.balance) return;
     applyBalance(value);
   });
@@ -229,9 +237,10 @@ export const registerVocalBalanceIpc = (): void => {
       } catch (error) {
         state.component = signal.aborted ? "missing" : "error";
         state.received = 0;
-        if (!signal.aborted) playerLog.warn("人声分离模型安装失败", error);
+        if (!signal.aborted) playerLog.warn("人声分离组件安装失败", error);
         return;
       }
+      verified = true;
       setInstalled(true);
     })().finally(() => {
       installation = undefined;

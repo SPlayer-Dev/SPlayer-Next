@@ -1,15 +1,11 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { net } from "electron";
+import { downloadComponent } from "@main/utils/downloadComponent";
 import { vocalModelDir } from "@main/utils/paths";
 
-export const VOCAL_MODEL_BYTES = 29_704_436;
-// 固定摘要覆盖完整权重和追加的推理参数，下载与复检使用同一份校验值
-const installedHash = "c5db9443ba38eef16e2af1c634f6f718c32e27ee70baad36932ab470dce4d4b9";
 const model = "UVR_MDXNET_9482";
-const file = join(vocalModelDir, model + ".onnx");
 const mirrorPath = `nomadkaraoke/public_uvr_models/resolve/f47f33a33c05035e6829432e3063c2e37a99263f/${model}.onnx`;
 const locations = [
   `https://hf-mirror.com/${mirrorPath}`,
@@ -17,119 +13,122 @@ const locations = [
   `https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/${model}.onnx`,
 ];
 
+// 微软 onnxruntime-node 1.23.2 平台包，只取动态库
+const runtimes: Record<string, [string, number, string][]> = {
+  "linux-arm64": [
+    ["libonnxruntime.so.1", 18693384, "ZI/6ZPvgJ64nE5EJQQkAz3dqAw3sLbusUQUzGMxEwoY="],
+  ],
+  "linux-x64": [["libonnxruntime.so.1", 32735928, "czhUw9fORSVswcIs1KMDcyR+H3t96PQL6rJCEe+OKnY="]],
+  "win32-arm64": [
+    ["DirectML.dll", 18444832, "jVzycjZ8rHXu67NF0THNjPMpjv3R88XpuU+kfnhkdMs="],
+    ["onnxruntime.dll", 25115168, "l6WoONjMtm3Y1OHSsdoq5kYcxj3ncoCLOBDnKswj1IY="],
+  ],
+  "win32-x64": [
+    ["DirectML.dll", 18527776, "unlyG9ES8QJpzNXOfpP8LN7RODYyB21mb4I5xEhK0W8="],
+    ["onnxruntime.dll", 23595552, "YxaNg5hmZ6HTs68IHf/kr8Pz/7xiNeWGLEuuUbQRra8="],
+  ],
+  "darwin-arm64": [
+    ["libonnxruntime.1.23.2.dylib", 35715416, "fVrIUo8WpdFXxT6ttMdmvCPw2/AsmU+5ADA+J4BuNyw="],
+  ],
+  "darwin-x64": [
+    ["libonnxruntime.1.23.2.dylib", 40009968, "BXbj+N0WgzwpH93QN0RGcq4gzcZ5fbAJKMx1J1QcWko="],
+  ],
+};
+const runtime = runtimes[`${process.platform}-${process.arch}`];
+const pkg = `onnxruntime-node@1.23.2/bin/napi-v6/${process.platform}/${process.arch}/`;
+const components = [
+  {
+    name: model + ".onnx",
+    bytes: 29_704_436,
+    sha256: "f4f365207c56deb115bceedff3ad8fe98a751c745f9e370cecec6226b8b47184",
+    urls: locations,
+  },
+  ...(runtime ?? []).map(([name, bytes, digest]) => ({
+    name,
+    bytes,
+    sha256: Buffer.from(digest, "base64").toString("hex"),
+    urls: ["https://unpkg.com/" + pkg + name, "https://cdn.jsdelivr.net/npm/" + pkg + name],
+  })),
+];
+export const VOCAL_MODEL_BYTES = components.reduce((total, item) => total + item.bytes, 0);
+
 /**
- * 核对已安装的权重和推理参数
- * @returns 本地模型完整可用时为真
+ * 校验现有模型和原生文件，更新时复用未变化的组件
+ * @param item - 待检查的组件
+ * @param verify - 首次启用或复用已有文件时核对摘要
+ * @returns 文件是否可用
  */
-export const hasVocalModels = async (): Promise<boolean> => {
+const installed = async (item: (typeof components)[number], verify: boolean): Promise<boolean> => {
+  const file = join(vocalModelDir, item.name);
   try {
-    if ((await stat(file)).size !== 29_704_738) return false;
+    if ((await stat(file)).size !== item.bytes) return false;
+    if (!verify) return true;
     const digest = createHash("sha256");
     for await (const chunk of createReadStream(file)) digest.update(chunk);
-    return digest.digest("hex") === installedHash;
+    return digest.digest("hex") === item.sha256;
   } catch {
     return false;
   }
 };
 
-/** 移除已安装的人声分离权重 */
-export const removeVocalModel = (): Promise<void> => {
-  return rm(file, { force: true });
+/**
+ * 查询安装状态时只读取文件信息
+ * @param verify - 是否校验文件内容
+ * @returns 当前平台的组件是否齐全
+ */
+export const hasVocalModels = async (verify = false): Promise<boolean> => {
+  for (const item of components) if (!(await installed(item, verify))) return false;
+  return !!runtime;
+};
+
+/** 一并移除模型和对应平台的推理库 */
+export const removeVocalModel = async (): Promise<void> => {
+  for (const item of components) await rm(join(vocalModelDir, item.name), { force: true });
 };
 
 /**
- * 流式校验并补齐 Sherpa 读取 UVR 模型所需的 ONNX 元数据
- * @param body - 镜像返回的原始权重
- * @param progress - 已接收的权重字节数
- * @returns 可写入临时文件的完整模型
- */
-async function* prepareVocalModel(
-  body: AsyncIterable<Uint8Array>,
-  progress: (bytes: number) => void,
-): AsyncGenerator<Uint8Array> {
-  const digest = createHash("sha256");
-  let received = 0;
-  let nextUpdate = 0;
-  for await (const chunk of body) {
-    received += chunk.byteLength;
-    if (received > VOCAL_MODEL_BYTES) throw new Error("模型超过发布大小");
-    digest.update(chunk);
-    const now = performance.now();
-    if (now >= nextUpdate) {
-      nextUpdate = now + 200;
-      progress(received);
-    }
-    yield chunk;
-  }
-  if (received !== VOCAL_MODEL_BYTES) throw new Error("人声模型大小不匹配");
-  // 频谱配置取自 UVR 的 mdx_model_data/model_data_new.json
-  const properties = {
-    model_type: "UVR",
-    model_name: model,
-    sample_rate: "44100",
-    comment: "This model is downloaded from https://github.com/TRvlvr/model_repo/releases",
-    n_fft: "6144",
-    center: "1",
-    window_type: "hann",
-    win_length: "6144",
-    hop_length: "1024",
-    dim_t: "256",
-    dim_f: "2048",
-    dim_c: "4",
-    stems: "2",
-  };
-  // ModelProto 第 14 字段为键值对，此模型的固定字符串都使用单字节长度
-  const metadata = Buffer.concat(
-    Object.entries(properties).map(([key, value]) => {
-      const name = Buffer.from(key);
-      const text = Buffer.from(value);
-      const length = 4 + name.length + text.length;
-      return Buffer.from([0x72, length, 0x0a, name.length, ...name, 0x12, text.length, ...text]);
-    }),
-  );
-  if (digest.update(metadata).digest("hex") !== installedHash)
-    throw new Error("人声模型摘要不匹配");
-  yield metadata;
-}
-
-/**
- * 从镜像或上游下载权重，校验并写入推理参数后原子替换
- * @param signal - 面板取消或应用退出信号
- * @param progress - 当前下载的字节数
+ * 按需安装模型和当前平台运行库，校验完成后逐个替换
+ * @param signal - 用户取消或应用退出信号
+ * @param progress - 已完成的总字节数
  */
 export const installVocalModels = async (
   signal: AbortSignal,
   progress: (bytes: number) => void,
 ): Promise<void> => {
-  const partial = file + ".part";
   await mkdir(vocalModelDir, { recursive: true });
+  const pending: string[] = [];
   try {
-    for (const url of locations) {
+    let completed = 0;
+    for (const item of components) {
       signal.throwIfAborted();
-      await rm(partial, { force: true });
-      try {
-        const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
-        const response = await net.fetch(url, { signal: requestSignal, credentials: "omit" });
-        if (!response.ok || !response.body) {
-          await response.body?.cancel();
-          throw new Error(`HTTP ${response.status}`);
-        }
-        // 先打开文件再消费响应，校验失败时清理不会早于文件创建
-        await writeFile(partial, prepareVocalModel(response.body, progress), {
-          flag: "wx",
-          signal: requestSignal,
-        });
-        break;
-      } catch (error) {
-        signal.throwIfAborted();
-        if (url === locations.at(-1)) throw error;
-        progress(0);
+      if (await installed(item, true)) {
+        completed += item.bytes;
+        progress(completed);
+        continue;
       }
+      const target = join(vocalModelDir, item.name);
+      pending.push(target);
+      for (const url of item.urls) {
+        try {
+          await downloadComponent(
+            url,
+            target + ".part",
+            item,
+            AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+            (bytes) => progress(completed + bytes),
+          );
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (url === item.urls.at(-1)) throw error;
+          progress(completed);
+        }
+      }
+      completed += item.bytes;
     }
     signal.throwIfAborted();
-    await rename(partial, file);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
+    for (const target of pending) await rename(target + ".part", target);
+  } finally {
+    for (const target of pending) await rm(target + ".part", { force: true });
   }
 };
