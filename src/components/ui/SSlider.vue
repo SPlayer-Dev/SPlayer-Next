@@ -30,7 +30,7 @@ export interface SSliderProps {
   marks?: Record<number, string>;
   /** 在水平轨道上显示 marks 对应的刻度点 */
   dots?: boolean;
-  /** 滑块的无障碍名称，提供后可用键盘操作 */
+  /** 滑块的无障碍名称 */
   ariaLabel?: string;
   /** 垂直方向 */
   vertical?: boolean;
@@ -188,33 +188,6 @@ const onMarkClick = (value: number): void => {
   emit("update:modelValue", value);
 };
 
-/**
- * 按步进微调当前值，Home 和 End 可直接到达两端
- * @param event - 聚焦在有无障碍名称的滑块上的键盘事件
- */
-const onKeydown = (event: KeyboardEvent): void => {
-  if (!props.ariaLabel || props.disabled || event.altKey || event.ctrlKey || event.metaKey) return;
-  const current = displayValue.value;
-  const targets: Record<string, number> = {
-    ArrowLeft: current - props.step,
-    ArrowDown: current - props.step,
-    ArrowRight: current + props.step,
-    ArrowUp: current + props.step,
-    Home: props.min,
-    End: props.max,
-  };
-  if (!Object.hasOwn(targets, event.key)) return;
-  event.preventDefault();
-  event.stopPropagation();
-  const value = Math.max(
-    props.min,
-    Math.min(props.max, Number(targets[event.key].toFixed(stepDecimals.value))),
-  );
-  if (value === current) return;
-  onMarkClick(value);
-  emit("dragEnd", value);
-};
-
 /** popover 是否可见（拖拽点 hover 或拖拽中） */
 const popoverVisible = computed(
   () => props.showPopover && !!slots.popover && (isThumbHovering.value || isDragging.value),
@@ -272,13 +245,12 @@ const calcValueFromEvent = (e: MouseEvent | TouchEvent): number => {
 };
 
 /**
- * 在轨道按下时更新数值，将键盘焦点保留在可操作的滑块上
+ * 按下轨道时更新数值并捕获指针，移出轨道后仍可继续拖动
  * @param e - 指针按下事件
  */
 const onPointerDown = (e: PointerEvent): void => {
   if (props.disabled) return;
   e.preventDefault();
-  if (props.ariaLabel) sliderRef.value?.focus({ preventScroll: true });
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   isDragging.value = true;
   const value = calcValueFromEvent(e);
@@ -313,7 +285,6 @@ const onPointerUp = (): void => {
     ref="sliderRef"
     class="s-slider relative select-none"
     :role="ariaLabel ? 'slider' : undefined"
-    :tabindex="ariaLabel && !disabled ? 0 : undefined"
     :aria-label="ariaLabel"
     :aria-valuemin="ariaLabel ? min : undefined"
     :aria-valuemax="ariaLabel ? max : undefined"
@@ -332,7 +303,6 @@ const onPointerUp = (): void => {
     }"
     @mouseenter="isHovering = true"
     @mouseleave="isHovering = false"
-    @keydown="onKeydown"
   >
     <!-- 触摸/拖拽区域：水平 -->
     <div
@@ -387,7 +357,7 @@ const onPointerUp = (): void => {
         />
       </template>
       <div
-        class="s-slider-thumb absolute rounded-full shadow-sm transition-[transform,opacity] duration-150"
+        class="absolute rounded-full shadow-sm transition-[transform,opacity] duration-150"
         :class="[
           thumbVisible ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
           cover ? 'bg-cover/100' : 'bg-primary',
@@ -447,7 +417,7 @@ const onPointerUp = (): void => {
         />
       </div>
       <div
-        class="s-slider-thumb absolute rounded-full shadow-sm transition-[transform,opacity] duration-150"
+        class="absolute rounded-full shadow-sm transition-[transform,opacity] duration-150"
         :class="[
           thumbVisible ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
           cover ? 'bg-cover/100' : 'bg-primary',
@@ -541,15 +511,6 @@ const onPointerUp = (): void => {
 </template>
 
 <style scoped>
-.s-slider[role="slider"]:focus-visible {
-  outline: none;
-}
-
-.s-slider[role="slider"]:focus-visible .s-slider-thumb {
-  outline: 2px solid currentColor;
-  outline-offset: 3px;
-}
-
 /* 发光放外层，避免被裁切 */
 .s-slider-fill-glow {
   --s-slider-glow: 0.4;

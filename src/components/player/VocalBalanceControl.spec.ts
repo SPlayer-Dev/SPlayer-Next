@@ -32,12 +32,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 /**
- * 挂载带真实滑块的播放面板，按可见按钮触发操作
+ * 挂载带真实滑块的播放面板，按可见文字点击按钮或刻度
  * @returns 面板、滑块和点击方法
  */
 const render = () => {
   const wrapper = mount(VocalBalanceControl, {
-    attachTo: document.body,
     props: { open: true },
     global: {
       components: { SSlider },
@@ -53,12 +52,12 @@ const render = () => {
     wrapper,
     slider: wrapper.getComponent(SSlider),
     /**
-     * 点击当前面板中指定的操作按钮
-     * @param label - 按钮上显示的文字
+     * 点击面板中的按钮或滑块刻度
+     * @param label - 按钮或刻度文字
      */
     click: (label: string) =>
       wrapper
-        .findAll("button")
+        .findAll("button, .s-slider span")
         .find((b) => b.text() === label)!
         .trigger("click"),
   };
@@ -77,7 +76,7 @@ it("读取失败时可重试，缺模型时跳转设置", async () => {
   expect(wrapper.emitted("open-settings")).toEqual([[]]);
 });
 
-it("实际拖动合并重复步进及在途写入，聚焦后按方向键微调并可恢复原声", async () => {
+it("拖动合并重复步进及在途写入，跨过中点不中断调节并可恢复原声", async () => {
   const { slider, click } = render();
   const write = Promise.withResolvers<void>();
   setBalance.mockReturnValueOnce(write.promise);
@@ -85,7 +84,6 @@ it("实际拖动合并重复步进及在途写入，聚焦后按方向键微调�
   Object.assign(hitbox.element, { setPointerCapture: vi.fn() });
   vi.spyOn(hitbox.element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 14));
   await hitbox.trigger("pointerdown", { pointerId: 1, clientX: 18 });
-  expect(document.activeElement).toBe(slider.element);
   for (const x of [163, 163, 200])
     await hitbox.trigger("pointermove", { pointerId: 1, clientX: x });
   await hitbox.trigger("pointerup", { pointerId: 1, clientX: 200 });
@@ -93,9 +91,12 @@ it("实际拖动合并重复步进及在途写入，聚焦后按方向键微调�
   expect(setBalance.mock.calls).toEqual([[-0.82]]);
   write.resolve();
   await flushPromises();
-  await slider.trigger("keydown", { key: "ArrowLeft" });
+  expect(setBalance.mock.calls).toEqual([[-0.82], [1]]);
+  await hitbox.trigger("pointerdown", { pointerId: 2, clientX: 100 });
+  await hitbox.trigger("pointermove", { pointerId: 2, clientX: 99 });
+  await hitbox.trigger("pointerup", { pointerId: 2 });
   await click(zh.vocalBalance.reset);
-  expect(setBalance.mock.calls).toEqual([[-0.82], [1], [0.99], [0]]);
+  expect(setBalance.mock.calls).toEqual([[-0.82], [1], [-0.01], [0]]);
 });
 
 it("写入被拒仍提交最新调节，保留已确认值并能分别重试调节与分离", async () => {
@@ -103,8 +104,8 @@ it("写入被拒仍提交最新调节，保留已确认值并能分别重试调�
   const { slider, click } = render();
   const first = Promise.withResolvers<void>();
   setBalance.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error("写入失败"));
-  await slider.trigger("keydown", { key: "Home" });
-  await slider.trigger("keydown", { key: "End" });
+  await click(zh.vocalBalance.backing);
+  await click(zh.vocalBalance.vocals);
   first.reject(new Error("旧写入失败"));
   await flushPromises();
   expect(setBalance.mock.calls).toEqual([[-1], [1]]);
@@ -118,16 +119,16 @@ it("写入被拒仍提交最新调节，保留已确认值并能分别重试调�
 
 it("切歌恢复原声的推送和重新校准能覆盖滑块的乐观值", async () => {
   state.value = { ...ready, balance: 0.5 };
-  const { slider } = render();
+  const { slider, click } = render();
   const write = Promise.withResolvers<void>();
   setBalance.mockReturnValueOnce(write.promise);
-  await slider.trigger("keydown", { key: "End" });
+  await click(zh.vocalBalance.vocals);
   state.value = { ...ready };
   await nextTick();
   write.resolve();
   await flushPromises();
   expect(slider.attributes("aria-valuenow")).toBe("0");
-  await slider.trigger("keydown", { key: "End" });
+  await click(zh.vocalBalance.vocals);
   state.value = { ...ready };
   await nextTick();
   expect(slider.attributes("aria-valuenow")).toBe("0");
