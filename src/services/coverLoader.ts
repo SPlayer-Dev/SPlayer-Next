@@ -6,6 +6,7 @@
  */
 
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { useMediaStore } from "@/stores/media";
 import { usePluginsStore } from "@/stores/plugins";
 import { extractColorFromUrl } from "@/utils/color";
@@ -15,12 +16,12 @@ let currentToken = 0;
 
 /**
  * 为当前 track 兜底封面
- * 已有封面则直接跳过、不发任何插件请求；命中后若已切歌则丢弃
+ * 已有封面或 KG 私人文件跳过插件检索，命中后若已切歌则丢弃
  * @param track - 歌曲信息
  */
 export const loadCoverForTrack = async (track: Track): Promise<void> => {
   const token = ++currentToken;
-  if (track.cover || track.coverOriginal) return;
+  if (track.cover || track.coverOriginal || isKGCloudTrack(track)) return;
   const plugins = usePluginsStore();
   for (const info of plugins.list) {
     if (!info.enabled || info.status.state !== "ready") continue;

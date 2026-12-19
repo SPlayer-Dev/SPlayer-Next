@@ -114,7 +114,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         </div>
       </div>
       <SButton
-        v-if="displayTrack?.source !== 'plugin'"
+        v-if="fav.isVisible(displayTrack)"
         type="cover"
         variant="secondary"
         circle

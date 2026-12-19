@@ -59,6 +59,21 @@ export interface QMSong {
   hiResBitDepth?: number;
 }
 
+/** QM 微云只交付展示信息与可关联的曲库歌曲 */
+export interface QMCloudPage {
+  /** 每条上传记录都保留，原文件不构造曲库歌曲 */
+  files: Array<{
+    fileName: string;
+    /** 加入时间，单位为毫秒 */
+    addTime?: number;
+    song?: QMSong;
+  }>;
+  /** 平台报告的文件总数 */
+  total?: number;
+  /** 是否还有下一页原始文件 */
+  hasMore: boolean;
+}
+
 export interface QMAlbumItem {
   id: string;
   name: string;

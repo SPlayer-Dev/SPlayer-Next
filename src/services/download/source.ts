@@ -2,12 +2,13 @@ import type { Track } from "@shared/types/player";
 import type { QualityLevel } from "@/utils/quality";
 import { isPlatform } from "@shared/types/platform";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { resolveByPlugin, resolveOfficial } from "@/services/audioSource";
 import { getPlatformAdapter } from "@/services/platform/registry";
 import type { DownloadSource } from "@/services/platform/types";
 
 /**
- * 按下载音质解析歌曲下载地址
+ * 按下载音质解析歌曲下载地址，跳过仅供在线播放的 KG 云盘文件
  * @param track - 要下载的歌曲
  * @param level - 下载音质档位
  * @param usePlaybackForDownload - 是否允许使用播放源下载
@@ -18,6 +19,7 @@ export const resolveDownloadSource = async (
   level: QualityLevel,
   usePlaybackForDownload: boolean,
 ): Promise<DownloadSource | null> => {
+  if (isKGCloudTrack(track)) return null;
   // 流媒体
   if (track.source === "streaming") {
     try {

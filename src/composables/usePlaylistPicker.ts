@@ -1,5 +1,6 @@
 import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { ContentScope } from "@/types/collection";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
@@ -26,7 +27,10 @@ export const usePlaylistPicker = () => {
   const openPicker = (items: Track[]): void => {
     if (items.length === 0) return;
     const source = items[0].source;
-    if (!accounts.supportsPlaylistAdd(source) || items.some((item) => item.source !== source))
+    if (
+      !accounts.supportsPlaylistAdd(source) ||
+      items.some((item) => item.source !== source || isKGCloudTrack(item))
+    )
       return;
     const scope: ContentScope = source === "local" ? "local" : "online";
     const library = accounts.getLibrary(source);

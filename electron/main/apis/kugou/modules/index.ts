@@ -24,6 +24,7 @@ import { recommend_playlists, top_artists, new_albums } from "./discover";
 import { recommend_songs, personal_fm, ai_recommend } from "./recommend";
 import { search_suggest } from "./suggest";
 import { song_info } from "./song_info";
+import { user_cloud, user_cloud_url } from "./cloud";
 
 /** KG 模块注册表 */
 export const modules: Record<string, KGModule> = {
@@ -42,6 +43,8 @@ export const modules: Record<string, KGModule> = {
   playlist,
   song_list: playlist,
   user_detail: userDetail,
+  user_cloud,
+  user_cloud_url,
   user_check_in: userCheckIn,
   user_playlist: userPlaylist,
   user_playlist_create: userPlaylistCreate,

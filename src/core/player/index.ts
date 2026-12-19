@@ -1,4 +1,5 @@
 import { trackKey, sameTrack } from "@/utils/track";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type {
   IpcResponse,
   LoadResult,
@@ -180,7 +181,7 @@ const resetForLoad = (duration: number, anchor?: LoadResult["playback"]): void =
 };
 
 /**
- * 加载音频源
+ * 加载音频源，KG 私人文件和本地曲目等待解码后的内嵌资料
  * @param source - 音频文件路径或网络地址
  * @param autoPlay - 是否自动播放
  * @param meta - 渲染层下发给主进程的权威 Track（用于 SMTC/托盘）
@@ -204,8 +205,7 @@ export const load = async (
   seekTarget = null;
   playback.setSeeking(false);
   resetForLoad(meta?.duration ?? 0, options.transitionResult?.data?.playback);
-  // 非本地并行歌词与取色
-  const isOnline = meta?.source !== "local";
+  const isOnline = meta?.source !== "local" && !isKGCloudTrack(meta);
   if (isOnline && !options.preservePlayback) {
     void lyricLoader.loadForTrack(null);
     extractColorFromUrl(meta?.cover ?? meta?.coverOriginal ?? null);

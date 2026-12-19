@@ -2,6 +2,7 @@ import type { Track } from "@shared/types/player";
 import { isPlatform, type Platform } from "@shared/types/platform";
 import type { QualityLevel } from "@/utils/quality";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
 import { useAccountStore } from "@/stores/account";
@@ -69,7 +70,7 @@ export type OnlineResolveResult =
   | { ok: false; errorCode: ErrorCode };
 
 /**
- * 通过插件解析曲目音频地址，独立来源直接调用所属插件
+ * 通过插件解析非私有曲目，独立来源直接调用所属插件
  * @param track - 待播放曲目
  * @param quality - 请求的音质档位，默认 hq
  * @param skipPluginIds - 本轮音源恢复中已失败的插件标识
@@ -81,6 +82,7 @@ export const resolveByPlugin = async (
   skipPluginIds: readonly string[] = [],
 ): Promise<OnlineResolveResult> => {
   const fail = (errorCode: ErrorCode): OnlineResolveResult => ({ ok: false, errorCode });
+  if (isKGCloudTrack(track)) return fail(ErrorCode.NO_PLUGIN_AVAILABLE);
   const plugins = usePluginsStore();
   if (track.source === "plugin") {
     const origin = track.plugin;
@@ -367,7 +369,7 @@ const onlineSource = (
 };
 
 /**
- * 解析歌曲的可播放音源及缓存下载入口
+ * 解析歌曲的可播放音源及缓存下载入口，KG 私人云盘仅走当前账号的原文件接口
  * @param track - 要解析的歌曲
  * @param options - 错误提示、流媒体会话及在线来源重试选项
  * @returns 本地路径或远端地址及缓存入口，无法解析时返回 null
@@ -384,6 +386,16 @@ export const resolveTrackSource = async (
   }
   const settings = useSettingsStore();
   const songLevel = settings.player.songLevel;
+  if (isKGCloudTrack(track)) {
+    if (options.signal?.aborted) return null;
+    if (!options.skipOfficialOnline && !options.skippedSources?.has("kugou")) {
+      const result = await resolveOfficial("kugou", track, songLevel);
+      if (options.signal?.aborted) return null;
+      if (result.available) return { source: result.url, fromCache: false, provider: "official" };
+    }
+    reportLoadError(ErrorCode.URL_RESOLVE_FAILED, options);
+    return null;
+  }
   if (track.source === "plugin") {
     const resolved = await resolveByPlugin(track, songLevel, options.skipPluginIds);
     if (!resolved.ok) {

@@ -1,5 +1,6 @@
 import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { useLibraryStore } from "@/stores/library";
 import { useAccountStore } from "@/stores/account";
 import { useSettingsStore } from "@/stores/settings";
@@ -27,6 +28,10 @@ export const useFavorite = () => {
   const streaming = useStreamingStore();
   const t = (key: string): string => i18n.global.t(key);
 
+  /** 插件歌曲与 KG 私有云盘文件不展示曲库收藏按钮 */
+  const isVisible = (track: Track | null | undefined): boolean =>
+    track?.source !== "plugin" && !isKGCloudTrack(track);
+
   /**
    * 同步喜欢到 Last.fm（未开启/未连接时由主进程静默兜底）
    * @param track - 歌曲
@@ -45,7 +50,7 @@ export const useFavorite = () => {
    * @returns 是否已收藏
    */
   const isLiked = (track: Track | null | undefined): boolean => {
-    if (!track) return false;
+    if (!track || !isVisible(track)) return false;
     if (track.source === "local") return library.isLiked(track.id);
     const online = accounts.getLibrary(track.source);
     if (online) return online.isLiked(track.id, track.extId);
@@ -59,7 +64,7 @@ export const useFavorite = () => {
    * @returns 是否支持收藏
    */
   const isSupported = (track: Track | null | undefined): boolean => {
-    if (!track) return false;
+    if (!track || !isVisible(track)) return false;
     if (track.source === "local") return true;
     const online = accounts.getLibrary(track.source);
     if (online) return online.isLoggedIn && !!online.toggleLike;
@@ -78,7 +83,7 @@ export const useFavorite = () => {
    * @returns 是否切换成功
    */
   const toggle = async (track: Track | null | undefined): Promise<void> => {
-    if (!track) return;
+    if (!track || !isVisible(track)) return;
     if (track.source === "streaming") {
       try {
         const favorite = await streaming.toggleFavorite(track);
@@ -123,5 +128,5 @@ export const useFavorite = () => {
     toast.warning(t("liked.toast.unsupported"));
   };
 
-  return { isLiked, isSupported, toggle };
+  return { isVisible, isLiked, isSupported, toggle };
 };

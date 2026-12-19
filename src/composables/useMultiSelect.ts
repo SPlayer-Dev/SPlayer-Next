@@ -1,6 +1,7 @@
 import { trackKey } from "@/utils/track";
 import type { Ref } from "vue";
 import type { PlaybackContext, Track, TrackSource } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { CollectionType } from "@/types/collection";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useLibraryStore } from "@/stores/library";
@@ -50,6 +51,12 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   const selectedItems = computed(() =>
     items.value.filter((item) => selectedKeys.value.has(trackKey(item))),
   );
+  /** 混合列表按实际选项判断，纯私有云盘列表进入批量模式即隐藏曲库操作 */
+  const hasPrivateFiles = computed(() =>
+    selectedCount.value
+      ? selectedItems.value.some(isKGCloudTrack)
+      : items.value.length > 0 && items.value.every(isKGCloudTrack),
+  );
 
   /** 多选状态按完整来源区分，提交操作时仍传平台原始标识 */
   const toggle = (item: Track): void => {
@@ -94,11 +101,12 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   const canRemove = computed(
     () => options.collectionType.value === "playlist" && options.canRemove?.value !== false,
   );
-  const canRemoveFromCloud = computed(
-    () =>
-      options.collectionType.value === "cloud" &&
-      !!accounts.getCloud(options.source.value)?.isLoggedIn,
-  );
+  /** 只读云盘不提供批量删除 */
+  const canRemoveFromCloud = computed(() => {
+    if (options.collectionType.value !== "cloud") return false;
+    const cloud = accounts.getCloud(options.source.value);
+    return !!cloud?.isLoggedIn && !!cloud.removeCloudTracks;
+  });
 
   const collectionTypeLabel = computed(() => {
     const map: Record<string, string> = {
@@ -155,6 +163,7 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
       } else if (pendingDeleteAction.value === "cloud") {
         if (
           !cloud?.isLoggedIn ||
+          !cloud.removeCloudTracks ||
           !canRemoveFromCloud.value ||
           tracks.some((track) => track.source !== source || !track.cloud)
         )
@@ -238,8 +247,9 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     requestDelete(selectedItems.value, "cloud");
   };
 
-  /** 批量下载（跳过本地曲目） */
+  /** 云盘私有文件不能进入普通下载队列 */
   const batchDownload = (): void => {
+    if (hasPrivateFiles.value) return;
     const tracks = selectedItems.value.filter((track) => track.source !== "local");
     if (tracks.length === 0) return;
     void enqueueMany(tracks);
@@ -254,6 +264,7 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     isAllSelected,
     isPartial,
     selectedItems,
+    hasPrivateFiles,
     toggle,
     selectAll,
     invertSelection,

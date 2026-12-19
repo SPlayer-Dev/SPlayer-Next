@@ -1,6 +1,7 @@
 import { resolveKugouUrl } from "./playback";
 import { checkIn } from "./checkIn";
 import * as library from "./library";
+import * as cloud from "./cloud";
 import type { PlatformAdapter } from "@/services/platform/types";
 import { search } from "./search";
 import { fetchKugouArtist } from "./artist";
@@ -28,6 +29,7 @@ export const kugou = {
   auth,
   checkIn,
   library,
+  cloud,
   discover,
   recommend,
   search,

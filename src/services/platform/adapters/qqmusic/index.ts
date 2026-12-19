@@ -9,6 +9,7 @@ import { fetchQQMusicAlbum } from "./album";
 import { fetchQQMusicPlaylist } from "./playlist";
 import { auth } from "./auth";
 import * as library from "./library";
+import * as cloud from "./cloud";
 import * as recommend from "./recommend";
 import * as discover from "./discover";
 import { createSuggest } from "@/services/platform/shared/search";
@@ -35,6 +36,7 @@ export const qqmusic = {
   },
   auth,
   library,
+  cloud,
   recommend,
   discover,
   suggest: createSuggest(qmApi.search_suggest),

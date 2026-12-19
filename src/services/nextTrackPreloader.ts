@@ -3,6 +3,7 @@
  */
 
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { ResolvedTrackSource } from "@/services/audioSource";
 import { resolveTrackSource } from "@/services/audioSource";
 import { getNextTrackCandidate } from "@/core/player/candidate";
@@ -218,7 +219,7 @@ export const finishPreparedTransition = (id: string, rejected?: NextTrackPreload
 };
 
 /**
- * 调度下一首预载任务
+ * 调度下一首预载任务，KG 私人文件需在实际播放时重新校验归属
  */
 export const scheduleNextTrackPreload = (): void => {
   if (transitionPreparedId) return;
@@ -249,7 +250,7 @@ export const scheduleNextTrackPreload = (): void => {
     shuffleMode: status.shuffleMode,
   });
 
-  if (!candidateResult) {
+  if (!candidateResult || isKGCloudTrack(candidateResult.track)) {
     invalidateNextTrackPreload();
     return;
   }

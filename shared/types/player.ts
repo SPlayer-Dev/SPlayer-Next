@@ -165,6 +165,8 @@ export interface Track {
   explicit?: boolean;
   /** 云盘歌曲 */
   cloud?: boolean;
+  /** KG 云盘文件所在页，播放前由主进程回查归属 */
+  cloudPage?: number;
 }
 
 /** 播放队列项，将曲目元数据与本次播放上下文分离 */

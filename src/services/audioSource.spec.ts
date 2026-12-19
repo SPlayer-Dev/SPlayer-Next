@@ -88,6 +88,37 @@ it("QM 降级返回的完整音频只缓存到实际档位", async () => {
   );
 });
 
+it("KG 私人云盘仅播放当前账号返回的原文件，失效后不复用缓存或换源", async () => {
+  const track: Track = {
+    id: "cloud:" + "a".repeat(64),
+    source: "kugou",
+    cloud: true,
+    cloudPage: 1,
+    title: "private",
+    artists: [],
+    duration: 1000,
+  };
+  mocks.settings.player.multiSource = true;
+  mocks.settings.system.cache.songCache.enabled = true;
+  mocks.lookup.mockResolvedValue("local.mp3");
+  mocks.cacheLookup.mockResolvedValue("cached.mp3");
+  mocks.kugou
+    .mockResolvedValueOnce({ available: true, url: "https://kg.test/original", isTrial: false })
+    .mockResolvedValueOnce({ available: false, errorCode: ErrorCode.URL_RESOLVE_FAILED });
+  const options = { silent: true, preferredTrack: { ...track, source: "qqmusic" as const } };
+  expect(await resolveTrackSource(track, options)).toEqual({
+    source: "https://kg.test/original",
+    fromCache: false,
+    provider: "official",
+  });
+  expect(await resolveTrackSource(track, options)).toBeNull();
+  expect(await resolveDownloadSource(track, "hq", true)).toBeNull();
+  expect(mocks.kugou).toHaveBeenCalledTimes(2);
+  expect(mocks.qqmusic).not.toHaveBeenCalled();
+  expect(mocks.lookup).not.toHaveBeenCalled();
+  expect(mocks.cacheLookup).not.toHaveBeenCalled();
+});
+
 describe("KG 试听音源", () => {
   const track: Track = { id: "kg", title: "KG", source: "kugou", artists: [], duration: 260_000 };
   const preview = {

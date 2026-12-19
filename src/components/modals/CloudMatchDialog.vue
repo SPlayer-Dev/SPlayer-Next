@@ -104,7 +104,8 @@ const handleVerify = async (): Promise<void> => {
 const handleConfirm = async (): Promise<void> => {
   const user = cloud.value;
   const source = props.track;
-  if (!user || !source?.cloud || !isPlatform(source.source) || submitting.value) return;
+  if (!user?.matchCloudTrack || !source?.cloud || !isPlatform(source.source) || submitting.value)
+    return;
   const session = user.session;
   if (!normalizedId.value) {
     toast.warning(t("cloud.match.inputRequired"));

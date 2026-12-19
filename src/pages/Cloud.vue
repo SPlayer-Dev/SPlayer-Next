@@ -13,7 +13,7 @@ import IconLucideCloud from "~icons/lucide/cloud";
 import IconLucideHardDrive from "~icons/lucide/hard-drive";
 import IconLucideCloudUpload from "~icons/lucide/cloud-upload";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { activeCloud: user, activeProviderId } = storeToRefs(useAccountStore());
 
 const playbackContext = computed<PlaybackContext>(() => ({
@@ -27,6 +27,32 @@ const playbackContext = computed<PlaybackContext>(() => ({
 const uploadDialogOpen = ref(false);
 
 const searchQuery = ref("");
+const selectedTab = ref("");
+const tabs = computed(() => [
+  { key: "songs", label: t("cloud.catalogSongs") },
+  { key: "files", label: t("cloud.files") },
+]);
+const hasFiles = computed(() => !!user.value?.cloudFiles.length);
+/** 仅有原文件的账号直接展示文件清单 */
+const tab = computed(() =>
+  hasFiles.value &&
+  (selectedTab.value === "files" || (!selectedTab.value && !user.value?.cloudTracks.length))
+    ? "files"
+    : "songs",
+);
+const filteredFiles = computed(() => {
+  const files = user.value?.cloudFiles ?? [];
+  const query = searchQuery.value.trim().toLowerCase();
+  return query ? files.filter((file) => file.fileName.toLowerCase().includes(query)) : files;
+});
+const fileDate = computed(
+  () => new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeStyle: "short" }),
+);
+
+/** 切换清单时清空另一种资源的搜索条件 */
+watch(tab, () => {
+  searchQuery.value = "";
+});
 
 /** 已用容量百分比 */
 const usagePercent = computed(() => {
@@ -43,6 +69,15 @@ const usageText = computed(() => {
 
 /** 当前曲目数 */
 const trackCount = computed(() => user.value?.cloudCount || user.value?.cloudTracks.length || 0);
+/** 匹配状态属于每份原文件，多个文件可以匹配同一首曲库歌曲 */
+const matchedCount = computed(() => {
+  const current = user.value;
+  return current?.hasFileList
+    ? current.cloudFiles.reduce((count, file) => count + Number(file.matched), 0)
+    : (current?.cloudTracks.length ?? 0);
+});
+/** KG 显示私有文件总数和容量，不区分曲库匹配状态 */
+const isKGCloud = computed(() => activeProviderId.value === "kugou");
 
 const handlePlayAll = (): void => {
   if (!user.value?.cloudTracks.length) return;
@@ -53,7 +88,9 @@ const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 
 const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   { key: "refresh", label: t("common.refreshCache"), icon: markRaw(IconLucideRefreshCw) },
-  { key: "batch", label: t("songList.batch.manage"), icon: markRaw(IconLucideListChecks) },
+  ...(tab.value === "songs" && user.value?.cloudTracks.length
+    ? [{ key: "batch", label: t("songList.batch.manage"), icon: markRaw(IconLucideListChecks) }]
+    : []),
 ]);
 
 const handleMoreMenu = (key: string): void => {
@@ -65,6 +102,7 @@ watch(
   [() => user.value?.session, () => user.value?.profile?.userId],
   () => {
     uploadDialogOpen.value = false;
+    selectedTab.value = "";
     searchQuery.value = "";
     if (user.value?.isLoggedIn) void user.value.ensureCloud();
   },
@@ -84,10 +122,23 @@ watch(
               {{ t("cloud.title") }}
             </h1>
             <div
-              v-if="user.isLoggedIn && trackCount > 0"
+              v-if="user.isLoggedIn && (trackCount > 0 || (isKGCloud && usageText))"
               class="flex items-center gap-4 text-sm text-on-surface-variant/50 truncate"
             >
-              <span class="flex items-center gap-1">
+              <span v-if="user.cloudFailed && (user.cloudTracks.length || hasFiles)">
+                {{ t("cloud.failed") }}
+              </span>
+              <span
+                v-else-if="
+                  !isKGCloud &&
+                  (hasFiles || (!user.cloudLoading && trackCount > user.cloudTracks.length))
+                "
+                class="flex items-center gap-1"
+              >
+                <IconLucideCloud class="size-3.5" />
+                {{ t("cloud.matched", { matched: matchedCount, total: trackCount }) }}
+              </span>
+              <span v-else class="flex items-center gap-1">
                 <IconLucideCloud class="size-3.5" />
                 {{ t("common.totalSongs", { count: trackCount }) }}
               </span>
@@ -105,10 +156,26 @@ watch(
               </span>
             </div>
           </div>
+          <div v-if="hasFiles" class="w-48 shrink-0">
+            <STabs
+              :model-value="tab"
+              :tabs="tabs"
+              type="segment"
+              round
+              @update:model-value="selectedTab = $event"
+            />
+          </div>
         </div>
+        <p
+          v-if="user.isLoggedIn && user.hasFileList"
+          class="text-sm text-on-surface-variant/70 mb-3"
+        >
+          {{ t("cloud.catalogHint") }}
+        </p>
         <div class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-3">
             <SButton
+              v-if="tab === 'songs'"
               type="primary"
               variant="secondary"
               round
@@ -165,8 +232,36 @@ watch(
             <div class="text-sm">{{ t("cloud.needLogin") }}</div>
           </div>
         </div>
-        <!-- 列表 -->
-        <div v-else-if="user.cloudTracks.length > 0" key="list" class="flex-1 min-h-0">
+        <!-- 文件行不复用歌曲的播放、下载和编辑菜单 -->
+        <div v-else-if="tab === 'files'" key="files" class="flex-1 min-h-0">
+          <SVirtualList :items="filteredFiles" :item-height="52" item-fixed>
+            <template #header>
+              <div class="flex items-center gap-4 px-5 py-2 text-xs text-on-surface-variant/60">
+                <span class="flex-1">{{ t("cloud.fileName") }}</span>
+                <span class="w-28">{{ t("cloud.matchStatus") }}</span>
+                <span class="w-48">{{ t("cloud.addedAt") }}</span>
+              </div>
+            </template>
+            <template #default="{ item }">
+              <div class="flex items-center gap-4 h-[52px] px-5 text-sm text-on-surface-variant">
+                <span class="flex-1 truncate text-on-surface" :title="item.fileName">
+                  {{ item.fileName || t("cloud.unknownFile") }}
+                </span>
+                <span class="w-28 shrink-0">
+                  {{ item.matched ? t("cloud.catalogMatch") : t("cloud.fileOnly") }}
+                </span>
+                <span class="w-48 shrink-0 tabular-nums">
+                  {{ item.addTime ? fileDate.format(item.addTime) : "—" }}
+                </span>
+              </div>
+            </template>
+            <template #empty>
+              <span class="text-sm text-on-surface-variant/50">{{ t("search.noResults") }}</span>
+            </template>
+          </SVirtualList>
+        </div>
+        <!-- 曲库歌曲 -->
+        <div v-else-if="user.cloudTracks.length > 0" :key="activeProviderId" class="flex-1 min-h-0">
           <SongList
             ref="songListRef"
             :items="user.cloudTracks"
@@ -193,7 +288,15 @@ watch(
         <div v-else key="empty" class="flex-1 flex items-center justify-center">
           <div class="text-center text-on-surface-variant/50">
             <IconLucideCloud class="size-12 mx-auto mb-3 opacity-30" />
-            <div class="text-sm">{{ t("cloud.empty") }}</div>
+            <div class="text-sm">
+              {{
+                user.cloudFailed
+                  ? t("cloud.failed")
+                  : trackCount && !isKGCloud
+                    ? t("cloud.unmatched")
+                    : t("cloud.empty")
+              }}
+            </div>
           </div>
         </div>
       </Transition>

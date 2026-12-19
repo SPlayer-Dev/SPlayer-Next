@@ -1,12 +1,14 @@
 import type { SessionNotice } from "@shared/types/apis";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
-import { cancelPendingTransition, exitHeartMode } from "@/core/player";
+import { cancelPendingTransition, exitHeartMode, stop } from "@/core/player";
 import { scheduleNextTrackPreload } from "@/services/nextTrackPreloader";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { useMediaStore } from "@/stores/media";
 import { useAccountStore } from "@/stores/account";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 
-/** 恢复账号，会话结束时退出关联的心动队列 */
+/** 恢复账号，会话结束时退出关联的心动队列并停止该账号的私人云盘播放 */
 export const useAccountLifecycle = (): void => {
   const accounts = useAccountStore();
   const status = useStatusStore();
@@ -35,6 +37,10 @@ export const useAccountLifecycle = (): void => {
       () => accounts.getLibrary(platform)?.session,
       () => {
         if (status.heartProvider === platform) exitHeartMode();
+        if (platform === "kugou" && isKGCloudTrack(useMediaStore().track)) {
+          status.currentSource = null;
+          void stop();
+        }
       },
       { flush: "sync" },
     );

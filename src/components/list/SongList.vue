@@ -629,7 +629,12 @@ defineExpose({
                 <span>{{ t("songList.batch.addToQueue") }}</span>
               </SButton>
               <SButton
-                v-if="source !== 'local' && source !== 'plugin' && settings.system.download.enabled"
+                v-if="
+                  source !== 'local' &&
+                  source !== 'plugin' &&
+                  !batch.hasPrivateFiles.value &&
+                  settings.system.download.enabled
+                "
                 variant="ghost"
                 size="small"
                 :disabled="batch.selectedCount.value === 0"
@@ -639,7 +644,7 @@ defineExpose({
                 <span>{{ t("songList.batch.download") }}</span>
               </SButton>
               <SButton
-                v-if="supportsPlaylistAdd(source)"
+                v-if="!batch.hasPrivateFiles.value && supportsPlaylistAdd(source)"
                 variant="ghost"
                 size="small"
                 :disabled="batch.selectedCount.value === 0"
@@ -1007,7 +1012,7 @@ defineExpose({
               </div>
               <!-- 收藏 -->
               <div
-                v-if="!batch.active.value && item.source !== 'plugin'"
+                v-if="!batch.active.value && fav.isVisible(item)"
                 class="w-12 shrink-0 flex items-center justify-center"
                 @click.stop
               >

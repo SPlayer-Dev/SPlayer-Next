@@ -1,5 +1,6 @@
 import { getQualityLevels } from "@/services/platform/registry";
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { DownloadRequest, DownloadTagOptions, DownloadTask } from "@shared/types/download";
 import { QUALITY_LABELS, type QualityLevel } from "@/utils/quality";
 import { useSettingsStore } from "@/stores/settings";
@@ -36,10 +37,10 @@ export const useDownload = () => {
 
   /**
    * 构建不含网络解析的下载请求
-   * @returns 本地曲目返回 null
+   * @returns 本地曲目和 KG 私有云盘文件返回 null
    */
   const prepareRequest = (track: Track, opts: EnqueueOptions): DownloadRequest | null => {
-    if (track.source === "local") return null;
+    if (track.source === "local" || isKGCloudTrack(track)) return null;
     const download = useSettingsStore().system.download;
     const level = opts.quality ?? download.quality;
     const tagOptions: DownloadTagOptions = {
@@ -85,6 +86,7 @@ export const useDownload = () => {
     const requests = tracks
       .map((track) => prepareRequest(track, {}))
       .filter((req): req is DownloadRequest => req !== null);
+    if (!requests.length) return;
     const results = await window.api.download.startMany(requests).catch(() => []);
     const count = results.filter((result) => result?.ok).length;
     if (count > 0) toast.success(t("download.enqueued", { count }));

@@ -1,4 +1,17 @@
 import type { PlatformProfile } from "./index";
+import type { Track } from "../player";
+
+/** 统一 KG 云盘列表与播放回查的分页大小 */
+export const KG_CLOUD_PAGE_SIZE = 30;
+
+/** KG 云盘仅向渲染进程提供文件曲目与容量，保留文件请求参数在主进程 */
+export interface KGCloudPage {
+  tracks: Track[];
+  count: number;
+  size: number;
+  maxSize: number;
+  nextOffset?: number;
+}
 
 /** KG 用户资料接口响应，查询成功时仍需检查登录标记 */
 export type KGUserDetail = {

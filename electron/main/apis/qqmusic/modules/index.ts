@@ -15,6 +15,7 @@ import song_list from "./song_list";
 import user_detail from "./user_detail";
 import song_url from "./song_url";
 import comment from "./comment";
+import user_cloud from "./cloud";
 import {
   userPlaylist,
   userPlaylistTracks,
@@ -42,6 +43,7 @@ export const modules = {
   artist,
   song_info,
   song_list,
+  user_cloud,
   user_playlist: userPlaylist,
   user_playlist_tracks: userPlaylistTracks,
   user_albums: userAlbums,
