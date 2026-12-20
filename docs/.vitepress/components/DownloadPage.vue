@@ -1,138 +1,126 @@
 <template>
   <div class="dl">
-    <p v-if="loading" class="dl-state">{{ copy.loading }}</p>
-
-    <div v-else-if="error" class="dl-state dl-error">
-      {{ copy.fetchFailed }}: {{ error }}
-      <br />
-      <a :href="releasesUrl" target="_blank" rel="noreferrer">{{ copy.openGitHub }} →</a>
+    <div class="heading">
+      <div aria-live="polite">
+        <div v-if="release" class="version">
+          <a :href="releaseUrl" target="_blank" rel="noreferrer">
+            {{ channel === "nightly" && release.name ? release.name : release.tag_name }}
+            <ArrowUpRight aria-hidden="true" />
+          </a>
+          <time :datetime="release.published_at">
+            {{ new Date(release.published_at).toLocaleDateString(lang, { dateStyle: "medium" }) }}
+          </time>
+        </div>
+        {{ copy.channels[channel].description }}
+      </div>
+      <div class="filters">
+        <label>
+          {{ copy.channelLabel }}
+          <select v-model="channel">
+            <option v-for="id in UPDATE_CHANNELS" :key="id" :value="id">
+              {{ copy.channels[id].name }}
+            </option>
+          </select>
+        </label>
+        <label>
+          {{ copy.mirrorLabel }}
+          <select v-model="mirror">
+            <option v-for="entry in mirrors" :key="entry.id" :value="entry.id">
+              {{ entry.name }}
+            </option>
+          </select>
+        </label>
+      </div>
     </div>
 
-    <template v-else>
-      <div class="dl-head">
-        <div class="dl-release-info">
-          <a
-            v-if="release"
-            class="dl-ver"
-            :href="`${releasesUrl}/tag/${release.tag_name}`"
-            target="_blank"
-            rel="noreferrer"
-          >
-            {{ release.tag_name }}
-          </a>
-          <span v-else class="dl-ver dl-ver-empty">{{ copy.noRelease }}</span>
-          <p class="dl-channel-note">{{ currentChannel.description }}</p>
-        </div>
-        <div class="dl-filters">
-          <label class="dl-select">
-            {{ copy.channelLabel }}
-            <select v-model="channel">
-              <option v-for="entry in channels" :key="entry.id" :value="entry.id">
-                {{ entry.name }}
-              </option>
-            </select>
-          </label>
-          <label class="dl-select">
-            {{ copy.mirrorLabel }}
-            <select v-model="mirror">
-              <option v-for="entry in mirrors" :key="entry.id" :value="entry.id">
-                {{ entry.name }}
-              </option>
-            </select>
-          </label>
-        </div>
+    <div v-if="loading" role="status">{{ copy.loading }}</div>
+    <div v-else-if="!assets.length" class="status" role="status">
+      {{ failed ? copy.fetchFailed : release ? copy.noPackage : copy.noRelease }}
+      <button type="button" @click="loadReleases">{{ copy.retry }}</button>
+    </div>
+
+    <div v-if="recommended.length" class="recommended">
+      <span>{{ copy.recommended }} · {{ device.platform }} {{ device.arch }}</span>
+      <div class="actions">
+        <VPButton
+          v-for="(asset, index) in recommended"
+          :key="asset.url"
+          :theme="index ? 'alt' : 'brand'"
+          :href="mirror + asset.url"
+          :title="asset.fileName"
+        >
+          <Download aria-hidden="true" />
+          {{ copy.formats[asset.format] }}
+          <small>{{ formatSize(asset.size) }}</small>
+        </VPButton>
       </div>
+    </div>
 
-      <div v-if="!release" class="dl-state dl-empty">
-        {{ copy.channelEmpty(currentChannel.name) }}
+    <section v-for="group in groups" :key="group.name">
+      <div class="platform">
+        <component :is="group.icon" aria-hidden="true" />
+        <strong>{{ group.name }}</strong>
+        <small v-if="group.name === 'macOS'">{{ copy.macHint }}</small>
       </div>
+      <div v-for="row in group.rows" :key="row.format" class="format">
+        <span>
+          {{ copy.formats[row.format] }}
+          <small v-if="row.format !== 'AppImage'">{{ row.files[0].extension }}</small>
+        </span>
+        <a
+          v-for="asset in row.files"
+          :key="asset.url"
+          :href="mirror + asset.url"
+          :title="asset.fileName"
+          :aria-label="asset.fileName"
+        >
+          <Download aria-hidden="true" />
+          {{ asset.arch === "universal" ? copy.universal : asset.arch }}
+          <small>{{ formatSize(asset.size) }}</small>
+        </a>
+      </div>
+      <a v-if="group.name === 'Linux'" class="guide" href="#arch-linux">{{ copy.archHintLink }}</a>
+    </section>
 
-      <template v-else>
-        <div v-if="recommended.length" class="dl-rec">
-          <div class="dl-rec-label">
-            <span class="dl-rec-mark" aria-hidden="true"></span>
-            <span>{{ copy.recommended }}</span>
-            <strong>
-              {{ userPlatform }}
-              <template v-if="userArch">· {{ userArch }}</template>
-            </strong>
-          </div>
-          <div class="dl-rec-btns">
-            <a
-              v-for="(asset, index) in recommended"
-              :key="asset.url"
-              class="dl-btn"
-              :class="index === 0 ? 'dl-btn-primary' : 'dl-btn-secondary'"
-              :href="mirrored(asset.url)"
-            >
-              <span>
-                {{ index === 0 ? `${copy.download} ${assetLabel(asset)}` : assetLabel(asset) }}
-              </span>
-              <span class="dl-size">{{ formatSize(asset.size) }}</span>
-            </a>
-          </div>
-          <p v-if="userPlatform === 'Linux'" class="dl-rec-note">
-            {{ copy.archHint }}
-            <a :href="archGuideUrl">{{ copy.archHintLink }}</a>
-          </p>
-        </div>
-
-        <div v-for="group in grouped" :key="group.platform" class="dl-group">
-          <h3>{{ group.platform }}</h3>
-          <a
-            v-for="asset in group.assets"
-            :key="asset.url"
-            class="dl-item"
-            :href="mirrored(asset.url)"
-          >
-            <span class="dl-name">{{ asset.fileName }}</span>
-            <span class="dl-meta">
-              {{ assetLabel(asset) }} · {{ archLabel(asset.arch) }} · {{ formatSize(asset.size) }}
-            </span>
-          </a>
-        </div>
-
-        <p class="dl-foot">
-          {{ copy.otherVersions }}
-          <a :href="releasesUrl" target="_blank" rel="noreferrer">{{ copy.allReleases }}</a>
-        </p>
-      </template>
-    </template>
+    <a :href="assets.length ? RELEASES_URL : releaseUrl" target="_blank" rel="noreferrer">
+      {{ assets.length ? copy.allReleases : copy.openGitHub }}
+      <ArrowUpRight aria-hidden="true" />
+    </a>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { useData } from "vitepress";
+import { VPButton } from "vitepress/theme";
+import { UPDATE_CHANNELS, type UpdateChannel } from "@shared/types/settings";
+import ArrowUpRight from "~icons/lucide/arrow-up-right";
+import Download from "~icons/lucide/download";
+import Laptop from "~icons/lucide/laptop";
+import Monitor from "~icons/lucide/monitor";
+import SquareTerminal from "~icons/lucide/square-terminal";
 import { DOWNLOAD_PAGE_COPY } from "../locales/downloadPage";
 import {
+  detectDownloadDevice,
+  groupPlatformAssets,
   parseDownloadAsset,
   selectRecommendedAssets,
-  sortDownloadAssets,
-  type DownloadAsset,
+  type DeviceHints,
+  type DownloadDevice,
 } from "../utils/downloadAssets";
-
-const GITHUB_REPO = "SPlayer-Dev/SPlayer-Next";
-const releasesUrl = `https://github.com/${GITHUB_REPO}/releases`;
-
-interface Release {
-  tag_name: string;
-  prerelease: boolean;
-  draft: boolean;
-  assets: { name: string; browser_download_url: string; size: number }[];
-}
-
-type ReleaseChannel = "stable" | "beta";
+import {
+  fetchChannelReleases,
+  RELEASES_URL,
+  type ChannelReleases,
+} from "../utils/downloadReleases";
 
 const { lang } = useData();
 const copy = computed(() => DOWNLOAD_PAGE_COPY[lang.value.startsWith("en") ? "en" : "zh"]);
-const channels = computed(() =>
-  (["stable", "beta"] as const).map((id) => ({
-    id,
-    ...copy.value.channels[id],
-  })),
-);
-
+const platforms = [
+  { name: "Windows", icon: Monitor },
+  { name: "macOS", icon: Laptop },
+  { name: "Linux", icon: SquareTerminal },
+] as const;
 const mirrors = [
   { id: "", name: "GitHub" },
   { id: "https://gh-proxy.org/", name: "Cloudflare" },
@@ -142,303 +130,200 @@ const mirrors = [
 ];
 
 const loading = ref(true);
-const error = ref("");
-const releases = ref<Release[]>([]);
-const channel = ref<ReleaseChannel>("stable");
+const failed = ref(false);
+const releases = shallowRef<ChannelReleases>({});
+const channel = ref<UpdateChannel>("stable");
 const mirror = ref("");
-const userPlatform = ref("");
-const userArch = ref("");
-
-const mirrored = (url: string): string => (mirror.value ? mirror.value + url : url);
-
-const formatSize = (bytes: number): string =>
-  bytes ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : "";
-
-const PLATFORM_ORDER = ["Windows", "macOS", "Linux"];
-
-/** Arch Linux 小节在中英文页面中的锚点相同 */
-const archGuideUrl = computed(() =>
-  lang.value.startsWith("en") ? "/en/download.html#arch-linux" : "/download.html#arch-linux",
+const device = ref<DownloadDevice>({});
+const release = computed(() => releases.value[channel.value]);
+const releaseUrl = computed(() => {
+  if (release.value) return `${RELEASES_URL}/tag/${release.value.tag_name}`;
+  if (channel.value === "nightly") return `${RELEASES_URL}/tag/nightly`;
+  return channel.value === "stable" ? `${RELEASES_URL}/latest` : RELEASES_URL;
+});
+const assets = computed(() =>
+  (release.value?.assets ?? [])
+    .map((item) => parseDownloadAsset(item.name, item.browser_download_url, item.size))
+    .filter((asset) => asset !== null),
 );
-
-const currentChannel = computed(
-  () => channels.value.find((entry) => entry.id === channel.value) ?? channels.value[0],
+const groups = computed(() =>
+  platforms
+    .map(({ name, icon }) => ({
+      name,
+      icon,
+      rows: groupPlatformAssets(assets.value, name),
+    }))
+    .filter((group) => group.rows.length),
 );
+const recommended = computed(() => selectRecommendedAssets(assets.value, device.value));
 
-const assetLabel = (asset: DownloadAsset): string => {
-  return copy.value.formats[asset.format as keyof typeof copy.value.formats] ?? asset.format;
+/** 将发布文件大小换算为 MB */
+const formatSize = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+
+/** 仅为可确认的设备提供快捷下载，不影响完整列表 */
+const detectEnvironment = async (): Promise<void> => {
+  const { userAgentData } = navigator as Navigator & {
+    userAgentData?: { getHighEntropyValues?: (keys: string[]) => Promise<DeviceHints> };
+  };
+  const hints = await userAgentData
+    ?.getHighEntropyValues?.(["architecture", "bitness"])
+    .catch(() => undefined);
+  device.value = detectDownloadDevice(navigator.userAgent, navigator.maxTouchPoints, hints);
 };
 
-const archLabel = (arch: string): string => (arch === "universal" ? copy.value.universal : arch);
+const controller = new AbortController();
 
-/** 当前通道最新版本 */
-const release = computed(() => {
-  return (
-    releases.value.find((entry) => {
-      if (entry.draft) return false;
-      if (channel.value === "stable") return !entry.prerelease;
-      return entry.prerelease && new RegExp(`-${channel.value}(?:\\.|$)`, "i").test(entry.tag_name);
-    }) ?? null
-  );
-});
-
-const assets = computed<DownloadAsset[]>(() =>
-  sortDownloadAssets(
-    (release.value?.assets ?? [])
-      .map((item) => parseDownloadAsset(item.name, item.browser_download_url, item.size))
-      .filter((item): item is DownloadAsset => item !== null),
-  ),
-);
-
-/** 按固定平台顺序分组 */
-const grouped = computed(() =>
-  PLATFORM_ORDER.map((platform) => ({
-    platform,
-    assets: assets.value.filter((asset) => asset.platform === platform),
-  })).filter((group) => group.assets.length > 0),
-);
-
-/** 当前系统的推荐下载：匹配平台，并尽量匹配架构 */
-const recommended = computed(() => {
-  return selectRecommendedAssets(assets.value, userPlatform.value, userArch.value);
-});
-
-const detectEnvironment = (): void => {
-  if (typeof navigator === "undefined") return;
-  const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes("win")) userPlatform.value = "Windows";
-  else if (ua.includes("mac")) userPlatform.value = "macOS";
-  else if (ua.includes("linux")) userPlatform.value = "Linux";
-  userArch.value = ua.includes("arm64") || ua.includes("aarch64") ? "ARM64" : "x64";
-};
-
-const fetchRelease = async (): Promise<void> => {
+/** 首次打开和重试时加载各通道信息，切换通道无需重新请求 */
+const loadReleases = async (): Promise<void> => {
+  loading.value = true;
+  failed.value = false;
   try {
-    const response = await fetch(
-      `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=30`,
-    );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    releases.value = (await response.json()) as Release[];
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    releases.value = await fetchChannelReleases(controller.signal);
+  } catch {
+    failed.value = true;
   } finally {
     loading.value = false;
   }
 };
 
 onMounted(() => {
-  detectEnvironment();
-  fetchRelease();
+  void detectEnvironment();
+  void loadReleases();
 });
+onUnmounted(() => controller.abort());
 </script>
 
 <style scoped>
 .dl {
-  margin-top: 24px;
-}
-.dl-state {
-  padding: 40px 0;
-  text-align: center;
+  container-type: inline-size;
+  display: grid;
+  gap: 24px;
+  margin: 24px 0;
+  font-size: 14px;
   color: var(--vp-c-text-2);
 }
-.dl-error {
-  color: var(--vp-c-danger-1);
-}
-.dl-head {
+.version,
+.filters,
+.actions,
+.platform,
+.dl a {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-.dl-release-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.dl-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.dl-ver {
-  font-size: 1.3rem;
-  font-weight: 700;
-  color: var(--vp-c-brand-1);
-  text-decoration: none;
-}
-.dl-ver-empty {
-  color: var(--vp-c-text-2);
-}
-.dl-select {
-  font-size: 0.9rem;
-  color: var(--vp-c-text-2);
-}
-.dl-select select {
-  min-height: 40px;
-  margin-left: 6px;
-  padding: 6px 28px 6px 10px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-  cursor: pointer;
-}
-.dl-select select:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-}
-.dl-channel-note {
-  margin: 0;
-  color: var(--vp-c-text-2);
-  font-size: 0.9rem;
-}
-.dl-empty {
-  padding-top: 24px;
-}
-.dl-rec {
-  margin-bottom: 28px;
-}
-.dl-rec-label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 10px;
-  font-size: 0.9rem;
-  color: var(--vp-c-text-2);
-}
-.dl-rec-label strong {
-  color: var(--vp-c-text-1);
-  font-weight: 600;
-}
-.dl-rec-mark {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--vp-c-brand-1);
-}
-.dl-rec-btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.dl-rec-note {
-  margin: 10px 0 0;
-  font-size: 0.9rem;
-  color: var(--vp-c-text-2);
-}
-.dl-btn {
-  display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-  padding: 10px 16px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font-weight: 600;
+}
+.version,
+.actions,
+.platform {
+  flex-wrap: wrap;
+}
+.heading {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 16px;
+}
+.dl a {
+  width: fit-content;
   text-decoration: none;
-  transition-property: background-color, border-color, color;
-  transition-duration: 150ms;
-  transition-timing-function: ease-out;
 }
-.dl-btn-primary {
-  background: var(--vp-c-brand-1);
-  color: #2b0f0d;
-}
-.dl-btn-primary:hover {
-  background: var(--vp-c-brand-2);
-  color: #2b0f0d;
-}
-.dl-btn-secondary {
-  border-color: var(--vp-c-divider);
-  background: transparent;
-  color: var(--vp-c-text-1);
-  font-weight: 500;
-}
-.dl-btn-secondary:hover {
-  border-color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-text-1);
-}
-.dl-btn:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-}
-.dl-btn .dl-size {
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.8;
-}
-.dl-group {
-  margin-bottom: 20px;
-}
-.dl-group h3 {
-  margin: 0 0 8px;
-  font-size: 1.05rem;
-}
-.dl-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
+.version {
   margin-bottom: 6px;
+  gap: 12px;
+}
+.version a {
+  gap: 3px;
+  font-size: 21px;
+  font-weight: 600;
+}
+.dl svg {
+  width: 16px;
+  height: 16px;
+}
+.filters {
+  gap: 16px;
+  align-self: start;
+}
+.filters label {
+  flex: auto;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.dl select {
+  min-width: 0;
+  width: 100%;
+  appearance: auto;
   border: 1px solid var(--vp-c-divider);
   border-radius: 8px;
-  text-decoration: none;
+  padding: 8px;
   color: var(--vp-c-text-1);
-  transition-property: background-color, border-color, box-shadow;
-  transition-duration: 150ms;
-  transition-timing-function: ease-out;
+  background: var(--vp-c-bg);
+  cursor: pointer;
 }
-.dl-item:hover {
-  background: var(--vp-c-brand-dimm);
-  border-color: var(--vp-c-brand-1);
+.status button {
+  color: var(--vp-c-brand-1);
+}
+.actions {
+  margin-top: 10px;
+}
+.dl small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.platform {
+  font-size: 17px;
   color: var(--vp-c-text-1);
+  margin-bottom: 8px;
 }
-.dl-item:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
+.format {
+  display: grid;
+  grid-template-columns: 1fr 26% 26%;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  color: var(--vp-c-text-1);
+  border-top: 1px solid var(--vp-c-divider);
 }
-.dl-name {
-  font-size: 0.9rem;
-  word-break: break-all;
-}
-.dl-meta {
-  flex-shrink: 0;
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--vp-c-text-3);
-}
-.dl-foot {
-  margin-top: 24px;
-  font-size: 0.9rem;
+.platform small,
+.format small {
   color: var(--vp-c-text-2);
 }
-@media (max-width: 640px) {
-  .dl-filters,
-  .dl-select,
-  .dl-select select {
-    width: 100%;
+.format a {
+  width: 100%;
+  justify-content: center;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  border-radius: 8px;
+  min-height: 38px;
+  font-variant-numeric: tabular-nums;
+}
+.format a:hover {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+.guide {
+  margin-top: 10px;
+}
+@container (max-width: 590px) {
+  .heading {
+    grid-template-columns: 1fr;
   }
-  .dl-select select {
-    display: block;
-    margin: 6px 0 0;
+  .actions a {
+    flex: 1;
+    justify-content: center;
+    padding: 0 8px;
   }
-  .dl-rec-btns,
-  .dl-btn {
-    width: 100%;
+  .format {
+    grid-template-columns: repeat(2, 1fr);
+    padding: 10px 0;
   }
-  .dl-btn {
-    justify-content: space-between;
+  .format > span {
+    grid-column: 1 / -1;
   }
-  .dl-item {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .dl-meta {
-    flex-shrink: 1;
+}
+@container (max-width: 350px) {
+  .format a svg,
+  .actions a svg {
+    display: none;
   }
 }
 </style>

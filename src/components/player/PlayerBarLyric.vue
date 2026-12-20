@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { getWordSweepProgress } from "lyric-kit";
 import { computeLyricScrollOffset } from "@windows/shared/lyricScroll";
+import { getCurrentTime } from "@/services/playback";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
@@ -34,11 +35,6 @@ const wordMode = computed(() => {
   return mode.value === "word" && media.wordTimed && !!words?.length;
 });
 
-// 隐藏时不订阅播放进度，恢复后直接采用最新时间
-const time = computed(() => {
-  if (!currentLine.value || status.isPlayerExpanded || visibility.value !== "visible") return null;
-  return status.position + status.lyricOffsetMs;
-});
 const metrics = shallowRef({ viewport: 0, overflow: 0 });
 
 /** 缓存容器和当前行宽度，尺寸变化时重新测量 */
@@ -54,17 +50,51 @@ const measure = (): void => {
 
 useResizeObserver([viewportRef, textRef], measure);
 
-const scrollOffset = computed(() => {
-  const line = currentLine.value;
+// 逐字和滚动共用同一帧的播放时间，避免独立过渡导致高亮进度不一致
+watchPostEffect((onCleanup) => {
+  const content = textRef.value;
+  const line = toRaw(currentLine.value);
+  if (!content || !line || status.isPlayerExpanded || visibility.value !== "visible") return;
+
   const { viewport, overflow } = metrics.value;
-  if (!line || time.value === null || !overflow) return 0;
-  return computeLyricScrollOffset({
-    currentMs: time.value,
-    activatedAtMs: line.startTime,
-    timingLine: line,
-    containerWidth: viewport,
-    range: { startOffset: 0, distance: overflow },
-  });
+  if (!overflow) content.style.removeProperty("transform");
+  const words = wordMode.value ? (Array.from(content.children) as HTMLElement[]) : [];
+  if (!words.length && !overflow) return;
+
+  const offset = status.lyricOffsetMs;
+  const range = { startOffset: 0, distance: overflow };
+  const lastProgress: number[] = [];
+  let lastOffset: number | undefined;
+  let frame: number;
+
+  /** 只写入发生变化的滚动位置和逐字进度 */
+  const renderFrame = (): void => {
+    frame = requestAnimationFrame(renderFrame);
+    const currentMs = getCurrentTime() + offset;
+    if (overflow) {
+      const x = computeLyricScrollOffset({
+        currentMs,
+        activatedAtMs: line.startTime,
+        timingLine: line,
+        containerWidth: viewport,
+        range,
+      });
+      if (x !== lastOffset) {
+        content.style.transform = `translateX(${x}px)`;
+        lastOffset = x;
+      }
+    }
+    for (let i = 0; i < words.length; i++) {
+      const progress = getWordSweepProgress(line.words[i], line.startTime, currentMs);
+      if (progress !== lastProgress[i]) {
+        words[i].style.setProperty("--bar-word-progress", String(progress));
+        lastProgress[i] = progress;
+      }
+    }
+  };
+
+  renderFrame();
+  onCleanup(() => cancelAnimationFrame(frame));
 });
 </script>
 
@@ -77,29 +107,12 @@ const scrollOffset = computed(() => {
       class="bar-lyric min-w-0 overflow-hidden text-on-surface-variant"
       :class="[compact ? 'text-xs leading-tight mt-0.5' : 'text-sm mt-1']"
     >
-      <span
-        ref="textRef"
-        class="bar-text relative inline-block whitespace-pre align-top"
-        :class="
-          time !== null &&
-          'transition-transform duration-200 ease-linear motion-reduce:transition-none'
-        "
-        :style="{ transform: `translateX(${scrollOffset}px)` }"
-      >
+      <span ref="textRef" class="bar-text relative inline-block whitespace-pre align-top">
         <template v-if="wordMode">
           <span
             v-for="(word, index) in currentLine.words"
             :key="index"
             class="bar-word inline text-transparent bg-clip-text [-webkit-text-fill-color:transparent]"
-            :class="
-              time !== null
-                ? 'duration-200 ease-linear motion-reduce:transition-none'
-                : 'duration-0'
-            "
-            :style="{
-              '--bar-word-progress':
-                time === null ? 1 : getWordSweepProgress(word, currentLine.startTime, time),
-            }"
           >
             {{ word.word }}
           </span>
@@ -112,15 +125,8 @@ const scrollOffset = computed(() => {
 </template>
 
 <style scoped>
-@property --bar-word-progress {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 .bar-lyric {
   .bar-word {
-    transition-property: --bar-word-progress;
     background-image: linear-gradient(
       90deg,
       color-mix(in srgb, rgb(var(--s-on-surface-variant)) 65%, rgb(var(--s-on-surface)))

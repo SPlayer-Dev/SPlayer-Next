@@ -238,6 +238,8 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         break;
       }
       case "position": {
+        // 暂停/停止后位置定时线程可能仍有滞后事件在回调队列中，忽略非播放态的过期位置
+        if (inst.getStatus().state !== "playing") break;
         const posMs = toDisplayPositionMs(toMs(event.position ?? 0));
         const durMs = toDisplayDurationMs(toMs(event.duration ?? 0));
         const endPosition = toDisplayPositionMs(
@@ -379,9 +381,10 @@ const completeTrackLoad = (
   setCurrentTransitionRange(startMs, startMs + durationMs, source);
   const displayTitle =
     authoritative?.title ?? (meta.title || source.split(/[/\\]/).pop() || source);
-  const displayArtists = authoritative
-    ? (authoritative.artists ?? [])
-    : parseArtists(meta.artist ?? "");
+  const artists = authoritative?.artists?.length
+    ? authoritative.artists
+    : parseArtists(meta.artist ?? "", isRemote ? undefined : store.get("library.artistSeparators"));
+  const displayArtists = authoritative ? (authoritative.artists ?? []) : artists;
   const displayAlbum = authoritative?.album?.name ?? parseAlbum(meta.album ?? "")?.name ?? "";
   const localCover = isRemote ? null : (getPlayer().getCoverRaw() ?? null);
   const artistText = formatArtists(displayArtists);
@@ -441,9 +444,7 @@ const completeTrackLoad = (
       },
       mediaInfo: {
         title: meta.title || displayTitle,
-        artists: authoritative?.artists?.length
-          ? authoritative.artists
-          : parseArtists(meta.artist ?? ""),
+        artists,
         album: authoritative?.album ?? parseAlbum(meta.album ?? ""),
         duration: durationMs,
         cover: isRemote ? undefined : toCacheUrl(meta.cover),

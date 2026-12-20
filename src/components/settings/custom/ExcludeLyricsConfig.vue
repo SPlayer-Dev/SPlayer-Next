@@ -81,7 +81,7 @@ const tabs = computed(() => [
 
 <template>
   <SButton type="primary" variant="secondary" size="small" @click="open = true">
-    {{ t("settings.excludeLyricsRules.button") }}
+    {{ t("common.manage") }}
   </SButton>
   <SDialog
     v-model:open="open"
@@ -99,13 +99,13 @@ const tabs = computed(() => [
           <div class="flex gap-2">
             <SInput
               v-model="newKeyword"
-              :placeholder="t('settings.excludeLyricsRules.keywordPlaceholder')"
+              :placeholder="t('common.enterKeyword')"
               class="flex-1"
               @keydown.enter="addKeyword"
             />
             <SButton type="primary" variant="secondary" :size="34" @click="addKeyword">
               <template #icon><IconLucidePlus /></template>
-              {{ t("settings.excludeLyricsRules.add") }}
+              {{ t("common.add") }}
             </SButton>
           </div>
           <div class="flex flex-wrap gap-1.5 max-h-[40vh] pb-4 overflow-y-auto">
@@ -140,7 +140,7 @@ const tabs = computed(() => [
             />
             <SButton type="primary" variant="secondary" :size="34" @click="addRegex">
               <template #icon><IconLucidePlus /></template>
-              {{ t("settings.excludeLyricsRules.add") }}
+              {{ t("common.add") }}
             </SButton>
           </div>
           <div class="flex flex-wrap gap-1.5 max-h-[40vh] pb-4 overflow-y-auto">
@@ -164,7 +164,7 @@ const tabs = computed(() => [
     <template #footer="{ close }">
       <SButton variant="secondary" @click="clearActive">
         <template #icon><IconLucideTrash2 /></template>
-        {{ t("settings.excludeLyricsRules.clear") }}
+        {{ t("common.clearList") }}
       </SButton>
       <div class="flex-1" />
       <SButton variant="secondary" @click="close">{{ t("common.cancel") }}</SButton>

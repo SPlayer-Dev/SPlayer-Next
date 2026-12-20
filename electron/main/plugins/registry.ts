@@ -34,7 +34,8 @@ import { getLocale } from "@main/utils/i18n";
 import { coreLog } from "@main/utils/logger";
 import { pluginsDir } from "@main/utils/paths";
 import { pluginHost, type PluginHostCallbacks, type PluginLoadSpec } from "./host-process";
-import { loadScript } from "./loader";
+import { loadScript, type LoadedScript } from "./loader";
+import { findMarketEntry, readMarketScript } from "./market";
 import { dispatchHostCall } from "./host";
 import { pluginStorageDrop, pluginStorageRelease, shutdownPluginStorage } from "./storage";
 import { fetchScript } from "./net";
@@ -107,6 +108,8 @@ export interface PluginRuntime {
   source: string;
   /** 有新版本提示：splayer 由宿主比对 @version 得出，lx 由脚本 updateAlert 自报；null 表示无 */
   updateInfo: PluginUpdateInfo | null;
+  /** 仅宿主持有，绑定市场更新提示与确认时的内容 */
+  marketDigest?: string;
   /** 订阅的播放事件列表 */
   events: PlaybackEventKind[];
   /** 插件能力：是否注册了反向控制能力 */
@@ -177,6 +180,7 @@ class PluginRegistry extends EventEmitter {
         manifest = {
           ...fresh.manifest,
           id,
+          installSource: storedManifest.installSource,
           installedAt: storedManifest.installedAt,
           updatedAt: storedManifest.updatedAt,
         };
@@ -324,8 +328,36 @@ class PluginRegistry extends EventEmitter {
    * @returns 安装后的插件状态
    */
   async installFromSource(raw: string): Promise<PluginInfo> {
+    return this.installLoaded(loadScript(raw, false), "manual");
+  }
+
+  /**
+   * 从用户选定的市场版本安装，不信任渲染端提供的脚本地址
+   * @param id - 市场插件标识
+   * @param version - 用户选择的版本
+   */
+  async installFromMarket(id: string, version: string): Promise<PluginInfo> {
+    const entry = await findMarketEntry(id);
+    if (!entry || entry.version !== version) throw new Error("Marketplace selection changed");
+    const { loaded } = await readMarketScript(entry);
+    const existing = this.runtimes.get(loaded.manifest.id);
+    if (!existing) return this.installLoaded(loaded, "market");
+    if (!isNewerVersion(version, existing.manifest.version))
+      throw new Error("Plugin is already up to date");
+    return this.replaceInstalled(existing, loaded, "market");
+  }
+
+  /**
+   * 保存并启动脚本；安装来源只能由宿主的安装入口指定
+   * @param loaded - 已解析脚本
+   * @param origin - 实际安装渠道
+   */
+  private async installLoaded(
+    { source, manifest }: LoadedScript,
+    origin: "manual" | "market",
+  ): Promise<PluginInfo> {
     ensureDirs();
-    const { source, manifest } = loadScript(raw, false);
+    manifest.installSource = origin;
     // 脚本落盘（明文）
     const fileName = `${manifest.id}.js`;
     fs.writeFileSync(path.join(scriptsDir(), fileName), source, "utf-8");
@@ -364,11 +396,6 @@ class PluginRegistry extends EventEmitter {
     return this.infoOf(rt);
   }
 
-  /** 取插件当前的更新地址（检查到新版后由 updateInfo 持有） */
-  getUpdateUrl(id: string): string | undefined {
-    return this.runtimes.get(id)?.updateInfo?.updateUrl ?? undefined;
-  }
-
   /**
    * 构造包含实时授权与设置的插件信息
    * @param rt - 插件运行时
@@ -386,22 +413,35 @@ class PluginRegistry extends EventEmitter {
   }
 
   /**
-   * 检查单个插件是否有新版：拉 @updateUrl 读远端 @version 与本地比对，有则置 updateInfo 并广播
+   * 从对应渠道检查更新。旧版本没有保存来源，不尝试使用脚本声明的更新地址
    * @param id - 插件 ID
    * @returns ok 是否成功联网比对；hasUpdate 是否发现新版；plugin 最新信息
    */
   async checkUpdate(id: string): Promise<{ ok: boolean; hasUpdate: boolean; plugin?: PluginInfo }> {
     const rt = this.runtimes.get(id);
     if (!rt) return { ok: false, hasUpdate: false };
-    const url = rt.manifest.updateUrl;
-    if (!url) return { ok: false, hasUpdate: false, plugin: this.infoOf(rt) };
-
-    const source = await fetchScript(url);
-    const { manifest: remote } = loadScript(source, false);
-    // 按身份识别更新，防止 updateUrl 指向其他插件
-    const samePlugin = remote.id === id;
-
-    if (!samePlugin || !isNewerVersion(remote.version, rt.manifest.version)) {
+    const installed = rt.manifest;
+    let remote: PluginManifest | undefined;
+    let url: string | undefined;
+    let digest: string | undefined;
+    if (installed.installSource === "manual") {
+      url = installed.updateUrl;
+      if (!url) return { ok: false, hasUpdate: false, plugin: this.infoOf(rt) };
+      remote = loadScript(await fetchScript(url), false).manifest;
+    } else {
+      const entry = await findMarketEntry(id);
+      if (entry && isNewerVersion(entry.version, installed.version)) {
+        const candidate = await readMarketScript(entry);
+        remote = candidate.loaded.manifest;
+        url = entry.updateUrl;
+        digest = candidate.digest;
+      }
+    }
+    if (this.runtimes.get(id) !== rt || rt.manifest !== installed) {
+      return { ok: false, hasUpdate: false };
+    }
+    rt.marketDigest = digest;
+    if (!remote || remote.id !== id || !isNewerVersion(remote.version, installed.version)) {
       // 远端不比本地新：清掉可能残留的旧提示
       if (rt.updateInfo) {
         rt.updateInfo = null;
@@ -420,30 +460,63 @@ class PluginRegistry extends EventEmitter {
     return { ok: true, hasUpdate: true, plugin: this.infoOf(rt) };
   }
 
-  /** 启动时静默检查所有声明了 @updateUrl 的插件 */
+  /** 启动时按安装渠道检查更新 */
   async checkAllUpdates(): Promise<void> {
-    const targets = [...this.runtimes.values()].filter((rt) => rt.manifest.updateUrl);
+    const targets = [...this.runtimes.values()].filter(
+      (rt) => rt.manifest.installSource !== "manual" || rt.manifest.updateUrl,
+    );
     await Promise.allSettled(targets.map((rt) => this.checkUpdate(rt.manifest.id)));
   }
 
   /**
-   * 用新源码原地更新插件：保留 id / 启用态 / 用户设置 / 每插件存储
-   * @param id - 现有插件 ID
-   * @param rawSource - 新版脚本源码
-   * @returns 更新后的插件信息
+   * 应用当前提示对应的更新；市场条目被撤回、变化或用户选择已失效时不落盘
+   * @param id - 待更新插件标识
    */
-  async applyUpdateFromSource(id: string, rawSource: string): Promise<PluginInfo> {
+  async applyUpdate(id: string): Promise<PluginInfo> {
     const rt = this.runtimes.get(id);
-    if (!rt) {
-      throw Object.assign(new Error("plugin not found"), { code: PluginErrorCodes.NOT_FOUND });
+    const offer = rt?.updateInfo;
+    if (!rt || !offer?.updateUrl) throw new Error("PLUGIN_NO_UPDATE_URL");
+    const installed = rt.manifest;
+    const origin = installed.installSource === "manual" ? "manual" : "market";
+    let loaded: LoadedScript;
+    if (origin === "market") {
+      const digest = rt.marketDigest;
+      const entry = await findMarketEntry(id);
+      if (
+        !digest ||
+        !entry ||
+        entry.version !== offer.version ||
+        entry.updateUrl !== offer.updateUrl
+      ) {
+        throw new Error("Marketplace update changed; check again");
+      }
+      const candidate = await readMarketScript(entry);
+      if (candidate.digest !== digest) throw new Error("Marketplace content changed; check again");
+      loaded = candidate.loaded;
+    } else {
+      loaded = loadScript(await fetchScript(offer.updateUrl), false);
     }
-    const { source, manifest } = loadScript(rawSource, false);
-    // 身份变化时拒绝原地更新
-    if (manifest.id !== id) {
-      throw Object.assign(new Error("plugin name changed, please reinstall manually"), {
-        code: PluginErrorCodes.INVALID_MANIFEST,
-      });
+    if (this.runtimes.get(id) !== rt || rt.updateInfo !== offer || rt.manifest !== installed) {
+      throw new Error("Plugin selection changed; check again");
     }
+    if (loaded.manifest.id !== id) throw new Error("Plugin ID changed; reinstall manually");
+    return this.replaceInstalled(rt, loaded, origin);
+  }
+
+  /**
+   * 原地替换插件，并保留启用状态、安装时间、设置和每插件存储
+   * @param rt - 已安装插件
+   * @param loaded - 已核对的更新
+   * @param origin - 新源码来源
+   */
+  private async replaceInstalled(
+    rt: PluginRuntime,
+    { source, manifest }: LoadedScript,
+    origin: "manual" | "market",
+  ): Promise<PluginInfo> {
+    const id = rt.manifest.id;
+    manifest.installSource = origin;
+    rt.marketDigest = undefined;
 
     // 固定文件名、保留安装时间、补更新时间
     manifest.fileName = `${id}.js`;
@@ -609,6 +682,8 @@ class PluginRegistry extends EventEmitter {
         coreLog[level](`[plugin:${id}]`, ...args);
       },
       onUpdateAvailable: (info) => {
+        // 脚本自行上报的更新仅适用于明确手动导入的插件
+        if (rt.manifest.installSource !== "manual") return;
         rt.updateInfo = info;
         this.setStatus(rt, rt.status);
       },

@@ -1,7 +1,13 @@
 import path from "node:path";
 import type { Track, Artist, Album, AudioQuality } from "@shared/types/player";
-import type { AlbumSummary, ArtistSummary, LibraryQuickSearchResult } from "@shared/types/library";
+import type {
+  AlbumSummary,
+  ArtistSummary,
+  LibraryQuickSearchResult,
+  ScannedFolder,
+} from "@shared/types/library";
 import type { LibraryStats } from "@shared/types/stats";
+import { store } from "@main/store";
 import { getDb } from "./index";
 
 /** 数据库行类型 */
@@ -70,17 +76,59 @@ export const getAllTracks = (): Track[] => {
 };
 
 /**
- * 排除被 CUE 分轨引用的容器整轨文件的 WHERE 片段
- * 容器整轨（如整张原盘 flac）已被虚拟分轨取代，不应在曲库中重复出现
- * @param col - 外层曲目的 path 列（json_each 也有 path 列，带别名时须显式限定）
+ * 曲库查询排除 CUE 容器、短音频和隐藏目录，分轨按真实音频路径判断
+ * @param col - 联表查询时需限定曲目路径列，避免与 json_each 的 path 冲突
  */
-const excludeCueContainer = (col = "path"): string =>
-  `${col} NOT IN (SELECT cue_audio_path FROM tracks WHERE cue_audio_path IS NOT NULL)`;
+const libraryTrackFilter = (col = "path"): string => {
+  const { minDurationMs, hiddenFolders } = store.get("library");
+  const filters = [
+    `${col} NOT IN (SELECT cue_audio_path FROM tracks WHERE cue_audio_path IS NOT NULL)`,
+  ];
+  if (Number.isSafeInteger(minDurationMs) && minDurationMs > 0) {
+    filters.push(`(duration <= 0 OR duration >= ${minDurationMs})`);
+  }
+  if (Array.isArray(hiddenFolders) && hiddenFolders.length) {
+    filters.push(`folder_visible(COALESCE(cue_audio_path, ${col}))`);
+  }
+  return filters.join(" AND ");
+};
+
+/** 从扫描索引构建完整目录树，包含隐藏目录和仅有短音频的目录 */
+export const getScannedFolders = (): ScannedFolder[] => {
+  const roots = new Set(store.get("library.scanDirs").map((dir) => path.resolve(dir)));
+  const folders = new Map<string, ScannedFolder>();
+  const tree: ScannedFolder[] = [];
+  /** 补齐当前目录到扫描根之间的层级 */
+  const ensureFolder = (dir: string): ScannedFolder => {
+    const existing = folders.get(dir);
+    if (existing) return existing;
+    const parent = path.dirname(dir);
+    const root = roots.has(dir) || parent === dir;
+    const node = { path: dir, name: root ? dir : path.basename(dir) };
+    folders.set(dir, node);
+    if (root) tree.push(node);
+    else (ensureFolder(parent).children ??= []).push(node);
+    return node;
+  };
+  const files = getDb()
+    .prepare("SELECT path FROM tracks WHERE cue_path IS NULL ORDER BY path")
+    .pluck();
+  for (const file of files.iterate()) ensureFolder(path.dirname(file as string));
+  return tree;
+};
+
+/** 只返回曲库中可见的曲目，扫描器仍用完整索引比对文件 */
+export const getLibraryTracks = (): Track[] => {
+  const rows = getDb()
+    .prepare(`SELECT * FROM tracks WHERE ${libraryTrackFilter()}`)
+    .all() as TrackRow[];
+  return rows.map(rowToTrack);
+};
 
 /** 获取曲目总数（不含 CUE 容器整轨） */
 export const getTrackCount = (): number => {
   const row = getDb()
-    .prepare(`SELECT COUNT(*) as count FROM tracks WHERE ${excludeCueContainer()}`)
+    .prepare(`SELECT COUNT(*) as count FROM tracks WHERE ${libraryTrackFilter()}`)
     .get() as { count: number };
   return row.count;
 };
@@ -88,7 +136,7 @@ export const getTrackCount = (): number => {
 /** 随机取一首曲目，库为空时返回 null */
 export const getRandomTrack = (): Track | null => {
   const row = getDb()
-    .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY RANDOM() LIMIT 1`)
+    .prepare(`SELECT * FROM tracks WHERE ${libraryTrackFilter()} ORDER BY RANDOM() LIMIT 1`)
     .get() as TrackRow | undefined;
   return row ? rowToTrack(row) : null;
 };
@@ -98,7 +146,7 @@ export const getRandomTracks = (limit: number): Track[] => {
   const safe = Math.max(0, Math.min(limit | 0, 500));
   if (safe === 0) return [];
   const rows = getDb()
-    .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY RANDOM() LIMIT ?`)
+    .prepare(`SELECT * FROM tracks WHERE ${libraryTrackFilter()} ORDER BY RANDOM() LIMIT ?`)
     .all(safe) as TrackRow[];
   return rows.map(rowToTrack);
 };
@@ -223,7 +271,7 @@ export const searchTracks = (query: string): Track[] => {
   const pattern = `%${escaped}%`;
   const rows = getDb()
     .prepare(
-      `SELECT * FROM tracks WHERE (title LIKE ? ESCAPE '\\' OR artists LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND ${excludeCueContainer()}`,
+      `SELECT * FROM tracks WHERE (title LIKE ? ESCAPE '\\' OR artists LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\') AND ${libraryTrackFilter()}`,
     )
     .all(pattern, pattern, pattern) as TrackRow[];
   return rows.map(rowToTrack);
@@ -246,7 +294,7 @@ export const quickSearchLibrary = (keyword: string): LibraryQuickSearchResult =>
            SELECT 1 FROM json_each(artists) a
            WHERE json_extract(a.value, '$.name') LIKE @pattern ESCAPE '\\'
          ))
-         AND ${excludeCueContainer()}
+         AND ${libraryTrackFilter()}
        ORDER BY (title LIKE @pattern ESCAPE '\\') DESC
        LIMIT 5`,
     )
@@ -260,7 +308,7 @@ export const quickSearchLibrary = (keyword: string): LibraryQuickSearchResult =>
          COUNT(*) AS trackCount
        FROM tracks
        WHERE json_extract(album, '$.name') LIKE @pattern ESCAPE '\\'
-         AND ${excludeCueContainer()}
+         AND ${libraryTrackFilter()}
        GROUP BY name
        LIMIT 3`,
     )
@@ -273,7 +321,7 @@ export const quickSearchLibrary = (keyword: string): LibraryQuickSearchResult =>
          MAX(CASE WHEN t.cover IS NOT NULL THEN t.cover END) AS cover
        FROM tracks t, json_each(t.artists) a
        WHERE json_extract(a.value, '$.name') LIKE @pattern ESCAPE '\\'
-         AND ${excludeCueContainer("t.path")}
+         AND ${libraryTrackFilter("t.path")}
        GROUP BY name
        LIMIT 3`,
     )
@@ -326,7 +374,7 @@ export const getAlbumList = (): AlbumSummary[] => {
          COUNT(*) AS trackCount
        FROM tracks
        WHERE album IS NOT NULL AND json_extract(album, '$.name') IS NOT NULL
-         AND ${excludeCueContainer()}
+         AND ${libraryTrackFilter()}
        GROUP BY name`,
     )
     .all() as { name: string; cover: string | null; artists: string; trackCount: number }[];
@@ -349,7 +397,7 @@ export const getArtistList = (): ArtistSummary[] => {
        FROM tracks t, json_each(t.artists) a
        WHERE json_extract(a.value, '$.name') IS NOT NULL
          AND TRIM(json_extract(a.value, '$.name')) != ''
-         AND ${excludeCueContainer("t.path")}
+         AND ${libraryTrackFilter("t.path")}
        GROUP BY name`,
     )
     .all() as { name: string; trackCount: number; cover: string | null }[];
@@ -369,7 +417,7 @@ export const getArtistList = (): ArtistSummary[] => {
 export const getAlbumTracks = (albumName: string): Track[] => {
   const rows = getDb()
     .prepare(
-      `SELECT * FROM tracks WHERE json_extract(album, '$.name') = ? AND ${excludeCueContainer()}
+      `SELECT * FROM tracks WHERE json_extract(album, '$.name') = ? AND ${libraryTrackFilter()}
        ORDER BY track IS NULL, track, path`,
     )
     .all(albumName) as TrackRow[];
@@ -382,7 +430,7 @@ export const getArtistTracks = (artistName: string): Track[] => {
     .prepare(
       `SELECT DISTINCT t.* FROM tracks t, json_each(t.artists) a
        WHERE LOWER(json_extract(a.value, '$.name')) = LOWER(?)
-         AND ${excludeCueContainer("t.path")}`,
+         AND ${libraryTrackFilter("t.path")}`,
     )
     .all(artistName) as TrackRow[];
   return rows.map(rowToTrack);
@@ -397,7 +445,7 @@ export const getLibraryStats = (): LibraryStats => {
               COALESCE(SUM(duration), 0) AS totalDurationMs,
               COALESCE(SUM(file_size), 0) AS totalFileSize
        FROM tracks
-       WHERE ${excludeCueContainer()}`,
+       WHERE ${libraryTrackFilter()}`,
     )
     .get() as { trackCount: number; totalDurationMs: number; totalFileSize: number };
 
@@ -406,7 +454,7 @@ export const getLibraryStats = (): LibraryStats => {
       `SELECT COUNT(DISTINCT json_extract(album, '$.name')) AS count
        FROM tracks
        WHERE album IS NOT NULL AND json_extract(album, '$.name') IS NOT NULL
-         AND ${excludeCueContainer()}`,
+         AND ${libraryTrackFilter()}`,
     )
     .get() as { count: number };
 
@@ -416,7 +464,7 @@ export const getLibraryStats = (): LibraryStats => {
        FROM tracks t, json_each(t.artists) a
        WHERE json_extract(a.value, '$.name') IS NOT NULL
          AND TRIM(json_extract(a.value, '$.name')) != ''
-         AND ${excludeCueContainer("t.path")}`,
+         AND ${libraryTrackFilter("t.path")}`,
     )
     .get() as { count: number };
 
@@ -424,7 +472,7 @@ export const getLibraryStats = (): LibraryStats => {
     .prepare(
       `SELECT COALESCE(codec, '') AS codec, COUNT(*) AS count
        FROM tracks
-       WHERE ${excludeCueContainer()}
+       WHERE ${libraryTrackFilter()}
        GROUP BY codec
        ORDER BY count DESC, codec`,
     )

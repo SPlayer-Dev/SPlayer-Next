@@ -33,11 +33,6 @@ const totalSize = computed(() => {
   return bytes > 0 ? formatFileSize(bytes) : "";
 });
 
-/** 新增目录后立即扫描 */
-const handleFolderAdded = (): void => {
-  libraryStore.startScan(false);
-};
-
 const handleQuickAddFolder = async (): Promise<void> => {
   const res = await libraryStore.addScanDir();
   if (res.success) libraryStore.startScan(false);
@@ -205,13 +200,6 @@ onActivated(libraryStore.loadAndScan);
       </div>
     </div>
     <!-- 文件夹管理 -->
-    <SDialog
-      v-model:open="folderDialogOpen"
-      :title="t('library.folders')"
-      :description="t('library.foldersDescription')"
-      width="480px"
-    >
-      <FolderManager @added="handleFolderAdded" />
-    </SDialog>
+    <FolderManagerDialog v-model:open="folderDialogOpen" />
   </div>
 </template>

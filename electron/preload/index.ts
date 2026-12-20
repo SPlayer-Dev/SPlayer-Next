@@ -347,6 +347,7 @@ const api = {
     removeScanDir: (dir: string) => ipcRenderer.invoke("library:removeScanDir", dir),
     // 获取已配置的扫描目录
     getScanDirs: () => ipcRenderer.invoke("library:getScanDirs"),
+    getScannedFolders: () => ipcRenderer.invoke("library:getScannedFolders"),
     // 删除曲目文件并从数据库移除
     deleteTracks: (paths: string[]) => ipcRenderer.invoke("library:deleteTracks", paths),
     // 读取本地文件的可编辑标签
@@ -503,6 +504,8 @@ const api = {
     pickAndInstall: () => ipcRenderer.invoke("plugin:pickAndInstall"),
     // 从远端 URL 下载并导入
     installFromUrl: (url: string) => ipcRenderer.invoke("plugin:installFromUrl", url),
+    installFromMarket: (id: string, version: string) =>
+      ipcRenderer.invoke("plugin:installFromMarket", id, version),
     // 卸载
     uninstall: (id: string) => ipcRenderer.invoke("plugin:uninstall", id),
     // 启用/禁用

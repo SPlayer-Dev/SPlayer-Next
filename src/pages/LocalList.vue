@@ -5,6 +5,7 @@ import type { CoverItem } from "@/types/artist";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import type { AlbumSummary, ArtistSummary } from "@shared/types/library";
 import { useLibraryStore } from "@/stores/library";
+import { useSettingsStore } from "@/stores/settings";
 import CoverList from "@/components/list/CoverList.vue";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import IconLucideUsers from "~icons/lucide/users";
@@ -20,6 +21,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const libraryStore = useLibraryStore();
+const settings = useSettingsStore();
 const { artistAvatars } = storeToRefs(libraryStore);
 
 const mode: Mode = route.name === "album-list" ? "album" : "artist";
@@ -87,12 +89,22 @@ const handleClick = (item: CoverItem): void => {
   else navigateToAlbum(item.title);
 };
 
-onMounted(async () => {
-  source.value =
-    mode === "artist" ? await libraryStore.getArtistList() : await libraryStore.getAlbumList();
-  // 拉取当前列表中尚未缓存的歌手头像
-  if (mode === "artist") libraryStore.loadArtistAvatars();
-});
+/** 按当前曲库过滤条件刷新歌手或专辑列表 */
+const loadItems = async () => {
+  if (mode === "artist") {
+    const artists = await libraryStore.getArtistList();
+    source.value = artists;
+    if (!libraryStore.initialized) void libraryStore.loadArtistAvatars(artists);
+  } else {
+    source.value = await libraryStore.getAlbumList();
+  }
+};
+
+watch(
+  [() => settings.system.library.minDurationMs, () => settings.system.library.hiddenFolders],
+  loadItems,
+  { immediate: true },
+);
 </script>
 
 <template>

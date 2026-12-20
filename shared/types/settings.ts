@@ -227,6 +227,12 @@ export interface TaskbarLyricSettings {
 export interface LibrarySettings {
   /** 扫描目录列表 */
   scanDirs: string[];
+  /** 在曲库中隐藏的文件夹 */
+  hiddenFolders: string[];
+  /** 本地曲库最短曲目时长，单位毫秒，0 表示不过滤 */
+  minDurationMs: number;
+  /** 本地音乐标签中的歌手分隔符 */
+  artistSeparators: string[];
 }
 
 /** 流媒体总开关 */

@@ -157,6 +157,8 @@ export interface PluginManifest {
   apiLevel: number;
   /** 源码 SHA1（内容指纹，用于校验下载完整性） */
   hash: string;
+  /** 由宿主记录的安装来源；旧版安装缺省，不视为手动导入 */
+  installSource?: "market" | "manual";
   /** 更新检查地址（来自 @updateUrl，指向 raw .js）；宿主拉取后读其 @version 与本地比对 */
   updateUrl?: string;
   /** 更新说明（来自 @changelog）；检查到新版时取远端这一份展示在卡片上 */
@@ -606,6 +608,11 @@ export interface PluginsApi {
   }>;
   /** 从远端 URL 下载并导入 */
   installFromUrl: (url: string) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  /** 按市场索引中的标识与所选版本安装 */
+  installFromMarket: (
+    id: string,
+    version: string,
+  ) => Promise<{ ok: boolean; id?: string; error?: string }>;
   /** 卸载（同时删除 scripts/{id}.js） */
   uninstall: (id: string) => Promise<{ ok: boolean; error?: string }>;
   /** 启用/禁用 */
@@ -618,7 +625,7 @@ export interface PluginsApi {
    */
   setSetting: (id: string, key: string, value: unknown) => Promise<void>;
   /**
-   * 手动检查更新：拉 @updateUrl 读远端 @version 与本地比对，有新版则置 updateInfo
+   * 手动检查所属渠道的版本，有新版时返回更新信息
    * @param id - 插件 ID
    * @returns ok 是否成功联网比对；hasUpdate 是否发现新版；plugin 最新信息
    */

@@ -73,6 +73,8 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
+          # 避免 Linux x64 复用其他 Ubuntu 版本编译的原生依赖
+          key: ${{ matrix.target == 'linux-x64' && matrix.runner || '' }}
           workspaces: ". -> target"
 
       # 校验标签、版本和更新通道；Beta 由 beta.yml 自动打 tag，版本号以 tag 为准写入

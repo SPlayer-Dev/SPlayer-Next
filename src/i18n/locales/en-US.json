@@ -100,9 +100,12 @@
     "cancel": "Cancel",
     "close": "Close",
     "configure": "Configure",
+    "manage": "Manage",
     "more": "More",
     "save": "Save",
     "add": "Add",
+    "clearList": "Clear list",
+    "enterKeyword": "Enter keyword",
     "edit": "Edit",
     "delete": "Delete",
     "enable": "Enable",
@@ -859,6 +862,7 @@
       "externalApi": "External API",
       "mcp": "MCP",
       "aiModel": "AI Models",
+      "localLibrary": "Local library",
       "systemConfig": "System",
       "pluginManage": "Import Plugins",
       "pluginsList": "Plugin Management",
@@ -902,18 +906,13 @@
     "skipKeywordsSongs": {
       "label": "Skip Songs by Keywords",
       "description": "Automatically skip tracks when title or artist matches specified keywords",
-      "button": "Manage",
       "enable": "Enable Skip by Keywords",
       "enableDesc": "Automatically skip to next track when keywords match"
     },
     "skipKeywordsRules": {
       "label": "Keyword List",
       "description": "Customize song keywords to skip",
-      "button": "Manage",
       "hint": "Tracks containing these keywords in title or artist will be skipped",
-      "placeholder": "Enter keyword",
-      "add": "Add",
-      "clear": "Clear list",
       "empty": "No keywords configured",
       "duplicate": "Keyword already exists"
     },
@@ -1159,18 +1158,14 @@
     "excludeLyricsRules": {
       "label": "Custom Rules",
       "description": "Append keywords and regex patterns on top of the built-in defaults",
-      "button": "Manage",
       "hint": "User rules are merged with the built-in defaults",
       "tabKeywords": "Keywords",
       "tabRegexes": "Regex Patterns",
       "keywordHint": "Keyword filter — matches the content before the colon",
-      "keywordPlaceholder": "Enter keyword",
       "regexHint": "JavaScript regex — compiled with the case-insensitive flag",
       "regexPlaceholder": "Enter regex pattern",
-      "add": "Add",
       "remove": "Remove",
       "empty": "No rules configured",
-      "clear": "Clear current list",
       "duplicate": "Rule already exists",
       "invalidRegex": "Invalid regex pattern"
     },
@@ -1965,6 +1960,37 @@
         "expired": "Your {name} session has expired. Please sign in again.",
         "cookieInvalid": "Invalid Cookie, please check and retry"
       }
+    },
+    "musicFolders": {
+      "label": "Music folders",
+      "description": "Choose which folders to scan for local music"
+    },
+    "folderVisibility": {
+      "label": "Folder visibility",
+      "description": "Choose which folders appear in your local library",
+      "hint": "Hiding a folder also hides its subfolders. Showing it again restores their previous settings.",
+      "search": "Search by folder name or path",
+      "empty": "No folders scanned yet",
+      "failed": "Could not load folders"
+    },
+    "shortAudioFilter": {
+      "label": "Filter short audio",
+      "description": "Hide tracks shorter than the selected duration in your local library.",
+      "off": "No filter",
+      "seconds15": "15 seconds",
+      "seconds30": "30 seconds",
+      "seconds60": "60 seconds",
+      "seconds90": "90 seconds",
+      "seconds120": "120 seconds"
+    },
+    "artistSeparators": {
+      "label": "Artist separators",
+      "description": "Choose how to split multiple artists in local music tags",
+      "hint": "Clear the list to keep artist names together. After saving, run a full scan in your local library to update existing tracks.",
+      "placeholder": "Enter a separator",
+      "duplicate": "This separator already exists",
+      "empty": "Artist names will stay together",
+      "reset": "Restore defaults"
     },
     "rememberWindowState": {
       "label": "Remember Window State",

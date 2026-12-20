@@ -100,9 +100,12 @@
     "cancel": "取消",
     "close": "关闭",
     "configure": "配置",
+    "manage": "管理",
     "more": "更多",
     "save": "保存",
     "add": "添加",
+    "clearList": "清空列表",
+    "enterKeyword": "输入关键词",
     "edit": "编辑",
     "delete": "删除",
     "enable": "启用",
@@ -859,6 +862,7 @@
       "externalApi": "外部 API",
       "mcp": "MCP",
       "aiModel": "AI 模型",
+      "localLibrary": "本地曲库",
       "systemConfig": "系统配置",
       "pluginManage": "导入插件",
       "pluginsList": "插件管理",
@@ -902,18 +906,13 @@
     "skipKeywordsSongs": {
       "label": "跳过指定关键词歌曲",
       "description": "检测到歌曲标题或歌手名包含指定关键词时自动跳过",
-      "button": "管理",
       "enable": "启用跳过关键词歌曲",
       "enableDesc": "播放时若命中关键词列表则自动跳至下一首"
     },
     "skipKeywordsRules": {
       "label": "关键词列表",
       "description": "自定义需要跳过的歌曲关键词列表",
-      "button": "管理",
       "hint": "当歌曲标题或歌手名包含以下关键词时将自动跳过",
-      "placeholder": "输入关键词",
-      "add": "添加",
-      "clear": "清空当前列表",
       "empty": "尚未配置任何关键词",
       "duplicate": "已存在该关键词"
     },
@@ -1159,18 +1158,14 @@
     "excludeLyricsRules": {
       "label": "自定义规则",
       "description": "在内置默认规则之外追加关键词与正则表达式",
-      "button": "管理",
       "hint": "用户规则会与内置规则合并使用",
       "tabKeywords": "关键词",
       "tabRegexes": "正则表达式",
       "keywordHint": "元数据关键词过滤，匹配冒号前的内容",
-      "keywordPlaceholder": "输入关键词",
       "regexHint": "支持 JavaScript 正则表达式，编译时忽略大小写",
       "regexPlaceholder": "输入正则字符串",
-      "add": "添加",
       "remove": "移除",
       "empty": "尚未配置任何规则",
-      "clear": "清空当前列表",
       "duplicate": "已存在该规则",
       "invalidRegex": "无效的正则表达式"
     },
@@ -1965,6 +1960,37 @@
         "expired": "{name} 登录已过期，请重新登录",
         "cookieInvalid": "Cookie 无效，请检查后重试"
       }
+    },
+    "musicFolders": {
+      "label": "音乐目录",
+      "description": "管理本地曲库扫描的文件夹"
+    },
+    "folderVisibility": {
+      "label": "文件夹可见性",
+      "description": "选择在本地曲库中显示的文件夹",
+      "hint": "关闭文件夹会同时隐藏其子文件夹，重新开启后保留子文件夹原有设置",
+      "search": "搜索文件夹名称或路径",
+      "empty": "暂无已扫描的文件夹",
+      "failed": "读取文件夹失败"
+    },
+    "shortAudioFilter": {
+      "label": "过滤短音频",
+      "description": "在本地曲库中隐藏短于所选时长的音频",
+      "off": "不过滤",
+      "seconds15": "15 秒",
+      "seconds30": "30 秒",
+      "seconds60": "60 秒",
+      "seconds90": "90 秒",
+      "seconds120": "120 秒"
+    },
+    "artistSeparators": {
+      "label": "歌手分隔符",
+      "description": "设置本地音乐标签中用于拆分多位歌手的分隔符",
+      "hint": "清空列表后不再拆分歌手。修改后，请在本地曲库中执行全量扫描以更新已有歌曲",
+      "placeholder": "输入分隔符",
+      "duplicate": "该分隔符已存在",
+      "empty": "不拆分歌手名称",
+      "reset": "恢复默认"
     },
     "rememberWindowState": {
       "label": "记忆窗口状态",
