@@ -1,4 +1,4 @@
-import type { CloudFile, PlatformCloud } from "@/services/platform/types";
+import type { PlatformCloud } from "@/services/platform/types";
 import type { Ref } from "vue";
 import type { PlatformProfile } from "@shared/types/platform";
 import type { AccountCache } from "@/services/account/cache";
@@ -12,8 +12,6 @@ interface CloudCache {
   userId: string;
   /** 缓存曲目 */
   tracks: Track[];
-  /** 旧版只缓存曲目，支持文件列表的平台需重新读取 */
-  files?: CloudFile[];
   /** 云盘曲目总数 */
   count: number;
   /** 已用容量（字节） */
@@ -41,10 +39,6 @@ export const createCloud = (
   const { fetchUserCloud, deleteCloudSongs, matchCloudSong } = adapter;
   /** 云盘曲目 */
   const cloudTracks = shallowRef<Track[]>([]);
-  /** 原始上传清单，不参与播放或歌曲编辑 */
-  const cloudFiles = shallowRef<CloudFile[]>([]);
-  /** 只有未匹配文件时也应保留完整快照 */
-  const hasSnapshot = () => cloudTracks.value.length > 0 || cloudFiles.value.length > 0;
   /** 云盘曲目总数（服务端返回，可能 > tracks.length 在拉取过程中） */
   const cloudCount = ref(0);
   /** 已用容量（字节） */
@@ -60,27 +54,12 @@ export const createCloud = (
 
   let pending: Promise<void> | null = null;
 
-  /**
-   * 多份原文件可匹配同一曲库歌曲，原文件逐份保留，可播曲目只展示首次匹配
-   * @param tracks - 缓存或当前页的曲目
-   * @param seen - 本轮分页已加入的曲库编号
-   */
-  const catalogTracks = (tracks: Track[], seen = new Set<string>()): Track[] => {
-    if (!adapter.hasFileList) return tracks;
-    return tracks.filter(({ id }) => {
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  };
-
   /** 取消在途加载并释放上一个账号的曲目和容量 */
   const clearCloud = (): void => {
     pending = null;
     cloudAbort?.abort();
     cloudAbort = null;
     cloudTracks.value = [];
-    cloudFiles.value = [];
     cloudCount.value = 0;
     cloudSize.value = 0;
     cloudMaxSize.value = 0;
@@ -89,7 +68,7 @@ export const createCloud = (
   };
 
   /**
-   * 恢复当前账号的云盘缓存，保留不提供原文件列表的平台的旧缓存
+   * 恢复当前账号的云盘歌曲和容量
    * @param userId - 缓存所属账号 ID
    * @param isCurrent - 检查请求是否已被刷新或切号取代
    */
@@ -100,19 +79,19 @@ export const createCloud = (
         CLOUD_CACHE_KEY,
         (value) => String(value.userId) === userId,
       );
-      if (!isCurrent() || hasSnapshot()) return;
       if (
+        !isCurrent() ||
+        cloudTracks.value.length ||
         !cached ||
         String(cached.userId) !== userId ||
-        !Array.isArray(cached.tracks) ||
-        // 原文件与曲库版本分开后，旧缓存中的云盘标记会误禁用音质切换
-        (adapter.hasFileList &&
-          (!Array.isArray(cached.files) || cached.tracks.some((track) => track.cloud)))
+        !Array.isArray(cached.tracks)
       )
         return;
-      cloudTracks.value = catalogTracks(cached.tracks);
-      cloudFiles.value = adapter.hasFileList ? (cached.files ?? []) : [];
-      cloudCount.value = cached.count;
+      // 旧版 QM 缓存误将曲库版本标为云盘原件，会禁用音质切换
+      if (cached.tracks.some((track) => track.source === "qqmusic" && track.cloud)) return;
+      cloudTracks.value = cached.tracks;
+      cloudCount.value =
+        cached.tracks[0]?.source === "qqmusic" ? cached.tracks.length : cached.count;
       cloudSize.value = cached.size;
       cloudMaxSize.value = cached.maxSize;
     } catch {
@@ -126,7 +105,6 @@ export const createCloud = (
     const payload: CloudCache = {
       userId,
       tracks: cloudTracks.value.map((track) => toRaw(track)),
-      files: adapter.hasFileList ? cloudFiles.value.map((file) => toRaw(file)) : undefined,
       count: cloudCount.value,
       size: cloudSize.value,
       maxSize: cloudMaxSize.value,
@@ -151,12 +129,10 @@ export const createCloud = (
     cloudFailed.value = false;
     cloudLoading.value = true;
     try {
-      if (!force && !hasSnapshot()) await hydrateCloudFromCache(userId, isCurrent);
-      const keepSnapshot = hasSnapshot();
+      if (!force && !cloudTracks.value.length) await hydrateCloudFromCache(userId, isCurrent);
+      const keepSnapshot = cloudTracks.value.length > 0;
       const accumulated: Track[] = [];
-      const files: CloudFile[] = [];
       const seen = new Set<string>();
-      let totalFiles: number | undefined;
       let offset = 0;
       const limit = adapter.pageSize ?? 500;
       while (true) {
@@ -168,27 +144,18 @@ export const createCloud = (
           (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset)
         )
           throw new Error("云盘分页位置无效");
-        if (page.files) {
-          files.push(...page.files);
-          // 部分页不返回总数，只用已知总数校验原文件清单，不与匹配歌曲数比较
-          if (page.count > 0) {
-            if (totalFiles !== undefined && totalFiles !== page.count)
-              throw new Error("云盘文件列表已变化");
-            totalFiles = page.count;
+        // 多份上传文件可能关联同一首曲库歌曲，原文件仍按各自的云盘编号展示
+        for (const track of page.tracks) {
+          if (!track.cloud) {
+            if (seen.has(track.id)) continue;
+            seen.add(track.id);
           }
-          if (
-            totalFiles !== undefined &&
-            page.nextOffset === undefined &&
-            files.length !== totalFiles
-          )
-            throw new Error("云盘文件列表不完整");
+          accumulated.push(track);
         }
-        accumulated.push(...catalogTracks(page.tracks, seen));
         if (!keepSnapshot || page.nextOffset === undefined) {
-          cloudCount.value = Math.max(totalFiles ?? page.count, files.length);
+          cloudCount.value = page.count || accumulated.length;
           cloudSize.value = page.size;
           cloudMaxSize.value = page.maxSize;
-          cloudFiles.value = page.nextOffset === undefined ? files : [...files];
           cloudTracks.value = page.nextOffset === undefined ? accumulated : [...accumulated];
         }
         if (page.nextOffset === undefined) break;
@@ -215,7 +182,7 @@ export const createCloud = (
     const userId = profile.value?.userId;
     if (!userId) return;
     if (pending && !force) return pending;
-    if (!force && !cloudFailed.value && hasSnapshot()) return;
+    if (!force && !cloudFailed.value && cloudTracks.value.length > 0) return;
     const load = loadCloud(userId, force);
     pending = load;
     try {
@@ -265,9 +232,7 @@ export const createCloud = (
 
   return {
     clearCloud,
-    hasFileList: !!adapter.hasFileList,
     cloudTracks,
-    cloudFiles,
     cloudCount,
     cloudSize,
     cloudMaxSize,

@@ -9,38 +9,15 @@ interface CloudResponse {
   has_more: number;
   page_no?: number;
   info_list?: Array<{
-    filename?: string;
-    timestamp?: number;
     matched?: number | string;
     song_info?: QMAudioInfo;
   }> | null;
 }
 
 /**
- * 微云通常返回 UTF-8 的 Base64 文件名，普通文件名保留原文
- * @param value - 原始名称
- * @returns 仅含文件名的展示文本
- */
-const cloudFileName = (value?: string): string => {
-  if (typeof value !== "string" || !value) return "";
-  let name = value;
-  if (value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
-    try {
-      const decoded = new TextDecoder("utf-8", { fatal: true }).decode(
-        Buffer.from(value, "base64"),
-      );
-      if (decoded && !Array.from(decoded).some((char) => char.charCodeAt(0) < 32)) name = decoded;
-    } catch {
-      // 普通名称碰巧满足编码格式时沿用原文
-    }
-  }
-  return name.split(/[\\/]/).pop()?.trim() ?? "";
-};
-
-/**
- * 只读微云文件资料，曲库版本单独提供，原件不能用普通歌曲接口播放
+ * 读取微云中可关联到 QM 曲库的歌曲
  * @param params - 发起请求的账号、从 1 开始的页码和每页文件数
- * @returns 文件清单、曲库匹配及上游分页信息
+ * @returns 曲库歌曲与上游翻页状态
  */
 const userCloud: QMModule = async (params): Promise<QMCloudPage> => {
   const { userId, page = 1, limit = 2000 } = params;
@@ -74,26 +51,14 @@ const userCloud: QMModule = async (params): Promise<QMCloudPage> => {
   const entries = data.info_list ?? [];
   if (!entries.length && (data.has_more || (page === 1 && data.total)))
     throw new Error("QM 云盘列表不完整");
-  const files = entries.map((entry) => {
-    const fileName = cloudFileName(entry?.filename);
-    const timestamp = entry?.timestamp;
-    const addTime =
-      timestamp && Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= 8.64e15
-        ? timestamp < 1e11
-          ? timestamp * 1000
-          : timestamp
-        : undefined;
+  const songs = entries.flatMap((entry) => {
     const info = entry?.song_info;
     const mid = typeof info?.mid === "string" ? info.mid.trim() : "";
-    // matched=2 的原文件即使附有 MID 也不能冒充曲库匹配
-    const matched = ["0", "1"].includes(String(entry?.matched));
-    const song =
-      matched && info && mid
-        ? normalizeQMSong({ ...info, mid, title: info.title || info.name || fileName || mid })
-        : undefined;
-    return { fileName, addTime, song };
+    // matched=2 的原文件即使附有 MID 也不能当作曲库歌曲
+    if (!info || !mid || !["0", "1"].includes(String(entry.matched))) return [];
+    return [normalizeQMSong({ ...info, mid, title: info.title || info.name || mid })];
   });
-  return { files, total: data.total, hasMore: data.has_more === 1 };
+  return { songs, hasMore: data.has_more === 1 };
 };
 
 export default userCloud;

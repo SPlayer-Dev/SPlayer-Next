@@ -15,7 +15,7 @@ export const useQuickActions = () => {
   const { t } = useI18n();
   const router = useRouter();
   const accounts = useAccountStore();
-  const { enterHeartMode } = useHeartMode();
+  const { canHeartMode, enterHeartMode } = useHeartMode();
   const { enterFmMode } = useFmMode();
 
   /** 试试手气 */
@@ -62,12 +62,16 @@ export const useQuickActions = () => {
             desc: t("home.quickActions.daily.desc"),
             run: () => router.push("/daily"),
           },
-          {
-            icon: IconHeart,
-            title: t("home.quickActions.heartMode.title"),
-            desc: t("home.quickActions.heartMode.desc"),
-            run: playHeartMode,
-          },
+          ...(canHeartMode.value
+            ? [
+                {
+                  icon: IconHeart,
+                  title: t("home.quickActions.heartMode.title"),
+                  desc: t("home.quickActions.heartMode.desc"),
+                  run: playHeartMode,
+                },
+              ]
+            : []),
           {
             icon: IconRadio,
             title: t("home.quickActions.fm.title"),

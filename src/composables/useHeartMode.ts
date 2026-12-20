@@ -1,5 +1,4 @@
 import type { Track } from "@shared/types/player";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { useAccountStore } from "@/stores/account";
 import { useMediaStore } from "@/stores/media";
 import { queueEntries } from "@/stores/queue";
@@ -19,8 +18,12 @@ export const useHeartMode = () => {
   const media = useMediaStore();
   const status = useStatusStore();
 
+  const canHeartMode = computed(
+    () => !!getPlatformAdapter(accounts.activeProviderId).recommend?.fetchHeartModeList,
+  );
+
   /**
-   * 进入当前平台的心动模式，排除无曲库编号的 KG 私人文件
+   * 进入当前平台的心动模式
    * @param seed - 指定种子歌曲；缺省时取当前平台正在播放的歌曲，再退而取随机红心歌曲 id
    */
   const enterHeartMode = async (seed?: Track): Promise<void> => {
@@ -40,8 +43,7 @@ export const useHeartMode = () => {
     const session = user.session;
     const current = media.track;
     const previousQueue = queueEntries.value;
-    const candidate = seed ?? (current?.source === provider ? current : undefined);
-    const selected = isKGCloudTrack(candidate) ? undefined : candidate;
+    const selected = seed ?? (current?.source === provider ? current : undefined);
     const id = ++requestId;
     /** 加载期间用户可能已切歌、换号、退出旧心动队列或切换平台 */
     const stale = () =>
@@ -59,9 +61,6 @@ export const useHeartMode = () => {
     try {
       if (
         !user.likedPlaylistId ||
-        (provider === "kugou" &&
-          !user.likedPlaylistTracks.length &&
-          (user.likedPlaylistLoading || user.likedPlaylistFailed)) ||
         (!selected && !user.likedPlaylistTracks.length && !user.likedSongIds.size)
       )
         await user.ensureLikedPlaylist?.();
@@ -103,5 +102,5 @@ export const useHeartMode = () => {
     }
   };
 
-  return { enterHeartMode };
+  return { canHeartMode, enterHeartMode };
 };

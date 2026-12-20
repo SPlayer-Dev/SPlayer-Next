@@ -1,7 +1,6 @@
 import type { Track } from "@shared/types/player";
 import { trackKey } from "@/utils/track";
 import { isPlatform } from "@shared/types/platform";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { getPlatformAdapter } from "@/services/platform/registry";
 import { useAccountStore } from "@/stores/account";
 import { useStatusStore } from "@/stores/status";
@@ -30,14 +29,14 @@ export const exclude = (track: Track): void => {
   }
 };
 
-/** 按原心动队列续推，KG 可能需要分批补查，提前一首开始请求 */
+/** 按原心动队列续推 */
 export const extend = (): Promise<void> | undefined => {
   if (pending) return pending;
   const status = useStatusStore();
   if (!status.heartMode) return;
   const provider = status.heartProvider;
   const remaining = queue.queueLength.value - status.playIndex - 1;
-  if (remaining > (provider === "kugou" ? 1 : 0)) return;
+  if (remaining > 0) return;
   const current = status.currentTrack;
   if (!current) return;
   // 手动追加其他平台的歌曲后，仍按本轮心动歌单续推
@@ -51,8 +50,7 @@ export const extend = (): Promise<void> | undefined => {
   if (signal.aborted) return;
   const playlistId = library.likedPlaylistId;
   const queueIds = queue.queue.value.filter((t) => t.source === provider).map((t) => t.id);
-  const seed =
-    !remaining && current.source === provider && !isKGCloudTrack(current) ? current : last.track;
+  const seed = current.source === provider ? current : last.track;
   const task = fetchList({
     seedId: seed.id,
     seed,

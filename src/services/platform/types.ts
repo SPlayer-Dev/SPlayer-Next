@@ -258,21 +258,10 @@ export type AccountLibrary = (
   fetchLikedTracks?: (userId: string, options: TrackListOptions) => Promise<void>;
 };
 
-/** 云盘原文件的只读展示资料 */
-export interface CloudFile {
-  fileName: string;
-  /** 加入时间，单位为毫秒 */
-  addTime?: number;
-  /** 是否存在可尝试播放的曲库版本 */
-  matched: boolean;
-}
-
 /** 云盘列表及容量 */
 export interface CloudPage {
   /** 本页转换后的曲目 */
   tracks: Track[];
-  /** 原文件信息，与曲库歌曲分开展示 */
-  files?: CloudFile[];
   /** 云盘总曲目数 */
   count: number;
   /** 已用容量（字节） */
@@ -293,8 +282,6 @@ export interface CloudUpload {
 
 /** 云盘操作 */
 export interface PlatformCloud {
-  /** 是否同时返回只读原文件清单 */
-  hasFileList?: boolean;
   /** 平台支持的单页文件数 */
   pageSize?: number;
   /** 按发起请求时的账号读取云盘列表 */

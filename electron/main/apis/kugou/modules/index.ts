@@ -21,7 +21,7 @@ import { loginQrCancel, loginQrCheck, loginQrCommit, loginQrKey } from "./login_
 import songUrl from "./song_url";
 import comment from "./comment";
 import { recommend_playlists, top_artists, new_albums } from "./discover";
-import { recommend_songs, personal_fm, ai_recommend } from "./recommend";
+import { recommend_songs, personal_fm } from "./recommend";
 import { search_suggest } from "./suggest";
 import { song_info } from "./song_info";
 import { user_cloud, user_cloud_url } from "./cloud";
@@ -37,7 +37,6 @@ export const modules: Record<string, KGModule> = {
   new_albums,
   recommend_songs,
   personal_fm,
-  ai_recommend,
   album,
   artist,
   playlist,

@@ -53,7 +53,6 @@ interface MobileSong {
   feetype?: number;
   pkg_price?: number;
   price?: number;
-  group?: MobileSong[];
   trans_param?: {
     union_cover?: string;
     pay_block_tpl?: number;
@@ -92,7 +91,6 @@ interface LegacySong {
   Privilege?: number;
   PkgPrice?: number;
   Price?: number;
-  Grp?: LegacySong[];
 }
 
 interface LegacyResp {
@@ -271,27 +269,19 @@ const normalizeFromLegacy = (raw: LegacySong): KGSong => {
   };
 };
 
+/**
+ * 按 KG 移动端搜索的分页返回主曲目，同曲版本不额外占用列表位置
+ * @param keywords - 搜索关键词
+ * @param page - 页码
+ * @param limit - 每页数量
+ */
 const searchSongsMobile = async (keywords: string, page: number, limit: number) => {
   const url =
     `${KG_MOBILECDN_URL}?keyword=${encodeURIComponent(keywords)}` +
     `&page=${page}&pagesize=${limit}&format=json&showtype=1`;
 
   const body = await kgRequest<MobileResp>(url);
-  const raw = body.data?.info ?? [];
-
-  const songs: KGSong[] = [];
-  const seen = new Set<string>();
-  const push = (item: MobileSong) => {
-    const key = `${item.audio_id ?? ""}_${item.hash ?? ""}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    songs.push(normalizeFromMobile(item));
-  };
-  for (const item of raw) {
-    push(item);
-    for (const sub of item.group ?? []) push(sub);
-  }
-
+  const songs = (body.data?.info ?? []).map(normalizeFromMobile);
   return {
     code: 200,
     total: body.data?.total ?? songs.length,
@@ -299,6 +289,12 @@ const searchSongsMobile = async (keywords: string, page: number, limit: number) 
   };
 };
 
+/**
+ * 按 KG 旧版搜索的分页返回主曲目，同曲版本不额外占用列表位置
+ * @param keywords - 搜索关键词
+ * @param page - 页码
+ * @param limit - 每页数量
+ */
 const searchSongsLegacy = async (keywords: string, page: number, limit: number) => {
   const url =
     `${KG_SEARCH_URL}?keyword=${encodeURIComponent(keywords)}` +
@@ -306,20 +302,7 @@ const searchSongsLegacy = async (keywords: string, page: number, limit: number) 
     `&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0&area_code=1`;
 
   const body = await kgRequest<LegacyResp>(url);
-  const raw = body.data?.lists ?? [];
-  const songs: KGSong[] = [];
-  const seen = new Set<string>();
-  const push = (item: LegacySong) => {
-    const key = `${item.Audioid}_${item.FileHash}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    songs.push(normalizeFromLegacy(item));
-  };
-  for (const item of raw) {
-    push(item);
-    for (const sub of item.Grp ?? []) push(sub);
-  }
-
+  const songs = (body.data?.lists ?? []).map(normalizeFromLegacy);
   return {
     code: 200,
     total: body.data?.total ?? songs.length,
@@ -384,7 +367,13 @@ const searchAlbums = async (keywords: string, page: number, limit: number) => {
   };
 };
 
-const searchArtists = async (keywords: string, page: number, limit: number) => {
+/**
+ * 搜索 KG 歌手，供搜索页和按名称跳转共用
+ * @param keywords - 歌手关键词
+ * @param page - 页码
+ * @param limit - 每页数量
+ */
+export const searchArtists = async (keywords: string, page: number, limit: number) => {
   const res = await kgGatewayRequest<{ data?: SearchResponseData<RawKGAuthor> }>(
     "/v1/search/author",
     {

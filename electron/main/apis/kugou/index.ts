@@ -102,11 +102,7 @@ export const callKugou = async <T = unknown>(name: string, params: KGParams = {}
 
   const version = getSessionVersion("kugou");
   // 推荐流每次翻到新的一批，切换账号后仍需丢弃旧结果
-  const dynamic =
-    name.startsWith("user_") ||
-    name === "personal_fm" ||
-    name === "recommend_songs" ||
-    name === "ai_recommend";
+  const dynamic = name.startsWith("user_") || name === "personal_fm" || name === "recommend_songs";
   const key = dynamic ? undefined : `${version}|${name}|${hashParams(params)}`;
   const hit = key ? cacheGet(key) : undefined;
   if (hit !== undefined) return hit as T;

@@ -8,7 +8,7 @@ import { kgGatewayRequest } from "../core/request";
 import { normalizeKGSong, type KGAudioInfo } from "../core/song";
 import type { KGParams } from "../core/types";
 
-/** 日推、私人 FM 和歌曲种子推荐共用的 KG 曲目字段 */
+/** 日推和私人 FM共用的 KG 曲目字段 */
 interface RecommendedSong extends KGAudioInfo {
   songid?: number;
   songname?: string;
@@ -23,7 +23,6 @@ interface RecommendedSong extends KGAudioInfo {
   privilege?: number;
   pay_type?: number;
   trans_param?: { union_cover?: string; songname_suffix?: string };
-  rec_song_info?: { songid?: string };
 }
 
 interface Recommendation {
@@ -106,28 +105,21 @@ export const recommend_songs = async ({ guest }: KGParams = {}) => {
   return { songs: normalizeSongs(data.song_list) };
 };
 
-/** 两类电台的请求体使用毫秒时间戳，与网关查询串的秒级时间区分 */
-const radioParams = () => {
-  const clienttime = Date.now();
-  return {
-    clienttime,
-    key: signParamsKey(clienttime),
-    appid: getKgAppid(),
-    clientver: getKgClientver(),
-    mid: getDeviceMid(),
-    platform: "ios",
-    area_code: 1,
-  };
-};
-
 /** 获取 KG 私人 FM 下一批歌曲，不接受渲染端传入的账号或行为指令 */
 export const personal_fm = async () => {
   const { userid, token, vip_type, version } = account();
+  const clienttime = Date.now();
   const { status, data } = await kgGatewayRequest<Recommendation>("/v2/personal_recommend", {
     method: "POST",
     headers: { "x-router": "persnfm.service.kugou.com" },
     data: {
-      ...radioParams(),
+      clienttime,
+      key: signParamsKey(clienttime),
+      appid: getKgAppid(),
+      clientver: getKgClientver(),
+      mid: getDeviceMid(),
+      platform: "ios",
+      area_code: 1,
       action: "play",
       mode: "normal",
       recommend_source_locked: 0,
@@ -145,40 +137,4 @@ export const personal_fm = async () => {
   if (version !== getSessionVersion("kugou")) throw new Error("KG 账号已切换");
   if (status !== 1 || !Array.isArray(data?.song_list)) throw new Error("KG 私人 FM 曲目无效");
   return { songs: normalizeSongs(data.song_list) };
-};
-
-/**
- * 根据专辑曲目编号推荐相近歌曲，排除平台混入的随机推荐
- * @param params - 本轮已选种子的 KG 专辑曲目编号
- */
-export const ai_recommend = async ({ ids }: KGParams) => {
-  if (
-    !Array.isArray(ids) ||
-    !ids.length ||
-    ids.length > 10 ||
-    ids.some((id) => !Number.isSafeInteger(id) || id <= 0)
-  )
-    throw new Error("KG 心动模式种子无效");
-  const { userid, version } = account();
-  const { status, data } = await kgGatewayRequest<Recommendation>("/recommend", {
-    method: "POST",
-    headers: { "x-router": "songlistairec.kugou.com" },
-    data: {
-      ...radioParams(),
-      userid,
-      // client_playlist 不能保证排除已播放项，播放历史留在本地去重
-      client_playlist: [],
-      source_type: 2,
-      playlist_ver: 2,
-      recommend_source: [...new Set(ids)].map((ID) => ({ ID })),
-    },
-  });
-  if (version !== getSessionVersion("kugou")) throw new Error("KG 账号已切换");
-  if (status !== 1 || !Array.isArray(data?.song_list)) throw new Error("KG 心动模式请求失败");
-  // 种子输入是专辑曲目编号，返回的关联来源为歌曲编号，随机推荐该字段为 0
-  const related = data.song_list.filter((row) => {
-    const source = Number(row.rec_song_info?.songid);
-    return Number.isSafeInteger(source) && source > 0;
-  });
-  return { songs: normalizeSongs(related) };
 };

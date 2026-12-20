@@ -2,7 +2,6 @@ import { beijingCheckInDay } from "@shared/utils/platform/checkIn";
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import { getQQMusicUin, qmRequest } from "../core/request";
 import { normalizeQMSong, type QMAudioInfo } from "../core/song";
-import type { QMParams } from "../core/types";
 import { requireAccount } from "./libraryRead";
 import { fetchSongList } from "./song_list";
 
@@ -53,22 +52,6 @@ export const recommend_songs = async () => {
   return { code: 200, songs };
 };
 
-/**
- * 将推荐流转为可播放曲目，保留同一批中首次出现的 MID
- * @param tracks - 电台或雷达返回的曲目
- * @returns 按推荐顺序排列的歌曲
- */
-const normalizeRecommendations = (tracks: Array<QMAudioInfo | undefined>): QMSong[] => {
-  const seen = new Set<string>();
-  const songs: QMSong[] = [];
-  for (const track of tracks) {
-    if (!track?.mid || !(track.title || track.name) || seen.has(track.mid)) continue;
-    seen.add(track.mid);
-    songs.push(normalizeQMSong(track));
-  }
-  return songs;
-};
-
 /** 获取 QM「猜你喜欢」电台的下一批歌曲 */
 export const personal_fm = async () => {
   requireAccount(getQQMusicUin());
@@ -78,29 +61,12 @@ export const personal_fm = async () => {
     { id: 99, num: 5, from: 0, scene: 0, song_ids: [] },
     { session: false },
   );
-  return { code: 200, songs: normalizeRecommendations(data.tracks ?? []) };
-};
-
-/**
- * 以当前歌曲为种子请求 QM 雷达推荐
- * @param params - 歌曲数字 ID 和从 1 开始的页码
- * @returns 本页歌曲与是否有后续推荐
- */
-export const radar_songs = async ({ songId, page = 1 }: QMParams) => {
-  requireAccount(getQQMusicUin());
-  if (typeof songId !== "number" || !Number.isSafeInteger(songId) || songId <= 0)
-    throw new Error("无效的 QM 雷达种子歌曲");
-  if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1)
-    throw new Error("无效的 QM 雷达页码");
-  const data = await qmRequest<{ VecSongs?: Array<{ Track?: QMAudioInfo }>; HasMore?: boolean }>(
-    "music.recommend.TrackRelationServer",
-    "GetRadarSong",
-    { Page: page, ReqType: 0, FavSongs: [], EntranceSongs: [songId] },
-    { session: false },
-  );
-  return {
-    code: 200,
-    songs: normalizeRecommendations((data.VecSongs ?? []).map((entry) => entry.Track)),
-    hasMore: data.HasMore === true,
-  };
+  const seen = new Set<string>();
+  const songs: QMSong[] = [];
+  for (const track of data.tracks ?? []) {
+    if (!track?.mid || !(track.title || track.name) || seen.has(track.mid)) continue;
+    seen.add(track.mid);
+    songs.push(normalizeQMSong(track));
+  }
+  return { code: 200, songs };
 };

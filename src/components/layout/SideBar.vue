@@ -32,7 +32,7 @@ const playlistStore = usePlaylistStore();
 const accounts = useAccountStore();
 const { activeLibrary, activeProviderId } = storeToRefs(accounts);
 const downloadStore = useDownloadStore();
-const { enterHeartMode } = useHeartMode();
+const { canHeartMode, enterHeartMode } = useHeartMode();
 const { sidebarCollapsed } = useResponsiveLayout();
 const settingsDialog = useSettingsDialog();
 
@@ -200,8 +200,7 @@ const navItems = computed<SMenuItem[]>(() => {
       const entry = SIDEBAR_NAV_META[key];
       if (!entry || isNavFeatureOff(entry, systemSettings)) continue;
       const item: SMenuItem = { key, label: t(entry.labelKey), icon: markRaw(entry.icon) };
-      if (key === "/liked" && (accounts.activeRecommendations || activeHeartMode.value))
-        item.trailing = renderHeartModeTrailing;
+      if (key === "/liked" && canHeartMode.value) item.trailing = renderHeartModeTrailing;
       if (key === "/download" && downloadStore.activeCount > 0)
         item.trailing = renderDownloadTrailing;
       items.push(item);

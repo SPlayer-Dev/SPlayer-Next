@@ -28,7 +28,7 @@ import {
   userSubscribe,
   userFollowArtist,
 } from "./library";
-import { recommend_songs, personal_fm, radar_songs } from "./recommend";
+import { recommend_songs, personal_fm } from "./recommend";
 import { recommend_playlists, top_artists, new_albums } from "./discover";
 import { search_suggest } from "./suggest";
 import { qrLogin } from "../core/request";
@@ -56,7 +56,6 @@ export const modules = {
   user_follow_artist: userFollowArtist,
   recommend_songs,
   personal_fm,
-  radar_songs,
   recommend_playlists,
   top_artists,
   new_albums,
