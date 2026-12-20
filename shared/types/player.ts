@@ -21,6 +21,8 @@ export type PlaybackOriginType = "track" | "playlist" | "album" | "artist" | "ra
 
 /** 本次播放的来源上下文 */
 export interface PlaybackContext {
+  /** 心动会话来源，供原生播放日志区分推荐场景 */
+  heartMode?: boolean;
   /** 平台资源所属来源 */
   provider?: TrackSource;
   /** 来源资源或页面标识 */
@@ -158,12 +160,20 @@ export interface Track {
   explicit?: boolean;
   /** 云盘歌曲 */
   cloud?: boolean;
+  /** 心动模式：是否为 AI 推荐曲目 */
+  recommended?: boolean;
+  /** 心动模式：推荐算法标记 */
+  algorithm?: string;
+  /** 心动模式：是否为「更多推荐」续推曲目 */
+  moreRcmd?: boolean;
 }
 
 /** 播放队列项，将曲目元数据与本次播放上下文分离 */
 export interface PlaybackQueueItem {
   track: Track;
   context?: PlaybackContext;
+  /** 心动模式：本轮是否已播放过至少一次 */
+  playedOnce?: boolean;
 }
 
 /** 歌曲详细信息 */

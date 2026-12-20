@@ -233,6 +233,11 @@ export const scheduleNextTrackPreload = (): void => {
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    heartMode: status.heartMode,
+    heartModeWantMore: status.heartModeWantMore,
+    playedOnce: status.heartMode
+      ? queue.queueEntries.value.map((item) => Boolean(item.playedOnce))
+      : [],
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -361,6 +366,9 @@ export const installNextTrackPreloadWatchers = (): void => {
       status.playIndex,
       status.state,
       status.fmMode,
+      status.heartMode,
+      status.heartModeWantMore,
+      queue.queueEntries.value,
       status.shuffleMode,
       settings.preset.skipKeywordsSongs,
       settings.preset.skipTrackKeywords.join(","),

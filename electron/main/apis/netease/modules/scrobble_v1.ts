@@ -32,6 +32,7 @@ const scrobbleV1: NeteaseModule = async (query) => {
   const totalTime = Number(query.total) || playTime;
   const sourceId = String(query.sourceid || query.sourceId || "");
   const resourceType = query.resourceType === "dj" ? "dj" : "song";
+  const heartMode = query.mode === "ai" && resourceType === "song";
   const sourceType = typeof query.sourceType === "string" ? query.sourceType : "song";
   const ncblSourceType = toNcblSourceType(resourceType, sourceType);
   const rawFee = Number(query.fee);
@@ -54,11 +55,13 @@ const scrobbleV1: NeteaseModule = async (query) => {
     level: typeof query.level === "string" ? query.level : "exhigh",
     fee,
     time: totalTime,
+    alg: typeof query.alg === "string" ? query.alg : undefined,
+    heartMode,
   };
   const source = {
-    id: sourceId || String(resourceId),
+    id: heartMode ? sourceId : sourceId || String(resourceId),
     type: ncblSourceType,
-    name: ncblSourceType,
+    name: heartMode && typeof query.source === "string" ? query.source : ncblSourceType,
   };
   const metaJson = buildMetaJson(ctx);
   const cookieStr = buildCookieStr(ctx);
