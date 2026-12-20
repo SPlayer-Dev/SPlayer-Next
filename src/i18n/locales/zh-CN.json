@@ -142,6 +142,31 @@
     "location": "来自{location}",
     "page": "第 {page} / {total} 页"
   },
+  "vocalBalance": {
+    "backing": "伴奏",
+    "original": "原声",
+    "vocals": "人声",
+    "reset": "恢复原声",
+    "towardBacking": "偏向伴奏 {amount}%",
+    "towardVocals": "偏向人声 {amount}%",
+    "openSettings": "前往设置",
+    "loadFailed": "状态读取失败",
+    "writeFailed": "调节失败",
+    "waiting": "等待播放",
+    "component": {
+      "missing": "组件未下载",
+      "downloading": "组件下载中",
+      "error": "组件安装失败",
+      "unsupported": "当前系统暂不支持"
+    },
+    "status": {
+      "idle": "原声",
+      "preparing": "正在分离",
+      "ready": "调节已生效",
+      "slow": "分离较慢，暂用原声",
+      "error": "分离失败"
+    }
+  },
   "equalizer": {
     "title": "均衡器",
     "preamp": "前级",
@@ -831,6 +856,7 @@
       "update": "更新",
       "language": "语言",
       "playControl": "播放控制",
+      "vocalBalance": "人声分离",
       "playBehavior": "播放行为",
       "playbackTransition": "播放过渡",
       "audioSource": "播放音源",
@@ -869,6 +895,7 @@
       "streaming": "媒体源配置",
       "mediaServerManagement": "媒体源管理",
       "songCache": "歌曲缓存",
+      "cacheLimits": "缓存上限",
       "cache": "缓存管理",
       "database": "数据库管理",
       "downloadLocation": "下载配置",
@@ -995,6 +1022,29 @@
       "unsupported": "暂不支持",
       "missing": "未安装",
       "error": "安装失败"
+    },
+    "vocalSeparationEnabled": {
+      "label": "启用人声分离",
+      "description": "开启人声分离相关功能"
+    },
+    "vocalSeparationModel": {
+      "label": "人声分离组件",
+      "description": "首次使用需下载模型和运行库，删除后恢复原声",
+      "hint": "下载模型和运行库后可离线使用",
+      "manage": "管理组件",
+      "download": "下载组件",
+      "missing": "未安装",
+      "ready": "已安装",
+      "downloading": "正在下载",
+      "error": "安装失败",
+      "unsupported": "当前设备暂不支持",
+      "unavailable": "无法读取安装状态",
+      "cancelFailed": "取消失败，可再试一次",
+      "removeFailed": "删除失败，可再试一次"
+    },
+    "keepVocalBalanceOnTrackChange": {
+      "label": "切歌时保留人声分离效果",
+      "description": "关闭后，切到下一首时恢复原声"
     },
     "transitionPreference": {
       "label": "混音交接倾向",
@@ -2390,13 +2440,13 @@
       "label": "缓存流媒体",
       "description": "播放个人流媒体服务器歌曲时缓存至本地"
     },
-    "motionCoverSizeLimit": {
-      "label": "动态封面缓存上限",
-      "description": "超出后自动清理最久未播放的动态封面"
-    },
     "songCacheSizeLimit": {
-      "label": "缓存上限",
-      "description": "缓存达到上限后将自动清理，∞ 表示不限制"
+      "label": "歌曲文件",
+      "description": "超出上限时清理最久未使用的歌曲缓存，∞ 表示不限"
+    },
+    "motionCoverSizeLimit": {
+      "label": "动态封面",
+      "description": "超出上限时清理最久未使用的动态封面"
     },
     "downloadEnabled": {
       "label": "启用下载功能"

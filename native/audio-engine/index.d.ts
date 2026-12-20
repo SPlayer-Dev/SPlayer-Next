@@ -167,8 +167,58 @@ export declare class AudioPlayer {
    * @returns 成功交接时返回下一曲元信息，槽位失效时返回空值
    */
   transitionToPrepared(id: string, source: string, remainingSeconds: number, preference: string, nextEndSeconds?: number | undefined | null, currentEndSeconds?: number | undefined | null, automix?: JsAutoMixPlan | undefined | null, gapless?: boolean | undefined | null): Promise<JsMusicMetadata | null>
+  /**
+   * 平滑调整人声与伴奏的比例，中点保留原始音频
+   * @param balance - 范围为负一至正一，正值偏向人声
+   */
+  setVocalBalance(balance: number): void
+  /**
+   * 读取同一代次下的实际音源和当前位置，供主进程调度前瞻分离
+   * @returns 已提交的播放会话，尚未就绪时为空
+   */
+  getVocalBalancePosition(): JsVocalBalancePosition | null
+  /**
+   * 设置下一曲是否沿用当前偏向，不改变正在播放的歌曲
+   * @param id - 备用槽位标识
+   * @param keep - 是否沿用当前偏向
+   */
+  setPreparedVocalBalance(id: string, keep: boolean): void
+  /**
+   * 校验并复制同一时间轴的人声与原曲，拒收过期会话
+   * @param destination - 当前播放代次或预载槽位标识
+   * @param startFrame - 从源文件起点计数的 44100 Hz 帧号
+   * @param samples - 交错双声道人声
+   * @param reference - 与人声同相位的原曲
+   * @param fileOrigin - 分离读头校准的时间原点（秒）
+   * @returns 当前会话是否接收分片，预读时表示是否继续投递
+   */
+  pushVocalSegment(destination: number | string, startFrame: number, samples: Float32Array, reference: Float32Array, fileOrigin?: number | undefined | null): boolean
   /** 创建新的播放器实例 */
   constructor()
+}
+
+/** 可在打开远端音源期间取消的独立分离读头 */
+export declare class VocalAnalysisReader {
+  /**
+   * 建立惰性读头，第一次读取才打开文件或发送网络请求
+   * @param source - 由主进程解析后的本地文件路径或实际 HTTP 地址
+   * @param startFrame - 从音源起点计数的 44100 Hz 帧号
+   * @returns 用于连续预读的可取消会话
+   */
+  constructor(source: string, startFrame: number)
+  /**
+   * 在后台解码连续的有效帧，不占用播放解码器或主进程线程
+   * @param frameCount - 请求读取的双声道帧数
+   * @returns 44100 Hz 交错双声道浮点样本，到达末尾后为空
+   */
+  read(frameCount: number): Promise<Float32Array>
+  /**
+   * 读取独立读头已解析的文件时间原点，不等待后台解码
+   * @returns 首个有效采样的容器时间（秒），缺少时间戳时为空
+   */
+  get fileOrigin(): number | null
+  /** 立即中断在途网络请求并释放空闲解码器 */
+  cancel(): void
 }
 
 /**
@@ -452,6 +502,13 @@ export interface JsTrackTags {
   lyrics?: string
   /** 是否有内嵌封面 */
   hasCover: boolean
+}
+
+/** 提供给主进程分离任务的绝对源时间和实际播放音源 */
+export interface JsVocalBalancePosition {
+  generation: number
+  position: number
+  source: string
 }
 
 /**

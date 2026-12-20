@@ -216,10 +216,14 @@ impl InnerPlayer {
         })
     }
 
-    /// seek 三段式的最后一段：主线程持锁，attach 新 sink + 新解码线程
-    ///
-    /// `output` 为输出重建（`reinit_output`）时新建的输出，seek 本身传 `None` 沿用现有输出
-    /// 返回 false 表示本次 seek 已被更新的 load/seek/stop 取代，结果被丢弃
+    /// 提交仍属于当前定位的输出和解码会话
+    /// @param token - 定位操作代次
+    /// @param position_secs - 请求的源位置秒数
+    /// @param shared - 新会话的音频队列
+    /// @param handle - 已启动的解码线程
+    /// @param output - 已协商的输出设备
+    /// @param playback - 新建的播放控制句柄
+    /// @returns 定位结果仍有效且已提交时为真
     pub fn commit_seeked(
         &mut self,
         token: u64,
@@ -237,6 +241,7 @@ impl InnerPlayer {
             return Ok(false);
         }
 
+        shared.vocal_balance.set_target(self.vocal_balance);
         let was_paused = self.state == PlayerState::Paused;
         if let Err(error) = playback.activate(self.target_volume, was_paused) {
             shared.stop();
@@ -267,11 +272,12 @@ impl InnerPlayer {
         Ok(true)
     }
 
-    /// load 的下半部分：NAPI 绑定层完成异步 IO 后由主线程持锁调用
-    ///
-    /// `token` 为 take_for_async_load 时拿到的标识；本函数比对当前最新 token：
-    /// - 不一致 → 本次 load 已被更新的 load 抢占，丢弃 sink/shared，stop 解码线程后返回 None
-    /// - 一致 → 正常 attach 新资源
+    /// 检查加载代次并启用准备好的输出与解码资源
+    /// @param token - 启动加载时的操作代次
+    /// @param source - 实际播放的路径或网络地址
+    /// @param auto_play - 提交后是否立即播放
+    /// @param loaded - 已完成异步准备的会话
+    /// @returns 当前音源的元信息，过期加载返回空值
     pub fn commit_loaded(
         &mut self,
         token: u64,
@@ -301,6 +307,7 @@ impl InnerPlayer {
             return Ok(None);
         }
 
+        shared.vocal_balance.set_target(self.vocal_balance);
         shared.set_normalization_enabled(self.normalization_enabled);
         if let Err(error) = playback.activate(self.target_volume, !auto_play) {
             if let Some(handle) = cancel {

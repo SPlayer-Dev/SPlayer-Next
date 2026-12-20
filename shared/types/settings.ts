@@ -512,6 +512,10 @@ export interface SystemConfig {
     neteaseAutoCheckIn: boolean;
     /** 播放日志上报协议 */
     neteaseScrobbleMode: NeteaseScrobbleMode;
+    /** 启用人声分离 */
+    vocalSeparationEnabled: boolean;
+    /** 切歌时保留人声分离效果 */
+    keepVocalBalanceOnTrackChange: boolean;
     /** 注册为 Orpheus 协议处理程序，抢占网页端「用客户端打开」 */
     registerOrpheusProtocol: boolean;
   };

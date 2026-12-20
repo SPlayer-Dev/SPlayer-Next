@@ -10,6 +10,8 @@ fn transition_updates_both_dsp_slots_and_releases_them_on_stop() {
         id: "next".into(),
         kind: crossfade::TransitionKind::Crossfade,
         initial_speed: 1.0,
+        start_position: 2.0,
+        keep_vocal_balance: false,
         shared: Arc::clone(&shared),
         equalizer: Arc::clone(&equalizer),
         tempo: Arc::clone(&tempo),
@@ -108,12 +110,27 @@ fn cancelling_armed_transition_releases_installed_stems_for_that_generation() {
         id: "current".into(),
         kind: crossfade::TransitionKind::Gapless,
         initial_speed: 1.0,
+        start_position: 2.0,
+        keep_vocal_balance: false,
         shared: Shared::new(44_100, 2),
         equalizer: Arc::new(Mutex::new(Equalizer::new(44_100, 2))),
         tempo: Arc::new(Mutex::new(StretchProcessor::new(2, 44_100))),
     });
+    let segment = |start| crate::decoder::vocal_balance::VocalSegment {
+        start,
+        file_origin: None,
+        vocals: vec![0.1; 4],
+        reference: vec![0.25; 4],
+    };
+    player.set_vocal_balance(1.0);
+    player.set_prepared_vocal_balance("current", true);
+    // 紧邻 CUE 起点的过期片不能阻止下一片投递，已取消的交接不再接收分片
+    assert!(player.push_prepared_vocal_segment("current", segment(88_198)));
     player.cancel_prepared("old");
+    assert!(player.push_prepared_vocal_segment("current", segment(88_200)));
+    assert!(!player.push_prepared_vocal_segment("old", segment(88_202)));
     assert!(weak.upgrade().is_some());
     player.cancel_prepared("current");
+    assert!(!player.push_prepared_vocal_segment("current", segment(88_202)));
     assert!(weak.upgrade().is_none());
 }

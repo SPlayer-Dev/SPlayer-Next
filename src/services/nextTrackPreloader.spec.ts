@@ -446,7 +446,7 @@ describe("下一曲真实预载", () => {
       "C:/music/album.flac",
       120000,
       "standard",
-      undefined,
+      { mode: "crossfade", endMs: 240000 },
     );
     expect(preloader.peekPreparedTrack(mocks.candidate.track as Track)?.preparedId).toBeDefined();
   });

@@ -1,10 +1,7 @@
-import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
 import { chmod, mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { net } from "electron";
+import { downloadComponent } from "@main/utils/downloadComponent";
 import { broadcast } from "@main/utils/broadcast";
 import { playerLog } from "@main/utils/logger";
 import { automixDirs } from "@main/utils/paths";
@@ -98,30 +95,14 @@ export const installAutoMixComponents = (
       for (const mirror of AUTOMIX_MIRRORS) {
         try {
           model.received = 0;
-          const response = await net.fetch(mirror + asset.file, { signal });
-          if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-          const body = response.body;
-          const hash = createHash("sha256");
           const startedAt = performance.now();
-          let announcedAt = 0;
-          const source = (async function* () {
-            for await (const chunk of body) {
-              hash.update(chunk);
-              model.received += chunk.byteLength;
-              // 镜像返回的内容不可信，超过发布包大小立即中断，避免写满磁盘
-              if (model.received > asset.bytes) throw new Error("组件大小超出发布包");
-              if (performance.now() - announcedAt >= 200) {
-                announcedAt = performance.now();
-                model.bytesPerSecond = Math.round(
-                  (model.received * 1000) / Math.max(1, announcedAt - startedAt),
-                );
-                broadcast("automix:componentStatus", snapshot(), true);
-              }
-              yield chunk;
-            }
-          })();
-          await pipeline(source, createWriteStream(archive), { signal });
-          if (hash.digest("hex") !== asset.sha256) throw new Error("组件校验失败");
+          await downloadComponent(mirror + asset.file, archive, asset, signal, (received) => {
+            model.received = received;
+            model.bytesPerSecond = Math.round(
+              (received * 1000) / Math.max(1, performance.now() - startedAt),
+            );
+            broadcast("automix:componentStatus", snapshot(), true);
+          });
           failure = undefined;
           break;
         } catch (error) {

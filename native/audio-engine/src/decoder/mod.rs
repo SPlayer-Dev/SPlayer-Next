@@ -11,6 +11,9 @@ pub(crate) mod source;
 pub(crate) mod stems;
 pub(crate) mod tail;
 pub(crate) mod transition_source;
+pub(crate) mod vocal_balance;
+pub(crate) mod vocal_reader;
+mod vocal_resample;
 
 use std::fs::File;
 use std::sync::Arc;
