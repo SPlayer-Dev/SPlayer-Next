@@ -53,6 +53,9 @@ export const pluginsDir = path.join(dataRoot, "plugins");
 /** 用户手动下载的模型和独立推理运行时 */
 export const modelsDir = path.join(dataRoot, "models");
 
+/** 人声调节独立下载的双轨模型 */
+export const vocalModelDir = path.join(modelsDir, "vocal-balance", "mdx9482-v1");
+
 /** AutoMix 各组件独立的安装目录，升级某组件只改它的目录，其余组件已安装的文件继续有效 */
 export const automixDirs: Record<AutoMixComponentId, string> = {
   beat: path.join(modelsDir, "automix-v2", "beat"),

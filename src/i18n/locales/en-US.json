@@ -142,6 +142,31 @@
     "location": "From {location}",
     "page": "Page {page} / {total}"
   },
+  "vocalBalance": {
+    "backing": "Instrumental",
+    "original": "Original mix",
+    "vocals": "Vocals",
+    "reset": "Restore original",
+    "towardBacking": "{amount}% toward instrumental",
+    "towardVocals": "{amount}% toward vocals",
+    "openSettings": "Open settings",
+    "loadFailed": "Status unavailable",
+    "writeFailed": "Adjustment failed",
+    "waiting": "Waiting for playback",
+    "component": {
+      "missing": "Components not downloaded",
+      "downloading": "Downloading components",
+      "error": "Installation failed",
+      "unsupported": "Unavailable on this system"
+    },
+    "status": {
+      "idle": "Original mix",
+      "preparing": "Separating",
+      "ready": "Adjustment active",
+      "slow": "Catching up · Original mix",
+      "error": "Separation failed"
+    }
+  },
   "equalizer": {
     "title": "Equalizer",
     "preamp": "Preamp",
@@ -821,6 +846,7 @@
       "update": "Update",
       "language": "Language",
       "playControl": "Playback Control",
+      "vocalBalance": "Vocal Separation",
       "playBehavior": "Playback Behavior",
       "playbackTransition": "Playback Transition",
       "audioSource": "Audio Source",
@@ -859,6 +885,7 @@
       "streaming": "Media Source Config",
       "mediaServerManagement": "Media Source Management",
       "songCache": "Song Cache",
+      "cacheLimits": "Cache Limits",
       "downloadLocation": "Download Settings",
       "downloadGeneral": "Download Options",
       "downloadTags": "What to Write",
@@ -985,6 +1012,29 @@
       "unsupported": "Unavailable",
       "missing": "Not installed",
       "error": "Installation failed"
+    },
+    "vocalSeparationEnabled": {
+      "label": "Enable vocal separation",
+      "description": "Enable vocal separation features"
+    },
+    "vocalSeparationModel": {
+      "label": "Vocal Separation Components",
+      "description": "Download the model and runtime before first use. Removing them restores the original mix.",
+      "hint": "Download the model and runtime for offline use.",
+      "manage": "Manage components",
+      "download": "Download components",
+      "missing": "Not installed",
+      "ready": "Installed",
+      "downloading": "Downloading",
+      "error": "Installation failed",
+      "unsupported": "Unavailable on this device",
+      "unavailable": "Couldn’t check installation status",
+      "cancelFailed": "Couldn’t cancel. Try again.",
+      "removeFailed": "Couldn’t delete the components. Try again."
+    },
+    "keepVocalBalanceOnTrackChange": {
+      "label": "Keep vocal separation when switching tracks",
+      "description": "Turn this off to restore the original mix on the next track"
     },
     "transitionPreference": {
       "label": "Mix handoff preference",
@@ -2338,13 +2388,13 @@
       "label": "Cache Streaming Tracks",
       "description": "Cache tracks from personal media servers locally during playback"
     },
-    "motionCoverSizeLimit": {
-      "label": "Animated Cover Cache Limit",
-      "description": "Least recently played covers are removed when the limit is exceeded"
-    },
     "songCacheSizeLimit": {
-      "label": "Size Limit",
-      "description": "When the limit is reached, entries are evicted automatically; ∞ means unlimited"
+      "label": "Song Files",
+      "description": "When over the limit, remove the least recently used song files first. ∞ means unlimited"
+    },
+    "motionCoverSizeLimit": {
+      "label": "Animated Covers",
+      "description": "When over the limit, remove the least recently used animated covers first"
     },
     "downloadEnabled": {
       "label": "Enable Downloads"

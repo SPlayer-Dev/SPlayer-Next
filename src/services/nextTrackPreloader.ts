@@ -296,18 +296,15 @@ export const scheduleNextTrackPreload = (): void => {
       let preparedId: string | undefined;
       let autoMixStartMs: number | undefined;
       if (source.provider === "local" || source.provider === "download" || source.fromCache) {
+        const mode =
+          settings.player.transitionMode === "none" ? "gapless" : settings.player.transitionMode;
+        const { cueStartMs, cueEndMs } = candidateTrack;
         const result = await window.api.player.prepareNext(
           id,
           source.source,
-          candidateTrack.cueStartMs,
-          settings.player.transitionMode !== "none"
-            ? settings.player.transitionPreference
-            : undefined,
-          settings.player.transitionMode === "automix"
-            ? { mode: "automix", endMs: candidateTrack.cueEndMs }
-            : settings.player.transitionMode === "none"
-              ? { mode: "gapless" }
-              : undefined,
+          cueStartMs,
+          mode === "gapless" ? undefined : settings.player.transitionPreference,
+          mode === "crossfade" && cueEndMs == null ? undefined : { mode, endMs: cueEndMs },
         );
         if (token !== currentToken) return;
         if (result.ready) preparedId = id;

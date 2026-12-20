@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "./native/automix-worker",
+  "./native/vocal-worker",
   "./native/audio-engine",
   "./native/audio-capture",
   "./native/media-ctrl",

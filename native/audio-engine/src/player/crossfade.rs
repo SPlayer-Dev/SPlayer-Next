@@ -34,6 +34,8 @@ impl TransitionKind {
 /// 在途过渡的第二路 DSP，供用户调整音效时同步两路参数
 pub(super) struct TransitionDsp {
     pub id: String,
+    pub start_position: f64,
+    pub keep_vocal_balance: bool,
     pub initial_speed: f32,
     pub shared: Arc<Shared>,
     pub equalizer: Arc<Mutex<Equalizer>>,
@@ -108,6 +110,7 @@ impl InnerPlayer {
         if self.state != PlayerState::Playing
             || self.is_finished()
             || self.transitioning.load(Ordering::Acquire)
+            || self.preload.id.as_deref() != Some(id)
         {
             return Ok(None);
         }
@@ -236,6 +239,8 @@ impl InnerPlayer {
         self.tempo.lock().set_automix_rate(auto_rate);
         self.transition_dsp = Some(TransitionDsp {
             id: id.to_owned(),
+            start_position: ready.start_position,
+            keep_vocal_balance: ready.keep_vocal_balance,
             initial_speed: ready.config.speed,
             shared: Arc::clone(&ready.shared),
             equalizer: Arc::clone(&ready.equalizer),

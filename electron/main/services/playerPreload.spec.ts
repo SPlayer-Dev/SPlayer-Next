@@ -30,6 +30,7 @@ vi.mock("@main/services/songCache", () => ({
   invalidate: vi.fn(),
 }));
 vi.mock("@main/store", () => ({ store: { get: () => false } }));
+vi.mock("./vocalBalance/playback", () => ({ getVocalTarget: () => 0 }));
 vi.mock("@main/utils/logger", () => ({ playerLog: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("./automix/analysisHost", () => ({ analyzeAutoMixTracks: mocks.automix }));
 vi.mock("./automix/enhancement", () => ({ enhanceAutoMixPlan: mocks.enhance }));

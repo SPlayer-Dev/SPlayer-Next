@@ -32,6 +32,7 @@ pub enum PopResult {
 
 /// 解码线程与播放迭代器之间的共享状态
 pub struct Shared {
+    pub(crate) vocal_balance: super::vocal_balance::VocalBalance,
     stems: Mutex<Option<Arc<super::stems::StemWindow>>>,
     decoded_buffer: Mutex<VecDeque<AudioChunk>>,
     decoded_capacity: AtomicUsize,
@@ -102,6 +103,7 @@ impl Shared {
             "sample_rate/channels 必须为正"
         );
         Arc::new(Self {
+            vocal_balance: Default::default(),
             stems: Mutex::new(None),
             decoded_buffer: Mutex::new(VecDeque::with_capacity(FRAME_BUFFER_CAPACITY)),
             decoded_capacity: AtomicUsize::new(FRAME_BUFFER_CAPACITY),
