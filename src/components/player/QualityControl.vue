@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getQualityLevels } from "@/services/platform/registry";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import type { QualityLevel } from "@/utils/quality";
 import { useMediaStore } from "@/stores/media";
@@ -20,14 +21,15 @@ const canSwitchQuality = computed(() => isPlatform(media.track?.source) && !medi
 const quality = computed(() => media.detail?.quality ?? media.track?.quality);
 const qualityLabel = computed(() => getQualityLabel(quality.value));
 
-/** 音质偏好下拉选项 */
-const qualityOptions = computed<SSelectOption[]>(() => [
-  { value: "lq", label: t("settings.songLevel.lq") },
-  { value: "sq", label: t("settings.songLevel.sq") },
-  { value: "hq", label: t("settings.songLevel.hq") },
-  { value: "lossless", label: t("settings.songLevel.lossless") },
-  { value: "hi-res", label: t("settings.songLevel.hi-res") },
-]);
+/** 按当前平台的可用档位生成选项 */
+const levels = computed(() => getQualityLevels(player.audioPlatform.value ?? media.track?.source));
+const qualityOptions = computed<SSelectOption[]>(() =>
+  levels.value.map((value) => ({ value, label: t("settings.songLevel." + value) })),
+);
+/** 全局偏好在当前平台不可选时，选中实际请求的较低档位 */
+const selectedLevel = computed(() =>
+  levels.value.includes(settings.player.songLevel) ? settings.player.songLevel : levels.value[0],
+);
 
 const chipBase =
   "inline-flex min-w-9 shrink-0 items-center justify-center px-2 py-1 leading-none rounded-md border border-solid text-xs";
@@ -42,7 +44,7 @@ const onQualityChange = (value: string | number | boolean): void => {
 <template>
   <SPopselect
     v-if="canSwitchQuality && media.track"
-    :model-value="settings.player.songLevel"
+    :model-value="selectedLevel"
     :options="qualityOptions"
     side="top"
     :side-offset="8"

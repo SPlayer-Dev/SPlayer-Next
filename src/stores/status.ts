@@ -1,5 +1,6 @@
 import type {
   PlayerState,
+  PlaybackQueueItem,
   AudioDevice,
   RepeatMode,
   ShuffleMode,
@@ -58,6 +59,12 @@ export const useStatusStore = defineStore(
     const shuffleMode = ref<ShuffleMode>("off");
     /** 心动模式 */
     const heartMode = ref(false);
+    /** 使用心动队列的推荐来源，手动插播其他平台曲目不改变归属 */
+    const heartProvider = computed(() => {
+      if (!heartMode.value) return;
+      const last = queue.queueEntries.value.findLast((item) => item.context?.heartMode);
+      return last?.context?.provider ?? last?.track.source;
+    });
     /** 私人 FM 模式 */
     const fmMode = ref(false);
     /** 私人 FM 选项偏好 */
@@ -136,7 +143,36 @@ export const useStatusStore = defineStore(
     /** 对外查询使用的有效队列索引，无当前队列项时为 -1 */
     const currentIndex = computed(() => (currentTrack.value ? playIndex.value : -1));
     /** 当前队列项对应的播放来源上下文 */
-    const currentPlaybackContext = computed(() => queue.getQueueItem(playIndex.value)?.context);
+    const currentPlaybackContext = computed(() => {
+      const context = queue.getQueueItem(playIndex.value)?.context;
+      return context?.heartMode && !heartMode.value ? undefined : context;
+    });
+
+    /**
+     * 切换到可退出的临时播放队列
+     * @param entries - 按播放顺序排列的歌曲及来源
+     */
+    const beginTemporaryQueue = (entries: PlaybackQueueItem[]): void => {
+      queue.beginTemporaryQueue(entries, {
+        playIndex: playIndex.value,
+        shuffleMode: shuffleMode.value,
+        repeatMode: repeatMode.value,
+      });
+      playIndex.value = entries.length ? 0 : -1;
+      shuffleMode.value = "off";
+    };
+
+    /**
+     * 恢复普通队列的位置和播放方式，不改变音频进度
+     * @param current - 需要继续播放的曲目，省略时回到原播放位置
+     */
+    const restorePreviousQueue = (current?: Track | null): void => {
+      const position = queue.restorePreviousQueue(current);
+      if (!position) return;
+      playIndex.value = position.playIndex;
+      shuffleMode.value = position.shuffleMode;
+      repeatMode.value = position.repeatMode;
+    };
 
     /** 打开指定歌曲评论 */
     const showComments = (track: Track): void => {
@@ -171,6 +207,7 @@ export const useStatusStore = defineStore(
       repeatMode,
       shuffleMode,
       heartMode,
+      heartProvider,
       fmMode,
       fmOptions,
       speed,
@@ -190,12 +227,35 @@ export const useStatusStore = defineStore(
       currentTrack,
       currentIndex,
       currentPlaybackContext,
+      beginTemporaryQueue,
+      restorePreviousQueue,
       showComments,
     };
   },
   {
     persist: {
       storage: localStorage,
+      /** 首次升级保留原在线列表的排序偏好，后续由各平台独立维护 */
+      afterHydrate: ({ store }) => {
+        const prefs = store.sortPreferences;
+        for (const key of [
+          "artist",
+          "collection.playlist",
+          "collection.album",
+          "collection.radio",
+          "liked.online",
+          "cloud",
+        ] as const) {
+          const legacy = prefs[key];
+          if (!legacy) continue;
+          if (key !== "liked.online" && key !== "cloud") {
+            prefs[`local.${key}`] ??= legacy;
+            prefs[`streaming.${key}`] ??= legacy;
+          }
+          prefs[`netease.${key}`] ??= legacy;
+          delete prefs[key];
+        }
+      },
       pick: [
         "playIndex",
         "repeatMode",

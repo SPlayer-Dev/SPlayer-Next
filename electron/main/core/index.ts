@@ -14,6 +14,7 @@ import { registerIpcHandlers } from "@main/ipc";
 import { init as initMedia } from "@main/services/media";
 import { init as initLastfm } from "@main/services/lastfm";
 import { initGlobalHotkey } from "@main/services/globalHotkey";
+import { initPlatformSessions } from "@main/services/platformSessions";
 import { initDatabase } from "@main/database";
 import { init as initSongCache } from "@main/services/songCache";
 import { init as initDownload } from "@main/services/downloadManager";
@@ -109,7 +110,7 @@ export const initApp = (): void => {
   // 注册缓存协议方案
   registerCacheScheme();
   // 其他初始化
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     electronApp.setAppUserModelId("top.imsyy.splayer-next");
     // 注册 cache:// 协议处理
     handleCacheProtocol();
@@ -117,6 +118,16 @@ export const initApp = (): void => {
     app.on("browser-window-created", (_, window) => {
       optimizer.watchWindowShortcuts(window);
     });
+    try {
+      initDatabase();
+      await initPlatformSessions();
+    } catch (error) {
+      // 此时还没有主窗口，继续驻留会让后续启动被单实例锁拦截
+      coreLog.error("数据库或平台会话初始化失败", error);
+      app.quit();
+      return;
+    }
+    if (isAppQuitting()) return;
     // 注册 IPC
     let startupComplete = false;
     registerIpcHandlers(() => {
@@ -129,8 +140,6 @@ export const initApp = (): void => {
         void pluginRegistry.checkAllUpdates();
       });
     });
-    // 初始化数据库
-    initDatabase();
     // 创建主窗口
     const mainWindow = createMainWindow();
     // 播放配置同步前准备系统媒体控件，对外服务等待启动层退出。

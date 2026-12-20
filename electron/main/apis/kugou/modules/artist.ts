@@ -1,5 +1,6 @@
 import { decodeName, fillCover } from "../core/config";
 import { signParamsKey } from "../core/crypto";
+import { searchArtists } from "./search";
 import { kgGatewayRequest } from "../core/request";
 import { fetchAllPages } from "../core/pagination";
 import { normalizeKGSong, type KGAudioInfo } from "../core/song";
@@ -76,21 +77,11 @@ const normalizeArtistSong = (raw: RawArtistAudio, currentArtistId: string): KGSo
  */
 const resolveAuthorId = async (idOrName: string): Promise<string> => {
   if (/^\d+$/.test(idOrName)) return idOrName;
-  const response = await kgGatewayRequest<{
-    data?: { lists?: Array<{ AuthorId?: string | number }> };
-  }>("/v1/search/author", {
-    params: {
-      keyword: idOrName,
-      page: 1,
-      pagesize: 1,
-      platform: "AndroidFilter",
-      iscorrection: 1,
-    },
-    headers: { "x-router": "complexsearch.kugou.com" },
-  });
-  const id = response.data?.lists?.[0]?.AuthorId;
+  const { artists } = await searchArtists(idOrName, 1, 10);
+  const name = idOrName.toLowerCase();
+  const id = artists.find((artist) => artist.name.toLowerCase() === name)?.id;
   if (!id) throw new Error("KG 歌手不存在或不可访问");
-  return String(id);
+  return id;
 };
 
 /**

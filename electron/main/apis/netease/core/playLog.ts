@@ -12,6 +12,10 @@ interface PlaybackLogContext {
 }
 
 export interface PlaybackLogResource {
+  /** 是否来自心动模式 */
+  heartMode?: boolean;
+  /** 推荐算法标识 */
+  alg?: string;
   id: number;
   type: "song" | "dj";
   categoryId?: number;
@@ -63,14 +67,21 @@ export const toNcblSourceType = (resourceType: "song" | "dj", sourceType: string
   return sourceType;
 };
 
+/**
+ * 构建 NCM 播放开始日志
+ * @param ctx - 客户端信息
+ * @param resource - 播放资源及推荐标识
+ * @param source - 播放来源
+ * @returns 日志字段
+ */
 export const buildPlv = (
   ctx: PlaybackLogContext,
   resource: PlaybackLogResource,
   source: PlaybackLogSource,
 ): Record<string, unknown> => ({
-  mode: "circulation",
+  mode: resource.heartMode ? "ai" : "circulation",
   download: 0,
-  alg: "",
+  alg: resource.alg ?? "",
   status: "front",
   id: String(resource.id),
   bitrate: resource.bitrate,
@@ -80,7 +91,7 @@ export const buildPlv = (
     : {}),
   is_listentogether: 0,
   source: source.name,
-  is_heart: 0,
+  is_heart: resource.heartMode ? 1 : 0,
   resource_ratio: "",
   resource_time: resource.time,
   musiceffect_id: "",
@@ -97,15 +108,23 @@ export const buildPlv = (
   curStartChannel: "",
 });
 
+/**
+ * 构建 NCM 播放结算日志
+ * @param ctx - 客户端信息
+ * @param resource - 播放资源及推荐标识
+ * @param source - 播放来源
+ * @param played - 实际播放秒数
+ * @returns 日志字段
+ */
 export const buildPld = (
   ctx: PlaybackLogContext,
   resource: PlaybackLogResource,
   source: PlaybackLogSource,
   played: number,
 ): Record<string, unknown> => ({
-  mode: "circulation",
+  mode: resource.heartMode ? "ai" : "circulation",
   download: 0,
-  alg: "",
+  alg: resource.alg ?? "",
   status: "front",
   id: String(resource.id),
   time: played,
@@ -115,7 +134,7 @@ export const buildPld = (
     : {}),
   is_listentogether: 0,
   source: source.name,
-  is_heart: 0,
+  is_heart: resource.heartMode ? 1 : 0,
   realtime: played,
   resource_ratio: "",
   resource_time: resource.time,

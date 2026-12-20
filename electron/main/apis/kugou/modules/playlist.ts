@@ -1,4 +1,4 @@
-import { decodeName, fillCover } from "../core/config";
+import { decodeName, getCoverUrls } from "../core/config";
 import { fetchAllPages } from "../core/pagination";
 import { kgGatewayRequest, kgRequest } from "../core/request";
 import { normalizeKGSong } from "../core/song";
@@ -8,13 +8,17 @@ import type { KGModule } from "../core/types";
 const PAGE_SIZE = 300;
 
 interface RawPlaylistInfo {
+  /** 歌单创建者账号 */
+  list_create_userid?: number;
+  /** 原歌单编号 */
+  list_create_listid?: number;
   name?: string;
   intro?: string;
   pic?: string;
   list_create_username?: string;
 }
 
-interface RawPlaylistSong {
+export interface RawPlaylistSong {
   hash: string;
   audio_id?: number;
   mixsongid?: number;
@@ -27,6 +31,10 @@ interface RawPlaylistSong {
   timelen?: number;
   feetype?: number;
   privilege?: number;
+  /** KG 个人歌单的媒体权限 */
+  media_privilege?: number;
+  /** KG 个人歌单的付费类型 */
+  media_pay_type?: number;
   download?: Array<{ hash?: string; pay_type?: number }>;
   relate_goods?: Array<{ level?: number; hash?: string; size?: number }>;
   trans_param?: { union_cover?: string; songname_suffix?: string };
@@ -45,7 +53,7 @@ interface PlaylistPageResponse {
  * @param raw - 歌单歌曲
  * @returns 包含专辑和歌手身份的歌曲
  */
-const normalizePlaylistSong = (raw: RawPlaylistSong): KGSong => {
+export const normalizePlaylistSong = (raw: RawPlaylistSong): KGSong => {
   const variants = new Map(raw.relate_goods?.map((variant) => [variant.level, variant]));
   const name = raw.name || "";
   const separator = name.indexOf(" - ");
@@ -74,9 +82,10 @@ const normalizePlaylistSong = (raw: RawPlaylistSong): KGSong => {
     })),
     album_info: { album_name: raw.albuminfo?.name, cover: raw.cover },
     trans_param: raw.trans_param,
-    copyright: { privilege: raw.privilege },
+    copyright: { privilege: raw.media_privilege ?? raw.privilege },
     deprecated: {
-      pay_type: raw.download?.find((item) => item.hash === raw.hash)?.pay_type,
+      pay_type:
+        raw.media_pay_type ?? raw.download?.find((item) => item.hash === raw.hash)?.pay_type,
       feetype: raw.feetype,
     },
   });
@@ -124,11 +133,12 @@ const playlist: KGModule = async (params) => {
   return {
     code: 200,
     id: globalId,
+    list_create_userid: info?.list_create_userid,
+    list_create_listid: info?.list_create_listid,
     name: decodeName(info?.name),
     description: info?.intro,
     creator: decodeName(info?.list_create_username),
-    cover: fillCover(info?.pic, 300),
-    coverOriginal: fillCover(info?.pic, 480),
+    ...getCoverUrls(info?.pic),
     total,
     songs,
   };

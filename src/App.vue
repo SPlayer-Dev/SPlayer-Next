@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useAccountLifecycle } from "@/composables/useAccountLifecycle";
 import { useSettingsStore } from "@/stores/settings";
 
 const settings = useSettingsStore();
+useAccountLifecycle();
 
 watchEffect(() => {
   document.documentElement.toggleAttribute("data-reduced-motion", settings.reducedMotion);

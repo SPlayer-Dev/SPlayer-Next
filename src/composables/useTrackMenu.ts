@@ -1,5 +1,7 @@
+import { useAccountStore } from "@/stores/account";
 import type { Ref } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { QualityLevel } from "@/utils/quality";
 import type { CollectionType } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
@@ -32,7 +34,7 @@ export interface TrackMenuOptions {
   /** 集合类型 */
   collectionType?: CollectionType;
   /** 是否有权从集合中移除曲目 */
-  canRemove?: boolean;
+  canRemove?: boolean | Ref<boolean>;
   /** 隐藏播放相关菜单项 */
   hidePlayActions?: boolean;
   /** 播放来源上下文 */
@@ -64,6 +66,7 @@ export const useTrackMenu = (
 ) => {
   const { t } = useI18n();
   const router = useRouter();
+  const accounts = useAccountStore();
   const status = useStatusStore();
   const settings = useSettingsStore();
   const plugins = usePluginsStore();
@@ -72,14 +75,16 @@ export const useTrackMenu = (
   const isPlaylist = options.collectionType === "playlist";
   const isCloudView = options.collectionType === "cloud";
   const showPlay = !options.hidePlayActions;
-  const canRemove = options.canRemove !== false;
   // 菜单项
   const items = computed<DropdownMenuItem[]>(() => {
+    const canRemove = unref(options.canRemove) !== false;
     const source = track.value?.source;
+    const privateCloud = isKGCloudTrack(track.value);
     const isLocal = source === "local";
     const isCue = !!track.value?.cuePath;
-    const showCloudRemove = isCloudView && track.value?.cloud === true;
-    const canAddToPlaylist = source === "local" || source === "netease";
+    const cloud = isCloudView && track.value?.cloud ? accounts.getCloud(source) : undefined;
+    const showCloudMatch = !!cloud?.isLoggedIn && !!cloud.matchCloudTrack && !!options.onCloudMatch;
+    const canAddToPlaylist = !privateCloud && accounts.supportsPlaylistAdd(source);
     const isOnline = !!getTrackShareUrl(track.value);
     const base: DropdownMenuItem[] = [
       { key: "play", label: t("songList.context.play"), icon: markRaw(IconPlay), show: showPlay },
@@ -108,7 +113,7 @@ export const useTrackMenu = (
         label: t("songList.context.copyFile"),
         icon: markRaw(IconCopy),
         separator: !isLocal,
-        show: isLocal || (!!track.value && download.isDownloaded(track.value)),
+        show: isLocal || (!privateCloud && !!track.value && download.isDownloaded(track.value)),
       },
       {
         key: "copyPath",
@@ -129,10 +134,11 @@ export const useTrackMenu = (
         separator: true,
         show:
           !isLocal &&
+          !privateCloud &&
           source !== "plugin" &&
           !!options.onDownload &&
           settings.system.download.enabled,
-        children: buildDownloadQualityItems(t("download.qualityDefault"), "download:"),
+        children: buildDownloadQualityItems(t("download.qualityDefault"), source, "download:"),
       },
       {
         key: "removeFromCollection",
@@ -153,14 +159,14 @@ export const useTrackMenu = (
         label: t("cloud.match.action"),
         icon: markRaw(IconSquarePen),
         separator: true,
-        show: showCloudRemove && !!options.onCloudMatch,
+        show: showCloudMatch,
       },
       {
         key: "removeFromCloud",
         label: t("cloud.removeAction"),
         icon: markRaw(IconCloudOff),
-        separator: !options.onCloudMatch,
-        show: showCloudRemove,
+        separator: !showCloudMatch,
+        show: !!cloud?.isLoggedIn && !!cloud.removeCloudTracks,
       },
       {
         key: "searchSame",
@@ -172,6 +178,7 @@ export const useTrackMenu = (
         key: "comments",
         label: t("comments.name"),
         icon: markRaw(IconMessageCircle),
+        show: !privateCloud,
       },
       {
         key: "more",
@@ -187,7 +194,7 @@ export const useTrackMenu = (
             key: "copyId",
             label: t("songList.context.copyId"),
             icon: markRaw(IconCopy),
-            show: !isLocal,
+            show: !isLocal && !privateCloud,
           },
           {
             key: "copyUrl",
@@ -223,6 +230,13 @@ export const useTrackMenu = (
   const handleSelect = async (key: string): Promise<void> => {
     const current = track.value;
     if (!current) return;
+    // 播放器菜单展开后可能切到私有云盘文件，不能继续执行上一首歌的曲库操作
+    if (
+      isKGCloudTrack(current) &&
+      (key.startsWith("download:") ||
+        ["addToPlaylist", "comments", "copyFile", "copyId", "copyUrl"].includes(key))
+    )
+      return;
     // 下载子菜单：download:<音质>，空音质表示默认
     if (key.startsWith("download:")) {
       const quality = key.slice("download:".length);

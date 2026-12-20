@@ -7,6 +7,7 @@ import { getActiveDeviceId } from "@/core/player";
 import { setDeviceVolume } from "@/services/deviceVolume";
 import { useStatusStore } from "@/stores/status";
 import AutoMixComponents from "@/components/settings/custom/AutoMixComponents.vue";
+import PlatformSourceOrderConfig from "@/components/settings/custom/PlatformSourceOrderConfig.vue";
 import VocalSeparationModel from "@/components/settings/custom/VocalSeparationModel.vue";
 
 const playerCategory: SettingCategory = {
@@ -95,6 +96,20 @@ const playerCategory: SettingCategory = {
             { value: "hi-res", labelKey: "settings.songLevel.hi-res" },
           ],
           defaultValue: "hq",
+        },
+        {
+          key: "multiSource",
+          type: "switch",
+          binding: { store: "settings", path: "player.multiSource" },
+          defaultValue: false,
+          children: [
+            {
+              key: "audioSourceOrder",
+              type: "custom",
+              component: PlatformSourceOrderConfig,
+              componentProps: { audio: true },
+            },
+          ],
         },
         {
           key: "allowTrialPlay",

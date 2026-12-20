@@ -123,6 +123,7 @@ const getNeteaseComments = async (args: MusicCommentQuery): Promise<MusicComment
   return normalizeNeteaseCommentPage(body, args.type, args.page, args.limit);
 };
 
+/** 优先使用 QM 数字歌曲 ID，跨平台歌曲通过搜索匹配评论 */
 const findQQMusicId = async (track: Track): Promise<string | null> => {
   if (track.source === "qqmusic") {
     return track.extId || (/^\d+$/.test(track.id) ? track.id : null);
@@ -130,15 +131,13 @@ const findQQMusicId = async (track: Track): Promise<string | null> => {
   const keyword = toKeyword(track);
   if (!keyword) return null;
   const body = await callQQMusic("search", { keywords: keyword, type: 0, page: 1, limit: 20 });
-  const candidates: LyricCandidate<{ id: string }>[] = (body.songs ?? []).map(
-    (song: { id?: string; name?: string; artist?: string; album?: string; duration?: number }) => ({
-      name: song.name ?? "",
-      artist: song.artist ?? "",
-      album: song.album,
-      duration: song.duration,
-      extra: { id: song.id ?? "" },
-    }),
-  );
+  const candidates: LyricCandidate<{ id: string }>[] = (body.songs ?? []).map((song) => ({
+    name: song.name,
+    artist: song.artist,
+    album: song.album,
+    duration: song.duration,
+    extra: { id: song.id },
+  }));
   return pickBestCandidate(candidates, track)?.extra.id || null;
 };
 

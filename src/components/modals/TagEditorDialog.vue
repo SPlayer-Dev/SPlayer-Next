@@ -3,7 +3,8 @@ import type { Track } from "@shared/types/player";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import type { TrackTags, TagEditRequest } from "@shared/types/tagEditor";
 import { useStatusStore } from "@/stores/status";
-import { searchSongs } from "@/apis/search";
+import { lyricLookupId } from "@/services/lyric/request";
+import { searchSongs } from "@/services/platform/search";
 import { rankTagCandidates, type RankedTagCandidate } from "@/utils/tagMatch";
 import * as player from "@/core/player";
 import { toast } from "@/composables/useToast";
@@ -143,8 +144,7 @@ const handleOnlineMatch = async (): Promise<void> => {
 
 /** 选中候选后拉取该平台歌词 */
 const fillLyricFromCandidate = async (track: Track): Promise<void> => {
-  // 特殊 ID 处理
-  const lookupId = matchPlatform.value === "qqmusic" ? (track.extId ?? track.id) : track.id;
+  const lookupId = lyricLookupId(matchPlatform.value, track);
   try {
     const resp = await window.api.lyrics.matchById(matchPlatform.value, lookupId);
     if (resp.ok && resp.data?.content) form.lyrics = resp.data.content;

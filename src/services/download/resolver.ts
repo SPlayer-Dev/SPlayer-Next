@@ -11,7 +11,7 @@ import { resolveDownloadLyric } from "@/services/download/lyric";
 import { buildDownloadLyric } from "@/utils/lyric/serialize";
 import { toast } from "@/composables/useToast";
 
-/** 解析单个任务的 URL 与歌词 */
+/** 解析单个任务的 URL、实际音质与歌词 */
 const resolvePayload = async (payload: DownloadResolvePayload): Promise<DownloadResolution> => {
   const source = await resolveDownloadSource(
     payload.track,
@@ -46,6 +46,7 @@ const resolvePayload = async (payload: DownloadResolvePayload): Promise<Download
   return {
     url: source.url,
     declaredFormat: source.format,
+    resolvedLevel: source.level,
     declaredSize: source.size,
     lyricText,
     ttmlText,

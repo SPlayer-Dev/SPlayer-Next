@@ -3,6 +3,7 @@ import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
 import * as player from "@/core/player";
+import { canConfigureFm } from "@/core/player/fm";
 import { VOLUME_STEP, volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import IconLucideSliders from "~icons/lucide/sliders-horizontal";
 import IconLucideMic from "~icons/lucide/mic";
@@ -62,6 +63,10 @@ const speedOpen = ref(false);
 const autoCloseOpen = ref(false);
 const abLoopOpen = ref(false);
 const fmModeOpen = ref(false);
+const showFmOptions = computed(() => status.fmMode && canConfigureFm.value);
+watch(showFmOptions, (available) => {
+  if (!available) fmModeOpen.value = false;
+});
 
 const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   { key: "audioInfo", label: t("quality.outputInfo"), icon: IconLucideAudioWaveform },
@@ -146,7 +151,7 @@ const onMoreMenuSelect = (key: string): void => {
     </SButton>
     <!-- 私人 FM 模式调整 -->
     <SButton
-      v-if="status.fmMode"
+      v-if="showFmOptions"
       :type="buttonType"
       :variant="fmModeOpen ? 'tertiary' : 'ghost'"
       circle
@@ -159,7 +164,7 @@ const onMoreMenuSelect = (key: string): void => {
     </SButton>
     <!-- 全屏播放器内播放列表 -->
     <SButton
-      v-else-if="cover"
+      v-else-if="cover && !status.fmMode"
       :type="buttonType"
       :variant="status.fullQueueOpen ? 'tertiary' : 'ghost'"
       circle
@@ -170,7 +175,7 @@ const onMoreMenuSelect = (key: string): void => {
       <template #icon><IconLucideListMusic /></template>
     </SButton>
     <!-- 常规播放列表气泡 -->
-    <div v-else class="contents lt-xs:hidden">
+    <div v-else-if="!status.fmMode" class="contents lt-xs:hidden">
       <SPopover
         v-model:open="status.outerQueueOpen"
         trigger="click"
@@ -209,6 +214,6 @@ const onMoreMenuSelect = (key: string): void => {
     <SpeedDialog v-model:open="speedOpen" />
     <AbLoopDialog v-model:open="abLoopOpen" />
     <AutoCloseDialog v-model:open="autoCloseOpen" />
-    <FmModeDialog v-model:open="fmModeOpen" />
+    <FmModeDialog v-if="showFmOptions" v-model:open="fmModeOpen" />
   </div>
 </template>

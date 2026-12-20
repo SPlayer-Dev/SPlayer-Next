@@ -2,7 +2,7 @@
 import type { Track } from "@shared/types/player";
 import type { ContentScope } from "@/types/collection";
 import { usePlaylistStore } from "@/stores/playlist";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 import PlaylistCreateDialog from "./PlaylistCreateDialog.vue";
 import IconLucidePlus from "~icons/lucide/plus";
@@ -18,7 +18,9 @@ const emit = defineEmits<{ "update:open": [value: boolean] }>();
 
 const { t } = useI18n();
 const playlistStore = usePlaylistStore();
-const userStore = useUserStore();
+const accounts = useAccountStore();
+const source = computed(() => props.tracks[0]?.source);
+const library = computed(() => accounts.getLibrary(source.value));
 
 /** 列表项的统一形状 */
 interface PickerEntry {
@@ -39,9 +41,12 @@ const entries = computed<PickerEntry[]>(() => {
     }));
   }
   // 跳过"我喜欢"，红心按钮负责那条路径
+  const userStore = library.value;
+  if (!userStore?.isLoggedIn) return [];
   return userStore.createdPlaylists
     .filter(
-      (pl): pl is typeof pl & { id: string } => !!pl.id && pl.id !== userStore.likedPlaylistId,
+      (pl): pl is typeof pl & { id: string } =>
+        !!pl.id && accounts.canManagePlaylist(userStore.provider, pl.id, "addTracksToPlaylist"),
     )
     .map((pl) => ({
       id: pl.id,
@@ -54,21 +59,40 @@ const entries = computed<PickerEntry[]>(() => {
 const createDialogOpen = ref(false);
 const submitting = ref(false);
 
+watch(
+  () => library.value?.session,
+  (_, previous) => {
+    if (!previous || props.mode !== "online") return;
+    createDialogOpen.value = false;
+    if (props.open) emit("update:open", false);
+  },
+);
+
 /**
  * 分类型添加歌曲
- * @param playlistId 歌单 ID
+ * @param playlistId - 歌单 ID
  */
 const handlePick = async (playlistId: string): Promise<void> => {
   if (submitting.value) return;
+  const userStore = library.value;
+  const session = userStore?.session;
+  if (!source.value || props.tracks.some((track) => track.source !== source.value)) return;
+  if (props.mode === "local" && source.value !== "local") return;
   submitting.value = true;
   try {
     let count = 0;
     if (props.mode === "local") {
       count = await playlistStore.addTracks(playlistId, props.tracks);
     } else {
+      if (
+        !userStore?.addTracksToPlaylist ||
+        !accounts.canManagePlaylist(source.value, playlistId, "addTracksToPlaylist")
+      )
+        return;
       const ids = props.tracks.map((track) => track.id);
-      count = await userStore.addTracksToPlaylist(playlistId, ids);
+      count = await userStore.addTracksToPlaylist(playlistId, ids, props.tracks);
     }
+    if (session?.aborted) return;
     if (count > 0) {
       toast.success(t("collection.tracksAdded", { count }));
     } else {
@@ -77,6 +101,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
     }
     emit("update:open", false);
   } catch (err) {
+    if (session?.aborted) return;
     const message = err instanceof Error && err.message ? err.message : t("liked.toast.failed");
     toast.error(message);
   } finally {
@@ -95,6 +120,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
     <div class="max-h-96 overflow-y-auto flex flex-col">
       <!-- 新建 -->
       <div
+        v-if="mode === 'local' || library?.createPlaylist"
         class="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors"
         @click="createDialogOpen = true"
       >
@@ -128,5 +154,5 @@ const handlePick = async (playlistId: string): Promise<void> => {
       <SButton variant="tertiary" @click="close">{{ t("common.cancel") }}</SButton>
     </template>
   </SDialog>
-  <PlaylistCreateDialog v-model:open="createDialogOpen" :mode="mode" />
+  <PlaylistCreateDialog v-model:open="createDialogOpen" :mode="mode" :source="source" />
 </template>

@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { shutdown as shutdownMedia } from "@main/services/media";
+import { closePlatformSessions } from "@main/services/platformSessions";
 import { closeDatabase } from "@main/database";
 import { pluginRegistry } from "@main/plugins/registry";
 import { dispose as disposePlaybackBridge } from "@main/plugins/playbackBridge";
@@ -25,6 +26,7 @@ const cleanupTasks: Array<[string, () => void | Promise<void>]> = [
   ],
   ["系统媒体", shutdownMedia],
   ["更新服务", disposeUpdater],
+  ["在线平台会话", closePlatformSessions],
   ["数据库", closeDatabase],
 ];
 

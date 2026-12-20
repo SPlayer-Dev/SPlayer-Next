@@ -289,6 +289,10 @@ export interface PlayerSettings {
   songLevel: QualityLevel;
   /** 允许完整音源不可用时播放试听片段 */
   allowTrialPlay: boolean;
+  /** 无完整音源时允许跨平台匹配 */
+  multiSource: boolean;
+  /** 其他在线音源的尝试顺序 */
+  audioSourceOrder: Platform[];
   /** 时间显示格式 */
   timeFormat: TimeFormat;
   /** 显示进度条悬浮信息 */

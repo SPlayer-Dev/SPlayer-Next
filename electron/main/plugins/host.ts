@@ -40,6 +40,12 @@ const AUTH_RESPONSE_FIELDS = new Set([
   "pskey",
   "pt4token",
   "sessionkey",
+  "refreshkey",
+  "qmkeyst",
+  "qqmusickey",
+  "wxrefreshtoken",
+  "psrfqqrefreshtoken",
+  "psrfqqaccesstoken",
 ]);
 
 /**
@@ -186,6 +192,24 @@ export const dispatchHostCall = async (
       case "api.call": {
         const platform = z.enum(["netease", "qqmusic", "kugou"]).parse(args[0]);
         const name = z.string().min(1).max(256).parse(args[1]);
+        const sensitivePath =
+          name.startsWith("/api/") &&
+          name
+            .split("/")
+            .some((part) => /^(login|logout|register|captcha|token|account|oauth)$/i.test(part));
+        if (
+          sensitivePath ||
+          /^(?:login(?:_|$)|logout$|captcha_|register_anonimous$|user_account$|cloud_nos_token$)/.test(
+            name,
+          ) ||
+          (platform === "netease" &&
+            (name === "daily_signin" ||
+              name.replace(/\/+/g, "/").replace(/\/$/, "") === "/api/point/dailyTask")) ||
+          (platform !== "netease" && name === "user_detail") ||
+          (platform === "kugou" && name.startsWith("user_"))
+        ) {
+          throw new Error("插件不能操作宿主登录或获取凭据");
+        }
         const params = z.record(z.string(), z.unknown()).parse(args[2] ?? {});
         // 业务接口完整复用，但不能把宿主登录态发送到插件指定的服务器。
         for (const key of ["cookie", "domain", "proxy", "headers"]) {

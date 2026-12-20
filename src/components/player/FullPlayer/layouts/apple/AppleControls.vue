@@ -7,6 +7,7 @@ import { useFavorite } from "@/composables/useFavorite";
 import { useTimeFormat } from "@/composables/useTimeFormat";
 import { useProgressLyric } from "@/composables/useProgressLyric";
 import * as player from "@/core/player";
+import { canDislikeFm } from "@/core/player/fm";
 import { volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import { getValidArtists } from "@shared/utils/track";
 import { getQualityLabel, isLosslessQuality } from "@/utils/quality";
@@ -113,7 +114,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         </div>
       </div>
       <SButton
-        v-if="displayTrack?.source !== 'plugin'"
+        v-if="fav.isVisible(displayTrack)"
         type="cover"
         variant="secondary"
         circle
@@ -212,6 +213,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         circle
         size="auto"
         class="w-[18%] aspect-square"
+        :disabled="fmMode && !canDislikeFm"
         @click="
           fmMode
             ? player.dislikeFmTrack()

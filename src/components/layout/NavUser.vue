@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { useUserStore } from "@/stores/user";
+import { getPlatformAdapter } from "@/services/platform";
+import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
+import {
+  ALL_PLATFORMS,
+  isPlatform,
+  PLATFORM_SHORT_NAME,
+  type Platform,
+} from "@shared/types/platform";
+import { useAccountStore } from "@/stores/account";
 import { dialog } from "@/composables/useDialog";
 import { toast } from "@/composables/useToast";
 import vipImg from "@/assets/images/vip.png";
@@ -9,78 +17,114 @@ import IconLucideUserRound from "~icons/lucide/user-round";
 
 const { t } = useI18n();
 const router = useRouter();
-const user = useUserStore();
+const accounts = useAccountStore();
 
 const loginOpen = ref(false);
 const popoverOpen = ref(false);
 
-/** 启动、恢复窗口及可见期间校验凭据 */
-onMounted(() => {
-  void user.fetchStatus();
-});
-useEventListener(window, "focus", () => {
-  if (user.isLoggedIn) void user.fetchStatus();
-});
-useIntervalFn(
-  () => {
-    if (document.visibilityState === "visible" && user.isLoggedIn) {
-      void user.fetchStatus(false);
-    }
-  },
-  5 * 60 * 1000,
-);
-
-const isVip = computed(() => !!user.profile?.vipType && user.profile.vipType !== 0);
+const { activeProviderId, activeProfile: profile, activeLibrary } = storeToRefs(accounts);
+const level = computed(() => accounts.snapshots[activeProviderId.value]?.level);
+const loginTarget = ref<Platform>(activeProviderId.value);
 
 /** 收藏计数 */
-const stats = computed(() => [
-  {
-    key: "playlist" as const,
-    label: t("collection.playlist"),
-    icon: markRaw(IconLucideListMusic),
-    value:
-      (user.subcount.createdPlaylistCount || 0) + (user.subcount.subPlaylistCount || 0) ||
-      user.playlists.length,
-  },
-  {
-    key: "album" as const,
-    label: t("collection.album"),
-    icon: markRaw(IconLucideDisc3),
-    value: user.albums.length,
-  },
-  {
-    key: "artist" as const,
-    label: t("artist.label"),
-    icon: markRaw(IconLucideUserRound),
-    value: user.subcount.artistCount ?? user.artists.length,
-  },
-]);
+const stats = computed(() => {
+  const user = activeLibrary.value;
+  if (!user?.isLoggedIn || !accounts.hasFavorites) return [];
+  return [
+    {
+      key: "playlist" as const,
+      label: t("collection.playlist"),
+      icon: markRaw(IconLucideListMusic),
+      value:
+        (user.subcount?.createdPlaylistCount || 0) + (user.subcount?.subPlaylistCount || 0) ||
+        user.playlists.length,
+    },
+    {
+      key: "album" as const,
+      label: t("collection.album"),
+      icon: markRaw(IconLucideDisc3),
+      value: user.albums?.length,
+    },
+    {
+      key: "artist" as const,
+      label: t("artist.label"),
+      icon: markRaw(IconLucideUserRound),
+      value: user.subcount?.artistCount || user.artists?.length,
+    },
+  ].filter(
+    (item) =>
+      item.value !== undefined &&
+      (item.key !== "playlist" || user.subscribedPlaylists) &&
+      (!user.favoritesState || user.favoritesState(item.key) === "ready"),
+  );
+});
 
-const onTriggerClick = (): void => {
-  if (!user.isLoggedIn) loginOpen.value = true;
+const qrKey = ref<string>();
+const loginItems = computed<DropdownMenuItem[]>(() =>
+  ALL_PLATFORMS.map((platform) => {
+    const item: DropdownMenuItem = { key: platform, label: PLATFORM_SHORT_NAME[platform] };
+    if (accounts.getProfile(platform)) return item;
+
+    item.children = getPlatformAdapter(platform).auth.qrLoginOptions?.map((option) => ({
+      key: platform + ":" + option.key,
+      label: t(option.labelKey),
+    }));
+    return item;
+  }),
+);
+
+/** 已登录的平台直接使用，其他平台按所选方式打开登录弹窗 */
+const selectLogin = (key: string): void => {
+  const [platform, method] = key.split(":");
+  if (!isPlatform(platform)) return;
+  popoverOpen.value = false;
+  if (accounts.getProfile(platform)) {
+    accounts.selectPlatform(platform);
+    return;
+  }
+  loginTarget.value = platform;
+  qrKey.value = method;
+  loginOpen.value = true;
 };
 
+/** 取消登录时保留原平台 */
+const updateLoginOpen = (open: boolean): void => {
+  loginOpen.value = open;
+  if (!open && accounts.getProfile(loginTarget.value)) accounts.selectPlatform(loginTarget.value);
+};
+
+/** 按当前浏览平台进入收藏分类 */
 const handleStatClick = (key: "playlist" | "album" | "artist"): void => {
   popoverOpen.value = false;
   router.push({ path: "/favorites", query: { tab: key } });
 };
 
+/** 仅退出弹窗确认时的账号 */
 const handleLogout = async (): Promise<void> => {
+  const source = activeProviderId.value;
+  const snapshot = accounts.snapshots[source];
   popoverOpen.value = false;
   const ok = await dialog.confirm({
     title: t("login.logoutConfirmTitle"),
     content: t("login.logoutConfirmDesc"),
     type: "warning",
   });
-  if (!ok) return;
-  await user.logout();
+  if (!ok || !snapshot || accounts.snapshots[source] !== snapshot) return;
+  try {
+    await accounts.logout(source);
+  } catch {
+    toast.error(
+      t("settings.platformLogin.toast.logoutFailed", { name: PLATFORM_SHORT_NAME[source] }),
+    );
+    return;
+  }
   toast.success(t("login.logoutDone"));
 };
 </script>
 
 <template>
   <SPopover
-    v-if="user.isLoggedIn"
+    v-if="profile"
     v-model:open="popoverOpen"
     trigger="click"
     align="end"
@@ -94,8 +138,8 @@ const handleLogout = async (): Promise<void> => {
           class="size-8 rounded-full overflow-hidden bg-on-surface/10 flex items-center justify-center"
         >
           <img
-            v-if="user.profile?.avatarUrl"
-            :src="user.profile.avatarUrl"
+            v-if="profile?.avatarUrl"
+            :src="profile.avatarUrl"
             alt="avatar"
             class="size-full object-cover"
             referrerpolicy="no-referrer"
@@ -103,9 +147,9 @@ const handleLogout = async (): Promise<void> => {
           <IconLucideUserRound v-else class="size-4 text-on-surface-variant" />
         </span>
         <span class="text-sm text-on-surface max-w-[7rem] truncate lt-sidebar:hidden">
-          {{ user.profile?.nickname || t("login.unknownUser") }}
+          {{ profile?.nickname || t("login.unknownUser") }}
         </span>
-        <img v-if="isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0 lt-sidebar:hidden" />
+        <img v-if="profile.isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0 lt-sidebar:hidden" />
         <IconLucideChevronDown
           :class="[
             'size-3 text-on-surface-variant transition-transform duration-200 lt-sidebar:hidden',
@@ -120,8 +164,8 @@ const handleLogout = async (): Promise<void> => {
         class="size-12 rounded-full overflow-hidden bg-on-surface/10 flex items-center justify-center"
       >
         <img
-          v-if="user.profile?.avatarUrl"
-          :src="user.profile.avatarUrl"
+          v-if="profile?.avatarUrl"
+          :src="profile.avatarUrl"
           alt="avatar"
           class="size-full object-cover"
           referrerpolicy="no-referrer"
@@ -129,26 +173,26 @@ const handleLogout = async (): Promise<void> => {
         <IconLucideUserRound v-else class="size-5 text-on-surface-variant" />
       </span>
       <span class="w-full text-sm font-semibold text-on-surface text-center truncate">
-        {{ user.profile?.nickname || t("login.unknownUser") }}
+        {{ profile?.nickname || t("login.unknownUser") }}
       </span>
-      <div v-if="user.level !== undefined || isVip" class="flex items-center gap-1.5">
+      <div v-if="level !== undefined || profile.isVip" class="flex items-center gap-1.5">
         <span
-          v-if="user.level !== undefined"
+          v-if="level !== undefined"
           class="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none bg-amber-500/15 text-amber-600 dark:text-amber-400 tabular-nums"
         >
-          Lv.{{ user.level }}
+          Lv.{{ level }}
         </span>
-        <img v-if="isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0" />
+        <img v-if="profile.isVip" :src="vipImg" alt="VIP" class="h-4 shrink-0" />
       </div>
       <span
-        v-if="user.profile?.signature"
+        v-if="profile?.signature"
         class="text-xs text-on-surface-variant text-center line-clamp-2"
       >
-        {{ user.profile.signature }}
+        {{ profile.signature }}
       </span>
-      <SDivider class="w-full" />
+      <SDivider v-if="stats.length" class="w-full" />
       <!-- 收藏计数 -->
-      <div class="w-full flex items-stretch justify-around gap-1">
+      <div v-if="stats.length" class="w-full flex items-stretch justify-around gap-1">
         <div
           v-for="item in stats"
           :key="item.key"
@@ -168,16 +212,55 @@ const handleLogout = async (): Promise<void> => {
         </div>
       </div>
       <SDivider class="w-full" />
-      <SButton variant="secondary" size="small" block @click="handleLogout">
-        <template #icon><IconLucideLogOut /></template>
-        {{ t("login.logout") }}
-      </SButton>
+      <AccountCheckInButton :key="activeProviderId" :platform="activeProviderId" block />
+      <div class="grid grid-cols-2 gap-2 w-full">
+        <SDropdownMenu
+          :items="loginItems"
+          :selected-key="activeProviderId"
+          side="left"
+          align="end"
+          :side-offset="16"
+          @select="selectLogin"
+        >
+          <template #trigger>
+            <SButton
+              variant="secondary"
+              size="small"
+              block
+              :title="t('login.switchPlatform')"
+              :aria-label="t('login.switchPlatform')"
+            >
+              <template #icon><IconLucideArrowLeftRight /></template>
+            </SButton>
+          </template>
+        </SDropdownMenu>
+        <SButton
+          variant="secondary"
+          size="small"
+          block
+          :title="t('login.logout')"
+          :aria-label="t('login.logout')"
+          @click="handleLogout"
+        >
+          <template #icon><IconLucideLogOut /></template>
+        </SButton>
+      </div>
     </div>
   </SPopover>
 
-  <SButton v-else class="app-no-drag" variant="tertiary" :size="40" circle @click="onTriggerClick">
-    <template #icon><IconLucideUserRound /></template>
-  </SButton>
+  <SDropdownMenu v-else :items="loginItems" align="end" @select="selectLogin">
+    <template #trigger>
+      <SButton class="app-no-drag" variant="tertiary" :size="40" circle>
+        <template #icon><IconLucideUserRound /></template>
+      </SButton>
+    </template>
+  </SDropdownMenu>
 
-  <LoginDialog v-model:open="loginOpen" />
+  <LoginDialog
+    :key="loginTarget"
+    :open="loginOpen"
+    :platform="loginTarget"
+    :qr-key="qrKey"
+    @update:open="updateLoginOpen"
+  />
 </template>

@@ -11,7 +11,10 @@ const loginRefresh: NeteaseModule = async (query, request) => {
   if (body.code === 200) {
     return {
       status: 200,
-      body: { ...body, cookie: result.cookie.join(";") },
+      body: {
+        code: body.code,
+        renewed: result.cookie.some((entry) => /^MUSIC_U=[^;]+/.test(entry)),
+      },
       cookie: result.cookie,
     };
   }

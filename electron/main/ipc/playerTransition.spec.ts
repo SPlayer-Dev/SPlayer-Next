@@ -371,6 +371,7 @@ describe("交接响应的主进程竞态保护", () => {
     ["[SourceNotFound] HTTP 404", "FILE_NOT_FOUND"],
     ["[NetworkUnreachable] connection refused", "NETWORK_ERROR"],
     ["[Device] output unavailable", "DEVICE_NOT_FOUND"],
+    ["[Device] Failed to initialize audio client: OS Error -2004287480", "DEVICE_INIT_FAILED"],
     ["[Cancelled] superseded", "LOAD_SUPERSEDED"],
     ["[HttpStatus:403] rejected by CDN", "PLAYBACK_FAILED"],
     ["[NetworkTimeout] reconnect exhausted", "NETWORK_TIMEOUT"],

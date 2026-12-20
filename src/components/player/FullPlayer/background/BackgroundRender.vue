@@ -7,6 +7,7 @@ import {
   IsolationRenderer,
   TitaniumRenderer,
 } from "@applemusic-like-lyrics/core";
+import DEFAULT_COVER from "@/assets/images/song.jpg";
 import type { PlayerBgRenderer } from "@/types/settings";
 import { getFftFrame } from "@/services/playback";
 import { acquireFft, releaseFft } from "@/services/fftCapture";
@@ -76,20 +77,6 @@ const updateRendererState = () => {
   const renderer = bgRenderRef.value;
   if (!renderer) return;
 
-  if (props.album) {
-    renderer.setAlbum(props.album, false).then(
-      async () => {
-        if (bgRenderRef.value !== renderer) return;
-        syncRendererMotion();
-        // 缓存纹理也要留出首帧，保证淡入起始状态已经绘制
-        await new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        );
-        if (bgRenderRef.value === renderer) emit("ready");
-      },
-      (error) => console.warn("[background] 背景封面加载失败", error),
-    );
-  }
   renderer.setFPS(props.fps);
   renderer.setRenderScale(props.renderScale);
   renderer.setHasLyric(props.hasLyric);
@@ -245,21 +232,37 @@ watch(
   },
 );
 
-// 属性变化监听
-watch(
-  () => props.album,
-  (val) => {
-    const renderer = bgRenderRef.value;
-    if (val && renderer) {
-      renderer.setAlbum(val, false).then(
-        () => {
-          if (bgRenderRef.value === renderer) syncRendererMotion();
-        },
-        (error) => console.warn("[background] 背景封面加载失败", error),
-      );
+// QM 封面缺少跨域响应头，交给主进程取图后再传给画布
+watch([bgRenderRef, () => props.album], async ([renderer, album], _, onCleanup) => {
+  if (!renderer || !album) return;
+  let stale = false;
+  onCleanup(() => {
+    stale = true;
+  });
+  let localUrl: string | undefined;
+  try {
+    if (album.startsWith("https://y.gtimg.cn/")) {
+      const result = await window.api.system.fetchRemoteBytes(album);
+      if (stale) return;
+      if (result.success && result.data?.length) {
+        localUrl = URL.createObjectURL(new Blob([new Uint8Array(result.data)]));
+      }
+      album = localUrl ?? DEFAULT_COVER;
     }
-  },
-);
+    await renderer.setAlbum(album, false);
+    if (stale) return;
+    syncRendererMotion();
+    // 等首帧绘制后再淡入流体背景
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    if (!stale) emit("ready");
+  } catch (error) {
+    if (!stale) console.warn("[background] 背景封面加载失败", error);
+  } finally {
+    if (localUrl) URL.revokeObjectURL(localUrl);
+  }
+});
 
 watch([() => props.playing, visibility], () => {
   syncRendererMotion();

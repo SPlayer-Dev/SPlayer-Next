@@ -3,11 +3,13 @@
  */
 
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { ResolvedTrackSource } from "@/services/audioSource";
 import { resolveTrackSource } from "@/services/audioSource";
 import { getNextTrackCandidate } from "@/core/player/candidate";
 import { invalidatePreloadedLyric, preloadLyricForTrack } from "@/services/lyric/preload";
 import { useStatusStore } from "@/stores/status";
+import { useAccountStore } from "@/stores/account";
 import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
@@ -38,7 +40,7 @@ let stopContextWatch: (() => void) | null = null;
 let stopAutoMixComponents: (() => void) | null = null;
 
 /**
- * 拼装上下文指纹，用于去重与作废
+ * 拼装预载指纹，可能使用 QM 音源时也校验账号与会员状态
  * @param track - 下一曲候选及其本地文件或 CUE 信息
  * @returns 包含音源、音质和解析环境的上下文指纹
  */
@@ -47,10 +49,18 @@ const buildContextKey = (track: Track): string => {
   const streaming = useStreamingStore();
   const plugins = usePluginsStore();
   const status = useStatusStore();
+  const qm =
+    track.source === "qqmusic" || settings.player.multiSource
+      ? useAccountStore().getProfile("qqmusic")
+      : null;
 
   const parts = [
     track.id,
     track.source,
+    track.extId ?? "",
+    track.mediaId ?? "",
+    qm?.userId ?? "",
+    qm?.isVip ?? false,
     track.serverId ?? "",
     track.originalId ?? "",
     track.serverRevision ?? "",
@@ -65,6 +75,7 @@ const buildContextKey = (track: Track): string => {
       ? [isAutoMixReady(), status.speed, status.pitch, status.currentTrack?.id]
       : []),
     settings.player.allowTrialPlay,
+    settings.player.multiSource && settings.player.audioSourceOrder.join(","),
     streaming.activeServerId ?? "",
     plugins.list
       .map((plugin) =>
@@ -208,7 +219,7 @@ export const finishPreparedTransition = (id: string, rejected?: NextTrackPreload
 };
 
 /**
- * 调度下一首预载任务
+ * 调度下一首预载任务，KG 私人文件需在实际播放时重新校验归属
  */
 export const scheduleNextTrackPreload = (): void => {
   if (transitionPreparedId) return;
@@ -233,12 +244,13 @@ export const scheduleNextTrackPreload = (): void => {
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    heartMode: status.heartMode,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
   });
 
-  if (!candidateResult) {
+  if (!candidateResult || isKGCloudTrack(candidateResult.track)) {
     invalidateNextTrackPreload();
     return;
   }
@@ -281,6 +293,7 @@ export const scheduleNextTrackPreload = (): void => {
       }
       // 音源预拉取
       let source = await resolveTrackSource(candidateTrack, {
+        signal: abort.signal,
         silent: true,
       });
       if (token !== currentToken) return;
@@ -291,7 +304,13 @@ export const scheduleNextTrackPreload = (): void => {
       if (source.cacheRequest) {
         const cachedPath = await source.cacheRequest(id, abort.signal);
         if (token !== currentToken) return;
-        if (cachedPath) source = { source: cachedPath, fromCache: true, provider: "cache" };
+        if (cachedPath)
+          source = {
+            matchedTrack: source.matchedTrack,
+            source: cachedPath,
+            fromCache: true,
+            provider: "cache",
+          };
       }
       let preparedId: string | undefined;
       let autoMixStartMs: number | undefined;
@@ -355,9 +374,11 @@ export const installNextTrackPreloadWatchers = (): void => {
       settings.system.cache.songCache.cacheStreaming,
       settings.player.songLevel,
       settings.player.allowTrialPlay,
+      settings.player.multiSource && settings.player.audioSourceOrder.join(","),
       status.playIndex,
       status.state,
       status.fmMode,
+      status.heartMode,
       status.shuffleMode,
       settings.preset.skipKeywordsSongs,
       settings.preset.skipTrackKeywords.join(","),

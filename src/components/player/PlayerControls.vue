@@ -2,6 +2,7 @@
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import * as player from "@/core/player";
+import { canDislikeFm } from "@/core/player/fm";
 
 withDefaults(
   defineProps<{
@@ -27,6 +28,7 @@ const hasTrack = computed(() => !!media.track);
       circle
       ripple
       :size="compact ? 32 : 38"
+      :disabled="fmMode && !canDislikeFm"
       @click="
         fmMode
           ? player.dislikeFmTrack()

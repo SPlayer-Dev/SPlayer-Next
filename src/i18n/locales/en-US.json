@@ -387,6 +387,11 @@
       "addQueue": "Add to queue",
       "empty": "No playable tracks",
       "added": "Added {count} tracks to the queue",
+      "guest": {
+        "tag": "Song picks",
+        "title": "Start with “{song}”",
+        "subtitle": "Today’s picks · {count} tracks"
+      },
       "daily": {
         "tag": "Daily Mix",
         "title": "Start with “{song}”",
@@ -405,6 +410,7 @@
     }
   },
   "login": {
+    "unavailable": "This feature is not available on {name} yet",
     "platformTitle": "Log in to {name}",
     "qrTipWaiting": "Scan the QR code with the mobile app",
     "qrScanned": "QR code scanned",
@@ -426,6 +432,7 @@
     "success": "Signed in",
     "failed": "Sign-in failed, please try again",
     "unknownUser": "Unknown user",
+    "switchPlatform": "Switch platform",
     "logout": "Sign out",
     "logoutConfirmTitle": "Sign out",
     "logoutConfirmDesc": "Sign out of the current account?",
@@ -672,6 +679,7 @@
     "clearConfirmContent": "Are you sure you want to clear the entire playlist? This cannot be undone."
   },
   "liked": {
+    "loadFailed": "Could not load liked songs",
     "title": "Liked Songs",
     "tabs": {
       "local": "Local",
@@ -685,7 +693,7 @@
     "toast": {
       "added": "Added to liked",
       "removed": "Removed from liked",
-      "needLogin": "Please log in first",
+      "needLogin": "Please sign in to {name} first",
       "unsupported": "This source does not support liking",
       "failed": "Action failed, please try again"
     }
@@ -693,6 +701,7 @@
   "cloud": {
     "title": "My Cloud",
     "empty": "No songs in your cloud yet",
+    "failed": "Couldn't load your cloud library. Refresh to try again.",
     "needLogin": "Sign in to view your cloud library",
     "removeAction": "Remove from cloud",
     "removeTitle": "Remove from Cloud",
@@ -712,7 +721,6 @@
       "notFound": "Song not found, please try again",
       "verifySuccess": "Verification succeeded",
       "verifyFailed": "Verification failed, please try again",
-      "needLogin": "Please sign in to your NCM account first",
       "sameId": "Target ID is the same as the source song ID",
       "needVerify": "Please verify the target song ID first",
       "success": "Cloud song info matched successfully",
@@ -787,6 +795,7 @@
     "needLogin": "Sign in to see daily recommendations"
   },
   "favorites": {
+    "loadFailed": "Could not load favorites",
     "title": "Favorites",
     "empty": "Nothing here yet — go explore and save something you like",
     "notLogin": "Sign in to see your favorites",
@@ -835,6 +844,7 @@
       "about": "About"
     },
     "section": {
+      "onlinePlatform": "Online platform",
       "ncmPlatform": "NCM Platform",
       "qmPlatform": "QM Platform",
       "kgPlatform": "KG Platform",
@@ -1055,6 +1065,15 @@
       "lossless": "Lossless",
       "hi-res": "Hi-Res"
     },
+    "multiSource": {
+      "label": "Multi-source playback",
+      "description": "Automatically match the same song on other platforms when the original source and plugins cannot play the full track"
+    },
+    "audioSourceOrder": {
+      "label": "Playback source priority",
+      "description": "Choose the order for trying other platforms",
+      "hint": "Drag to reorder alternatives. The original platform is always tried first."
+    },
     "allowTrialPlay": {
       "label": "Allow Trial Playback",
       "description": "Play trial clips returned by the platform only when full sources and plugins are unavailable"
@@ -1128,8 +1147,8 @@
       "self": "Follow Self"
     },
     "lyricSourceOrder": {
-      "label": "Source Order",
-      "description": "Customize source priority",
+      "label": "Lyric source priority",
+      "description": "Choose the order for retrieving lyrics",
       "hint": "The track's own platform goes first. With auto mode and auto-upgrade off, the rest are tried top-down; with auto-upgrade on, they are requested together and picked by format priority"
     },
     "lyricFormatOrder": {
@@ -1266,7 +1285,7 @@
       "testChannelTitle": "Switch to a Test Channel",
       "testChannelContent": "Beta and Nightly channels receive test releases early. Nightly releases may be highly unstable. Switch anyway?",
       "kugouLoginVersionTitle": "Switch KG Login Version",
-      "kugouLoginVersionContent": "After switching, the current credentials will not match the new version. You must log out and scan the QR code again, or VIP privileges and high-quality playback will stop working. Switch anyway?",
+      "kugouLoginVersionContent": "You will need to sign in again after switching. Until you sign in, you can switch back to restore your previous session. Continue?",
       "exclusiveModeTitle": "Switch to Exclusive Mode",
       "exclusiveModeContent": "Exclusive mode bypasses the system mixer and prefers the source sample rate and bit depth, making it suitable for external DACs / Hi-Fi gear. Player volume, EQ and other processing still apply, so bit-perfect output is not guaranteed. Other apps may be unable to play audio while exclusive. If exclusive mode is unavailable, shared mode will be attempted; it may also fail if another app holds the device exclusively. Switch anyway?",
       "preloadCacheTitle": "Enable the caches required for preloading?",
@@ -1953,6 +1972,10 @@
         "disconnected": "Disconnected from Last.fm"
       }
     },
+    "activeProviderId": {
+      "label": "Current platform",
+      "description": "Switch the account in the top bar and your music library."
+    },
     "ncmAccount": {
       "label": "NCM Account"
     },
@@ -1978,8 +2001,13 @@
       "toast": {
         "loginSuccess": "{name} login successful: {user}",
         "loginFailed": "{name} login failed, please try again",
+        "logoutFailed": "Could not confirm sign-out from {name}. Check your account status.",
         "logoutDone": "Logged out from {name}",
         "cookieSuccess": "{name} Cookie set successfully",
+        "locked": "Could not read the saved {name} session. It has been preserved. Unlock your system key store and restart the app.",
+        "temporary": "System encryption is unavailable. New {name} sign-ins will only last until the app closes.",
+        "writeFailed": "Could not save the {name} session. Its previous state may return on restart. Check disk space and your system key store.",
+        "expired": "Your {name} session has expired. Please sign in again.",
         "cookieInvalid": "Invalid Cookie, please check and retry"
       }
     },
@@ -2071,6 +2099,30 @@
     "neteaseRealIp": {
       "label": "Use Real IP",
       "description": "May be restricted overseas or in some regions; enable this to try to resolve it"
+    },
+    "checkIn": {
+      "completed": "Checked in",
+      "label": "Check in",
+      "failed": "Check-in was not confirmed. Try again later.",
+      "netease": {
+        "done": "Check-in successful",
+        "already": "Already checked in today",
+        "partial": "Check-in incomplete. Try again later."
+      },
+      "kugou": {
+        "done": "Checked in and claimed VIP",
+        "already": "Already checked in today",
+        "partial": "Listening VIP claimed. Concept VIP upgrade not confirmed. Try again later.",
+        "verify": "Complete verification and try again."
+      }
+    },
+    "neteaseAutoCheckIn": {
+      "label": "Automatic check-in",
+      "description": "Check in automatically on the first account check each day."
+    },
+    "kugouAutoCheckIn": {
+      "label": "Automatically claim Concept VIP",
+      "description": "Automatically check in and claim VIP each day."
     },
     "kugouLoginVersion": {
       "label": "KG Login Version",
@@ -2519,6 +2571,8 @@
     "tracksAdded": "Added successfully, {count} songs",
     "alreadyInPlaylist": "Already in the playlist",
     "edit": "Edit {type}",
+    "follow": "Follow",
+    "unfollow": "Unfollow",
     "subscribe": "Subscribe",
     "unsubscribe": "Unsubscribe",
     "privacy": {
@@ -2593,7 +2647,7 @@
   "errors": {
     "PERMISSION_DENIED": "This account does not have permission to perform this action",
     "dialogTitle": "Something went wrong",
-    "deviceHint": "No audio output device detected. Please connect headphones or speakers and try again.",
+    "deviceHint": "Check your headphones or speakers, or select another output device in Settings and try again.",
     "DEVICE_NOT_FOUND": "No audio output device found",
     "DEVICE_INIT_FAILED": "Failed to initialize audio device",
     "FILE_NOT_FOUND": "File not found or inaccessible",

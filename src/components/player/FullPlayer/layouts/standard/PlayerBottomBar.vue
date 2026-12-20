@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { QualityLevel } from "@/utils/quality";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
@@ -9,6 +10,7 @@ import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useTimeFormat } from "@/composables/useTimeFormat";
 import { useProgressLyric } from "@/composables/useProgressLyric";
 import * as player from "@/core/player";
+import { canDislikeFm } from "@/core/player/fm";
 import { setPlayerExpanded } from "@/services/playerTransition";
 import { useFullPlayer } from "../../context";
 
@@ -28,17 +30,19 @@ const { snapToNearestLyric } = useProgressLyric();
 /** 加载中的歌曲使用队列当前项兜底 */
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 const hasTrack = computed(() => !!displayTrack.value);
+const privateCloud = computed(() => isKGCloudTrack(displayTrack.value));
 
 const canDownload = computed(
   () =>
     !!displayTrack.value &&
+    !privateCloud.value &&
     displayTrack.value.source !== "local" &&
     displayTrack.value.source !== "plugin" &&
     settings.system.download.enabled,
 );
 
 const downloadQualityItems = computed(() =>
-  buildDownloadQualityItems(t("download.qualityDefault")),
+  buildDownloadQualityItems(t("download.qualityDefault"), displayTrack.value?.source),
 );
 
 const onDownloadSelect = (key: string): void => {
@@ -55,6 +59,7 @@ const {
   tracks: pickerTracks,
   mode: pickerMode,
   openPicker,
+  supportsPlaylistAdd,
 } = usePlaylistPicker();
 
 const showComments = (): void => {
@@ -75,7 +80,7 @@ const showComments = (): void => {
         <template #icon><IconLucideChevronDown /></template>
       </SButton>
       <SButton
-        v-if="displayTrack?.source !== 'plugin'"
+        v-if="fav.isVisible(displayTrack)"
         type="cover"
         variant="ghost"
         size="large"
@@ -91,6 +96,7 @@ const showComments = (): void => {
         </template>
       </SButton>
       <SButton
+        v-if="!privateCloud"
         type="cover"
         variant="ghost"
         size="large"
@@ -101,7 +107,7 @@ const showComments = (): void => {
         <template #icon><IconLucideMessageCircle /></template>
       </SButton>
       <SButton
-        v-if="displayTrack?.source === 'local' || displayTrack?.source === 'netease'"
+        v-if="!privateCloud && supportsPlaylistAdd(displayTrack?.source)"
         type="cover"
         variant="ghost"
         size="large"
@@ -131,6 +137,7 @@ const showComments = (): void => {
           type="cover"
           variant="ghost"
           circle
+          :disabled="fmMode && !canDislikeFm"
           @click="
             fmMode
               ? player.dislikeFmTrack()

@@ -7,8 +7,13 @@
  */
 
 import { KG_GATEWAY_URL, getKgAppid, getKgClientver } from "./config";
-import { cleanKgResponse, getDeviceMid, signatureAndroidParams } from "./crypto";
-import { getSessionCookies } from "@main/database/sessions";
+import {
+  decryptKugouDeviceData,
+  cleanKgResponse,
+  getDeviceMid,
+  signatureAndroidParams,
+} from "./crypto";
+import { getKugouSession } from "./credentials";
 
 interface FetchOptions {
   headers?: Record<string, string>;
@@ -29,13 +34,13 @@ export class KugouGatewayError extends Error {
   /**
    * 保留 KG 网关业务错误码，供调用方区分过期会话和单档音质不可用
    * @param code - 上游错误码
-   * @param message - 上游错误描述
+   * @param detail - 上游原始业务提示
    */
   constructor(
     readonly code: number,
-    message: string,
+    readonly detail: string,
   ) {
-    super(`KG Gateway API error: code=${code}, msg=${message}`);
+    super(`KG Gateway API error: code=${code}, msg=${detail}`);
   }
 
   /** 是否需要续期当前登录 */
@@ -72,17 +77,21 @@ export const kgRequest = async <T = unknown>(
 };
 
 export interface GatewayRequestOptions {
+  /** 公开歌曲等资源无需携带登录凭据 */
+  anonymous?: boolean;
   method?: "GET" | "POST";
   baseURL?: string;
   params?: Record<string, unknown>;
   data?: unknown;
   headers?: Record<string, string>;
   notSignature?: boolean;
+  /** 云歌单加密响应使用的本次请求密钥 */
+  responseKey?: string;
   timeoutMs?: number;
 }
 
 /**
- * 发送带 Android 签名的 KG 网关请求
+ * 发送带 Android 签名的 KG 网关请求，公开资源可按游客身份获取
  * @param path - 网关相对路径（如 /v1/search/album）
  * @param options - 请求配置项
  * @returns 解析后的 JSON body
@@ -103,7 +112,7 @@ export const kgGatewayRequest = async <T = KGRawBody>(
 
   const clienttime = Math.floor(Date.now() / 1000);
   const mid = getDeviceMid();
-  const session = getSessionCookies("kugou");
+  const session = options.anonymous ? {} : getKugouSession();
   const dfid = session.dfid || "-";
   const uuid = "-";
 
@@ -144,7 +153,7 @@ export const kgGatewayRequest = async <T = KGRawBody>(
   const defaultHeaders: Record<string, string> = {
     "User-Agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
     dfid,
-    clienttime: String(clienttime),
+    clienttime: String(mergedParams.clienttime),
     mid,
     "kg-rc": "1",
     "kg-thash": "5d816a0",
@@ -165,9 +174,18 @@ export const kgGatewayRequest = async <T = KGRawBody>(
 
   if (!res.ok) throw new Error(`KG Gateway HTTP ${res.status}`);
 
-  const rawText = await res.text();
-  const cleaned = cleanKgResponse(rawText);
-  const body = JSON.parse(cleaned) as KGRawBody;
+  let body: KGRawBody;
+  if (options.responseKey) {
+    const bytes = Buffer.from(await res.arrayBuffer());
+    // 网关错误有时直接返回 JSON，业务响应使用请求密钥
+    try {
+      body = decryptKugouDeviceData(bytes, options.responseKey) as KGRawBody;
+    } catch {
+      body = JSON.parse(cleanKgResponse(bytes.toString("utf8"))) as KGRawBody;
+    }
+  } else {
+    body = JSON.parse(cleanKgResponse(await res.text())) as KGRawBody;
+  }
 
   const code = Number(body.error_code ?? body.errcode ?? body.err_code ?? 0);
   if (code !== 0 && code !== 200) {

@@ -6,6 +6,7 @@ import { createI18n } from "vue-i18n";
 import { nextTick } from "vue";
 import { useStatusStore } from "@/stores/status";
 import * as player from "@/core/player";
+import * as fm from "@/core/player/fm";
 import { buildRegistry, dispatch } from "@/core/hotkey/registry";
 import Toolbar from "./Toolbar.vue";
 import SSlider from "@/components/ui/SSlider.vue";
@@ -66,6 +67,28 @@ beforeEach(() => localStorage.clear());
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   localStorage.clear();
+});
+
+it("QM 电台不受其他平台退出影响，也不提供场景切换或将不喜欢误作下一首", async () => {
+  const { wrapper, status } = mountToolbar();
+  const songs = ["first", "second", "third"].map((mid) => ({ mid, name: mid }));
+  vi.stubGlobal("api", { apis: { call: async () => ({ ok: true, data: { songs } }) } });
+  try {
+    expect((await fm.start(undefined, "qqmusic"))?.id).toBe("first");
+    status.fmMode = true;
+    fm.reset("netease");
+    await nextTick();
+    expect(status.fmMode).toBe(true);
+    expect(wrapper.find('[title="player.fm.modeTooltip"]').exists()).toBe(false);
+    expect(fm.canDislikeFm.value).toBe(false);
+    expect(await fm.dislikeCurrent()).toBeNull();
+    expect((await fm.next())?.id).toBe("second");
+    fm.reset("qqmusic");
+    expect(status.fmMode).toBe(false);
+  } finally {
+    fm.reset("qqmusic");
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("感知音量控制", () => {

@@ -1,7 +1,14 @@
 <script setup lang="ts">
+import { trackKey, sameTrack } from "@/utils/track";
 import type { Artist, PlaybackContext, Track, TrackSource } from "@shared/types/player";
 import type { CollectionType } from "@/types/collection";
-import type { SongListSortKey, SongListSortPreference, SortField, SortOrder } from "@/types/list";
+import type {
+  SongListSortScope,
+  SongListSortKey,
+  SongListSortPreference,
+  SortField,
+  SortOrder,
+} from "@/types/list";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
@@ -36,7 +43,7 @@ const props = withDefaults(
     /** 是否启用排序交互 */
     enableSort?: boolean;
     /** 排序偏好作用域 */
-    sortKey?: SongListSortKey;
+    sortKey?: SongListSortScope;
     /** 列表来源 */
     source?: TrackSource;
     /** 集合类型 */
@@ -87,8 +94,8 @@ const textCollator = new Intl.Collator(undefined, {
   numeric: true,
 });
 
-/** 当前播放歌曲 ID */
-const playingId = computed(() => media.track?.id);
+/** 同 ID 的其他平台曲目不应高亮或触发暂停 */
+const isCurrentTrack = (item: Track): boolean => sameTrack(media.track, item);
 
 /**
  * 判断曲目的专辑是否可跳转详情
@@ -141,11 +148,24 @@ const goAlbum = (item: Track): void => {
 /** 未指定作用域时的组件内排序偏好 */
 const localSortPreference = ref<SongListSortPreference>({ field: "none", order: "asc" });
 
+/** 资源来源由列表指定，切换账号平台不会更改正在浏览的列表排序 */
+const preferenceKey = computed<SongListSortKey | undefined>(() =>
+  props.sortKey &&
+  props.source &&
+  (props.sortKey === "artist" ||
+    props.sortKey.startsWith("collection.") ||
+    props.sortKey === "liked.online" ||
+    props.sortKey === "cloud")
+    ? `${props.source}.${props.sortKey}`
+    : props.sortKey,
+);
+
 /** 按作用域隔离的排序偏好 */
 const sortPreference = computed<SongListSortPreference>({
-  get: () => (props.sortKey ? status.getSortPreference(props.sortKey) : localSortPreference.value),
+  get: () =>
+    preferenceKey.value ? status.getSortPreference(preferenceKey.value) : localSortPreference.value,
   set: (value) => {
-    if (props.sortKey) status.setSortPreference(props.sortKey, value);
+    if (preferenceKey.value) status.setSortPreference(preferenceKey.value, value);
     else localSortPreference.value = value;
   },
 });
@@ -281,8 +301,8 @@ const sortedItems = computed(() => {
 
 /** 当前播放歌曲在过滤后列表中的索引 */
 const playingIndex = computed(() => {
-  if (!playingId.value) return -1;
-  return sortedItems.value.findIndex((track) => track.id === playingId.value);
+  if (!media.track) return -1;
+  return sortedItems.value.findIndex(isCurrentTrack);
 });
 
 /** 虚拟列表引用 */
@@ -394,8 +414,8 @@ const stickyDiscHeader = computed(() =>
  * @returns 行容器的 class 列表
  */
 const trackRowClass = (item: Track): string[] => {
-  const selected = batch.active.value && batch.selectedIds.value.has(item.id);
-  const playing = playingId.value === item.id;
+  const selected = batch.active.value && batch.selectedKeys.value.has(trackKey(item));
+  const playing = isCurrentTrack(item);
 
   if (isCompactList.value) {
     return [
@@ -428,6 +448,7 @@ const {
   tracks: pickerTracks,
   mode: pickerMode,
   openPicker,
+  supportsPlaylistAdd,
 } = usePlaylistPicker();
 
 /** 标签编辑弹窗 */
@@ -445,7 +466,7 @@ const { enqueue: enqueueDownload } = useDownload();
 const contextTrack = shallowRef<Track | undefined>();
 const { items: contextMenuItems, handleSelect: onContextMenu } = useTrackMenu(contextTrack, {
   collectionType: props.collectionType,
-  canRemove: props.canRemove,
+  canRemove: toRef(props, "canRemove"),
   playbackContext: computed(() => props.playbackContext),
   onAddToPlaylist: (track) => openPicker([track]),
   onRemove: (track) => batch.requestDelete([track], "remove"),
@@ -492,10 +513,10 @@ const onTrackDblClick = (item: Track, index: number): void => {
  */
 const onPlayClick = (item: Track, index: number): void => {
   if (batch.active.value) {
-    batch.toggle(item.id);
+    batch.toggle(item);
     return;
   }
-  if (playingId.value === item.id) {
+  if (isCurrentTrack(item)) {
     player.togglePlay();
     return;
   }
@@ -550,7 +571,7 @@ defineExpose({
         :item-fixed="!discLayout"
         :exact-item-heights="discItemHeights"
         :padding-bottom="isFloatingPlayerBar ? PLAYER_BAR_GAP : 80"
-        :get-item-key="(item: Track) => item.id"
+        :get-item-key="(item: Track, index: number) => `${item.id}:${index}`"
         height="100%"
         @scroll="onScroll"
         @reach-bottom="emit('reachBottom')"
@@ -608,7 +629,12 @@ defineExpose({
                 <span>{{ t("songList.batch.addToQueue") }}</span>
               </SButton>
               <SButton
-                v-if="source !== 'local' && source !== 'plugin' && settings.system.download.enabled"
+                v-if="
+                  source !== 'local' &&
+                  source !== 'plugin' &&
+                  !batch.hasPrivateFiles.value &&
+                  settings.system.download.enabled
+                "
                 variant="ghost"
                 size="small"
                 :disabled="batch.selectedCount.value === 0"
@@ -618,7 +644,7 @@ defineExpose({
                 <span>{{ t("songList.batch.download") }}</span>
               </SButton>
               <SButton
-                v-if="source === 'local' || source === 'netease'"
+                v-if="!batch.hasPrivateFiles.value && supportsPlaylistAdd(source)"
                 variant="ghost"
                 size="small"
                 :disabled="batch.selectedCount.value === 0"
@@ -812,7 +838,7 @@ defineExpose({
             <div
               data-song-item
               :class="trackRowClass(item)"
-              @click="batch.active.value ? batch.toggle(item.id) : undefined"
+              @click="batch.active.value ? batch.toggle(item) : undefined"
               @dblclick="onTrackDblClick(item, index)"
               @contextmenu="contextTrack = item"
             >
@@ -823,7 +849,7 @@ defineExpose({
                 :class="
                   batch.active.value
                     ? ''
-                    : playingId === item.id
+                    : isCurrentTrack(item)
                       ? 'text-primary'
                       : 'text-on-surface-variant'
                 "
@@ -832,15 +858,15 @@ defineExpose({
                 <!-- 多选模式 -->
                 <SCheckbox
                   v-if="batch.active.value"
-                  :checked="batch.selectedIds.value.has(item.id)"
+                  :checked="batch.selectedKeys.value.has(trackKey(item))"
                   size="small"
-                  @update:checked="batch.toggle(item.id)"
+                  @update:checked="batch.toggle(item)"
                   @click.stop
                 />
                 <!-- 普通模式 -->
                 <template v-else>
                   <span
-                    v-if="playingId !== item.id"
+                    v-if="!isCurrentTrack(item)"
                     class="font-bold tabular-nums group-hover:opacity-0 transition-opacity duration-300"
                     :class="isCompactList ? 'text-xs' : 'text-sm'"
                   >
@@ -854,7 +880,7 @@ defineExpose({
                     class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-[opacity,transform] duration-300 group-hover:scale-100 scale-80 cursor-pointer"
                   >
                     <IconLucidePause
-                      v-if="playingId === item.id && status.isPlaying"
+                      v-if="isCurrentTrack(item) && status.isPlaying"
                       class="size-5"
                     />
                     <IconLucidePlay v-else class="size-5" />
@@ -873,7 +899,7 @@ defineExpose({
                       :class="[
                         'font-medium truncate',
                         isCompactList ? 'text-sm' : 'text-base',
-                        playingId === item.id ? 'text-primary' : '',
+                        isCurrentTrack(item) ? 'text-primary' : '',
                       ]"
                     >
                       {{ item.title }}
@@ -884,21 +910,21 @@ defineExpose({
                       class="shrink-0 self-center"
                       :class="[
                         isCompactList ? 'size-3.5' : 'size-4',
-                        playingId === item.id ? 'text-primary/60' : 'text-on-surface-variant/55',
+                        isCurrentTrack(item) ? 'text-primary/60' : 'text-on-surface-variant/55',
                       ]"
                     />
                     <IconLucideCloud
                       v-if="item.cloud"
                       class="size-3.5 shrink-0 self-center"
                       :class="
-                        playingId === item.id ? 'text-primary/60' : 'text-on-surface-variant/60'
+                        isCurrentTrack(item) ? 'text-primary/60' : 'text-on-surface-variant/60'
                       "
                     />
                     <span
                       v-if="item.comment && settings.preset.showSubtitle"
                       class="flex-1 min-w-0 text-base truncate"
                       :class="
-                        playingId === item.id ? 'text-primary/60' : 'text-on-surface-variant/60'
+                        isCurrentTrack(item) ? 'text-primary/60' : 'text-on-surface-variant/60'
                       "
                     >
                       ({{ item.comment }})
@@ -908,7 +934,7 @@ defineExpose({
                     :class="[
                       'truncate flex items-center gap-1',
                       isCompactList ? 'text-xs mt-0.5' : 'text-sm mt-1',
-                      playingId === item.id ? 'text-primary/70' : 'text-on-surface-variant',
+                      isCurrentTrack(item) ? 'text-primary/70' : 'text-on-surface-variant',
                     ]"
                   >
                     <STag
@@ -974,7 +1000,7 @@ defineExpose({
               <div
                 v-if="showAlbum"
                 class="flex-1 min-w-0 truncate text-sm"
-                :class="playingId === item.id ? 'text-primary/70' : 'text-on-surface'"
+                :class="isCurrentTrack(item) ? 'text-primary/70' : 'text-on-surface'"
               >
                 <span
                   class="transition-opacity"
@@ -986,7 +1012,7 @@ defineExpose({
               </div>
               <!-- 收藏 -->
               <div
-                v-if="!batch.active.value && item.source !== 'plugin'"
+                v-if="!batch.active.value && fav.isVisible(item)"
                 class="w-12 shrink-0 flex items-center justify-center"
                 @click.stop
               >
@@ -1012,7 +1038,7 @@ defineExpose({
               <div
                 v-if="showDuration"
                 class="w-16 shrink-0 text-center text-sm tabular-nums"
-                :class="playingId === item.id ? 'text-primary/60' : 'text-on-surface-variant'"
+                :class="isCurrentTrack(item) ? 'text-primary/60' : 'text-on-surface-variant'"
               >
                 {{ formatTime(item.duration) }}
               </div>
@@ -1020,7 +1046,7 @@ defineExpose({
               <div
                 v-if="showSize"
                 class="w-16 shrink-0 text-center text-sm tabular-nums"
-                :class="playingId === item.id ? 'text-primary/60' : 'text-on-surface-variant'"
+                :class="isCurrentTrack(item) ? 'text-primary/60' : 'text-on-surface-variant'"
               >
                 {{ item.fileSize ? formatFileSize(item.fileSize) : "" }}
               </div>

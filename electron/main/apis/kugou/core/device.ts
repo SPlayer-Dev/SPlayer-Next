@@ -1,3 +1,4 @@
+import { getKugouSession } from "./credentials";
 import { randomUUID } from "node:crypto";
 import { getKgAppid, getKgClientver } from "./config";
 import {
@@ -7,7 +8,7 @@ import {
   rsaEncryptKugouPkcs1,
   signatureAndroidParams,
 } from "./crypto";
-import { getSessionCookies, saveSessionCookies } from "@main/database/sessions";
+import { getSessionCookies, saveSessionCookies } from "@main/services/platformSessions";
 
 let registering: Promise<string> | null = null;
 
@@ -16,7 +17,7 @@ let registering: Promise<string> | null = null;
  * @returns 上游分配的设备标识
  */
 const registerDevice = async (): Promise<string> => {
-  const session = getSessionCookies("kugou");
+  const session = getKugouSession();
   const guid = session.guid || randomUUID();
   const encrypted = encryptKugouDeviceData({
     availableRamSize: 4983533568,

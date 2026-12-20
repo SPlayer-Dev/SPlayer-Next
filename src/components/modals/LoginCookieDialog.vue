@@ -4,6 +4,8 @@ import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 const props = defineProps<{
   open: boolean;
   platform: Platform;
+  hintKey?: string;
+  placeholderKey?: string;
   submitCookie: (value: string) => Promise<boolean>;
 }>();
 const emit = defineEmits<{
@@ -11,7 +13,6 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const isNcm = computed(() => props.platform === "netease");
 const raw = ref("");
 const loading = ref(false);
 
@@ -25,7 +26,7 @@ watch(
 /** 提交当前平台的 Cookie，登录成功后关闭弹窗 */
 const submit = async (): Promise<void> => {
   const value = raw.value.trim();
-  if (loading.value || (!value && !isNcm.value)) return;
+  if (loading.value || !value) return;
   loading.value = true;
   try {
     if (await props.submitCookie(value)) emit("update:open", false);
@@ -43,15 +44,13 @@ const submit = async (): Promise<void> => {
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-3">
-      <SAlert v-if="isNcm">{{ t("login.cookieHint") }}</SAlert>
+      <SAlert v-if="hintKey">{{ t(hintKey) }}</SAlert>
       <SInput
         v-model="raw"
         type="textarea"
         :rows="4"
         clearable
-        :placeholder="
-          t(isNcm ? 'login.cookiePlaceholder' : 'settings.platformLogin.cookiePlaceholder')
-        "
+        :placeholder="t(placeholderKey ?? 'settings.platformLogin.cookiePlaceholder')"
         :disabled="loading"
       />
     </div>

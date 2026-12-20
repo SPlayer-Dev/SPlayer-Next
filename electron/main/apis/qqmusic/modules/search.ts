@@ -5,7 +5,12 @@
 import { formatSingerName } from "../core/config";
 import { qmRequest } from "../core/request";
 import { normalizeQMSong, type QMAudioInfo } from "../core/song";
-import type { QMAlbumItem, QMArtistItem, QMPlaylistItem } from "@shared/types/platform/qqmusic";
+import type {
+  QMAlbumItem,
+  QMArtistItem,
+  QMPlaylistItem,
+  QMSong,
+} from "@shared/types/platform/qqmusic";
 import type { QMModule } from "../core/types";
 
 const secureUrl = (url: string | undefined): string => url?.replace(/^http:/, "https:") ?? "";
@@ -158,24 +163,35 @@ const searchPlaylists = async (keywords: string, page: number, limit: number) =>
   return { code: 200, total: data.meta?.sum ?? playlists.length, playlists };
 };
 
-const search: QMModule = async (params) => {
-  const {
-    keywords,
-    page = 1,
-    limit = 30,
-    type = 0,
-  } = params as {
-    keywords?: string;
-    page?: number;
-    limit?: number;
-    type?: number;
-  };
-  if (!keywords) return { code: 400, total: 0, message: "keywords required" };
+interface SearchResult {
+  code: number;
+  total: number;
+  message?: string;
+  songs?: QMSong[];
+  artists?: QMArtistItem[];
+  albums?: QMAlbumItem[];
+  playlists?: QMPlaylistItem[];
+}
+
+/** 校验 IPC 搜索参数后按资源类型请求对应的 QM 分页数据 */
+const search: QMModule<SearchResult> = async (params) => {
+  const { keywords, page = 1, limit = 30, type = 0 } = params;
+  if (
+    typeof keywords !== "string" ||
+    !keywords.trim() ||
+    typeof page !== "number" ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    typeof limit !== "number" ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1
+  )
+    return { code: 400, total: 0, message: "QM 搜索参数无效" };
   if (type === 0) return searchSongs(keywords, page, limit);
   if (type === 8) return searchAlbums(keywords, page, limit);
   if (type === 9) return searchArtists(keywords, page, limit);
   if (type === 2) return searchPlaylists(keywords, page, limit);
-  return { code: 400, total: 0, message: `unsupported search type: ${type}` };
+  return { code: 400, total: 0, message: "QM 不支持此搜索类型" };
 };
 
 export default search;

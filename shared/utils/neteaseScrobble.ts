@@ -15,6 +15,12 @@ export interface NeteaseScrobbleTrack {
     bitrate: number;
     level: string;
     fee: TrackFee;
+    /** 心动推荐算法 */
+    alg?: string;
+    /** 心动模式日志标识 */
+    mode?: "ai";
+    /** 推荐来源 */
+    source?: "aiMode" | "moreRcmd" | "likeMusic";
   };
 }
 
@@ -44,6 +50,7 @@ export const toNeteaseScrobbleTrack = (
 
   const neteaseContext =
     context?.provider === "netease" && context.originType !== "page" ? context : undefined;
+  const heart = voiceId ? undefined : neteaseContext?.heartMode;
   const contextId = neteaseContext?.originId;
   const sourceId = contextId && /^[1-9]\d*$/.test(contextId) ? contextId : undefined;
   const radioId = track.album?.id;
@@ -59,10 +66,13 @@ export const toNeteaseScrobbleTrack = (
     ...meta,
     ncbl: {
       sourceid:
-        sourceId ??
-        (voiceId && radioId && /^[1-9]\d*$/.test(radioId) ? radioId : undefined) ??
-        meta.id,
-      sourceType,
+        heart?.source === "moreRcmd"
+          ? ""
+          : (sourceId ??
+            (voiceId && radioId && /^[1-9]\d*$/.test(radioId) ? radioId : undefined) ??
+            meta.id),
+      sourceType: heart && heart.source !== "likeMusic" ? "song" : sourceType,
+      ...(heart ? { mode: "ai" as const, source: heart.source, alg: heart.algorithm } : {}),
       artist: track.artists.map((artist) => artist.name).join(" / "),
       bitrate: bitrate > 10000 ? Math.round(bitrate / 1000) : Math.round(bitrate),
       level:

@@ -27,6 +27,25 @@ describe("插件调用现有平台接口", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it.each([
+    "user_playlist",
+    "user_playlist_tracks",
+    "user_playlist_add",
+    "user_playlist_cancel",
+    "user_playlist_update",
+    "user_follow",
+    "user_follow_artist",
+  ])("插件不能借宿主登录读取 KG %s", async (name) => {
+    await dispatchHostCall("plugin", () => ["api"], "call", "api.call", ["kugou", name, {}]);
+    expect(mocks.sendHostResult).toHaveBeenCalledWith(
+      "plugin",
+      "call",
+      false,
+      undefined,
+      expect.objectContaining({ message: "插件不能操作宿主登录或获取凭据" }),
+    );
+  });
+
+  it.each([
     ["song_detail", { ids: "1" }],
     ["playlist_tracks", { op: "add", pid: "1", tracks: "2" }],
   ])("api.call 转发 %s 的参数并返回结果", async (name, params) => {

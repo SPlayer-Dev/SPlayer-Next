@@ -2,6 +2,9 @@ import type { Platform } from "./platform";
 import type { Track } from "./player";
 import type { LyricFormat, LyricInput } from "lyric-kit";
 
+/** AMLL TTML DB 支持按歌曲 ID 查询的平台 */
+export type TtmlPlatform = "netease" | "qqmusic";
+
 /** 默认格式优先级 */
 export const DEFAULT_LYRIC_FORMAT_ORDER: readonly LyricFormat[] = [
   "ttml",
@@ -112,7 +115,7 @@ export interface LyricsApi {
   /** 清除歌曲的手动选择 */
   clearManualMatch: (track: Track) => Promise<void>;
   /** 抓取 AMLL TTML DB 的 TTML 歌词，仅 NCM/QM 适用 */
-  fetchTTMLOverlay: (track: Track, platform: "netease" | "qqmusic") => Promise<LyricTextResponse>;
+  fetchTTMLOverlay: (track: Track, platform: TtmlPlatform) => Promise<LyricTextResponse>;
   /** 按 Track 元数据搜索 AMLL TTML DB，用于没有可用平台 ID 或 ID 未命中的歌曲 */
   searchTTML: (track: Track) => Promise<LyricTextResponse>;
   /**

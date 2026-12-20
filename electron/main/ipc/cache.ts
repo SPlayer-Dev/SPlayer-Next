@@ -1,5 +1,6 @@
 import { cancelPreparedTrack } from "@main/services/playerPreload";
 import { dialog, ipcMain } from "electron";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { existsSync, type Dirent } from "node:fs";
@@ -265,9 +266,16 @@ export const registerCacheIpc = (): void => {
     return defaultCacheDir;
   });
 
+  /**
+   * QM 缓存按账号区分，落库和记录日志前隐藏账号标识
+   * @param key - 渲染层生成的歌曲缓存键
+   */
+  const songCacheKey = (key: string): string =>
+    key.startsWith("o:qqmusic:v2:") ? createHash("sha256").update(key).digest("hex") : key;
+
   /** 歌曲文件级缓存：命中查询 */
   ipcMain.handle("cache:song:lookup", (_event, cacheKey: string): Promise<string | null> =>
-    songCache.lookup(cacheKey),
+    songCache.lookup(songCacheKey(cacheKey)),
   );
 
   /** 歌曲文件级缓存：排队下载 */
@@ -279,11 +287,12 @@ export const registerCacheIpc = (): void => {
       source: TrackSource,
       streamUrl: string,
       preloadId?: string,
-    ): Promise<string | null> => songCache.fetchAsync(cacheKey, source, streamUrl, preloadId),
+    ): Promise<string | null> =>
+      songCache.fetchAsync(songCacheKey(cacheKey), source, streamUrl, preloadId),
   );
 
   /** 歌曲文件级缓存：取消进行中的下载 */
   ipcMain.handle("cache:song:cancel", (_event, cacheKey: string): void => {
-    songCache.cancel(cacheKey);
+    songCache.cancel(songCacheKey(cacheKey));
   });
 };

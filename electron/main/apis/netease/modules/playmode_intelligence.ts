@@ -14,10 +14,16 @@
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";
 
+/**
+ * 请求心动列表，未指定入口时沿用单曲推荐
+ * @param query - 种子、歌单、起始曲目及推荐数量
+ * @param request - NCM 请求方法
+ * @returns 心动列表
+ */
 const playmodeIntelligence: NeteaseModule = (query, request) => {
   const data = {
     songId: query.id,
-    type: "fromPlayOne",
+    type: query.type === "fromPlayAll" ? "fromPlayAll" : "fromPlayOne",
     playlistId: query.pid,
     startMusicId: query.sid ?? query.id,
     count: query.count ?? 1,

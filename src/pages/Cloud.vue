@@ -3,7 +3,7 @@ defineOptions({ name: "Cloud" });
 
 import type { PlaybackContext } from "@shared/types/player";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
-import { useUserStore } from "@/stores/user";
+import { useAccountStore } from "@/stores/account";
 import SongList from "@/components/list/SongList.vue";
 import { formatFileSize } from "@/utils/format";
 import * as player from "@/core/player";
@@ -14,9 +14,10 @@ import IconLucideHardDrive from "~icons/lucide/hard-drive";
 import IconLucideCloudUpload from "~icons/lucide/cloud-upload";
 
 const { t } = useI18n();
-const user = useUserStore();
+const { activeCloud: user, activeProviderId } = storeToRefs(useAccountStore());
 
 const playbackContext = computed<PlaybackContext>(() => ({
+  provider: activeProviderId.value,
   originId: "cloud",
   originType: "page",
   originName: t("cloud.title"),
@@ -29,46 +30,58 @@ const searchQuery = ref("");
 
 /** 已用容量百分比 */
 const usagePercent = computed(() => {
-  if (user.cloudMaxSize <= 0) return 0;
-  return Math.min(100, Math.round((user.cloudSize / user.cloudMaxSize) * 100));
+  const current = user.value;
+  if (!current || current.cloudMaxSize <= 0) return 0;
+  return Math.min(100, Math.round((current.cloudSize / current.cloudMaxSize) * 100));
 });
 
 const usageText = computed(() => {
-  if (user.cloudMaxSize <= 0) return "";
-  return `${formatFileSize(user.cloudSize)} / ${formatFileSize(user.cloudMaxSize)}`;
+  const current = user.value;
+  if (!current || current.cloudMaxSize <= 0) return "";
+  return `${formatFileSize(current.cloudSize)} / ${formatFileSize(current.cloudMaxSize)}`;
 });
 
 /** 当前曲目数 */
-const trackCount = computed(() => user.cloudCount || user.cloudTracks.length);
+const trackCount = computed(() => user.value?.cloudCount || user.value?.cloudTracks.length || 0);
 
+/** 播放当前平台的云盘歌曲 */
 const handlePlayAll = (): void => {
-  if (user.cloudTracks.length === 0) return;
-  player.playFrom(user.cloudTracks, { context: playbackContext.value });
+  if (!user.value?.cloudTracks.length) return;
+  player.playFrom(user.value.cloudTracks, { context: playbackContext.value });
 };
 
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 
 const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   { key: "refresh", label: t("common.refreshCache"), icon: markRaw(IconLucideRefreshCw) },
-  { key: "batch", label: t("songList.batch.manage"), icon: markRaw(IconLucideListChecks) },
+  ...(user.value?.cloudTracks.length
+    ? [{ key: "batch", label: t("songList.batch.manage"), icon: markRaw(IconLucideListChecks) }]
+    : []),
 ]);
 
+/**
+ * 处理云盘菜单操作
+ * @param key - 菜单项标识
+ */
 const handleMoreMenu = (key: string): void => {
-  if (key === "refresh") user.ensureCloud(true);
+  if (key === "refresh") user.value?.ensureCloud(true);
   else if (key === "batch") songListRef.value?.enterBatch();
 };
 
 watch(
-  () => user.isLoggedIn,
-  (loggedIn) => {
-    if (loggedIn) user.ensureCloud();
+  [() => user.value?.session, () => user.value?.profile?.userId],
+  () => {
+    uploadDialogOpen.value = false;
+    searchQuery.value = "";
+    if (user.value?.isLoggedIn) void user.value.ensureCloud();
   },
   { immediate: true },
 );
 </script>
 
 <template>
-  <div class="flex flex-col h-full">
+  <PlatformUnavailable v-if="!user" />
+  <div v-else class="flex flex-col h-full">
     <!-- 顶栏 -->
     <div class="shrink-0 px-5 pb-2">
       <div class="flex items-center justify-between mt-2 mb-4">
@@ -114,6 +127,7 @@ watch(
             {{ t("common.playAll") }}
           </SButton>
           <SButton
+            v-if="user.cloudUpload"
             variant="secondary"
             round
             :disabled="!user.isLoggedIn"
@@ -158,13 +172,13 @@ watch(
         </div>
       </div>
       <!-- 列表 -->
-      <div v-else-if="user.cloudTracks.length > 0" key="list" class="flex-1 min-h-0">
+      <div v-else-if="user.cloudTracks.length > 0" :key="activeProviderId" class="flex-1 min-h-0">
         <SongList
           ref="songListRef"
           :items="user.cloudTracks"
           :search-query="searchQuery"
           :playback-context="playbackContext"
-          source="netease"
+          :source="activeProviderId"
           collection-type="cloud"
           sort-key="cloud"
           enable-sort
@@ -185,10 +199,10 @@ watch(
       <div v-else key="empty" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">
           <IconLucideCloud class="size-12 mx-auto mb-3 opacity-30" />
-          <div class="text-sm">{{ t("cloud.empty") }}</div>
+          <div class="text-sm">{{ t(user.cloudFailed ? "cloud.failed" : "cloud.empty") }}</div>
         </div>
       </div>
     </Transition>
-    <CloudUploadDialog v-model:open="uploadDialogOpen" />
+    <CloudUploadDialog v-if="user.cloudUpload" v-model:open="uploadDialogOpen" />
   </div>
 </template>

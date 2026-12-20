@@ -1,5 +1,6 @@
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import { isExplicitLabel, stripExplicitLabel } from "@shared/utils/explicit";
+import { qqAlbumCover } from "@shared/utils/platform/qqmusic";
 import { formatSingerName } from "./config";
 
 /** 搜索、专辑与歌手接口共用的上游歌曲结构 */
@@ -21,13 +22,13 @@ export interface QMAudioInfo {
   time_public?: string;
   file?: {
     media_mid?: string;
+    size_96aac?: number;
     size_128mp3?: number;
     size_320mp3?: number;
     size_ape?: number;
     size_flac?: number;
     size_192ogg?: number;
     size_hires?: number;
-    size_new?: number[];
     hires_sample?: number;
     hires_bitdepth?: number;
   };
@@ -35,6 +36,8 @@ export interface QMAudioInfo {
     pay_month?: number;
     pay_play?: number;
     price_album?: number;
+    price_track?: number;
+    time_free?: number;
   };
 }
 
@@ -51,15 +54,19 @@ const parseYear = (raw: string | undefined): number | undefined => {
 };
 
 /**
- * 将 QM 上游歌曲转换为跨进程歌曲结构
+ * 统一 QM 曲库歌曲，播放付费状态与下载、整张专辑的定价分开判断
  * @param song - 上游歌曲数据
  * @param albumMid - 专辑接口已知的专辑 MID
  * @returns 时长以毫秒表示的歌曲信息
  */
 export const normalizeQMSong = (song: QMAudioInfo, albumMid = ""): QMSong => {
-  const mid = song.album?.mid ?? albumMid;
+  const mid = song.album?.mid || albumMid;
   const pictureMid = mid || song.album?.pmid;
-  const rawTitle = song.title ?? song.name ?? "";
+  const rawTitle = song.title || song.name || "";
+  const { pay } = song;
+  const paid = pay?.pay_play === 1 && pay.time_free !== 1;
+  const purchase =
+    paid && pay.pay_month === 0 && ((pay.price_album ?? 0) > 0 || (pay.price_track ?? 0) > 0);
   const explicit = isExplicitLabel(song.title_extra) || isExplicitLabel(rawTitle);
   return {
     id: String(song.id ?? ""),
@@ -67,7 +74,7 @@ export const normalizeQMSong = (song: QMAudioInfo, albumMid = ""): QMSong => {
     name: explicit ? stripExplicitLabel(rawTitle) : rawTitle,
     explicit: explicit || undefined,
     artist: formatSingerName(song.singer),
-    artists: song.singer ?? [],
+    artists: song.singer?.map(({ mid, name }) => ({ mid, name })) ?? [],
     album: song.album?.name || song.album?.title || "",
     albumMid: mid,
     disc: song.index_cd !== undefined ? song.index_cd + 1 : undefined,
@@ -76,20 +83,20 @@ export const normalizeQMSong = (song: QMAudioInfo, albumMid = ""): QMSong => {
     duration: (song.interval ?? 0) * 1000,
     mediaMid: song.file?.media_mid ?? "",
     pay: {
-      payalbum: song.pay?.pay_month === 0 && (song.pay.price_album ?? 0) > 0 ? 1 : 0,
-      payplay: song.pay?.pay_play ?? 0,
+      payalbum: purchase ? 1 : 0,
+      payplay: paid ? 1 : 0,
     },
+    size96: song.file?.size_96aac ?? 0,
     size128: song.file?.size_128mp3 ?? 0,
     size320: song.file?.size_320mp3 ?? 0,
     sizeApe: song.file?.size_ape ?? 0,
     sizeFlac: song.file?.size_flac ?? 0,
     sizeOgg: song.file?.size_192ogg ?? 0,
-    sizeHiRes: song.file?.size_hires || song.file?.size_new?.[0] || 0,
+    // size_new[0] 指向母带文件，不能据此推断原生 Hi-Res 规格
+    sizeHiRes: song.file?.size_hires ?? 0,
     hiResSampleRate: song.file?.hires_sample ?? 0,
     hiResBitDepth: song.file?.hires_bitdepth ?? 0,
-    cover: pictureMid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${pictureMid}.jpg` : "",
-    coverOriginal: pictureMid
-      ? `https://y.gtimg.cn/music/photo_new/T002R800x800M000${pictureMid}.jpg`
-      : "",
+    cover: pictureMid ? qqAlbumCover(pictureMid) : "",
+    coverOriginal: pictureMid ? qqAlbumCover(pictureMid, 800) : "",
   };
 };

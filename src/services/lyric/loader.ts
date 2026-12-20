@@ -7,6 +7,7 @@ import type { LyricFormat, LyricInput } from "lyric-kit";
 import type { LyricData } from "@shared/types/lyrics";
 
 import { isPlatform } from "@shared/types/platform";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { DEFAULT_LYRIC_FORMAT_ORDER } from "@/types/settings";
@@ -361,12 +362,18 @@ const loadStreamingLyric = (
   });
 
 /**
- * 在线平台歌曲歌词加载
+ * 加载平台歌词，KG 私人文件仅使用手动、本地和内嵌歌词
  * @param token - 竞态 token
  * @param track - 歌曲信息
  */
-const loadPlatformLyric = (token: number, track: Track): Promise<void> =>
-  withPluginPrefer(token, track, async () => {
+const loadPlatformLyric = async (token: number, track: Track): Promise<void> => {
+  if (isKGCloudTrack(track)) {
+    const lyric = embeddedLyricFromDetail(useMediaStore().detail);
+    if (lyric) commitLocal(token, lyric);
+    else commit(token, null, null);
+    return;
+  }
+  await withPluginPrefer(token, track, async () => {
     const online = await resolveOnlineByPreference(track, {
       onCandidate: (lyric) => commitCandidate(token, track, lyric),
       shouldContinue: () => token === currentToken,
@@ -377,6 +384,7 @@ const loadPlatformLyric = (token: number, track: Track): Promise<void> =>
       commit(token, null, null);
     }
   });
+};
 
 /** 开启新一轮加载周期 */
 export const beginLoad = (): number => {

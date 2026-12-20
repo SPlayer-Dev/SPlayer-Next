@@ -1,4 +1,6 @@
+import { getQualityLevels } from "@/services/platform/registry";
 import type { Track } from "@shared/types/player";
+import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { DownloadRequest, DownloadTagOptions, DownloadTask } from "@shared/types/download";
 import { QUALITY_LABELS, type QualityLevel } from "@/utils/quality";
 import { useSettingsStore } from "@/stores/settings";
@@ -12,20 +14,19 @@ interface EnqueueOptions {
   taskId?: string;
 }
 
-/** 可下载音质档位（展示顺序） */
-const DOWNLOAD_QUALITY_LEVELS: QualityLevel[] = ["hi-res", "lossless", "hq", "sq", "lq"];
-
 /**
  * 构建下载音质菜单项
  * @param defaultLabel - 「跟随默认」项文案
+ * @param source - 曲目来源
  * @param keyPrefix - key 前缀；右键菜单用 "download:" 做路由，空音质表示默认
  */
 export const buildDownloadQualityItems = (
   defaultLabel: string,
+  source?: string,
   keyPrefix = "",
 ): { key: string; label: string }[] => [
   { key: keyPrefix, label: defaultLabel },
-  ...DOWNLOAD_QUALITY_LEVELS.map((quality) => ({
+  ...[...getQualityLevels(source)].reverse().map((quality) => ({
     key: `${keyPrefix}${quality}`,
     label: QUALITY_LABELS[quality],
   })),
@@ -36,10 +37,10 @@ export const useDownload = () => {
 
   /**
    * 构建不含网络解析的下载请求
-   * @returns 本地曲目返回 null
+   * @returns 本地曲目和 KG 私有云盘文件返回 null
    */
   const prepareRequest = (track: Track, opts: EnqueueOptions): DownloadRequest | null => {
-    if (track.source === "local") return null;
+    if (track.source === "local" || isKGCloudTrack(track)) return null;
     const download = useSettingsStore().system.download;
     const level = opts.quality ?? download.quality;
     const tagOptions: DownloadTagOptions = {
@@ -85,6 +86,7 @@ export const useDownload = () => {
     const requests = tracks
       .map((track) => prepareRequest(track, {}))
       .filter((req): req is DownloadRequest => req !== null);
+    if (!requests.length) return;
     const results = await window.api.download.startMany(requests).catch(() => []);
     const count = results.filter((result) => result?.ok).length;
     if (count > 0) toast.success(t("download.enqueued", { count }));

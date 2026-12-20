@@ -6,12 +6,12 @@ import type { TrackSource } from "@shared/types/player";
 import type { ArtistProfile } from "@/types/artist";
 import { useLibraryStore } from "@/stores/library";
 import { useStreamingStore } from "@/stores/streaming";
-import { fetchArtist } from "@/apis/artist/netease";
-import { fetchQQMusicArtist } from "@/apis/artist/qqmusic";
-import { fetchKugouArtist } from "@/apis/artist/kugou";
+import { isPlatform } from "@shared/types/platform";
+import { getPlatformAdapter } from "@/services/platform";
 import { albumsToCoverItems } from "@/utils/format/coverItem";
 
 export interface LoadArtistOptions {
+  /** 流媒体服务器标识 */
   serverId?: string;
   /** 名称兜底（在线源元数据返回前用于占位） */
   fallbackName?: string;
@@ -23,9 +23,9 @@ export interface LoadArtistOptions {
 
 /**
  * 加载指定歌手
- * @param source 来源：local / streaming / netease / qqmusic / kugou
- * @param id     歌手 id（route 原始字符串）
- * @param options 回调与中断信号
+ * @param source - 歌手来源
+ * @param id - 路由中的原始歌手标识
+ * @param options - 回调与中断信号
  */
 export const loadArtist = async (
   source: TrackSource,
@@ -40,23 +40,35 @@ export const loadArtist = async (
     await loadStreaming(id, options);
     return;
   }
-  if (source === "netease") {
-    await loadNetease(id, options);
-    return;
-  }
-  if (source === "qqmusic") {
-    const artistId = decodeURIComponent(id);
-    const result = await fetchQQMusicArtist(artistId, options.fallbackName ?? artistId);
-    if (!options.signal?.aborted) options.onUpdate(result);
-    return;
-  }
-  if (source === "kugou") {
-    const artistId = decodeURIComponent(id);
-    const result = await fetchKugouArtist(artistId, options.fallbackName ?? artistId);
-    if (!options.signal?.aborted) options.onUpdate(result);
-    return;
-  }
-  options.onUpdate(null);
+  const adapter = isPlatform(source) ? getPlatformAdapter(source).artist : undefined;
+  if (options.signal?.aborted) return;
+  const artistId = decodeURIComponent(id);
+  const result = await adapter?.load(artistId, options.fallbackName ?? artistId);
+  if (!options.signal?.aborted) options.onUpdate(result ?? null);
+};
+
+/**
+ * 按首屏返回的来源和歌手标识追加作品
+ * @param current - 已加载的歌手资料
+ * @param signal - 当前详情页的加载信号
+ */
+export const loadMoreArtistSongs = async (
+  current: ArtistProfile,
+  signal: AbortSignal,
+): Promise<ArtistProfile> => {
+  const load = isPlatform(current.source)
+    ? getPlatformAdapter(current.source).artist?.songs
+    : undefined;
+  if (!load || !current.hasMoreSongs || signal.aborted) return current;
+  const page = await load(current.id, current.tracks.length);
+  if (signal.aborted) return current;
+  const tracks = [...current.tracks, ...page.tracks];
+  return {
+    ...current,
+    tracks,
+    trackCount: Math.max(current.trackCount, tracks.length),
+    hasMoreSongs: page.more && page.tracks.length > 0,
+  };
 };
 
 const loadLocal = async (id: string, options: LoadArtistOptions): Promise<void> => {
@@ -103,26 +115,6 @@ const loadStreaming = async (id: string, options: LoadArtistOptions): Promise<vo
     tracks,
     albums: albumsToCoverItems(albums),
     trackCount: tracks.length,
-    albumCount: albums.length,
-  });
-};
-
-const loadNetease = async (id: string, options: LoadArtistOptions): Promise<void> => {
-  const result = await fetchArtist(decodeURIComponent(id));
-  if (options.signal?.aborted) return;
-  if (!result) {
-    options.onUpdate(null);
-    return;
-  }
-  const albums = albumsToCoverItems(result.albums);
-  options.onUpdate({
-    id,
-    name: result.artist.name,
-    avatar: result.artist.avatar,
-    source: "netease",
-    tracks: result.tracks,
-    albums,
-    trackCount: result.tracks.length,
     albumCount: albums.length,
   });
 };

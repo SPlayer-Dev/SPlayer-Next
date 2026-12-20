@@ -40,6 +40,8 @@ export interface DownloadRequest {
   url?: string;
   /** 已知格式（netease 的 flac/mp3），用于确定扩展名 */
   declaredFormat?: string;
+  /** 下载源确认的实际档位，可能低于请求档位 */
+  resolvedLevel?: PluginQuality;
   /** 已知体积（字节），进度兜底 */
   declaredSize?: number;
   /** 封面原图 URL，主进程按需 fetch 内嵌 */
@@ -59,7 +61,11 @@ export interface DownloadRequest {
 export interface DownloadTask {
   taskId: string;
   status: DownloadStatus;
-  track: Track;
+  track: Track & {
+    /** 仅在下载源明确返回档位且文件已写入时记录，随曲目快照持久化 */
+    downloadedLevel?: PluginQuality;
+  };
+  /** 下载完成后按实际档位去重，失败重试仍使用原请求档位 */
   qualityLevel: PluginQuality;
   /** 已接收字节 */
   received: number;
@@ -84,7 +90,10 @@ export interface DownloadProgress {
 
 /** 渲染层回传的解析结果（补全 DownloadRequest 缺省的网络字段，url 必填） */
 export type DownloadResolution = Required<Pick<DownloadRequest, "url">> &
-  Pick<DownloadRequest, "declaredFormat" | "declaredSize" | "lyricText" | "ttmlText">;
+  Pick<
+    DownloadRequest,
+    "declaredFormat" | "resolvedLevel" | "declaredSize" | "lyricText" | "ttmlText"
+  >;
 
 /** 主进程 → 渲染层的解析请求载荷（轮到下载但缺少 URL 时下发） */
 export type DownloadResolvePayload = Pick<
