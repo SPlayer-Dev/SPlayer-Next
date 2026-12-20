@@ -143,7 +143,6 @@
     "page": "第 {page} / {total} 页"
   },
   "vocalBalance": {
-    "title": "人声分离",
     "backing": "伴奏",
     "original": "原声",
     "vocals": "人声",
@@ -847,7 +846,7 @@
       "update": "更新",
       "language": "语言",
       "playControl": "播放控制",
-      "vocalBalance": "@:vocalBalance.title",
+      "vocalBalance": "人声分离",
       "playBehavior": "播放行为",
       "playbackTransition": "播放过渡",
       "audioSource": "播放音源",

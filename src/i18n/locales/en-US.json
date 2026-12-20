@@ -143,7 +143,6 @@
     "page": "Page {page} / {total}"
   },
   "vocalBalance": {
-    "title": "Vocal Separation",
     "backing": "Instrumental",
     "original": "Original mix",
     "vocals": "Vocals",
@@ -847,7 +846,7 @@
       "update": "Update",
       "language": "Language",
       "playControl": "Playback Control",
-      "vocalBalance": "@:vocalBalance.title",
+      "vocalBalance": "Vocal Separation",
       "playBehavior": "Playback Behavior",
       "playbackTransition": "Playback Transition",
       "audioSource": "Audio Source",

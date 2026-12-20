@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useVocalBalanceState } from "@/services/vocalBalance";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
+import { useStatusStore } from "@/stores/status";
 import type { STagProps } from "@/components/ui/STag.vue";
 
-const open = defineModel<boolean>("open", { required: true });
 const { t } = useI18n();
-const { state, error, refresh } = useVocalBalanceState(open);
+const { vocalBalanceOpen } = storeToRefs(useStatusStore());
+const { state, error, refresh } = useVocalBalanceState(vocalBalanceOpen);
 const percent = ref(0);
 const failedPercent = ref<number | null>(null);
 let sending = false;
@@ -53,7 +54,7 @@ const hint = computed(() => t(feedback.value.key));
 
 /** 关闭调节面板并定位到播放设置中的分离模型 */
 const openModelSettings = (): void => {
-  open.value = false;
+  vocalBalanceOpen.value = false;
   useSettingsDialog().show("player", "vocalSeparationModel");
 };
 
@@ -107,8 +108,8 @@ const previewBalance = (value: number, committed = false): void => {
 
 <template>
   <SDialog
-    v-model:open="open"
-    :title="t('vocalBalance.title')"
+    v-model:open="vocalBalanceOpen"
+    :title="t('settings.section.vocalBalance')"
     width="min(440px, calc(100vw - 32px))"
   >
     <output class="mb-2.5 block text-center font-medium tabular-nums" aria-live="off">
@@ -122,7 +123,7 @@ const previewBalance = (value: number, committed = false): void => {
       :disabled="!available"
       :hide-thumb="!state"
       role="slider"
-      :aria-label="t('vocalBalance.title')"
+      :aria-label="t('settings.section.vocalBalance')"
       aria-valuemin="-100"
       :aria-valuenow="percent"
       :aria-valuetext="selected"

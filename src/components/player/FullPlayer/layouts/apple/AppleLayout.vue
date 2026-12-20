@@ -108,8 +108,8 @@ const toggleLyric = (): void => {
       circle
       size="large"
       class="opacity-45 hover:opacity-80"
-      :aria-label="t('vocalBalance.title')"
-      :title="t('vocalBalance.title')"
+      :aria-label="t('settings.section.vocalBalance')"
+      :title="t('settings.section.vocalBalance')"
       @click="status.vocalBalanceOpen = true"
     >
       <IconLucideMic class="size-6" />

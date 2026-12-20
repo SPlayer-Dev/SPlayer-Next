@@ -68,7 +68,7 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   { key: "equalizer", label: t("equalizer.title"), icon: IconLucideSliders },
   {
     key: "vocalBalance",
-    label: t("vocalBalance.title"),
+    label: t("settings.section.vocalBalance"),
     icon: IconLucideMic,
     show: settings.system.system.vocalSeparationEnabled,
   },

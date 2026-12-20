@@ -56,41 +56,6 @@ const playerCategory: SettingCategory = {
       ],
     },
     {
-      id: "vocalBalance",
-      tag: { text: "Beta" },
-      items: [
-        {
-          key: "vocalSeparationEnabled",
-          type: "switch",
-          binding: { store: "settings", path: "system.system.vocalSeparationEnabled" },
-          defaultValue: false,
-          keywords: ["vocalBalance.vocals", "vocalBalance.backing"],
-          confirm: {
-            when: (next) => next === true,
-            titleKey: "settings.confirm.highResourceTitle",
-            contentKey: "settings.confirm.highResourceContent",
-            type: "warning",
-          },
-          hideChildren: true,
-          children: [
-            {
-              key: "vocalSeparationModel",
-              type: "custom",
-              component: VocalSeparationModel,
-              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
-            },
-            {
-              key: "keepVocalBalanceOnTrackChange",
-              type: "switch",
-              binding: { store: "settings", path: "system.system.keepVocalBalanceOnTrackChange" },
-              defaultValue: true,
-              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
-            },
-          ],
-        },
-      ],
-    },
-    {
       id: "playBehavior",
       items: [
         {
@@ -224,6 +189,41 @@ const playerCategory: SettingCategory = {
             },
           ],
           childrenCondition: () => useSettingsStore().player.transitionMode !== "none",
+        },
+      ],
+    },
+    {
+      id: "vocalBalance",
+      tag: { text: "Beta" },
+      items: [
+        {
+          key: "vocalSeparationEnabled",
+          type: "switch",
+          binding: { store: "settings", path: "system.system.vocalSeparationEnabled" },
+          defaultValue: false,
+          keywords: ["vocalBalance.vocals", "vocalBalance.backing"],
+          confirm: {
+            when: (next) => next === true,
+            titleKey: "settings.confirm.highResourceTitle",
+            contentKey: "settings.confirm.highResourceContent",
+            type: "warning",
+          },
+          hideChildren: true,
+          children: [
+            {
+              key: "vocalSeparationModel",
+              type: "custom",
+              component: VocalSeparationModel,
+              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
+            },
+            {
+              key: "keepVocalBalanceOnTrackChange",
+              type: "switch",
+              binding: { store: "settings", path: "system.system.keepVocalBalanceOnTrackChange" },
+              defaultValue: true,
+              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
+            },
+          ],
         },
       ],
     },
