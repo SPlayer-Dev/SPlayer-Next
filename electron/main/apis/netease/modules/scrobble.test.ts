@@ -57,7 +57,7 @@ describe("网页播放日志", () => {
         const request: RequestFn = async (path, data, options) => {
           count++;
           assert.equal(path, "/api/feedback/weblog");
-          assert.equal(options.client, "web");
+          assert.equal(options.client, undefined);
           assert.equal(options.crypto, "weapi");
           assert.equal(options.domain, "https://clientlogusf.music.163.com");
           assert.deepEqual(JSON.parse(String(data.logs)), [

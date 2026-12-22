@@ -16,7 +16,7 @@ describe("最近播放歌曲查询", () => {
         assert.equal(path, "/api/play-record/song/list");
         assert.deepEqual(data, { limit: limit ?? 100 });
         assert.equal(options.crypto, "weapi");
-        assert.equal(options.client, "web");
+        assert.equal(options.client, undefined);
         assert.equal(options.cookie, cookie);
         return response;
       };

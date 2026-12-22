@@ -21,8 +21,6 @@ export interface Query {
   e_r?: boolean;
   /** 自定义 Referer/域名覆盖 */
   domain?: string;
-  /** 强制附加 anti-cheat token */
-  checkToken?: string | boolean;
   /** 其他可选参数 */
   [key: string]: unknown;
 }
@@ -31,14 +29,9 @@ export interface Query {
  * 创建请求 options
  * @param query - 调用方传入的可选参数
  * @param crypto - 加密方式
- * @param checkToken - 是否附加 anti-cheat token（如 "v3"）
  * @returns 请求 options
  */
-export const createOption = (
-  query: Query,
-  crypto: CryptoMode | "" = "",
-  checkToken: string | boolean = false,
-): RequestOptions => ({
+export const createOption = (query: Query, crypto: CryptoMode | "" = ""): RequestOptions => ({
   client: query.client,
   crypto: (query.crypto as CryptoMode | undefined) || crypto,
   cookie: query.cookie,
@@ -47,7 +40,6 @@ export const createOption = (
   ip: query.ip,
   e_r: query.e_r,
   domain: query.domain || "",
-  checkToken: query.checkToken || checkToken,
 });
 
 /**

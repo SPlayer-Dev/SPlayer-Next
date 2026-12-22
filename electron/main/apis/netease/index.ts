@@ -30,6 +30,8 @@ const SESSION_MUTATING: ReadonlySet<string> = new Set([
   "song_like",
   "artist_sub",
   "album_sub",
+  "playlist_create",
+  "playlist_desc_update",
   "playlist_subscribe",
   "playlist_tracks",
 ]);
@@ -53,8 +55,6 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "song_download_url",
   "scrobble",
   "scrobble_v1",
-  "like",
-  "like_v1",
   "song_like",
   "likelist",
   "album_sublist",
@@ -135,8 +135,9 @@ const loadSession = (): Record<string, string> => {
   return sessionCache;
 };
 
-/** 终止旧凭据的请求，网页会话也随账号切换 */
+/** 终止旧凭据的请求，网页会话与在途游客注册也随账号切换重置 */
 const resetAccountRequests = (): void => {
+  anonymousSessionPromise = null;
   accountController.abort(new Error("平台会话已变更，请求已取消"));
   accountController = new AbortController();
   resetWebClientSession();
@@ -176,14 +177,18 @@ export const mergeNeteaseCookies = (patch: Record<string, string>): void => {
   cacheClear();
 };
 
-/** 清空当前账号的本地会话 */
+/** 清空当前账号的本地会话，保留匿名设备凭据，无登录态时不中止在途公开请求 */
 export const clearNeteaseCookies = (): void => {
-  resetAccountRequests();
+  const current = loadSession();
+  const { MUSIC_A, deviceId } = current;
+  const device = { ...(MUSIC_A ? { MUSIC_A } : {}), ...(deviceId ? { deviceId } : {}) };
+  if (current.MUSIC_U) resetAccountRequests();
   sessionVersion++;
-  sessionCache = {};
-  setAnonymousToken("");
+  sessionCache = device;
+  syncDeviceState(device);
   resetXeapiKey();
-  clearSessionCookies("netease");
+  if (Object.keys(device).length) saveSessionCookies("netease", device);
+  else clearSessionCookies("netease");
   cacheClear();
 };
 
@@ -207,7 +212,7 @@ export const ensureNeteaseAnonymousSession = async (): Promise<void> => {
   if (sessionState.MUSIC_U || sessionState.MUSIC_A || getAnonymousToken()) return;
   if (anonymousSessionPromise) return anonymousSessionPromise;
 
-  anonymousSessionPromise = (async () => {
+  const task = (async () => {
     const session = loadSession();
     const { signal } = accountController;
     const result = await modules.register_anonimous(
@@ -219,19 +224,23 @@ export const ensureNeteaseAnonymousSession = async (): Promise<void> => {
     const patch = parseSetCookie(result.cookie ?? []);
     const token = typeof body.token === "string" ? body.token : patch.MUSIC_A;
     if (!token) throw new Error("netease anonymous registration missing MUSIC_A");
-    persistSession({
-      ...loadSession(),
-      ...patch,
-      MUSIC_A: token,
-      deviceId: getDeviceId(),
-    });
+    persistSession(
+      {
+        ...loadSession(),
+        ...patch,
+        MUSIC_A: token,
+        deviceId: getDeviceId(),
+      },
+      false,
+    );
     cacheClear();
     neteaseLog.info("游客会话初始化成功");
   })().finally(() => {
-    anonymousSessionPromise = null;
+    if (anonymousSessionPromise === task) anonymousSessionPromise = null;
   });
+  anonymousSessionPromise = task;
 
-  return anonymousSessionPromise;
+  return task;
 };
 
 /**
@@ -258,7 +267,6 @@ export const callNetease = async (
             realIP: _realIP,
             ip: _ip,
             domain: _domain,
-            checkToken: _checkToken,
             e_r: _e_r,
             ...data
           } = query;
