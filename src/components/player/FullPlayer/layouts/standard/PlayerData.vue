@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { audioPlatform } from "@/core/player";
-import { isPlatform, PLATFORM_SHORT_NAME } from "@shared/types/platform";
+import { ALL_PLATFORMS, isPlatform, PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import type { Artist } from "@shared/types/player";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
@@ -41,9 +41,10 @@ const artists = computed(() => getValidArtists(displayTrack.value?.artists));
 /** 歌词来源偏好下拉选项 */
 const lyricSourceOptions = computed<SSelectOption[]>(() => [
   { value: "auto", label: t("settings.lyricSourcePreference.auto") },
-  { value: "qqmusic", label: t("settings.lyricSourcePreference.qqmusic") },
-  { value: "kugou", label: t("settings.lyricSourcePreference.kugou") },
-  { value: "netease", label: t("settings.lyricSourcePreference.netease") },
+  ...ALL_PLATFORMS.map((value) => ({
+    value,
+    label: t(`settings.lyricSourcePreference.${value}`),
+  })),
   { value: "self", label: t("settings.lyricSourcePreference.self") },
 ]);
 

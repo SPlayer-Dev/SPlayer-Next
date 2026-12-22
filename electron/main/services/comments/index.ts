@@ -1,33 +1,8 @@
-import { callNetease } from "@main/apis/netease";
-import { callQQMusic } from "@main/apis/qqmusic";
-import { callKugou } from "@main/apis/kugou";
-import type { KGSong } from "@shared/types/platform/kugou";
-import { pickBestCandidate, type LyricCandidate } from "@main/apis/common/lyric/utils";
-import { pluginRegistry, type PluginRuntime } from "@main/plugins/registry";
-import { callMusicComment, callMusicSearch } from "@main/plugins/router";
+import { pluginRegistry } from "@main/plugins/registry";
+import { callMusicComment } from "@main/plugins/router";
 import { pluginLog } from "@main/utils/logger";
 import type { CommentSource, MusicCommentPage, MusicCommentQuery } from "@shared/types/comment";
-import type { MusicSearchCandidate } from "@shared/types/plugin";
-import type { Track } from "@shared/types/player";
-import {
-  buildCommentSources,
-  normalizeNeteaseCommentPage,
-  normalizeKugouCommentPage,
-  normalizeQQMusicCommentPage,
-  type KugouCommentBody,
-  type QQMusicCommentBody,
-} from "./data";
-
-const NETEASE_SOURCE_ID = "builtin:netease";
-const QQMUSIC_SOURCE_ID = "builtin:qqmusic";
-const KUGOU_SOURCE_ID = "builtin:kugou";
-const NETEASE_RESOURCE_TYPE = "R_SO_4_";
-
-const PLATFORM_TO_PLUGIN_SOURCE: Record<string, string> = {
-  netease: "wy",
-  qqmusic: "tx",
-  kugou: "kg",
-};
+import { matchPluginCandidate } from "@main/plugins/metadata";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -37,6 +12,7 @@ interface ParsedPluginSource {
   source: string;
 }
 
+/** 解析插件和来源标识 */
 const parsePluginSource = (sourceId: string): ParsedPluginSource | null => {
   if (!sourceId.startsWith("plugin:")) return null;
   const rest = sourceId.slice("plugin:".length);
@@ -48,144 +24,7 @@ const parsePluginSource = (sourceId: string): ParsedPluginSource | null => {
   };
 };
 
-const toKeyword = (track: Track): string =>
-  `${track.title} ${track.artists.map((artist) => artist.name).join(" ")}`.trim();
-
-const toPluginCandidate = (track: Track): MusicSearchCandidate => ({
-  id: track.id,
-  name: track.title,
-  singer: track.artists.map((artist) => artist.name).join("/"),
-  album: track.album?.name,
-  durationMs: track.duration,
-});
-
-const findPluginMatch = async (
-  rt: PluginRuntime,
-  source: string,
-  track: Track,
-): Promise<MusicSearchCandidate | null> => {
-  if (PLATFORM_TO_PLUGIN_SOURCE[track.source] === source && track.id)
-    return toPluginCandidate(track);
-  const keyword = toKeyword(track);
-  if (!keyword) return null;
-  const res = await callMusicSearch(rt, { source, keyword, limit: 20 });
-  const list = res?.list ?? [];
-  const candidates: LyricCandidate<MusicSearchCandidate>[] = list.map((item) => ({
-    name: item.name,
-    artist: item.singer ?? "",
-    album: item.album,
-    duration: item.durationMs,
-    extra: item,
-  }));
-  return pickBestCandidate(candidates, track)?.extra ?? null;
-};
-
-const findNeteaseId = async (track: Track): Promise<string | null> => {
-  if (track.source === "netease" && track.id) return track.id;
-  const keyword = toKeyword(track);
-  if (!keyword) return null;
-  const { status, body } = await callNetease("search", {
-    keywords: keyword,
-    type: 1,
-    limit: 20,
-  });
-  if (status !== 200) return null;
-  const songs = body.result?.songs ?? [];
-  const candidates: LyricCandidate<{ id: string }>[] = songs.map(
-    (song: {
-      id: string | number;
-      name?: string;
-      artists?: { name: string }[];
-      album?: { name?: string };
-      duration?: number;
-    }) => ({
-      name: song.name ?? "",
-      artist: (song.artists ?? []).map((artist) => artist.name).join(" / "),
-      album: song.album?.name,
-      duration: song.duration,
-      extra: { id: String(song.id) },
-    }),
-  );
-  return pickBestCandidate(candidates, track)?.extra.id ?? null;
-};
-
-const getNeteaseComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
-  const id = await findNeteaseId(args.track);
-  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
-
-  const apiName = args.type === "hot" ? "comment_hot" : "comment_music";
-  const { body } = await callNetease(apiName, {
-    id,
-    type: NETEASE_RESOURCE_TYPE,
-    limit: args.limit,
-    offset: (args.page - 1) * args.limit,
-  });
-  return normalizeNeteaseCommentPage(body, args.type, args.page, args.limit);
-};
-
-/** 优先使用 QM 数字歌曲 ID，跨平台歌曲通过搜索匹配评论 */
-const findQQMusicId = async (track: Track): Promise<string | null> => {
-  if (track.source === "qqmusic") {
-    return track.extId || (/^\d+$/.test(track.id) ? track.id : null);
-  }
-  const keyword = toKeyword(track);
-  if (!keyword) return null;
-  const body = await callQQMusic("search", { keywords: keyword, type: 0, page: 1, limit: 20 });
-  const candidates: LyricCandidate<{ id: string }>[] = (body.songs ?? []).map((song) => ({
-    name: song.name,
-    artist: song.artist,
-    album: song.album,
-    duration: song.duration,
-    extra: { id: song.id },
-  }));
-  return pickBestCandidate(candidates, track)?.extra.id || null;
-};
-
-const getQQMusicComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
-  const id = await findQQMusicId(args.track);
-  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
-  const body = await callQQMusic("comment", {
-    id,
-    type: args.type,
-    page: args.page,
-    limit: args.limit,
-    cursor: args.cursor,
-  });
-  return normalizeQQMusicCommentPage(body as QQMusicCommentBody, args.page, args.limit);
-};
-
-const findKugouId = async (track: Track): Promise<string | null> => {
-  if (track.source === "kugou" && track.extId) return track.extId;
-  const keyword = toKeyword(track);
-  if (!keyword) return null;
-  const body = await callKugou<{ songs?: KGSong[] }>("search", {
-    keywords: keyword,
-    type: 0,
-    page: 1,
-    limit: 20,
-  });
-  const candidates: LyricCandidate<{ id: string }>[] = (body.songs ?? []).map((song) => ({
-    name: song.name,
-    artist: song.artist,
-    album: song.album,
-    duration: song.duration,
-    extra: { id: song.albumAudioId ? String(song.albumAudioId) : "" },
-  }));
-  return pickBestCandidate(candidates, track)?.extra.id || null;
-};
-
-const getKugouComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
-  if (args.type !== "hot") return { list: [], total: 0, page: args.page, limit: args.limit };
-  const id = await findKugouId(args.track);
-  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
-  const body = await callKugou<KugouCommentBody>("comment", {
-    id,
-    page: args.page,
-    limit: args.limit,
-  });
-  return normalizeKugouCommentPage(body, args.page, args.limit);
-};
-
+/** 通过插件匹配歌曲并读取评论 */
 const getPluginComments = async (
   parsed: ParsedPluginSource,
   args: MusicCommentQuery,
@@ -193,7 +32,7 @@ const getPluginComments = async (
   const rt = pluginRegistry.getRuntime(parsed.pluginId);
   if (!rt || rt.status.state !== "ready") throw new Error("plugin comment source is not ready");
   try {
-    const musicInfo = await findPluginMatch(rt, parsed.source, args.track);
+    const musicInfo = await matchPluginCandidate(rt, parsed.source, args.track, 20);
     if (!musicInfo) return { list: [], total: 0, page: args.page, limit: args.limit };
     return await callMusicComment(rt, {
       source: parsed.source,
@@ -213,23 +52,33 @@ const getPluginComments = async (
   }
 };
 
-const normalizeQuery = (args: MusicCommentQuery): MusicCommentQuery => ({
-  ...args,
-  page: Math.max(1, Math.floor(Number(args.page) || 1)),
-  limit: Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(args.limit) || DEFAULT_LIMIT))),
-});
+/** 获取已启用且支持搜索和评论的插件源 */
+export const getCommentSources = (): CommentSource[] => {
+  const sources: CommentSource[] = [];
+  for (const info of pluginRegistry.listInfo()) {
+    if (!info.enabled || info.status.state !== "ready") continue;
+    for (const [source, cap] of Object.entries(info.status.sources)) {
+      if (!cap.actions.includes("musicSearch") || !cap.actions.includes("musicComment")) continue;
+      sources.push({
+        id: `plugin:${info.manifest.id}:${source}`,
+        name: cap.name,
+        kind: "plugin",
+        pluginId: info.manifest.id,
+        pluginSource: source,
+      });
+    }
+  }
 
-/** 获取当前可用评论源 */
-export const getCommentSources = (): CommentSource[] =>
-  buildCommentSources(pluginRegistry.listInfo());
+  return sources;
+};
 
-/** 获取歌曲评论 */
+/** 校验插件评论请求的分页范围 */
 export const getMusicComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
-  const query = normalizeQuery(args);
-  if (query.sourceId === NETEASE_SOURCE_ID) return getNeteaseComments(query);
-  if (query.sourceId === QQMUSIC_SOURCE_ID) return getQQMusicComments(query);
-  if (query.sourceId === KUGOU_SOURCE_ID) return getKugouComments(query);
-  const parsed = parsePluginSource(query.sourceId);
-  if (parsed) return getPluginComments(parsed, query);
-  throw new Error(`unknown comment source: ${query.sourceId}`);
+  const parsed = parsePluginSource(args.sourceId);
+  if (!parsed) throw new Error("unknown plugin comment source");
+  return getPluginComments(parsed, {
+    ...args,
+    page: Math.max(1, Math.floor(Number(args.page) || 1)),
+    limit: Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(args.limit) || DEFAULT_LIMIT))),
+  });
 };

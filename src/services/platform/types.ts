@@ -1,3 +1,4 @@
+import type { CommentTab, MusicCommentQuery, MusicCommentPage } from "@shared/types/comment";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import type { TtmlPlatform } from "@shared/types/lyrics";
 import type { LyricFormat } from "lyric-kit";
@@ -429,12 +430,20 @@ export interface HeartModeRequest {
   signal: AbortSignal;
 }
 
+/** 平台支持的评论类型和查询方式 */
+export interface PlatformComments {
+  tabs: CommentTab[];
+  /** 匹配歌曲并读取指定类型的评论 */
+  getMusicComments: (query: Omit<MusicCommentQuery, "sourceId">) => Promise<MusicCommentPage>;
+}
+
 /** 内置在线平台的能力入口 */
 export interface PlatformAdapter {
   /** 在注册表中定位适配器的在线平台标识 */
   id: Platform;
   /** 官方音源及音质能力 */
   playback: PlatformPlayback;
+  comments?: PlatformComments;
   /**
    * 专用下载接口，未声明时复用本平台播放地址并排除试听
    * @param track - 待下载歌曲

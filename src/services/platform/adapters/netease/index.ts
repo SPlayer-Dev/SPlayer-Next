@@ -1,3 +1,4 @@
+import { comments } from "./comments";
 import { resolveNeteaseDownloadUrl, resolveNeteaseUrl } from "./playback";
 import { checkIn } from "./checkIn";
 import { search } from "./search";
@@ -14,6 +15,7 @@ import * as recommend from "./recommend";
 
 export const netease = {
   id: "netease",
+  comments,
   playback: { pluginSource: "wy", resolveUrl: resolveNeteaseUrl },
   download: resolveNeteaseDownloadUrl,
   lyric: { formats: ["yrc", "lrc"], ttml: "netease" },

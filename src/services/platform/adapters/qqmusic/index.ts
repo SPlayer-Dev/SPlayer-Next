@@ -1,3 +1,4 @@
+import { comments } from "./comments";
 import { resolveQQMusicDownloadUrl, resolveQQMusicUrl } from "./playback";
 import type { PlatformAdapter } from "@/services/platform/types";
 import { qqmusic as qmApi } from "./request";
@@ -16,6 +17,7 @@ import { createSuggest } from "@/services/platform/shared/search";
 
 export const qqmusic = {
   id: "qqmusic",
+  comments,
   playback: {
     pluginSource: "tx",
     resolveUrl: resolveQQMusicUrl,

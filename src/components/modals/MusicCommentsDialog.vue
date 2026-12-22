@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { CommentSource, CommentTab, MusicCommentPage } from "@shared/types/comment";
+import { getCommentSources, type MusicCommentSource } from "@/services/comments";
+import type { CommentTab, MusicCommentPage } from "@shared/types/comment";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 import { formatDate } from "@/utils/time";
@@ -8,23 +9,23 @@ import IconLucideThumbsUp from "~icons/lucide/thumbs-up";
 const { t } = useI18n();
 const status = useStatusStore();
 
-const sources = shallowRef<CommentSource[]>([]);
+const sources = shallowRef<MusicCommentSource[]>([]);
 const sourceId = ref("");
-const activeTab = ref<"hot" | "new">("hot");
+const activeTab = ref<CommentTab>("hot");
 const loadingCount = ref(0);
 const error = ref("");
 const listScrollRef = ref<HTMLElement | null>(null);
 let loadingEpoch = 0;
 let suppressSourceRefresh = false;
-const pages = reactive<Record<"hot" | "new", MusicCommentPage>>({
+const pages = reactive<Record<CommentTab, MusicCommentPage>>({
   hot: { list: [], total: 0, page: 1, limit: 20 },
   new: { list: [], total: 0, page: 1, limit: 20 },
 });
-const pageCursors = reactive<Record<"hot" | "new", Record<number, string>>>({
+const pageCursors = reactive<Record<CommentTab, Record<number, string>>>({
   hot: { 1: "" },
   new: { 1: "" },
 });
-const requestTokens = reactive<Record<"hot" | "new", number>>({
+const requestTokens = reactive<Record<CommentTab, number>>({
   hot: 0,
   new: 0,
 });
@@ -50,8 +51,9 @@ const maxPage = computed(() =>
 const makeContextKey = (track: { id: string; extId?: string; source: string }, source: string) =>
   `${track.source}\n${track.id}\n${track.extId ?? ""}\n${source}`;
 
+/** 按歌曲来源优先选择可用的评论源 */
 const loadSources = async (): Promise<void> => {
-  sources.value = await window.api.comments.sources();
+  sources.value = await getCommentSources();
   const track = status.commentsTrack;
   const preferred = sources.value.find((source) => source.platform === track?.source);
   const nextSource =
@@ -74,9 +76,11 @@ const resetPages = (): void => {
   pageCursors.new = { 1: "" };
 };
 
-const loadPage = async (type: "hot" | "new", pageNo = 1): Promise<void> => {
+/** 仅接收当前歌曲和来源的最新分页结果 */
+const loadPage = async (type: CommentTab, pageNo = 1): Promise<void> => {
   const track = status.commentsTrack;
-  if (!track || !sourceId.value) return;
+  const source = selectedSource.value;
+  if (!track || !source) return;
   const token = requestTokens[type] + 1;
   requestTokens[type] = token;
   const contextKey = makeContextKey(track, sourceId.value);
@@ -84,20 +88,18 @@ const loadPage = async (type: "hot" | "new", pageNo = 1): Promise<void> => {
   loadingCount.value += 1;
   error.value = "";
   try {
-    const result = await window.api.comments.get({
-      sourceId: sourceId.value,
+    const result = await source.getMusicComments({
       track: toRaw(track),
       type,
       page: pageNo,
       limit: pages[type].limit,
       cursor: pageCursors[type][pageNo],
     });
-    if (!result.ok) throw new Error(result.error);
     if (!status.commentsOpen || requestTokens[type] !== token) return;
     const currentTrack = status.commentsTrack;
     if (!currentTrack || makeContextKey(currentTrack, sourceId.value) !== contextKey) return;
-    pages[type] = result.data;
-    if (result.data.nextCursor) pageCursors[type][pageNo + 1] = result.data.nextCursor;
+    pages[type] = result;
+    if (result.nextCursor) pageCursors[type][pageNo + 1] = result.nextCursor;
   } catch (err) {
     if (!status.commentsOpen || requestTokens[type] !== token) return;
     error.value = err instanceof Error ? err.message : String(err);

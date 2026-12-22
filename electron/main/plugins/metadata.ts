@@ -14,7 +14,7 @@ import type {
 } from "@shared/types/plugin";
 import { pluginRegistry, type PluginRuntime } from "./registry";
 import { callMusicLyric, callMusicPic, callMusicSearch } from "./router";
-import { pickBestCandidate, type LyricCandidate } from "@main/apis/common/lyric/utils";
+import { pickBestCandidate, type TrackCandidate } from "@shared/utils/trackMatch";
 import { pluginLog } from "@main/utils/logger";
 
 /** 在线平台 source → 插件源 key；与 audioSource 的映射保持一致 */
@@ -41,6 +41,16 @@ const findMatch = async (
       ? track.plugin.musicInfo
       : null;
   }
+  return matchPluginCandidate(rt, source, track);
+};
+
+/** 按插件源复用同源标识或搜索候选，评论允许匹配其他插件的歌曲 */
+export const matchPluginCandidate = async (
+  rt: PluginRuntime,
+  source: string,
+  track: Track,
+  limit?: number,
+): Promise<MusicSearchCandidate | null> => {
   if (PLATFORM_TO_PLUGIN_SOURCE[track.source] === source && track.id) {
     return {
       id: track.id,
@@ -52,10 +62,10 @@ const findMatch = async (
   }
   const keyword = `${track.title} ${track.artists.map((artist) => artist.name).join(" ")}`.trim();
   if (!keyword) return null;
-  const res = await callMusicSearch(rt, { source, keyword });
+  const res = await callMusicSearch(rt, { source, keyword, ...(limit ? { limit } : {}) });
   const list = res?.list ?? [];
   if (list.length === 0) return null;
-  const candidates: LyricCandidate<MusicSearchCandidate>[] = list.map((item) => ({
+  const candidates: TrackCandidate<MusicSearchCandidate>[] = list.map((item) => ({
     name: item.name,
     artist: item.singer ?? "",
     album: item.album,

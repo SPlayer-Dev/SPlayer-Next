@@ -1,3 +1,4 @@
+import { comments } from "./comments";
 import { resolveKugouUrl } from "./playback";
 import { checkIn } from "./checkIn";
 import * as library from "./library";
@@ -17,6 +18,7 @@ import { kugou as kgApi } from "./request";
 
 export const kugou = {
   id: "kugou",
+  comments,
   playback: {
     pluginSource: "kg",
     resolveUrl: resolveKugouUrl,
