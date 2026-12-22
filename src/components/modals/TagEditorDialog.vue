@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { platformAdapters } from "@/services/platform";
 import type { Track } from "@shared/types/player";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import type { Platform } from "@shared/types/platform";
 import type { TrackTags, TagEditRequest } from "@shared/types/tagEditor";
 import { useStatusStore } from "@/stores/status";
 import { lyricLookupId } from "@/services/lyric/request";
@@ -110,9 +111,9 @@ const newCoverUrl = ref<string | null>(null);
 
 /** 在线匹配平台，初始值跟随搜索页偏好，命名与搜索页同源 */
 const matchPlatform = ref<Platform>(useStatusStore().searchPlatform);
-const platformOptions = ALL_PLATFORMS.map((key) => ({
-  value: key,
-  label: PLATFORM_SHORT_NAME[key],
+const platformOptions = platformAdapters.map(({ id, name }) => ({
+  value: id,
+  label: name,
 }));
 
 const matching = ref(false);

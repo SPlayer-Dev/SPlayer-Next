@@ -1,3 +1,5 @@
+import type { PlatformAdapter } from "@/services/platform/types";
+import { settings } from "./settings";
 import { comments } from "./comments";
 import { resolveNeteaseDownloadUrl, resolveNeteaseUrl } from "./playback";
 import { checkIn } from "./checkIn";
@@ -15,11 +17,23 @@ import * as recommend from "./recommend";
 
 export const netease = {
   id: "netease",
+  name: "NCM",
+  motionCoverSource: "ncm",
   comments,
   playback: { pluginSource: "wy", resolveUrl: resolveNeteaseUrl },
   download: resolveNeteaseDownloadUrl,
   lyric: { formats: ["yrc", "lrc"], ttml: "netease" },
   auth,
+  settings,
+  /** 将平台设置转换为请求和播放日志参数 */
+  requestContext: ({ realIp, scrobbleEnabled, scrobbleMode }) => ({
+    platform: "netease",
+    useSessionIp: realIp === true,
+    playbackLog: {
+      enabled: scrobbleEnabled === true,
+      protocol: scrobbleMode === "ncbl" ? "ncbl" : "legacy",
+    },
+  }),
   checkIn,
   search,
   artist: { load: fetchArtist, songs: fetchArtistSongs },
@@ -32,4 +46,4 @@ export const netease = {
   cloud,
   recommend,
   discover,
-} as const;
+} satisfies PlatformAdapter;

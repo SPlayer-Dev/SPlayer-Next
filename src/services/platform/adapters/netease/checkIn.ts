@@ -20,8 +20,8 @@ const sign = async (type: 0 | 1): Promise<number> => {
 export const checkIn: PlatformCheckIn = {
   /** NCM 登录账号均可尝试签到 */
   available: () => true,
-  /** 自动签到由常规设置控制 */
-  autoSetting: "neteaseAutoCheckIn",
+  /** 平台内的自动签到开关 */
+  autoSetting: "autoCheckIn",
   day: beijingCheckInDay,
   /** 安卓端和网页端分别确认，换号或跨日不继续第二步 */
   async run(_userId, signal, claimed) {

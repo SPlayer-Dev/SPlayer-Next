@@ -49,10 +49,10 @@ export const auth: PlatformAuth = {
   userIdLabel: "UIN",
   qrLogin: qqQr,
   qrLoginOptions: [
-    { key: "qq", labelKey: "settings.platformLogin.loginQrQQ", adapter: qqQr },
+    { key: "qq", label: "QQ 扫码登录", adapter: qqQr },
     {
       key: "wx",
-      labelKey: "settings.platformLogin.loginQrWX",
+      label: "微信扫码登录",
       adapter: createQmQr("wx"),
     },
   ],

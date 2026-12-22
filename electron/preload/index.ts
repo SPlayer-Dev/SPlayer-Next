@@ -1,5 +1,5 @@
 import os from "os";
-import type { SessionNotice } from "@shared/types/apis";
+import type { SessionNotice, PlatformRequestContext } from "@shared/types/apis";
 import type { LyricFormat } from "lyric-kit";
 import type { PlaybackQueueSnapshot } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
@@ -566,6 +566,9 @@ const api = {
       subscribe<PluginInfo>("plugin:status", callback),
   },
   apis: {
+    /** 应用内置请求上下文 */
+    setRequestContext: (context: PlatformRequestContext) =>
+      ipcRenderer.invoke("apis:setRequestContext", context),
     /** 获取启动时的会话恢复结果 */
     getSessionNotices: () => ipcRenderer.invoke("apis:getSessionNotices"),
     /** 订阅主进程的会话事件 */

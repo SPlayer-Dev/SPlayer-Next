@@ -444,12 +444,6 @@ export interface AppUpdateSettings {
   channel: UpdateChannel;
 }
 
-/** 播放日志上报协议 */
-export type NeteaseScrobbleMode = "legacy" | "ncbl";
-
-/** KG 登录版本 */
-export type KugouLoginVersion = "standard" | "concept";
-
 /** 后端配置汇总 */
 export interface SystemConfig {
   /** 播放器配置 */
@@ -498,20 +492,8 @@ export interface SystemConfig {
     onboardingCompleted: boolean;
     /** 用户已同意的协议版本号 */
     agreedAgreementVersion: number;
-    /** NCM 请求注入国内 IP（X-Real-IP/X-Forwarded-For） */
-    neteaseRealIp: boolean;
-    /** KG 登录版本（standard 标准版 / concept 概念版） */
-    kugouLoginVersion: KugouLoginVersion;
-    /** KG 概念版每日自动签到并领取会员 */
-    kugouAutoCheckIn: boolean;
     /** 网络代理配置 */
     networkProxy: NetworkProxySettings;
-    /** 听歌打卡开关 */
-    neteaseScrobbleEnabled: boolean;
-    /** 每天自动完成 NCM 安卓端和网页端签到 */
-    neteaseAutoCheckIn: boolean;
-    /** 播放日志上报协议 */
-    neteaseScrobbleMode: NeteaseScrobbleMode;
     /** 启用人声分离 */
     vocalSeparationEnabled: boolean;
     /** 切歌时保留人声分离效果 */

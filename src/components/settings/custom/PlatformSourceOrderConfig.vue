@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { ALL_PLATFORMS, type Platform } from "@shared/types/platform";
 import { useSortable } from "@vueuse/integrations/useSortable";
 
 import { useSettingsStore } from "@/stores/settings";

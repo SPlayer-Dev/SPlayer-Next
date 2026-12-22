@@ -30,8 +30,8 @@ const applyChange = async (next: unknown): Promise<void> => {
   const cfg = props.item.confirm;
   if (cfg && (!cfg.when || cfg.when(next))) {
     const confirmed = await dialog.confirm({
-      title: cfg.titleKey ? t(cfg.titleKey) : undefined,
-      content: t(cfg.contentKey),
+      title: "title" in cfg ? cfg.title : cfg.titleKey ? t(cfg.titleKey) : undefined,
+      content: "content" in cfg ? cfg.content : t(cfg.contentKey),
       type: cfg.type ?? "warning",
       confirmText: cfg.confirmTextKey ? t(cfg.confirmTextKey) : undefined,
       cancelText: cfg.cancelTextKey ? t(cfg.cancelTextKey) : undefined,
@@ -65,7 +65,7 @@ const commitPreview = async (value: number | string): Promise<void> => {
 const selectOptions = computed(() =>
   (props.item.options ?? []).map((o) => ({
     value: o.value,
-    label: o.label ?? (o.labelKey ? t(o.labelKey) : String(o.value)),
+    label: o.label ?? (o.labelKey ? t(o.labelKey, o.params ?? {}) : String(o.value)),
   })),
 );
 
@@ -77,8 +77,13 @@ const isChildrenActive = computed(() => {
 const isDisabled = computed(() => props.item.disabled?.() ?? false);
 const isVisible = computed(() => props.item.visible?.() ?? true);
 
-const descriptionText = computed(() =>
-  t(props.item.descriptionKey ?? `settings.${props.item.key}.description`),
+const labelText = computed(
+  () => props.item.label ?? t(props.item.labelKey ?? `settings.${props.item.key}.label`),
+);
+const descriptionText = computed(
+  () =>
+    props.item.description ??
+    t(props.item.descriptionKey ?? `settings.${props.item.key}.description`),
 );
 </script>
 
@@ -98,7 +103,7 @@ const descriptionText = computed(() =>
     >
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2 text-base">
-          <span>{{ t(`settings.${item.key}.label`) }}</span>
+          <span>{{ labelText }}</span>
           <STag v-if="item.tag" :type="item.tag.type ?? 'primary'">
             {{ item.tag.text }}
           </STag>
@@ -156,7 +161,7 @@ const descriptionText = computed(() =>
           size="small"
           @click="item.action?.()"
         >
-          {{ t(`settings.${item.key}.label`) }}
+          {{ labelText }}
         </SButton>
         <SNumberInput
           v-else-if="item.type === 'number'"

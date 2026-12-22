@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { toast } from "@/composables/useToast";
 import { useAccountStore } from "@/stores/account";
-import { getPlatformAdapter } from "@/services/platform";
-import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import { PLATFORM_SHORT_NAME, getPlatformAdapter } from "@/services/platform";
+import type { Platform } from "@shared/types/platform";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 
 defineOptions({ inheritAttrs: false });
@@ -31,7 +31,7 @@ const qrDropdownItems = computed<DropdownMenuItem[]>(() => {
   if (!adapter.value.qrLoginOptions) return [];
   return adapter.value.qrLoginOptions.map((opt) => ({
     key: opt.key,
-    label: t(opt.labelKey),
+    label: opt.label,
   }));
 });
 

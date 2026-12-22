@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PLATFORM_SHORT_NAME, platformAdapters } from "@/services/platform";
 import type { LyricLine, LyricWord } from "lyric-kit";
 import type {
   LyricCandidateTag,
@@ -7,7 +8,6 @@ import type {
   LyricSearchCandidate,
 } from "@shared/types/lyrics";
 import type { Track } from "@shared/types/player";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
@@ -47,9 +47,9 @@ const TAG_LABEL_KEYS: Record<LyricCandidateTag, string> = {
 
 /** 歌词来源分页，TTML 跟随在线 TTML 开关 */
 const sourceTabs = computed<{ key: LyricMatchSource; label: string }[]>(() => [
-  ...ALL_PLATFORMS.map((platform) => ({
-    key: platform,
-    label: PLATFORM_SHORT_NAME[platform],
+  ...platformAdapters.map(({ id, name }) => ({
+    key: id,
+    label: name,
   })),
   ...(settings.system.lyric.enableOnlineTTMLLyric
     ? [{ key: "ttml" as const, label: TTML_LABEL }]
@@ -59,7 +59,7 @@ const sourceTabs = computed<{ key: LyricMatchSource; label: string }[]>(() => [
 /** 打开弹窗时的歌曲 */
 const target = shallowRef<Track | null>(null);
 const keyword = ref("");
-const activePlatform = ref<LyricMatchSource>(ALL_PLATFORMS[0]);
+const activePlatform = ref<LyricMatchSource>(platformAdapters[0].id);
 /** 本次弹窗内各来源的搜索结果，切回已搜索的来源时不重复请求 */
 const results = shallowRef<Partial<Record<LyricMatchSource, LyricSearchCandidate[]>>>({});
 const searching = ref(false);
@@ -298,7 +298,7 @@ watch(
       currentMatch.value?.platform ??
       (active?.source === "online" && active.format === "ttml" ? "ttml" : active?.platform);
     activePlatform.value =
-      sourceTabs.value.find((tab) => tab.key === currentSource)?.key ?? ALL_PLATFORMS[0];
+      sourceTabs.value.find((tab) => tab.key === currentSource)?.key ?? platformAdapters[0].id;
     void runSearch();
   },
 );

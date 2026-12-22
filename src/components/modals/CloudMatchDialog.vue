@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { isPlatform, PLATFORM_SHORT_NAME } from "@shared/types/platform";
+import { isPlatform } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
-import { getPlatformAdapter } from "@/services/platform";
+import { PLATFORM_SHORT_NAME, getPlatformAdapter } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 

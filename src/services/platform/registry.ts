@@ -1,6 +1,5 @@
-import { isPlatform } from "@shared/types/platform";
+import { ALL_PLATFORMS, isPlatform, type Platform } from "@shared/types/platform";
 import type { QualityLevel } from "@/utils/quality";
-import type { Platform } from "@shared/types/platform";
 import type { PlatformAdapter } from "./types";
 import { netease } from "./adapters/netease";
 import { qqmusic } from "./adapters/qqmusic";
@@ -11,6 +10,14 @@ const adapters: Record<Platform, PlatformAdapter> = {
   [qqmusic.id]: qqmusic,
   [kugou.id]: kugou,
 };
+
+/** 按共享平台清单顺序提供平台及其声明的能力 */
+export const platformAdapters: readonly PlatformAdapter[] = ALL_PLATFORMS.map((id) => adapters[id]);
+
+/** 内置来源的显示名称只取自适配器 */
+export const PLATFORM_SHORT_NAME = Object.fromEntries(
+  platformAdapters.map(({ id, name }) => [id, name]),
+) as Record<Platform, string>;
 
 /**
  * 按资源或账号的来源取得对应平台

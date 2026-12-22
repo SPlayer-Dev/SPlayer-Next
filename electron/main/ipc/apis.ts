@@ -1,7 +1,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from "electron";
 import { getAuthHandler } from "@main/apis/auth";
 import { cookieToJson } from "@main/apis/shared/cookie";
-import { callPlatformApi } from "@main/services/platformApi";
+import { callPlatformApi, setPlatformRequestContext } from "@main/services/platformApi";
 import {
   isSessionAvailable,
   flushSession,
@@ -10,7 +10,7 @@ import {
 } from "@main/services/platformSessions";
 import { sendToMain } from "@main/utils/broadcast";
 import { getMainWindow } from "@main/window/main";
-import type { ApiPlatform, LoginResult } from "@shared/types/apis";
+import type { ApiPlatform, LoginResult, PlatformRequestContext } from "@shared/types/apis";
 import { isPlatform } from "@shared/types/platform";
 
 /** 仅主窗口的顶层页面可以使用应用的账号会话 */
@@ -24,6 +24,10 @@ const checkCaller = (event: IpcMainInvokeEvent): void => {
 /** 注册平台接口与凭据管理入口，登录和退出等待本次提交完成 */
 export const registerApisIpc = (): void => {
   onSessionNotice((notice) => sendToMain("apis:sessionNotice", notice));
+  ipcMain.handle("apis:setRequestContext", (event, context: PlatformRequestContext) => {
+    checkCaller(event);
+    setPlatformRequestContext(context);
+  });
   ipcMain.handle("apis:getSessionNotices", (event) => {
     checkCaller(event);
     return getSessionNotices();

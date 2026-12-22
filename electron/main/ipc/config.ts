@@ -42,7 +42,6 @@ import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
 import type { EqualizerSettings } from "@shared/types/settings";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
-import { changeKugouEdition } from "@main/apis/kugou";
 
 /**
  * 应用配置写入后的副作用
@@ -71,9 +70,6 @@ const applyConfigChange = (
       break;
     case "update.channel":
       syncUpdateChannel();
-      break;
-    case "system.kugouLoginVersion":
-      changeKugouEdition();
       break;
     case "media.systemMediaControls":
       value ? enableMedia() : disableMedia();
@@ -208,9 +204,7 @@ export const registerConfigIpc = (): void => {
   ipcMain.handle("config:getAll", () => store.store);
   ipcMain.handle("config:reset", () => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法重置配置");
-    const edition = store.get("system.kugouLoginVersion");
     store.clear();
-    if (edition !== store.get("system.kugouLoginVersion")) changeKugouEdition();
     pruneLocalLyricRepos();
     syncVocalSettings();
     syncUpdateChannel();
@@ -221,9 +215,7 @@ export const registerConfigIpc = (): void => {
   /** 替换整盘配置 */
   ipcMain.handle("config:replaceAll", (_event, payload: unknown) => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法替换配置");
-    const edition = store.get("system.kugouLoginVersion");
     store.replaceAll(payload);
-    if (edition !== store.get("system.kugouLoginVersion")) changeKugouEdition();
     pruneLocalLyricRepos();
     syncVocalSettings();
     syncUpdateChannel();

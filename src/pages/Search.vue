@@ -3,9 +3,14 @@ import { useAccountStore } from "@/stores/account";
 defineOptions({ name: "SearchPage" });
 
 import type { PlaybackContext, Track } from "@shared/types/player";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, isPlatform } from "@shared/types/platform";
+import { isPlatform } from "@shared/types/platform";
 import type { CoverItem } from "@/types/artist";
-import { getPlatformAdapter, type SearchItems, type SearchResult } from "@/services/platform";
+import {
+  platformAdapters,
+  getPlatformAdapter,
+  type SearchItems,
+  type SearchResult,
+} from "@/services/platform";
 import { searchSongs, searchCovers } from "@/services/platform/search";
 import { useStatusStore } from "@/stores/status";
 import { usePluginsStore } from "@/stores/plugins";
@@ -37,7 +42,7 @@ const tabs = computed(() =>
 );
 
 const platformTabs = computed(() => [
-  ...ALL_PLATFORMS.map((key) => ({ key, label: PLATFORM_SHORT_NAME[key] })),
+  ...platformAdapters.map(({ id, name }) => ({ key: id, label: name })),
   ...(pluginSources.value.length || isPluginTab.value
     ? [{ key: "plugin", label: t("search.plugins") }]
     : []),

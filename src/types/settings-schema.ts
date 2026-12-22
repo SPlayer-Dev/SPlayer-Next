@@ -9,30 +9,33 @@ export interface SettingOption {
   value: string | number | boolean;
   /** i18n key */
   labelKey?: string;
+  /** 选项翻译参数 */
+  params?: Record<string, string>;
   /** 字面 label */
   label?: string;
 }
 
 /** 设置项变更前的确认配置 */
-export interface SettingConfirm {
+export type SettingConfirm = {
   /** 仅当新值满足条件时才确认 */
   when?: (nextValue: unknown) => boolean;
-  /** 标题 i18n key */
-  titleKey?: string;
-  /** 正文 i18n key */
-  contentKey: string;
   /** 对话框类型，默认 warning */
   type?: "default" | "info" | "warning" | "error";
   /** 确认按钮文案 i18n key */
   confirmTextKey?: string;
   /** 取消按钮文案 i18n key */
   cancelTextKey?: string;
-}
+} & ({ titleKey?: string; contentKey: string } | { title: string; content: string });
 
 /** 设置项 */
 export interface SettingItem {
   /** 唯一 key，同时作为 i18n 前缀：settings.{key}.label / .description */
   key: string;
+  /** 扩展设置可直接提供标题和说明 */
+  label?: string;
+  description?: string;
+  /** 多个设置项共用的标题翻译键 */
+  labelKey?: string;
   /** 控件类型 */
   type: SettingWidgetType;
   /** store 绑定路径，如 { store: "settings", path: "lyric.fontSize" } */
@@ -73,8 +76,8 @@ export interface SettingItem {
   componentProps?: Record<string, unknown>;
   /** custom：独占整行 */
   fullWidth?: boolean;
-  /** 搜索用额外关键词（i18n keys） */
-  keywords?: string[];
+  /** 搜索用翻译键或扩展提供的字面名称 */
+  keywords?: (string | { label: string })[];
   /** 是否参与设置搜索，默认 true */
   searchable?: boolean;
   /** 子项 */
@@ -97,6 +100,10 @@ export interface SettingTag {
 export interface SettingSection {
   /** i18n key: settings.section.{id} */
   id: string;
+  /** 分区标题翻译键 */
+  labelKey?: string;
+  /** 分区标题、设置项和子项共用的翻译参数 */
+  params?: Record<string, string>;
   items: SettingItem[];
   /** 标题旁的徽标 */
   tag?: SettingTag;

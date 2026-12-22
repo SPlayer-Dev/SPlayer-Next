@@ -47,27 +47,22 @@ beforeEach(() => {
     id: "platformConfig",
     icon: {},
     sections: [
-      {
-        id: "ncmPlatform",
+      ...["NCM", "QM", "KG"].map((name) => ({
+        id: name,
+        params: { name },
         items: [
           {
-            key: "ncmAccount",
-            type: "custom",
+            key: `${name}Account`,
+            labelKey: "settings.platformLogin.label",
+            type: "custom" as const,
             descriptionKey: "settings.platformLogin.desc",
             keywords: ["settings.platformLogin.title"],
           },
-          {
-            key: "qmAccount",
-            type: "custom",
-            descriptionKey: "settings.platformLogin.desc",
-            keywords: ["settings.platformLogin.title"],
-          },
-          {
-            key: "kgAccount",
-            type: "custom",
-            descriptionKey: "settings.platformLogin.desc",
-            keywords: ["settings.platformLogin.title"],
-          },
+        ],
+      })),
+      {
+        id: "other",
+        items: [
           { key: "downloadDir", type: "custom" },
           {
             key: "pluginImport",
@@ -87,9 +82,11 @@ describe("设置搜索文案", () => {
     mountSearch(locale);
     await search(locale === "zh-CN" ? "登录" : "account");
     const messages = locale === "zh-CN" ? zhCN : enUS;
-    expect(wrapper.text()).toContain(messages.settings.ncmAccount.label);
-    expect(wrapper.text()).toContain(messages.settings.qmAccount.label);
-    expect(wrapper.text()).toContain(messages.settings.kgAccount.label);
+    for (const name of ["NCM", "QM", "KG"]) {
+      expect(wrapper.text()).toContain(
+        messages.settings.platformLogin.label.replace("{name}", name),
+      );
+    }
     expect(wrapper.text()).toContain(messages.settings.group.platformConfig);
     expect(wrapper.text()).toContain(messages.settings.platformLogin.desc);
     expect(wrapper.text()).not.toContain("settings.");
@@ -121,11 +118,11 @@ describe("设置搜索文案", () => {
   it("切换语言后更新已有搜索结果", async () => {
     const i18n = mountSearch();
     await search("QM");
-    expect(wrapper.text()).toContain(zhCN.settings.qmAccount.label);
+    expect(wrapper.text()).toContain("QM 账号");
     i18n.global.locale.value = "en-US";
     await nextTick();
-    expect(wrapper.text()).toContain(enUS.settings.qmAccount.label);
-    expect(wrapper.text()).not.toContain(zhCN.settings.qmAccount.label);
+    expect(wrapper.text()).toContain("QM Account");
+    expect(wrapper.text()).not.toContain("QM 账号");
   });
 
   it("递归搜索子项并携带父项供收起时定位", async () => {
@@ -146,18 +143,20 @@ describe("设置搜索文案", () => {
   });
 
   it("隐藏的分区和设置项连同子项不参与搜索", async () => {
-    fixtures.schema[0].sections![0].items.find((item) => item.key === "qmAccount")!.visible = () =>
-      false;
+    const section = fixtures.schema[0].sections![1];
+    const account = { ...section.items[0] };
+    section.items[0].visible = () => false;
     fixtures.schema[0].sections!.push({
       id: "appearanceStyle",
+      params: section.params,
       visible: () => false,
-      items: [{ key: "qmAccount", type: "custom" }],
+      items: [account],
     });
-    fixtures.schema[0].sections![0].items.push({
+    section.items.push({
       key: "appearanceStyle",
       type: "select",
       visible: () => false,
-      children: [{ key: "qmAccount", type: "custom" }],
+      children: [account],
     });
     mountSearch();
     await search("QM");

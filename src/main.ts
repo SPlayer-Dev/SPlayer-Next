@@ -10,6 +10,7 @@ import { useThemeStore } from "./stores/theme";
 import { useSettingsStore } from "./stores/settings";
 import { useHotkeyStore } from "./stores/hotkey";
 import { initPlayer, playFiles, restoreLastTrack } from "./core/player";
+import { initPlatformRequests } from "./services/platform/settings";
 import { handleOrpheus } from "./services/orpheus";
 import { installHotkeyManager } from "./core/hotkey/manager";
 import { vRipple } from "./directives/ripple";
@@ -54,7 +55,8 @@ const bootstrapPlayback = async (): Promise<void> => {
 
 /** 挂载首屏并准备播放操作 */
 export const mountApplication = async (): Promise<void> => {
-  await Promise.all([router.isReady(), useSettingsStore().syncSystem()]);
+  const settings = useSettingsStore();
+  await Promise.all([router.isReady(), settings.syncSystem(), initPlatformRequests(settings)]);
   app.mount("#app");
   await nextTick();
   await initPlayer();

@@ -16,6 +16,7 @@ import {
   SPRING_PRESETS,
 } from "@/types/settings";
 import type { SystemConfig, LocaleCode } from "@shared/types/settings";
+import { readPlatformOptions } from "@/services/platform/settings";
 import { ALL_PLATFORMS } from "@shared/types/platform";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import { setByPath } from "@shared/utils/path";
@@ -252,6 +253,8 @@ export const useSettingsStore = defineStore(
       amllResetLineTimestamps: true,
     });
 
+    const platforms = ref(readPlatformOptions());
+
     const defaultPreferences = structuredClone({
       locale: locale.value,
       appearance: toRaw(appearance),
@@ -268,6 +271,7 @@ export const useSettingsStore = defineStore(
       Object.assign(player, defaults.player);
       Object.assign(preset, defaults.preset);
       Object.assign(lyric, defaults.lyric);
+      platforms.value = readPlatformOptions();
     };
 
     /** 系统配置 - 传递主进程 */
@@ -459,6 +463,7 @@ export const useSettingsStore = defineStore(
       player,
       preset,
       lyric,
+      platforms,
       system,
       isDesktopLyricOpen,
       isDynamicIslandOpen,
@@ -474,8 +479,9 @@ export const useSettingsStore = defineStore(
   {
     persist: {
       storage: localStorage,
-      pick: ["locale", "appearance", "player", "preset", "lyric"],
+      pick: ["locale", "appearance", "player", "preset", "lyric", "platforms"],
       afterHydrate: ({ store }) => {
+        store.platforms = readPlatformOptions(store.platforms);
         const { lyric, appearance, player } = store as unknown as {
           lyric: LyricSettings;
           appearance: AppearanceSettings;

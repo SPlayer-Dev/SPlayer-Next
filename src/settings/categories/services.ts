@@ -62,12 +62,6 @@ const servicesCategory: SettingCategory = {
             },
           ],
         },
-        {
-          key: "neteaseRealIp",
-          type: "switch",
-          binding: { store: "settings", path: "system.system.neteaseRealIp" },
-          defaultValue: false,
-        },
       ],
     },
     {

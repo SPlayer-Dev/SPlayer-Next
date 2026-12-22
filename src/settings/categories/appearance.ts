@@ -1,3 +1,4 @@
+import { platformAdapters } from "@/services/platform";
 import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
 import { useThemeStore } from "@/stores/theme";
@@ -312,7 +313,17 @@ const appearanceCategory: SettingCategory = {
           binding: { store: "settings", path: "player.motionCoverSource" },
           options: [
             { value: "off", labelKey: "settings.motionCover.off" },
-            { value: "ncm", labelKey: "settings.motionCover.ncm" },
+            ...platformAdapters.flatMap(({ motionCoverSource, name }) =>
+              motionCoverSource
+                ? [
+                    {
+                      value: motionCoverSource,
+                      labelKey: "settings.motionCover.platformOnly",
+                      params: { name },
+                    },
+                  ]
+                : [],
+            ),
             { value: "am", labelKey: "settings.motionCover.am" },
             { value: "amFirst", labelKey: "settings.motionCover.amFirst" },
           ],

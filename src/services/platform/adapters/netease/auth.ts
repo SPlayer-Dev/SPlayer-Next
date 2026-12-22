@@ -64,8 +64,7 @@ export const auth: PlatformAuth = {
   clearOnSignOut: true,
   userIdLabel: "ID",
   qrLogin: neteaseQr,
-  cookieHintKey: "login.cookieHint",
-  cookiePlaceholderKey: "login.cookiePlaceholder",
+  cookieHint: "只需粘贴 Cookie 中的 MUSIC_U 字段，格式为 MUSIC_U=xxxx;",
   /** 将 NCM 用户资料转换为账号中心使用的统一标识 */
   async checkStatus() {
     const result = await fetchLoginStatus();

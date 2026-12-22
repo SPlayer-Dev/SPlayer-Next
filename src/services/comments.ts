@@ -1,6 +1,5 @@
 import type { CommentSource } from "@shared/types/comment";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
-import { getPlatformAdapter } from "./platform";
+import { platformAdapters } from "./platform";
 import type { PlatformComments } from "./platform/types";
 
 export type MusicCommentSource = CommentSource & PlatformComments;
@@ -8,12 +7,11 @@ export type MusicCommentSource = CommentSource & PlatformComments;
 /** 提供相同的评论来源及分页接口 */
 export const getCommentSources = async (): Promise<MusicCommentSource[]> => {
   const sources: MusicCommentSource[] = [];
-  for (const platform of ALL_PLATFORMS) {
-    const comments = getPlatformAdapter(platform).comments;
+  for (const { id: platform, name, comments } of platformAdapters) {
     if (!comments) continue;
     sources.push({
       id: `builtin:${platform}`,
-      name: PLATFORM_SHORT_NAME[platform],
+      name,
       kind: "builtin",
       platform,
       ...comments,

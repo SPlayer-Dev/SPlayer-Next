@@ -1,4 +1,4 @@
-import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
+import { PLATFORM_SHORT_NAME } from "@/services/platform";
 import type { Ref } from "vue";
 import type { Collection } from "@/types/collection";
 import { useAccountStore } from "@/stores/account";

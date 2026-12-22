@@ -8,13 +8,9 @@ const mocks = vi.hoisted(() => ({
   call: vi.fn(),
   warn: vi.fn(),
 }));
-vi.mock("@main/store", () => ({
-  store: {
-    get: (key: string) => (key === "system.neteaseScrobbleMode" ? mocks.mode : mocks.enabled),
-  },
-}));
 vi.mock("@main/apis/netease", () => ({
   callNetease: mocks.call,
+  getNeteasePlaybackLog: () => ({ enabled: mocks.enabled, protocol: mocks.mode }),
   getNeteaseSessionSignal: () => mocks.controller.signal,
   getNeteaseCookies: () => ({ MUSIC_U: mocks.account }),
 }));

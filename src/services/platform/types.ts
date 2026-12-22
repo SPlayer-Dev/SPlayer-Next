@@ -3,7 +3,6 @@ import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import type { TtmlPlatform } from "@shared/types/lyrics";
 import type { LyricFormat } from "lyric-kit";
 import type { ErrorCode } from "@shared/types/errors";
-import type { SystemConfig } from "@shared/types/settings";
 import type { CoverItem } from "@/types/artist";
 import type { UserSubcount } from "@/types/user";
 import type { CloudUploadProgress, CloudUploadResult } from "@shared/types/cloudUpload";
@@ -15,8 +14,15 @@ import type {
   Suggestion,
   TrackListOptions,
 } from "./resources";
-import type { Album, Artist, PlaybackQueueItem, Playlist, Track } from "@shared/types/player";
-import type { LoginResult } from "@shared/types/apis";
+import type {
+  MotionCoverSource,
+  Album,
+  Artist,
+  PlaybackQueueItem,
+  Playlist,
+  Track,
+} from "@shared/types/player";
+import type { LoginResult, PlatformRequestContext } from "@shared/types/apis";
 import type { Platform, PlatformProfile } from "@shared/types/platform";
 
 /** 客户端校验结果，暂时无法校验时保留原有资料与会话 */
@@ -83,8 +89,8 @@ export interface QrLoginAdapter {
 interface QrLoginOption {
   /** 平台内区分授权方式的标识 */
   key: string;
-  /** 授权方式名称的翻译键 */
-  labelKey: string;
+  /** 由平台提供的授权方式名称 */
+  label: string;
   /** 处理该授权方式的扫码适配器 */
   adapter: QrLoginAdapter;
 }
@@ -95,10 +101,8 @@ export interface PlatformAuth {
   clearOnSignOut?: boolean;
   /** 账号卡片中用户标识的标签，如 ID 或 UIN */
   userIdLabel: string;
-  /** 手动登录操作提示的翻译键 */
-  cookieHintKey?: string;
-  /** Cookie 输入框占位文本的翻译键 */
-  cookiePlaceholderKey?: string;
+  /** 手动登录时由平台提供的输入提示 */
+  cookieHint?: string;
   /** 查询当前会话，临时不可用时保留已有资料 */
   checkStatus: () => Promise<AccountStatus>;
   /** 续期凭据，返回是否实际完成续期 */
@@ -313,14 +317,9 @@ export type CheckInResult = "done" | "already" | "partial" | "verify" | "failed"
 /** 由各平台定义适用条件、自然日边界和签到流程 */
 export interface PlatformCheckIn {
   /** 当前登录版本是否支持 */
-  available: (
-    settings: Pick<
-      SystemConfig["system"],
-      Extract<keyof SystemConfig["system"], `${string}LoginVersion`>
-    >,
-  ) => boolean;
-  /** 自动签到开关的设置键 */
-  autoSetting?: Extract<keyof SystemConfig["system"], `${string}AutoCheckIn`>;
+  available: (settings: PlatformOptions) => boolean;
+  /** 平台声明的自动签到开关 */
+  autoSetting?: string;
   /** 当前签到日期 */
   day: (date?: Date) => string;
   /** 只操作指定会话，已完成的步骤无需重复执行 */
@@ -384,8 +383,8 @@ export interface PlatformLyric {
 
 /** 在线平台音源能力 */
 export interface PlatformPlayback {
-  /** 插件音源协议中的平台标识 */
-  pluginSource: string;
+  /** 兼容音源插件的来源键，仅在歌曲标识可复用时声明 */
+  pluginSource?: string;
   /** 歌曲标识本身是否为文件哈希 */
   hashId?: boolean;
   /** 可选音质，缺省时支持全部通用档位 */
@@ -437,10 +436,37 @@ export interface PlatformComments {
   getMusicComments: (query: Omit<MusicCommentQuery, "sourceId">) => Promise<MusicCommentPage>;
 }
 
+/** 平台提供可直接展示的文案和控件声明，宿主负责绑定和保存 */
+export type PlatformSetting = {
+  /** 平台内唯一的字段名 */
+  key: string;
+  label: string;
+  description?: string;
+  beta?: boolean;
+  /** 跟随同一平台的开关缩进和禁用 */
+  parent?: string;
+  /** 开关启用或选项变更时显示 */
+  confirm?: { title: string; content: string };
+} & (
+  | { type: "switch"; default: boolean }
+  | { type: "select"; default: string; options: readonly { value: string; label: string }[] }
+);
+
+/** 当前平台声明的设置值，不含其他平台或系统配置 */
+export type PlatformOptions = Record<string, boolean | string>;
+
 /** 内置在线平台的能力入口 */
 export interface PlatformAdapter {
   /** 在注册表中定位适配器的在线平台标识 */
   id: Platform;
+  /** 界面统一使用的平台简称 */
+  name: string;
+  /** 按显示顺序声明的平台配置 */
+  settings?: readonly PlatformSetting[];
+  /** 仅提取仍需在主进程执行的请求所用参数 */
+  requestContext?: (options: PlatformOptions) => PlatformRequestContext;
+  /** 对应主进程支持的动态封面来源 */
+  motionCoverSource?: MotionCoverSource;
   /** 官方音源及音质能力 */
   playback: PlatformPlayback;
   comments?: PlatformComments;

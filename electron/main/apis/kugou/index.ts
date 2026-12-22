@@ -5,6 +5,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { isKugouConceptMode, setKugouConceptMode } from "./core/config";
 import { modules } from "./modules";
 import type { KGParams } from "./core/types";
 import { getSessionVersion, invalidateSessionVersion } from "@main/services/platformSessions";
@@ -12,7 +13,11 @@ import { clearKugouCredentials, saveKugouLogin as saveLogin } from "./core/crede
 import { cancelKugouQrLogin } from "./modules/login_qr";
 
 /** 切换 KG 版本时取消扫码并使旧请求和资料失效，保留原版凭据 */
-export const changeKugouEdition = (): void => {
+export const setKugouClient = (client: "standard" | "lite"): void => {
+  if (client !== "standard" && client !== "lite") throw new Error("无效的 KG 客户端");
+  const concept = client === "lite";
+  if (concept === isKugouConceptMode()) return;
+  setKugouConceptMode(concept);
   cancelKugouQrLogin();
   invalidateSessionVersion("kugou");
 };

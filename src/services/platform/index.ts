@@ -1,5 +1,5 @@
 export type { SearchItems, SearchResult, Suggestion, TrackListOptions } from "./resources";
-export { getPlatformAdapter } from "./registry";
+export { getPlatformAdapter, platformAdapters, PLATFORM_SHORT_NAME } from "./registry";
 export type {
   AccountStatus,
   AccountPlaylist,

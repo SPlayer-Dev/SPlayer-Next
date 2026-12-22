@@ -1,9 +1,21 @@
-import { callNetease } from "@main/apis/netease";
+import { callNetease, setNeteaseContext } from "@main/apis/netease";
 import { callQQMusic } from "@main/apis/qqmusic";
-import { callKugou } from "@main/apis/kugou";
+import { callKugou, setKugouClient } from "@main/apis/kugou";
 import { NeteaseRequestError } from "@main/apis/netease/core/response";
 import { coreLog } from "@main/utils/logger";
-import type { ApiPlatform, ApiCallResponse } from "@shared/types/apis";
+import type { ApiPlatform, ApiCallResponse, PlatformRequestContext } from "@shared/types/apis";
+
+/** 仅更新内置请求所需的运行状态，不接收设置表和登录凭据 */
+export const setPlatformRequestContext = (context: PlatformRequestContext): void => {
+  switch (context?.platform) {
+    case "netease":
+      return setNeteaseContext(context.useSessionIp, context.playbackLog);
+    case "kugou":
+      return setKugouClient(context.client);
+    default:
+      throw new Error("不支持的平台请求上下文");
+  }
+};
 
 /**
  * 界面和插件共用全部已注册的平台接口，沿用原始业务响应

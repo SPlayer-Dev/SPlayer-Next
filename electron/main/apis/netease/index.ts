@@ -6,7 +6,7 @@ import {
   isSessionAvailable,
   saveSessionCookies,
 } from "@main/services/platformSessions";
-import { store } from "@main/store";
+import type { NeteasePlaybackLog } from "@shared/types/apis";
 import { buildCacheKey, cacheClear, cacheGet, cacheSet } from "./core/cache";
 import { cookieToJson } from "./core/cookie";
 import { getAnonymousToken, getDeviceId, setAnonymousToken, setDeviceId } from "./core/device";
@@ -21,6 +21,24 @@ import { DOMAIN } from "./core/config";
 import { createQrLogin } from "../shared/qr";
 
 const qrLogin = createQrLogin();
+let useSessionIp = false;
+let playbackLog: NeteasePlaybackLog = { enabled: false, protocol: "legacy" };
+
+/** 应用当前请求所用的地址策略和播放日志协议 */
+export const setNeteaseContext = (sessionIp: boolean, log: NeteasePlaybackLog): void => {
+  if (
+    typeof sessionIp !== "boolean" ||
+    typeof log?.enabled !== "boolean" ||
+    (log.protocol !== "legacy" && log.protocol !== "ncbl")
+  ) {
+    throw new Error("无效的 NCM 请求上下文");
+  }
+  useSessionIp = sessionIp;
+  playbackLog = log;
+};
+
+/** 读取本次运行的播放日志参数 */
+export const getNeteasePlaybackLog = (): NeteasePlaybackLog => playbackLog;
 
 /** 会更新登录凭据或网页 SDK 状态的接口 */
 const SESSION_MUTATING: ReadonlySet<string> = new Set([
@@ -313,7 +331,7 @@ export const callNetease = async (
     !name.startsWith("user_") &&
     params.cookie === undefined &&
     !NON_CACHEABLE.has(name);
-  const cacheKey = cacheable ? buildCacheKey(name, params) : "";
+  const cacheKey = cacheable ? buildCacheKey(name, [useSessionIp, params]) : "";
   if (cacheable) {
     const hit = cacheGet(cacheKey);
     if (hit) return hit;
@@ -327,7 +345,7 @@ export const callNetease = async (
         : (params.cookie as Record<string, string> | undefined) || { ...session },
   };
 
-  if (store.get("system.neteaseRealIp") && query.realIP === undefined) {
+  if (useSessionIp && query.realIP === undefined) {
     query.realIP = sessionRealIp();
   }
 

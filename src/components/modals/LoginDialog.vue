@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
-import { PLATFORM_SHORT_NAME, type Platform, type PlatformProfile } from "@shared/types/platform";
+import type { Platform, PlatformProfile } from "@shared/types/platform";
 import { useAccountStore } from "@/stores/account";
-import { getPlatformAdapter } from "@/services/platform";
+import { PLATFORM_SHORT_NAME, getPlatformAdapter } from "@/services/platform";
 
 const props = defineProps<{ open: boolean; platform: Platform; qrKey?: string }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
@@ -105,7 +105,7 @@ const submitCookie = async (value: string): Promise<boolean> => {
     :paused="loading || cookieDialogOpen"
     :title="t('login.platformTitle', { name: platformName })"
     :adapter="qrAdapter"
-    :method="option ? t(option.labelKey) : undefined"
+    :method="option?.label"
     :auto-fetch="account.openWebLogin ? startAutoFetch : undefined"
     :cookie-login="account.setCookie ? openManualCookie : undefined"
     @update:open="emit('update:open', $event)"
@@ -115,8 +115,7 @@ const submitCookie = async (value: string): Promise<boolean> => {
     v-if="account.setCookie"
     v-model:open="cookieDialogOpen"
     :platform="platform"
-    :hint-key="account.cookieHintKey"
-    :placeholder-key="account.cookiePlaceholderKey"
+    :hint="account.cookieHint"
     :submit-cookie="submitCookie"
   />
 </template>

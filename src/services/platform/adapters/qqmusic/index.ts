@@ -17,6 +17,7 @@ import { createSuggest } from "@/services/platform/shared/search";
 
 export const qqmusic = {
   id: "qqmusic",
+  name: "QM",
   comments,
   playback: {
     pluginSource: "tx",

@@ -17,7 +17,7 @@ watch(isSearchActive, (v) => emit("active-change", v));
 const results = computed(() =>
   searchSettings(
     query.value,
-    (key) => t(key),
+    (key, params) => t(key, params ?? {}),
     (key) => te(key),
   ),
 );

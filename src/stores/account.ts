@@ -1,5 +1,5 @@
 import { useSettingsStore } from "./settings";
-import type { CheckInResult } from "@/services/platform/types";
+import type { CheckInResult, PlatformOptions } from "@/services/platform/types";
 import { createAccountAssets } from "./account/assets";
 import type { AccountAssets } from "./account/types";
 import {
@@ -217,13 +217,17 @@ export const useAccountStore = defineStore(
         providers[platform] = createAccountAssets(adapter, () => snapshots.value[platform]);
     }
 
+    /** 仅向签到能力传递当前平台的设置 */
+    const platformOptions = (platform: Platform): PlatformOptions =>
+      useSettingsStore().platforms[platform];
+
     /**
      * 检查当前登录方式是否支持签到
      * @param platform - 目标平台
      * @returns 是否可以显示签到入口
      */
     const canCheckIn = (platform: Platform): boolean =>
-      !!getPlatformAdapter(platform).checkIn?.available(useSettingsStore().system.system);
+      !!getPlatformAdapter(platform).checkIn?.available(platformOptions(platform));
 
     /**
      * 执行签到并记录当前账号的完成状态
@@ -249,7 +253,7 @@ export const useAccountStore = defineStore(
       if (
         automatic &&
         (!action.autoSetting ||
-          !useSettingsStore().system.system[action.autoSetting] ||
+          platformOptions(platform)[action.autoSetting] !== true ||
           snapshot.attemptedDay === day)
       )
         return;

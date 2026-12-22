@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
 defineOptions({ name: "Artist" });
 
+import { PLATFORM_SHORT_NAME } from "@/services/platform";
 import type { PlaybackContext, TrackSource } from "@shared/types/player";
 import type { ArtistProfile, CoverItem } from "@/types/artist";
 import { useLibraryStore } from "@/stores/library";

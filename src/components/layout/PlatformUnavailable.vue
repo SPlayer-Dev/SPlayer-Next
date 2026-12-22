@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME } from "@shared/types/platform";
+import { PLATFORM_SHORT_NAME } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 
 const { t } = useI18n();

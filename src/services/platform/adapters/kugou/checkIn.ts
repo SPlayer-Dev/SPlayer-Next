@@ -18,9 +18,9 @@ export const checkIn: PlatformCheckIn = {
    * @param settings - 登录版本设置
    * @returns 当前版本能否领取权益
    */
-  available: (settings) => settings.kugouLoginVersion === "concept",
+  available: (settings) => settings.loginVersion === "concept",
   /** 读取平台级开关，换号时保留 */
-  autoSetting: "kugouAutoCheckIn",
+  autoSetting: "autoCheckIn",
   /** KG 按北京时间结算 */
   day: beijingCheckInDay,
   /** 已领取畅听权益也需要确认升级，禁止在会话变化后继续 */

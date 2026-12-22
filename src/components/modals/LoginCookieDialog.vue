@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import type { Platform } from "@shared/types/platform";
 
 const props = defineProps<{
   open: boolean;
   platform: Platform;
-  hintKey?: string;
-  placeholderKey?: string;
+  hint?: string;
   submitCookie: (value: string) => Promise<boolean>;
 }>();
 const emit = defineEmits<{
@@ -44,13 +44,13 @@ const submit = async (): Promise<void> => {
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-3">
-      <SAlert v-if="hintKey">{{ t(hintKey) }}</SAlert>
+      <SAlert v-if="hint">{{ hint }}</SAlert>
       <SInput
         v-model="raw"
         type="textarea"
         :rows="4"
         clearable
-        :placeholder="t(placeholderKey ?? 'settings.platformLogin.cookiePlaceholder')"
+        :placeholder="t('settings.platformLogin.cookiePlaceholder')"
         :disabled="loading"
       />
     </div>

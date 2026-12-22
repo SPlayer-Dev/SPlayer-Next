@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { getPlatformAdapter } from "@/services/platform";
+import { PLATFORM_SHORT_NAME, platformAdapters } from "@/services/platform";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
-import {
-  ALL_PLATFORMS,
-  isPlatform,
-  PLATFORM_SHORT_NAME,
-  type Platform,
-} from "@shared/types/platform";
+import { isPlatform, type Platform } from "@shared/types/platform";
 import { useAccountStore } from "@/stores/account";
 import { dialog } from "@/composables/useDialog";
 import { toast } from "@/composables/useToast";
@@ -61,13 +56,13 @@ const stats = computed(() => {
 
 const qrKey = ref<string>();
 const loginItems = computed<DropdownMenuItem[]>(() =>
-  ALL_PLATFORMS.map((platform) => {
-    const item: DropdownMenuItem = { key: platform, label: PLATFORM_SHORT_NAME[platform] };
+  platformAdapters.map(({ id: platform, name, auth }) => {
+    const item: DropdownMenuItem = { key: platform, label: name };
     if (accounts.getProfile(platform)) return item;
 
-    item.children = getPlatformAdapter(platform).auth.qrLoginOptions?.map((option) => ({
+    item.children = auth.qrLoginOptions?.map((option) => ({
       key: platform + ":" + option.key,
-      label: t(option.labelKey),
+      label: option.label,
     }));
     return item;
   }),

@@ -425,9 +425,6 @@
     "autoFetchTitle": "Before you continue",
     "autoFetchTip": "This feature can't guarantee account safety — use it at your own discretion. If the official page goes blank or unresponsive, close it and try again.",
     "autoFetchConfirm": "I understand",
-    "cookieHint": "Only the MUSIC_U field from your cookie is needed. e.g. MUSIC_U=xxxx;",
-    "cookiePlaceholder": "Paste cookie, must contain MUSIC_U=xxx;",
-    "cookieInvalid": "Invalid cookie. MUSIC_U is required.",
     "cookieConfirm": "Sign in",
     "success": "Signed in",
     "failed": "Sign-in failed, please try again",
@@ -845,9 +842,7 @@
     },
     "section": {
       "onlinePlatform": "Online platform",
-      "ncmPlatform": "NCM Platform",
-      "qmPlatform": "QM Platform",
-      "kgPlatform": "KG Platform",
+      "platform": "{name} Platform",
       "network": "Network & Proxy",
       "aboutApp": "About",
       "specialThanks": "Special Thanks",
@@ -1141,9 +1136,7 @@
       "label": "Lyric Source Preference",
       "description": "Platform priority when matching online lyrics",
       "auto": "Smart",
-      "qqmusic": "Prefer QM",
-      "kugou": "Prefer KG",
-      "netease": "Prefer NCM",
+      "prefer": "Prefer {name}",
       "self": "Follow Self"
     },
     "lyricSourceOrder": {
@@ -1276,16 +1269,12 @@
     },
     "confirm": {
       "highResourceTitle": "Resource-Intensive Feature",
-      "enableTitle": "Confirm enabling",
-      "scrobbleRiskContent": "Scrobbling is still experimental. Reported listening records are not guaranteed to count as valid plays, and the associated risks are not yet fully understood.\nEnabling it may trigger account risk controls or other account security issues. Consider the potential risks carefully before enabling this feature.",
       "highResourceContent": "Enabling it may noticeably increase memory and CPU usage, and could cause stuttering on lower-end devices. Enable it anyway?",
       "transitionHighResourceContent": "Playback transitions are resource-intensive and are intended for users with higher-performance devices.\nThis feature is still in testing, and for some tracks the transition may currently sound worse than a plain track change.\nEnabling it also turns on track preloading, song caching and streaming caching, which increases memory, CPU, network and disk usage. Enable it anyway?",
       "restartRequiredTitle": "Restart Required",
       "restartRequiredContent": "This setting requires an app restart. Save and relaunch now?",
       "testChannelTitle": "Switch to a Test Channel",
       "testChannelContent": "Beta and Nightly channels receive test releases early. Nightly releases may be highly unstable. Switch anyway?",
-      "kugouLoginVersionTitle": "Switch KG Login Version",
-      "kugouLoginVersionContent": "You will need to sign in again after switching. Until you sign in, you can switch back to restore your previous session. Continue?",
       "exclusiveModeTitle": "Switch to Exclusive Mode",
       "exclusiveModeContent": "Exclusive mode bypasses the system mixer and prefers the source sample rate and bit depth, making it suitable for external DACs / Hi-Fi gear. Player volume, EQ and other processing still apply, so bit-perfect output is not guaranteed. Other apps may be unable to play audio while exclusive. If exclusive mode is unavailable, shared mode will be attempted; it may also fail if another app holds the device exclusively. Switch anyway?",
       "preloadCacheTitle": "Enable the caches required for preloading?",
@@ -1388,7 +1377,7 @@
       "label": "Animated Cover",
       "description": "Play the album's animated cover in the full player",
       "off": "Off",
-      "ncm": "NCM Only",
+      "platformOnly": "{name} Only",
       "am": "AM Only",
       "amFirst": "Prefer AM"
     },
@@ -1976,21 +1965,11 @@
       "label": "Current platform",
       "description": "Switch the account in the top bar and your music library."
     },
-    "ncmAccount": {
-      "label": "NCM Account"
-    },
-    "qmAccount": {
-      "label": "QM Account"
-    },
-    "kgAccount": {
-      "label": "KG Account"
-    },
     "platformLogin": {
+      "label": "{name} Account",
       "title": "Log in to {name} Account",
       "desc": "Log in to use this platform’s music features",
       "loginQr": "QR Login",
-      "loginQrQQ": "QQ QR Login",
-      "loginQrWX": "WeChat QR Login",
       "qrTitle": "Scan to Log In",
       "manualCookie": "Cookie Login",
       "logout": "Log Out",
@@ -2006,6 +1985,7 @@
         "cookieSuccess": "{name} Cookie set successfully",
         "locked": "Could not read the saved {name} session. It has been preserved. Unlock your system key store and restart the app.",
         "temporary": "System encryption is unavailable. New {name} sign-ins will only last until the app closes.",
+        "requestFailed": "Could not apply request settings for {name}. Restart the app and try again.",
         "writeFailed": "Could not save the {name} session. Its previous state may return on restart. Check disk space and your system key store.",
         "expired": "Your {name} session has expired. Please sign in again.",
         "cookieInvalid": "Invalid Cookie, please check and retry"
@@ -2096,10 +2076,6 @@
       "success": "Proxy is available",
       "failed": "Proxy test failed. Check the configuration"
     },
-    "neteaseRealIp": {
-      "label": "Use Real IP",
-      "description": "May be restricted overseas or in some regions; enable this to try to resolve it"
-    },
     "checkIn": {
       "completed": "Checked in",
       "label": "Check in",
@@ -2115,30 +2091,6 @@
         "partial": "Listening VIP claimed. Concept VIP upgrade not confirmed. Try again later.",
         "verify": "Complete verification and try again."
       }
-    },
-    "neteaseAutoCheckIn": {
-      "label": "Automatic check-in",
-      "description": "Check in automatically on the first account check each day."
-    },
-    "kugouAutoCheckIn": {
-      "label": "Automatically claim Concept VIP",
-      "description": "Automatically check in and claim VIP each day."
-    },
-    "kugouLoginVersion": {
-      "label": "KG Login Version",
-      "description": "Re-login is required after switching",
-      "standard": "Standard",
-      "concept": "Concept"
-    },
-    "neteaseScrobbleEnabled": {
-      "label": "Enable scrobble",
-      "description": "Sync NCM listening records using actual playback time"
-    },
-    "neteaseScrobbleMode": {
-      "label": "NCM scrobble method",
-      "description": "Choose the reporting protocol for syncing listening records",
-      "legacy": "Web log API",
-      "ncbl": "NCBL encrypted API"
     },
     "orpheusProtocol": {
       "label": "Wake this app via the Orpheus protocol",

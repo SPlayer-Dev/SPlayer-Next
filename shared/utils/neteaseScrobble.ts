@@ -1,5 +1,5 @@
 import type { PlaybackContext, Track, TrackFee } from "../types/player";
-import type { NeteaseScrobbleMode } from "../types/settings";
+import type { NeteaseScrobbleMode } from "../types/apis";
 
 type NeteaseScrobbleSourceType = "song" | "list" | "album" | "artist" | "radio";
 

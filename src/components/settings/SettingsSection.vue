@@ -43,7 +43,7 @@ const itemStyle = (i: number) => {
       :style="itemStyle(0)"
     >
       <span class="w-0.75 h-4 rounded-full bg-primary" />
-      {{ t(`settings.section.${section.id}`) }}
+      {{ t(section.labelKey ?? `settings.section.${section.id}`, section.params ?? {}) }}
       <STag v-if="section.tag" :type="section.tag.type ?? 'primary'" class="ml-1">
         {{ section.tag.text }}
       </STag>

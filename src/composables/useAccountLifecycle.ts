@@ -1,5 +1,6 @@
+import { PLATFORM_SHORT_NAME } from "@/services/platform";
 import type { SessionNotice } from "@shared/types/apis";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
+import { ALL_PLATFORMS } from "@shared/types/platform";
 import { cancelPendingTransition, exitHeartMode, stop } from "@/core/player";
 import { scheduleNextTrackPreload } from "@/services/nextTrackPreloader";
 import { isKGCloudTrack } from "@shared/utils/platform/kugou";

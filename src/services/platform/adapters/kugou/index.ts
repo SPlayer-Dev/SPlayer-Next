@@ -1,3 +1,4 @@
+import { settings } from "./settings";
 import { comments } from "./comments";
 import { resolveKugouUrl } from "./playback";
 import { checkIn } from "./checkIn";
@@ -18,6 +19,7 @@ import { kugou as kgApi } from "./request";
 
 export const kugou = {
   id: "kugou",
+  name: "KG",
   comments,
   playback: {
     pluginSource: "kg",
@@ -29,6 +31,12 @@ export const kugou = {
   },
   lyric: { formats: ["krc", "lrc"] },
   auth,
+  settings,
+  /** 登录、签名与播放使用同一客户端身份 */
+  requestContext: ({ loginVersion }) => ({
+    platform: "kugou",
+    client: loginVersion === "concept" ? "lite" : "standard",
+  }),
   checkIn,
   library,
   cloud,

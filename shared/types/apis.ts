@@ -51,8 +51,24 @@ export interface SessionNotice {
   reason: "locked" | "temporary" | "writeFailed" | "expired" | "changed";
 }
 
+/** NCM 上报播放日志所用的请求协议 */
+export type NeteaseScrobbleMode = "legacy" | "ncbl";
+
+/** 播放轮次固定协议，发送时仍需检查是否允许上报 */
+export interface NeteasePlaybackLog {
+  enabled: boolean;
+  protocol: NeteaseScrobbleMode;
+}
+
+/** 仅供现有内置请求和播放日志使用的会话参数 */
+export type PlatformRequestContext =
+  | { platform: "netease"; useSessionIp: boolean; playbackLog: NeteasePlaybackLog }
+  | { platform: "kugou"; client: "standard" | "lite" };
+
 /** 渲染端统一入口 */
 export interface ApisApi {
+  /** 更新本次运行的请求参数，不写入配置文件 */
+  setRequestContext: (context: PlatformRequestContext) => Promise<void>;
   /** 取得启动时尚未恢复的会话存储问题 */
   getSessionNotices: () => Promise<SessionNotice[]>;
   /** 监听会话失效与存储问题，返回当前订阅的取消方法 */

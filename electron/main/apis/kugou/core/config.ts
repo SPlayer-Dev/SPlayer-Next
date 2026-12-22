@@ -1,6 +1,5 @@
 import { decodeName } from "@shared/utils/platform/kugou";
 export { decodeName, fillCover, getCoverUrls, secureUrl } from "@shared/utils/platform/kugou";
-import { store } from "@main/store";
 
 /**
  * KG API 通用常量与工具
@@ -17,11 +16,15 @@ export const KG_CLIENTVER = 20489;
 export const KG_LITE_APPID = 3116;
 export const KG_LITE_CLIENTVER = 11440;
 
-/**
- * 是否启用概念版模式（登录、签名与播放解析整体切换到 lite 标识）
- */
-export const isKugouConceptMode = (): boolean =>
-  store.get("system.kugouLoginVersion") === "concept";
+let conceptMode = true;
+
+/** 切换登录、签名及播放解析共用的客户端标识 */
+export const setKugouConceptMode = (enabled: boolean): void => {
+  conceptMode = enabled;
+};
+
+/** 当前请求是否使用概念版客户端 */
+export const isKugouConceptMode = (): boolean => conceptMode;
 
 /** 按模式取 appid */
 export const getKgAppid = (): number => (isKugouConceptMode() ? KG_LITE_APPID : KG_APPID);
