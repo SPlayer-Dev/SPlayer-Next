@@ -1,4 +1,6 @@
 import type { Ref } from "vue";
+import type { Track } from "@shared/types/player";
+import { platformAdapters } from "@/services/platform";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
@@ -14,6 +16,16 @@ export interface CoverArtwork {
   fallback?: string;
   video?: CoverVideo;
 }
+
+/** 按注册顺序向支持动态封面的平台查询，由各平台自行判断是否匹配 */
+const resolveOnlineCover = async (track: Track): Promise<string | null> => {
+  for (const { motionCover } of platformAdapters) {
+    if (!motionCover) continue;
+    const url = await motionCover(track).catch(() => null);
+    if (url) return url;
+  }
+  return null;
+};
 
 /** 布局切换时复用当前曲目的本地高清封面，切歌时淘汰 */
 const originalCover = shallowRef<{ key: string; src: string } | null>(null);
@@ -92,7 +104,23 @@ export const useCoverArtwork = (active: Readonly<Ref<boolean>>) => {
       }
       const request = { key, src: null };
       resolvedVideo.value = request;
-      const src = await window.api.motionCover.resolve(toRaw(current), source).catch(() => null);
+      const raw = toRaw(current);
+      // AM 优先时先查缓存，未命中则后台下载，已有平台视频不中途替换
+      if (source === "amFirst") {
+        const cached = await window.api.motionCover.resolveAm(raw, true).catch(() => null);
+        if (resolvedVideo.value !== request) return;
+        if (cached) {
+          resolvedVideo.value = { key, src: cached };
+          return;
+        }
+      }
+      const am =
+        source === "am" || source === "amFirst"
+          ? window.api.motionCover.resolveAm(raw).catch(() => null)
+          : null;
+      const online =
+        source === "platform" || source === "amFirst" ? await resolveOnlineCover(raw) : null;
+      const src = online ?? (await am);
       if (resolvedVideo.value === request) resolvedVideo.value = { key, src };
     },
     { immediate: true },

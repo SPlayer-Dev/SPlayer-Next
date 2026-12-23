@@ -18,8 +18,10 @@ const loginOpen = ref(false);
 const popoverOpen = ref(false);
 
 const { activeProviderId, activeProfile: profile, activeLibrary } = storeToRefs(accounts);
-const level = computed(() => accounts.snapshots[activeProviderId.value]?.level);
-const loginTarget = ref<Platform>(activeProviderId.value);
+const level = computed(() =>
+  activeProviderId.value ? accounts.snapshots[activeProviderId.value]?.level : undefined,
+);
+const loginTarget = ref<Platform>();
 
 /** 收藏计数 */
 const stats = computed(() => {
@@ -85,7 +87,8 @@ const selectLogin = (key: string): void => {
 /** 取消登录时保留原平台 */
 const updateLoginOpen = (open: boolean): void => {
   loginOpen.value = open;
-  if (!open && accounts.getProfile(loginTarget.value)) accounts.selectPlatform(loginTarget.value);
+  if (!open && loginTarget.value && accounts.getProfile(loginTarget.value))
+    accounts.selectPlatform(loginTarget.value);
 };
 
 /** 按当前浏览平台进入收藏分类 */
@@ -97,6 +100,7 @@ const handleStatClick = (key: "playlist" | "album" | "artist"): void => {
 /** 仅退出弹窗确认时的账号 */
 const handleLogout = async (): Promise<void> => {
   const source = activeProviderId.value;
+  if (!source) return;
   const snapshot = accounts.snapshots[source];
   popoverOpen.value = false;
   const ok = await dialog.confirm({
@@ -119,7 +123,7 @@ const handleLogout = async (): Promise<void> => {
 
 <template>
   <SPopover
-    v-if="profile"
+    v-if="activeProviderId && profile"
     v-model:open="popoverOpen"
     trigger="click"
     align="end"
@@ -243,7 +247,12 @@ const handleLogout = async (): Promise<void> => {
     </div>
   </SPopover>
 
-  <SDropdownMenu v-else :items="loginItems" align="end" @select="selectLogin">
+  <SDropdownMenu
+    v-else-if="loginItems.length"
+    :items="loginItems"
+    align="end"
+    @select="selectLogin"
+  >
     <template #trigger>
       <SButton class="app-no-drag" variant="tertiary" :size="40" circle>
         <template #icon><IconLucideUserRound /></template>
@@ -252,6 +261,7 @@ const handleLogout = async (): Promise<void> => {
   </SDropdownMenu>
 
   <LoginDialog
+    v-if="loginTarget"
     :key="loginTarget"
     :open="loginOpen"
     :platform="loginTarget"

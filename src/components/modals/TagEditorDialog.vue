@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { platformAdapters } from "@/services/platform";
 import type { Track } from "@shared/types/player";
-import type { Platform } from "@shared/types/platform";
+import { isPlatform } from "@shared/types/platform";
 import type { TrackTags, TagEditRequest } from "@shared/types/tagEditor";
 import { useStatusStore } from "@/stores/status";
 import { lyricLookupId } from "@/services/lyric/request";
@@ -110,7 +110,7 @@ const pickCover = async (): Promise<void> => {
 const newCoverUrl = ref<string | null>(null);
 
 /** 在线匹配平台，初始值跟随搜索页偏好，命名与搜索页同源 */
-const matchPlatform = ref<Platform>(useStatusStore().searchPlatform);
+const matchPlatform = ref(useStatusStore().searchPlatform);
 const platformOptions = platformAdapters.map(({ id, name }) => ({
   value: id,
   label: name,
@@ -123,7 +123,7 @@ const candidatesVisible = ref(false);
 /** 用表单当前的标题 + 艺术家联网搜索候选 */
 const handleOnlineMatch = async (): Promise<void> => {
   const keyword = `${form.title.trim()} ${form.artist.trim()}`.trim();
-  if (!keyword || matching.value) return;
+  if (!matchPlatform.value || !keyword || matching.value) return;
   matching.value = true;
   try {
     const result = await searchSongs(matchPlatform.value, keyword, 0, 10);
@@ -145,9 +145,10 @@ const handleOnlineMatch = async (): Promise<void> => {
 
 /** 选中候选后拉取该平台歌词 */
 const fillLyricFromCandidate = async (track: Track): Promise<void> => {
-  const lookupId = lyricLookupId(matchPlatform.value, track);
+  if (!isPlatform(track.source)) return;
+  const lookupId = lyricLookupId(track.source, track);
   try {
-    const resp = await window.api.lyrics.matchById(matchPlatform.value, lookupId);
+    const resp = await window.api.lyrics.matchById(track.source, lookupId);
     if (resp.ok && resp.data?.content) form.lyrics = resp.data.content;
   } catch {
     // 拉取失败保留现有歌词，不打断匹配流程
@@ -251,7 +252,7 @@ const handleSave = async (): Promise<void> => {
         </div>
       </div>
       <!-- 在线匹配 -->
-      <SCard size="small" variant="primary">
+      <SCard v-if="matchPlatform" size="small" variant="primary">
         <div class="flex items-center gap-2">
           <span class="flex-1 text-sm text-on-surface">{{ t("tagEditor.matchHint") }}</span>
           <div class="w-24 shrink-0">

@@ -1,3 +1,4 @@
+import { platformAdapters } from "@/services/platform";
 import { useSettingsStore } from "@/stores/settings";
 import type { SettingCategory } from "@/types/settings-schema";
 import DeviceSelector from "@/components/settings/custom/DeviceSelector.vue";
@@ -99,6 +100,7 @@ const playerCategory: SettingCategory = {
         },
         {
           key: "multiSource",
+          visible: () => platformAdapters.length > 1,
           type: "switch",
           binding: { store: "settings", path: "player.multiSource" },
           defaultValue: false,

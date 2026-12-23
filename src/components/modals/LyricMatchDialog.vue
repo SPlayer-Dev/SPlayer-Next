@@ -59,7 +59,7 @@ const sourceTabs = computed<{ key: LyricMatchSource; label: string }[]>(() => [
 /** 打开弹窗时的歌曲 */
 const target = shallowRef<Track | null>(null);
 const keyword = ref("");
-const activePlatform = ref<LyricMatchSource>(platformAdapters[0].id);
+const activePlatform = ref<LyricMatchSource>();
 /** 本次弹窗内各来源的搜索结果，切回已搜索的来源时不重复请求 */
 const results = shallowRef<Partial<Record<LyricMatchSource, LyricSearchCandidate[]>>>({});
 const searching = ref(false);
@@ -94,6 +94,7 @@ const isCurrent = (match: LyricSearchCandidate): boolean => {
 
 /** 当前来源的候选，正在使用的排在最前 */
 const candidates = computed(() => {
+  if (!activePlatform.value) return;
   const list = results.value[activePlatform.value];
   const current = list?.find(isCurrent);
   return current ? [current, ...list!.filter((match) => match !== current)] : list;
@@ -183,11 +184,11 @@ const formatDiff = (diff: number): string => {
 const runSearch = async (): Promise<void> => {
   const text = keyword.value.trim();
   const track = target.value;
-  if (!text || !track) {
+  const platform = activePlatform.value;
+  if (!text || !track || !platform) {
     searching.value = false;
     return;
   }
-  const platform = activePlatform.value;
   const token = ++searchToken;
   searching.value = true;
   const resp = await window.api.lyrics.searchCandidates(platform, text, track);
@@ -213,8 +214,10 @@ const handleSearch = (): void => {
  * @param key - 来源
  */
 const switchPlatform = (key: string): void => {
-  activePlatform.value = key as LyricMatchSource;
-  if (!results.value[activePlatform.value]) void runSearch();
+  const source = sourceTabs.value.find((tab) => tab.key === key);
+  if (!source) return;
+  activePlatform.value = source.key;
+  if (!results.value[source.key]) void runSearch();
 };
 
 /**
@@ -287,7 +290,8 @@ watch(
     previewing.value = false;
     const track = open ? toRaw(media.track) : null;
     target.value = track;
-    searching.value = Boolean(track);
+    activePlatform.value = sourceTabs.value[0]?.key;
+    searching.value = !!track && !!activePlatform.value;
     if (!track) return;
     keyword.value = [track.title, ...track.artists.map((artist) => artist.name)].join(" ");
     showCurrentLyric();
@@ -298,7 +302,7 @@ watch(
       currentMatch.value?.platform ??
       (active?.source === "online" && active.format === "ttml" ? "ttml" : active?.platform);
     activePlatform.value =
-      sourceTabs.value.find((tab) => tab.key === currentSource)?.key ?? platformAdapters[0].id;
+      sourceTabs.value.find((tab) => tab.key === currentSource)?.key ?? sourceTabs.value[0]?.key;
     void runSearch();
   },
 );
@@ -334,7 +338,10 @@ watch(
     width="760px"
     @update:open="emit('update:open', $event)"
   >
-    <div class="flex flex-col gap-3">
+    <div v-if="!activePlatform" class="py-12 text-center text-sm text-on-surface-variant">
+      {{ t("player.lyricMatch.noSource") }}
+    </div>
+    <div v-else class="flex flex-col gap-3">
       <div class="flex items-center gap-2">
         <SInput
           v-model="keyword"
@@ -465,7 +472,7 @@ watch(
             platform:
               currentMatch.platform === "ttml"
                 ? TTML_LABEL
-                : PLATFORM_SHORT_NAME[currentMatch.platform],
+                : (PLATFORM_SHORT_NAME[currentMatch.platform] ?? currentMatch.platform),
           })
         }}
       </span>
@@ -476,6 +483,7 @@ watch(
         {{ t("common.cancel") }}
       </SButton>
       <SButton
+        v-if="activePlatform"
         type="primary"
         :loading="saving"
         :disabled="previewingCurrent || previewLines.length === 0"

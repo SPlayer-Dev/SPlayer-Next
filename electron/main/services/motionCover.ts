@@ -1,9 +1,8 @@
 /**
- * 动态封面
+ * AM 动态封面
  *
- * AM：iTunes Search 匹配专辑 → 公开专辑页 serialized-server-data 取 HLS 主列表
+ * iTunes Search 匹配专辑 → 公开专辑页 serialized-server-data 取 HLS 主列表
  * → 选 avc1 变体 → 下载 EXT-X-MAP 指向的单个 fMP4 到缓存目录，全程无需鉴权
- * NCM：登录后按歌曲 id 取在线 mp4，不落盘
  */
 
 import crypto from "node:crypto";
@@ -20,7 +19,6 @@ import {
   pickBestCandidate,
   type LyricCandidate,
 } from "@main/apis/common/lyric/utils";
-import { callNetease, getNeteaseCookies } from "@main/apis/netease";
 import { buildFingerprint } from "@main/database/lyricMatchCache";
 import { getMotionCoverRecord, setMotionCoverRecord } from "@main/database/motionCoverCache";
 import { store } from "@main/store";
@@ -28,7 +26,7 @@ import { getMotionCoverCacheDir } from "@main/utils/config";
 import { convertTexts } from "@main/services/opencc";
 import { motionCoverLog } from "@main/utils/logger";
 import { toCacheUrl } from "@main/utils/protocol";
-import type { MotionCoverSource, Track } from "@shared/types/player";
+import type { Track } from "@shared/types/player";
 
 /** 依次尝试的地区；CN 区 Search 接口不返回结果，专辑 ID 按区不同，详情页须用同一区 */
 const STOREFRONTS = ["hk", "tw", "us"];
@@ -384,38 +382,22 @@ const resolveAm = (track: Track, fingerprint: string): Promise<string | null> =>
 };
 
 /**
- * 获取当前登录账号可用的 NCM 动态封面
- * @param track - 曲目
- * @returns 在线 mp4 地址
+ * 获取内置 AM 动态封面，切歌后取消旧曲目的匹配与下载
+ * @param track - 当前曲目
+ * @param cacheOnly - 仅检查本地缓存，不发起下载
+ * @returns 缓存视频地址
  */
-const resolveNcm = async (track: Track): Promise<string | null> => {
-  if (track.source !== "netease" || !getNeteaseCookies().MUSIC_U) return null;
-  const { body } = await callNetease("song_dynamic_cover", { id: track.id });
-  return body?.data?.videoPlayUrl || null;
-};
-
-/**
- * 获取曲目的动态封面
- * @param track - 曲目
- * @param source - 来源模式
- * @returns 视频地址，无动态封面或失败时为 null
- */
-export const resolveMotionCover = async (
+export const resolveAmMotionCover = async (
   track: Track,
-  source: MotionCoverSource,
+  cacheOnly: boolean,
 ): Promise<string | null> => {
-  if (source === "off" || !track.title || track.artists.length === 0) return null;
+  if (!track.title || !track.artists.length) return null;
   const fingerprint = buildFingerprint(track);
-  // 切歌后旧曲目的匹配与下载不再需要
   if (active && active.fingerprint !== fingerprint) {
     active.controller.abort();
     active = null;
   }
-  if (source === "ncm") return resolveNcm(track).catch(logFailure(track));
-  if (source === "am") return resolveAm(track, fingerprint);
-  // AM 优先：已缓存直接用；否则先放 NCM，AM 在后台下载供下次播放，不中途切换
-  const cached = await cachedAm(track, fingerprint);
-  if (cached) return cached;
-  const am = resolveAm(track, fingerprint);
-  return (await resolveNcm(track).catch(logFailure(track))) ?? am;
+  return cacheOnly
+    ? cachedAm(track, fingerprint).catch(logFailure(track))
+    : resolveAm(track, fingerprint);
 };

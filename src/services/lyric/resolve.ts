@@ -460,6 +460,7 @@ export const requestManualLyric = async (
     if (!ttml.ok || !ttml.data) return null;
     return { source: { source: "online", format: "ttml" }, input: { content: ttml.data } };
   }
+  if (!isPlatform(match.platform)) return null;
   return requestPlatformMatch(track, match.platform, match);
 };
 

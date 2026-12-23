@@ -38,7 +38,7 @@ const { sections: commandSections } = useSearchCommands(commandKeyword, isComman
 const searchPlatform = computed(() => {
   if (route.name === "search") {
     const source = route.query.platform;
-    if (source === "plugin" || route.query.plugin) return null;
+    if (source === "plugin" || route.query.plugin !== undefined) return undefined;
     if (typeof source === "string" && isPlatform(source)) return source;
   }
   return accounts.activeProviderId;
@@ -68,7 +68,7 @@ const submit = (raw: string): void => {
       q: word,
       ...(route.name === "search"
         ? {
-            platform: searchPlatform.value ?? "plugin",
+            platform: searchPlatform.value ?? route.query.platform,
             plugin: route.query.plugin,
             source: route.query.source,
           }
@@ -261,6 +261,7 @@ watch(dialogOpen, (open) => {
       </span>
     </div>
     <SButton
+      v-if="accounts.activeProviderId"
       class="app-no-drag shrink-0"
       variant="tertiary"
       circle

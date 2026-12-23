@@ -410,6 +410,8 @@
     }
   },
   "login": {
+    "sourceUnavailable": "The platform for this link is unavailable",
+    "noPlatform": "No online platforms available",
     "unavailable": "This feature is not available on {name} yet",
     "platformTitle": "Log in to {name}",
     "qrTipWaiting": "Scan the QR code with the mobile app",
@@ -543,6 +545,7 @@
       "search": "Search",
       "searchFailed": "Search failed. Please try again later",
       "saveFailed": "Could not save. Please try again later",
+      "noSource": "No lyric sources available",
       "noResults": "No candidates found",
       "noLyric": "This song has no available lyrics",
       "previewHint": "Select a candidate to preview its lyrics",
@@ -1377,7 +1380,7 @@
       "label": "Animated Cover",
       "description": "Play the album's animated cover in the full player",
       "off": "Off",
-      "platformOnly": "{name} Only",
+      "platform": "Online Platforms Only",
       "am": "AM Only",
       "amFirst": "Prefer AM"
     },

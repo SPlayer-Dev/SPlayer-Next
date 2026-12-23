@@ -53,6 +53,8 @@ const lyricCategory: SettingCategory = {
         },
         {
           key: "lyricSourceOrder",
+          /** 至少两个候选来源才需要排序 */
+          visible: () => platformAdapters.length > 1,
           type: "custom",
           component: PlatformSourceOrderConfig,
         },

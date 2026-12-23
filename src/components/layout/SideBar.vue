@@ -37,7 +37,9 @@ const { sidebarCollapsed } = useResponsiveLayout();
 const settingsDialog = useSettingsDialog();
 
 /** 侧栏只切换当前浏览平台的心动模式 */
-const activeHeartMode = computed(() => status.heartProvider === accounts.activeProviderId);
+const activeHeartMode = computed(
+  () => !!activeProviderId.value && status.heartProvider === activeProviderId.value,
+);
 /** 同一平台再次点击时退出，切换平台后按当前账号重新取曲 */
 const toggleHeartMode = useThrottleFn((): void => {
   if (activeHeartMode.value) player.exitHeartMode();

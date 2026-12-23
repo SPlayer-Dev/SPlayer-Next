@@ -1,5 +1,6 @@
 import type { PlatformAdapter } from "@/services/platform/types";
 import { settings } from "./settings";
+import { neteaseCall } from "./request";
 import { comments } from "./comments";
 import { resolveNeteaseDownloadUrl, resolveNeteaseUrl } from "./playback";
 import { checkIn } from "./checkIn";
@@ -18,7 +19,16 @@ import * as recommend from "./recommend";
 export const netease = {
   id: "netease",
   name: "NCM",
-  motionCoverSource: "ncm",
+  /** 仅使用 NCM 自有歌曲 ID 获取动态封面，失败不影响登录状态 */
+  async motionCover(track) {
+    if (track.source !== "netease") return null;
+    const body = await neteaseCall<{ data?: { videoPlayUrl?: string } }>(
+      "song_dynamic_cover",
+      { id: track.id },
+      { notifyAuthFailure: false },
+    );
+    return body.data?.videoPlayUrl || null;
+  },
   comments,
   playback: { pluginSource: "wy", resolveUrl: resolveNeteaseUrl },
   download: resolveNeteaseDownloadUrl,

@@ -114,8 +114,8 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "recommend_songs",
 ]);
 
-/** 无需初始化平台匿名登录态的公开接口 */
-const SESSIONLESS: ReadonlySet<string> = new Set(["audio_match"]);
+/** 公开接口及仅使用已有登录凭据的请求无需建立匿名会话 */
+const SESSIONLESS: ReadonlySet<string> = new Set(["audio_match", "song_dynamic_cover"]);
 
 /** 国内 IP 前缀池 */
 const CN_IP_PREFIXES = [

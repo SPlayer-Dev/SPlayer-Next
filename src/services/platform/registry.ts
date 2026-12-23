@@ -14,6 +14,13 @@ const adapters: Record<Platform, PlatformAdapter> = {
 /** 按共享平台清单顺序提供平台及其声明的能力 */
 export const platformAdapters: readonly PlatformAdapter[] = ALL_PLATFORMS.map((id) => adapters[id]);
 
+/**
+ * 保留已注册的来源，失效时按注册顺序选择，允许没有在线平台
+ * @param preferred - 已保存的平台标识
+ */
+export const resolvePlatformId = (preferred?: unknown): Platform | undefined =>
+  typeof preferred === "string" && isPlatform(preferred) ? preferred : platformAdapters.at(0)?.id;
+
 /** 内置来源的显示名称只取自适配器 */
 export const PLATFORM_SHORT_NAME = Object.fromEntries(
   platformAdapters.map(({ id, name }) => [id, name]),

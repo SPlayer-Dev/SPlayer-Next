@@ -410,6 +410,8 @@
     }
   },
   "login": {
+    "sourceUnavailable": "此链接对应的平台不可用",
+    "noPlatform": "暂无可用的在线平台",
     "unavailable": "{name} 暂未接入此功能",
     "platformTitle": "登录 {name} 平台",
     "qrTipWaiting": "请使用手机客户端扫码登录",
@@ -543,6 +545,7 @@
       "search": "搜索",
       "searchFailed": "搜索失败，请稍后重试",
       "saveFailed": "保存失败，请稍后重试",
+      "noSource": "暂无可用的歌词来源",
       "noResults": "没有找到候选",
       "noLyric": "这首歌没有可用歌词",
       "previewHint": "点击左侧候选预览歌词",
@@ -1377,7 +1380,7 @@
       "label": "动态封面",
       "description": "在全屏播放器中播放专辑动态封面",
       "off": "关闭",
-      "platformOnly": "仅 {name}",
+      "platform": "仅在线平台",
       "am": "仅 AM",
       "amFirst": "AM 优先"
     },

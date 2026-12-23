@@ -10,7 +10,12 @@
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";
 
-const song_dynamic_cover: NeteaseModule = (query, request) =>
-  request("/api/songplay/dynamic-cover", { songId: query.id }, createOption(query));
+/** 未登录时跳过请求，交给播放器继续尝试其他来源 */
+const song_dynamic_cover: NeteaseModule = async (query, request) => {
+  if (typeof query.cookie !== "object" || !query.cookie?.MUSIC_U) {
+    return { status: 200, body: { code: 200, data: null }, cookie: [] };
+  }
+  return request("/api/songplay/dynamic-cover", { songId: query.id }, createOption(query));
+};
 
 export default song_dynamic_cover;

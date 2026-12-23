@@ -709,9 +709,9 @@ const api = {
       subscribe("nowPlaying:lyric-offset-change", callback),
   },
   motionCover: {
-    // 解析曲目的动态封面
-    resolve: (track: unknown, source: string): Promise<string | null> =>
-      ipcRenderer.invoke("motionCover:resolve", track, source),
+    /** 读取内置 AM 动态封面，可仅查询缓存 */
+    resolveAm: (track: unknown, cacheOnly = false): Promise<string | null> =>
+      ipcRenderer.invoke("motionCover:resolveAm", track, cacheOnly),
   },
   theme: {
     // 弹出文件选择框

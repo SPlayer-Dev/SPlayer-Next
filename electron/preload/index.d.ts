@@ -1,5 +1,5 @@
 import { ElectronAPI } from "@electron-toolkit/preload";
-import { MotionCoverSource, PlayerApi, Track, TrackSource } from "@shared/types/player";
+import { PlayerApi, Track, TrackSource } from "@shared/types/player";
 import {
   ConfigApi,
   ExternalApiStatus,
@@ -91,7 +91,7 @@ declare global {
       comments: CommentsApi;
       download: DownloadApi;
       motionCover: {
-        resolve: (track: Track, source: MotionCoverSource) => Promise<string | null>;
+        resolveAm: (track: Track, cacheOnly?: boolean) => Promise<string | null>;
       };
       theme: {
         pickBackgroundImage: () => Promise<string | null>;

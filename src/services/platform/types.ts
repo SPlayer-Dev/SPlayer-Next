@@ -14,14 +14,7 @@ import type {
   Suggestion,
   TrackListOptions,
 } from "./resources";
-import type {
-  MotionCoverSource,
-  Album,
-  Artist,
-  PlaybackQueueItem,
-  Playlist,
-  Track,
-} from "@shared/types/player";
+import type { Album, Artist, PlaybackQueueItem, Playlist, Track } from "@shared/types/player";
 import type { LoginResult, PlatformRequestContext } from "@shared/types/apis";
 import type { Platform, PlatformProfile } from "@shared/types/platform";
 
@@ -465,8 +458,8 @@ export interface PlatformAdapter {
   settings?: readonly PlatformSetting[];
   /** 仅提取仍需在主进程执行的请求所用参数 */
   requestContext?: (options: PlatformOptions) => PlatformRequestContext;
-  /** 对应主进程支持的动态封面来源 */
-  motionCoverSource?: MotionCoverSource;
+  /** 解析平台可提供的动态封面，无法匹配时返回 null */
+  motionCover?: (track: Track) => Promise<string | null>;
   /** 官方音源及音质能力 */
   playback: PlatformPlayback;
   comments?: PlatformComments;

@@ -19,7 +19,9 @@ export const useHeartMode = () => {
   const status = useStatusStore();
 
   const canHeartMode = computed(
-    () => !!getPlatformAdapter(accounts.activeProviderId).recommend?.fetchHeartModeList,
+    () =>
+      !!accounts.activeProviderId &&
+      !!getPlatformAdapter(accounts.activeProviderId).recommend?.fetchHeartModeList,
   );
 
   /**
@@ -28,6 +30,7 @@ export const useHeartMode = () => {
    */
   const enterHeartMode = async (seed?: Track): Promise<void> => {
     const provider = accounts.activeProviderId;
+    if (!provider) return;
     const previousProvider = status.heartProvider;
     if (previousProvider === provider) {
       toast.info(t("player.heartMode.already"));

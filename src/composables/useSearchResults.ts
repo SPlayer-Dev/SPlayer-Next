@@ -2,7 +2,8 @@ import type { Ref } from "vue";
 import { useDataStore } from "@/stores/data";
 import { getPlatformAdapter, type Suggestion } from "@/services/platform";
 import { navigateToResource, navigateToArtist, navigateToAlbum } from "@/utils/navigate";
-import type { Platform } from "@shared/types/platform";
+import { toast } from "@/composables/useToast";
+import { isPlatform, type Platform } from "@shared/types/platform";
 import type { Track } from "@shared/types/player";
 import type { LibraryQuickSearchResult } from "@shared/types/library";
 import * as player from "@/core/player";
@@ -28,7 +29,7 @@ const REPEAT_PLAY_COUNT = 2;
  */
 export const useSearchResults = (
   keyword: Ref<string>,
-  platform: Ref<Platform | null>,
+  platform: Ref<Platform | undefined>,
   close: () => void,
 ) => {
   const { t } = useI18n();
@@ -118,6 +119,10 @@ export const useSearchResults = (
     source: Platform,
     name?: string,
   ): Promise<void> => {
+    if (!isPlatform(source)) {
+      toast.info(t("login.sourceUnavailable"));
+      return;
+    }
     close();
     if (kind !== "song") {
       navigateToResource({ type: kind, source, id, name });

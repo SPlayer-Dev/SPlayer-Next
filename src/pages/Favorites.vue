@@ -90,6 +90,7 @@ const state = computed(() => user.value?.favoritesState?.(activeTab.value) ?? "r
 
 /** 收藏条目与搜索结果共用资源跳转和缺失标识校验 */
 const handleClick = (item: CoverItem): void => {
+  if (!activeProviderId.value) return;
   navigateToResource({
     type: activeTab.value,
     source: activeProviderId.value,

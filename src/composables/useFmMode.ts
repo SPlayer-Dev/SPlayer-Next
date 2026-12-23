@@ -17,6 +17,7 @@ export const useFmMode = () => {
    */
   const enterFmMode = async (options?: PersonalFmOptions): Promise<void> => {
     const provider = accounts.activeProviderId;
+    if (!provider) return;
     if (status.fmMode && fmProvider.value === provider && !options && hasFmTrack()) {
       toast.info(t("player.fm.already"));
       return;

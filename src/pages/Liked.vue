@@ -23,7 +23,7 @@ const status = useStatusStore();
 
 /** 当前 tab */
 const tab = computed({
-  get: () => status.likedPageTab,
+  get: () => (activeProviderId.value ? status.likedPageTab : "local"),
   set: (v: ContentScope) => (status.likedPageTab = v),
 });
 
@@ -180,7 +180,7 @@ const handleMoreMenu = (key: string): void => {
               <IconLucideSearch class="size-4 text-on-surface-variant/40 shrink-0" />
             </template>
           </SInput>
-          <div class="w-48">
+          <div v-if="activeProviderId" class="w-48">
             <STabs v-model="tab" :tabs="tabs" type="segment" round />
           </div>
         </div>

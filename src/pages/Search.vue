@@ -35,11 +35,15 @@ const activeTab = ref<TabKey>("songs");
 /** 当前生效的关键词 */
 const keyword = ref("");
 
-const tabs = computed(() =>
-  TAB_KEYS.filter((key) =>
-    isPluginTab.value ? key === "songs" : !!getPlatformAdapter(platform.value).search[key],
-  ).map((key) => ({ key, label: t("search.tabs." + key) })),
-);
+const tabs = computed(() => {
+  const source = selectedPlatform.value;
+  if (!source) return [];
+  const keys =
+    source === "plugin"
+      ? ["songs" as const]
+      : TAB_KEYS.filter((key) => getPlatformAdapter(source).search[key]);
+  return keys.map((key) => ({ key, label: t("search.tabs." + key) }));
+});
 
 const platformTabs = computed(() => [
   ...platformAdapters.map(({ id, name }) => ({ key: id, label: name })),
@@ -78,31 +82,32 @@ const pluginSources = computed(() => {
 const searchQuery = computed<typeof route.query>((previous) =>
   route.name === "search" ? route.query : (previous ?? {}),
 );
-const pluginSelection = computed(() =>
-  typeof searchQuery.value.plugin === "string" && typeof searchQuery.value.source === "string"
-    ? { pluginId: searchQuery.value.plugin, source: searchQuery.value.source }
-    : null,
-);
+/** 显式选择插件时，即使插件尚未就绪也不将关键词发送到其他平台 */
+const selectedPlatform = computed(() => {
+  const { platform, plugin } = searchQuery.value;
+  if (platform === "plugin" || plugin !== undefined) return "plugin";
+  if (typeof platform === "string" && isPlatform(platform)) return platform;
+  return accounts.activeProviderId ?? (pluginSources.value.length ? "plugin" : undefined);
+});
+const isPluginTab = computed(() => selectedPlatform.value === "plugin");
+/** 保留链接指定的插件来源，没有内置平台时使用首个可搜索的插件 */
+const pluginSelection = computed(() => {
+  if (!isPluginTab.value) return undefined;
+  const { plugin, source } = searchQuery.value;
+  if (typeof plugin === "string" && typeof source === "string") return { pluginId: plugin, source };
+  if (plugin !== undefined || source !== undefined) return undefined;
+  const first = pluginSources.value[0];
+  return first ? { pluginId: first.pluginId, source: first.source } : undefined;
+});
 const selectedSource = computed(() =>
   pluginSelection.value
     ? JSON.stringify([pluginSelection.value.pluginId, pluginSelection.value.source])
     : "",
 );
-const isPluginTab = computed(
-  () => searchQuery.value.platform === "plugin" || !!pluginSelection.value,
-);
-const platform = computed(() => {
-  const key = searchQuery.value.platform;
-  return typeof key === "string" && isPlatform(key) ? key : accounts.activeProviderId;
-});
-const selectedPlatform = computed(() => (isPluginTab.value ? "plugin" : platform.value));
-const searchSource = computed(() =>
-  isPluginTab.value ? selectedSource.value || "plugin" : platform.value,
-);
+const searchSource = computed(() => selectedSource.value || selectedPlatform.value || "");
 const pluginAvailable = computed(
   () =>
     !isPluginTab.value ||
-    !pluginSelection.value ||
     pluginSources.value.some((source) => source.value === selectedSource.value),
 );
 const sourceOptions = computed(() => {
@@ -197,11 +202,8 @@ const openCover = (item: CoverItem): void => {
 const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   if (!keyword.value || route.name !== "search" || activeTab.value !== tab) return;
   const state = states[tab];
-  if (isPluginTab.value && (!pluginSelection.value || tab !== "songs")) {
-    state.loaded = true;
-    error.value = "";
-    return;
-  }
+  const source = selectedPlatform.value;
+  if (!source) return;
   if (!pluginAvailable.value) {
     error.value = t("errors.NO_PLUGIN_AVAILABLE");
     return;
@@ -218,17 +220,17 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   try {
     const offset = append ? state.nextOffset : 0;
     const page = append ? state.page + 1 : 1;
-    const selection = isPluginTab.value ? pluginSelection.value : null;
-    const source = platform.value;
-    if (tab === "songs") {
-      const result = selection
-        ? await window.api.plugins.search({
-            ...selection,
-            keyword: keyword.value,
-            page,
-            limit: PAGE_SIZE,
-          })
-        : await searchSongs(source, keyword.value, offset, PAGE_SIZE);
+    if (source === "plugin") {
+      if (!pluginSelection.value || tab !== "songs") return;
+      const result = await window.api.plugins.search({
+        ...pluginSelection.value,
+        keyword: keyword.value,
+        page,
+        limit: PAGE_SIZE,
+      });
+      if (generation === searchGeneration) applyPage(states.songs, result, page);
+    } else if (tab === "songs") {
+      const result = await searchSongs(source, keyword.value, offset, PAGE_SIZE);
       if (generation === searchGeneration) applyPage(states.songs, result, page);
     } else {
       const result = await searchCovers(source, tab, keyword.value, offset, PAGE_SIZE);
@@ -274,9 +276,14 @@ const syncFromRoute = (): void => {
   if (route.name !== "search") return;
   const q = typeof route.query.q === "string" ? route.query.q.trim() : "";
   const tab = tabs.value.find((item) => item.key === route.query.tab)?.key ?? tabs.value[0]?.key;
-  if (!tab) return;
-  if (!isPluginTab.value && route.query.platform !== platform.value) {
-    void router.replace({ query: { ...route.query, platform: platform.value } });
+  keyword.value = q;
+  if (!tab) {
+    lastLoadedSource = "";
+    resetStates();
+    return;
+  }
+  if (!isPluginTab.value && route.query.platform !== selectedPlatform.value) {
+    void router.replace({ query: { ...route.query, platform: selectedPlatform.value } });
   }
   if (activeTab.value !== tab) {
     searchGeneration++;
@@ -286,7 +293,6 @@ const syncFromRoute = (): void => {
     error.value = "";
   }
   activeTab.value = tab;
-  keyword.value = q;
 
   const keywordChanged = q !== lastLoadedKeyword;
   const sourceChanged =
@@ -408,7 +414,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
           </span>
         </h1>
         <!-- 平台切换 -->
-        <div class="shrink-0 flex items-center">
+        <div v-if="selectedPlatform" class="shrink-0 flex items-center">
           <div
             class="transition-[width] duration-200 ease-out motion-reduce:transition-none"
             :class="pluginSources.length || isPluginTab ? 'w-56' : 'w-40'"
@@ -436,10 +442,16 @@ const playbackContext = computed<PlaybackContext>(() => ({
           </Transition>
         </div>
       </div>
-      <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="onTabSwitch" />
+      <STabs
+        v-if="tabs.length"
+        :model-value="activeTab"
+        :tabs="tabs"
+        @update:model-value="onTabSwitch"
+      />
     </div>
+    <PlatformUnavailable v-if="!selectedPlatform" />
     <!-- 空关键词 -->
-    <div v-if="!keyword" class="flex-1 flex items-center justify-center">
+    <div v-else-if="!keyword" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/60">
         <IconLucideSearch class="size-14 mx-auto mb-4 opacity-30" />
         <div class="text-sm">{{ t("search.emptyKeyword") }}</div>

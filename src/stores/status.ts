@@ -6,7 +6,7 @@ import type {
   ShuffleMode,
   Track,
 } from "@shared/types/player";
-import type { Platform } from "@shared/types/platform";
+import { resolvePlatformId } from "@/services/platform/registry";
 import type { ContentScope } from "@/types/collection";
 import type { SongListSortKey, SongListSortPreference } from "@/types/list";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
@@ -92,7 +92,7 @@ export const useStatusStore = defineStore(
     /** 当前曲目歌词偏移（ms，正值为歌词提前） */
     const lyricOffsetMs = ref(0);
     /** 搜索页选中的平台 */
-    const searchPlatform = ref<Platform>("netease");
+    const searchPlatform = ref(resolvePlatformId());
     /** 侧栏「我的歌单」当前展示来源 */
     const myPlaylistSource = ref<ContentScope>("local");
     /** 「我喜欢的音乐」页当前 tab */
@@ -235,8 +235,9 @@ export const useStatusStore = defineStore(
   {
     persist: {
       storage: localStorage,
-      /** 首次升级保留原在线列表的排序偏好，后续由各平台独立维护 */
+      /** 校验搜索来源并保留原在线列表的排序偏好 */
       afterHydrate: ({ store }) => {
+        store.searchPlatform = resolvePlatformId(store.searchPlatform);
         const prefs = store.sortPreferences;
         for (const key of [
           "artist",

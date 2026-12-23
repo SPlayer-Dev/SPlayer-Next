@@ -1,6 +1,7 @@
 import { useAccountStore } from "@/stores/account";
 import type { SettingCategory, SettingItem, SettingSection } from "@/types/settings-schema";
 import { platformAdapters, type PlatformAdapter } from "@/services/platform";
+import PlatformUnavailable from "@/components/layout/PlatformUnavailable.vue";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
 import IconLucideUserRoundCog from "~icons/lucide/user-round-cog";
 
@@ -73,9 +74,11 @@ const accountSection = ({
 const platformCategory: SettingCategory = {
   id: "platformConfig",
   icon: IconLucideUserRoundCog,
+  component: platformAdapters.length ? undefined : PlatformUnavailable,
   sections: [
     {
       id: "onlinePlatform",
+      visible: () => platformAdapters.length > 1,
       items: [
         {
           key: "activeProviderId",

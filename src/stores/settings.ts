@@ -17,7 +17,7 @@ import {
 } from "@/types/settings";
 import type { SystemConfig, LocaleCode } from "@shared/types/settings";
 import { readPlatformOptions } from "@/services/platform/settings";
-import { ALL_PLATFORMS } from "@shared/types/platform";
+import { ALL_PLATFORMS, isPlatform } from "@shared/types/platform";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import { setByPath } from "@shared/utils/path";
 import { DEFAULT_SKIP_TRACK_KEYWORDS } from "@/utils/preset/skipKeywords";
@@ -489,6 +489,10 @@ export const useSettingsStore = defineStore(
         };
         player.audioSourceOrder = reconcileOrder(player.audioSourceOrder, ALL_PLATFORMS);
         lyric.lyricSourceOrder = reconcileOrder(lyric.lyricSourceOrder, ALL_PLATFORMS);
+        const preference = lyric.lyricSourcePreference;
+        if (preference !== "auto" && preference !== "self" && !isPlatform(preference)) {
+          lyric.lyricSourcePreference = "auto";
+        }
         lyric.lyricFormatOrder = reconcileOrder(lyric.lyricFormatOrder, DEFAULT_LYRIC_FORMAT_ORDER);
         appearance.sidebarNavGroups = reconcileNavGroups(appearance.sidebarNavGroups ?? []);
         appearance.sidebarHiddenKeys = reconcileHiddenKeys(appearance.sidebarHiddenKeys ?? []);

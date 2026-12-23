@@ -18,7 +18,7 @@ const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const useAccountStore = defineStore(
   "account",
   () => {
-    const activeProviderId = ref<Platform>(initialProvider());
+    const activeProviderId = ref(initialProvider());
     const snapshots = ref<AccountSnapshots>({});
     // 校验失败后保留同步意图，下一次校验成功时补拉个人数据
     const contentRequested = new Set<Platform>();
@@ -341,17 +341,20 @@ export const useAccountStore = defineStore(
       if (isPlatform(platform)) activeProviderId.value = platform;
     };
 
-    const activeProfile = computed(() => getProfile(activeProviderId.value));
-    const activeLibrary = computed(() => getLibrary(activeProviderId.value));
+    const activeProfile = computed(() =>
+      activeProviderId.value ? getProfile(activeProviderId.value) : null,
+    );
+    const activeAssets = computed(() =>
+      activeProviderId.value ? providers[activeProviderId.value] : undefined,
+    );
+    const activeLibrary = computed(() => activeAssets.value?.library);
     const hasFavorites = computed(() => {
       const library = activeLibrary.value;
       return !!(library?.subscribedPlaylists || library?.albums || library?.artists);
     });
-    const activeCloud = computed(() => getCloud(activeProviderId.value));
-    const activeDiscover = computed(() => providers[activeProviderId.value]?.discover);
-    const activeRecommendations = computed(
-      () => providers[activeProviderId.value]?.recommendations,
-    );
+    const activeCloud = computed(() => activeAssets.value?.cloud);
+    const activeDiscover = computed(() => activeAssets.value?.discover);
+    const activeRecommendations = computed(() => activeAssets.value?.recommendations);
 
     // 只让轻量快照参与持久化订阅，避免上传进度触发深度遍历
     return {
