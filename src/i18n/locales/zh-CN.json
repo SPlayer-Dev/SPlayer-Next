@@ -737,7 +737,16 @@
   },
   "history": {
     "title": "播放历史",
-    "empty": "还没有播放记录，先去随便听点什么吧",
+    "tabs": {
+      "local": "本地",
+      "online": "在线"
+    },
+    "empty": {
+      "local": "还没有播放记录，先去随便听点什么吧",
+      "online": "还没有在线播放记录"
+    },
+    "needLogin": "登录后才能查看在线播放历史",
+    "loadFailed": "在线播放历史加载失败",
     "clear": "清空历史",
     "clearConfirmTitle": "清空播放历史",
     "clearConfirmContent": "确认清空全部播放历史吗？此操作不可撤销！"

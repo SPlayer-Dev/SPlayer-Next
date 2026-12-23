@@ -737,7 +737,16 @@
   },
   "history": {
     "title": "Play History",
-    "empty": "No playback history yet — play something to get started",
+    "tabs": {
+      "local": "Local",
+      "online": "Online"
+    },
+    "empty": {
+      "local": "No playback history yet — play something to get started",
+      "online": "No online playback history yet"
+    },
+    "needLogin": "Sign in to view online playback history",
+    "loadFailed": "Failed to load online playback history",
     "clear": "Clear history",
     "clearConfirmTitle": "Clear Play History",
     "clearConfirmContent": "Clear all play history? This cannot be undone."
