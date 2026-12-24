@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useDataStore } from "@/stores/data";
+import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { parseMusicLink } from "@/utils/link";
 import { dialog } from "@/composables/useDialog";
@@ -13,6 +14,7 @@ const { t } = useI18n();
 const router = useRouter();
 const route = useRoute();
 const data = useDataStore();
+const settings = useSettingsStore();
 const status = useStatusStore();
 
 /** 弹窗开关挂在 status store，便于快捷键打开 */
@@ -47,6 +49,7 @@ const parsedLink = computed(() => parseMusicLink(trimmedQuery.value));
 const submit = (raw: string): void => {
   const word = raw.trim();
   if (!word) return;
+  searchQuery.value = word;
   data.addSearchHistory(word);
   router.push({
     name: "search",
@@ -212,10 +215,10 @@ watch(trimmedQuery, (kw, prev) => {
 
 watch(dialogOpen, (open) => {
   if (open) {
-    searchQuery.value = "";
+    if (!settings.search.retainQuery) searchQuery.value = "";
     loadPlayedTracks();
   } else {
-    // 关闭复位：下次开弹仍是 auto 起手
+    // 关闭时复位弹窗布局与键盘选择状态，搜索词保留行为由设置控制
     bodyHeight.value = null;
     activeIndex.value = -1;
   }

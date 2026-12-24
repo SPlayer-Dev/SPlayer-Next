@@ -20,6 +20,17 @@ const generalCategory: SettingCategory = {
       ],
     },
     {
+      id: "search",
+      items: [
+        {
+          key: "retainSearchQuery",
+          type: "switch",
+          binding: { store: "settings", path: "search.retainQuery" },
+          defaultValue: false,
+        },
+      ],
+    },
+    {
       id: "systemConfig",
       items: [
         {

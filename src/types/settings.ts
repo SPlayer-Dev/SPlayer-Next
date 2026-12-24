@@ -353,6 +353,12 @@ export interface AppearanceSettings {
   showPerformanceMonitor: boolean;
 }
 
+/** 搜索设置 */
+export interface SearchSettings {
+  /** 关闭搜索弹窗后再次打开时保留搜索词 */
+  retainQuery: boolean;
+}
+
 /** 强迫症设置 */
 export interface PresetSettings {
   /** 跳过指定关键词歌曲 */
