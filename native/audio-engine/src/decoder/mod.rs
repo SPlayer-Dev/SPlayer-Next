@@ -147,6 +147,7 @@ pub fn prepare_decode(
         bit_rate: stream_info.bit_rate,
         codec,
         embedded_lyric,
+        embedded_ttml: metadata::extract_embedded_ttml(&raw_metadata),
         external_lyrics,
         cover,
         cover_raw,

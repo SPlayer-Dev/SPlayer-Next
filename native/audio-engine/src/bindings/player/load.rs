@@ -274,6 +274,7 @@ impl AudioPlayer {
             bit_rate: meta.bit_rate,
             codec: meta.codec,
             embedded_lyric: meta.embedded_lyric,
+            embedded_ttml: meta.embedded_ttml,
             external_lyrics: meta
                 .external_lyrics
                 .into_iter()

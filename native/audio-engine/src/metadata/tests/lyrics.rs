@@ -19,3 +19,18 @@ fn empty_lyric_values_are_ignored() {
 
     assert_eq!(extract_embedded_lyric(&dict), None);
 }
+
+#[test]
+fn dedicated_ttml_is_separate_from_legacy_lyrics() {
+    let dict: HashMap<_, _> = [
+        ("lyrics-eng", "legacy"),
+        ("TtmlLyric-zho", "localized"),
+        ("TTMLLYRIC", "primary"),
+        ("TTMLLYRIC-ENG", "  "),
+        ("TTMLLYRICS", "unrelated"),
+    ]
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .into();
+    assert_eq!(extract_embedded_ttml(&dict), ["primary", "localized"]);
+    assert_eq!(extract_embedded_lyric(&dict).as_deref(), Some("legacy"));
+}

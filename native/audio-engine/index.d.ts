@@ -369,6 +369,8 @@ export interface JsMusicMetadata {
   codec: string
   /** 内嵌歌词（从音频文件 tag 中读取） */
   embeddedLyric?: string
+  /** 专用 TTMLLYRIC 标签，含语言变体 */
+  embeddedTtml: Array<string>
   /** 同目录下找到的所有歌词文件 */
   externalLyrics: Array<JsExternalLyric>
   /** 封面缩略图路径（300x300，用于前端日常显示） */

@@ -23,6 +23,22 @@ pub fn extract_embedded_lyric(dict: &HashMap<String, String>) -> Option<String> 
         .map(|(_, value)| value.to_string())
 }
 
+/// 提取专用 TTML 标签：先取无语言后缀的版本，其余按键名稳定排序。
+pub fn extract_embedded_ttml(dict: &HashMap<String, String>) -> Vec<String> {
+    let mut candidates: Vec<_> = dict
+        .iter()
+        .filter(|(key, value)| {
+            let (field, _) = key.split_once('-').unwrap_or((key, ""));
+            field.eq_ignore_ascii_case("TTMLLYRIC") && !value.trim().is_empty()
+        })
+        .collect();
+    candidates.sort_by_cached_key(|(key, _)| (key.to_ascii_lowercase(), *key));
+    candidates
+        .into_iter()
+        .map(|(_, value)| value.clone())
+        .collect()
+}
+
 /// 查找同目录下的所有歌词文件
 pub fn find_all_external_lyrics(source: &str) -> Vec<ExternalLyric> {
     let source_path = Path::new(source);
