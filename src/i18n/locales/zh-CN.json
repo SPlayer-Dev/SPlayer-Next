@@ -851,6 +851,7 @@
       "community": "社区与资讯",
       "update": "更新",
       "language": "语言",
+      "search": "搜索",
       "playControl": "播放控制",
       "vocalBalance": "人声分离",
       "playBehavior": "播放行为",
@@ -921,6 +922,10 @@
     "language": {
       "label": "界面语言",
       "description": "切换应用的显示语言"
+    },
+    "retainSearchQuery": {
+      "label": "保留搜索框内容",
+      "description": "开启后，关闭搜索弹窗后再次打开时保留上次搜索词"
     },
     "autoPlay": {
       "label": "自动播放",

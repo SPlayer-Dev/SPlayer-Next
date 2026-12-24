@@ -851,6 +851,7 @@
       "community": "Community",
       "update": "Update",
       "language": "Language",
+      "search": "Search",
       "playControl": "Playback Control",
       "vocalBalance": "Vocal Separation",
       "playBehavior": "Playback Behavior",
@@ -921,6 +922,10 @@
     "language": {
       "label": "Language",
       "description": "Switch the display language"
+    },
+    "retainSearchQuery": {
+      "label": "Keep Search Query",
+      "description": "Keep the last search query when reopening the search dialog"
     },
     "autoPlay": {
       "label": "Auto Play",
