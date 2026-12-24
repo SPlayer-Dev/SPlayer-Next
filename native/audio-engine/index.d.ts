@@ -443,6 +443,8 @@ export interface JsScannedTrack {
   album?: string
   /** 音轨编号 */
   track?: number
+  /** 唱片序号（从 1 开始） */
+  disc?: number
   /** 时长（秒） */
   duration: number
   codec: string

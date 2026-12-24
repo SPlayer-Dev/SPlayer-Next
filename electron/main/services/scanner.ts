@@ -40,6 +40,7 @@ export const scannedToUpsert = (track: JsScannedTrack): UpsertTrack => {
     path: track.path,
     title: track.title || track.path.split(/[/\\]/).pop() || track.path,
     track: track.track,
+    disc: track.disc,
     artists: parseArtists(track.artist ?? "", store.get("library.artistSeparators")),
     album: parseAlbum(track.album ?? ""),
     duration: toMs(track.duration),
@@ -75,7 +76,12 @@ const syncCueTracks = async (
     const key = pathKey(track.cuePath);
     const group = existingByCue.get(key);
     if (group) group.paths.push(track.path);
-    else existingByCue.set(key, { mtime: track.mtime ?? -1, paths: [track.path] });
+    else {
+      // 容器碟号可能随重扫发生变化，即使 .cue 文件本身未修改。
+      const audio = track.cueAudioPath && audioByPath.get(pathKey(track.cueAudioPath));
+      const mtime = audio && audio.disc !== track.disc ? -1 : (track.mtime ?? -1);
+      existingByCue.set(key, { mtime, paths: [track.path] });
+    }
   }
 
   const upserts: UpsertTrack[] = [];
@@ -109,6 +115,7 @@ const syncCueTracks = async (
           cueEndMs: cueTrack.cueEndMs,
           title: cueTrack.title,
           track: cueTrack.track,
+          disc: audio.disc,
           artists: cueTrack.artists,
           album: cueTrack.album,
           duration: cueTrack.duration,

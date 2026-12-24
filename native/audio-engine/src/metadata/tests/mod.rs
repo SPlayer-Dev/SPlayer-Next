@@ -38,6 +38,19 @@ fn track_number_with_total_is_parsed_from_slash_form() {
 }
 
 #[test]
+fn disc_number_accepts_totals_and_ignores_invalid_values() {
+    for (key, value, expected) in [
+        ("DiSc", "2/4", Some(2)),
+        ("DISCNUMBER", " 3 ", Some(3)),
+        ("disc", "0", None),
+        ("disc", "A/2", None),
+    ] {
+        let tags = extract_tags(&HashMap::from([(key.to_owned(), value.to_owned())]));
+        assert_eq!(tags.disc, expected);
+    }
+}
+
+#[test]
 fn track_number_tolerates_spaces_around_the_separator() {
     let dict = HashMap::from([("track".to_string(), " 7 / 12 ".to_string())]);
 
