@@ -132,15 +132,21 @@
     "totalPlaylists": "{count} playlists"
   },
   "comments": {
+    "sort": { "recommended": "Recommended", "hot": "Most popular", "new": "Newest first" },
     "name": "Song Comments",
     "title": "Comments for \"{name}\"",
-    "hot": "Top Comments",
-    "new": "Latest Comments",
     "loading": "Loading comments...",
+    "loadingMore": "Loading more comments...",
+    "noMore": "All comments loaded",
     "empty": "No comments yet",
     "noSource": "No comment source available",
     "location": "From {location}",
-    "page": "Page {page} / {total}"
+    "expandReplies": "View {count} replies",
+    "loadMoreReplies": "Load more replies",
+    "collapseReplies": "Hide replies",
+    "expandTranscript": "Show more",
+    "collapseTranscript": "Show less",
+    "voiceFailed": "Failed to play voice comment"
   },
   "vocalBalance": {
     "backing": "Instrumental",

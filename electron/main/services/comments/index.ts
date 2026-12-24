@@ -6,12 +6,19 @@ import { pickBestCandidate, type LyricCandidate } from "@main/apis/common/lyric/
 import { pluginRegistry, type PluginRuntime } from "@main/plugins/registry";
 import { callMusicComment, callMusicSearch } from "@main/plugins/router";
 import { pluginLog } from "@main/utils/logger";
-import type { CommentSource, MusicCommentPage, MusicCommentQuery } from "@shared/types/comment";
+import type {
+  CommentSource,
+  MusicCommentPage,
+  MusicCommentQuery,
+  MusicCommentRepliesPage,
+  MusicCommentRepliesQuery,
+} from "@shared/types/comment";
 import type { MusicSearchCandidate } from "@shared/types/plugin";
 import type { Track } from "@shared/types/player";
 import {
   buildCommentSources,
   normalizeNeteaseCommentPage,
+  normalizeNeteaseCommentReplies,
   normalizeKugouCommentPage,
   normalizeQQMusicCommentPage,
   type KugouCommentBody,
@@ -109,18 +116,48 @@ const findNeteaseId = async (track: Track): Promise<string | null> => {
   return pickBestCandidate(candidates, track)?.extra.id ?? null;
 };
 
+/** 将 NCM 评论业务错误交给 IPC 返回，避免误判为空页 */
+const checkCommentResponse = (body: { code: number; message?: string; msg?: string }): void => {
+  if (body.code !== 200) {
+    throw new Error(body.message || body.msg || `NCM 评论请求失败 (${body.code})`);
+  }
+};
+
+/** 获取 NCM 歌曲评论 */
 const getNeteaseComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
   const id = await findNeteaseId(args.track);
-  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
+  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit, hasMore: false };
 
-  const apiName = args.type === "hot" ? "comment_hot" : "comment_music";
-  const { body } = await callNetease(apiName, {
+  const { body } = await callNetease("comment_music", {
     id,
     type: NETEASE_RESOURCE_TYPE,
-    limit: args.limit,
-    offset: (args.page - 1) * args.limit,
+    sortType: args.sort === "new" ? 3 : args.sort === "hot" ? 2 : 1,
+    pageNo: args.page,
+    pageSize: args.limit,
+    cursor: args.cursor || "-1",
   });
-  return normalizeNeteaseCommentPage(body, args.type, args.page, args.limit);
+  checkCommentResponse(body);
+  return normalizeNeteaseCommentPage(body, `${NETEASE_RESOURCE_TYPE}${id}`, args.page, args.limit);
+};
+
+/** 优先使用评论自身的资源线程，推荐评论可能来自其他歌曲 */
+const getNeteaseCommentReplies = async (
+  args: MusicCommentRepliesQuery,
+): Promise<MusicCommentRepliesPage> => {
+  const id = /^R_SO_4_(\d+)$/.exec(args.threadId ?? "")?.[1] ?? (await findNeteaseId(args.track));
+  if (!id || !args.commentId) return { list: [], total: 0, hasMore: false };
+
+  const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(args.limit) || DEFAULT_LIMIT)));
+  const cursorNum = Number(args.cursor);
+  const { body } = await callNetease("comment_floor", {
+    id,
+    type: NETEASE_RESOURCE_TYPE,
+    parentCommentId: args.commentId,
+    time: Number.isFinite(cursorNum) && cursorNum > 0 ? cursorNum : -1,
+    limit,
+  });
+  checkCommentResponse(body);
+  return normalizeNeteaseCommentReplies(body);
 };
 
 const findQQMusicId = async (track: Track): Promise<string | null> => {
@@ -142,12 +179,13 @@ const findQQMusicId = async (track: Track): Promise<string | null> => {
   return pickBestCandidate(candidates, track)?.extra.id || null;
 };
 
+/** 根据排序方式请求 QM 热门或最新评论 */
 const getQQMusicComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
   const id = await findQQMusicId(args.track);
-  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
+  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit, hasMore: false };
   const body = await callQQMusic("comment", {
     id,
-    type: args.type,
+    type: args.sort === "new" ? "new" : "hot",
     page: args.page,
     limit: args.limit,
     cursor: args.cursor,
@@ -176,9 +214,8 @@ const findKugouId = async (track: Track): Promise<string | null> => {
 };
 
 const getKugouComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
-  if (args.type !== "hot") return { list: [], total: 0, page: args.page, limit: args.limit };
   const id = await findKugouId(args.track);
-  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
+  if (!id) return { list: [], total: 0, page: args.page, limit: args.limit, hasMore: false };
   const body = await callKugou<KugouCommentBody>("comment", {
     id,
     page: args.page,
@@ -187,6 +224,7 @@ const getKugouComments = async (args: MusicCommentQuery): Promise<MusicCommentPa
   return normalizeKugouCommentPage(body, args.page, args.limit);
 };
 
+/** 按插件协议传递热门或最新排序 */
 const getPluginComments = async (
   parsed: ParsedPluginSource,
   args: MusicCommentQuery,
@@ -195,14 +233,19 @@ const getPluginComments = async (
   if (!rt || rt.status.state !== "ready") throw new Error("plugin comment source is not ready");
   try {
     const musicInfo = await findPluginMatch(rt, parsed.source, args.track);
-    if (!musicInfo) return { list: [], total: 0, page: args.page, limit: args.limit };
-    return await callMusicComment(rt, {
+    if (!musicInfo)
+      return { list: [], total: 0, page: args.page, limit: args.limit, hasMore: false };
+    const result = await callMusicComment(rt, {
       source: parsed.source,
       musicInfo,
-      type: args.type,
+      type: args.sort === "new" ? "new" : "hot",
       page: args.page,
       limit: args.limit,
     });
+    return {
+      ...result,
+      hasMore: result.list.length >= args.limit && args.page * args.limit < result.total,
+    };
   } catch (err) {
     pluginLog.warn(
       "matchComment failed",
@@ -233,4 +276,16 @@ export const getMusicComments = async (args: MusicCommentQuery): Promise<MusicCo
   const parsed = parsePluginSource(query.sourceId);
   if (parsed) return getPluginComments(parsed, query);
   throw new Error(`unknown comment source: ${query.sourceId}`);
+};
+
+/**
+ * 获取指定评论下的楼中楼回复
+ * @param args - 评论源、曲目、父评论 ID 与分页游标
+ * @returns 楼中楼回复分页结果
+ */
+export const getMusicCommentReplies = async (
+  args: MusicCommentRepliesQuery,
+): Promise<MusicCommentRepliesPage> => {
+  if (args.sourceId === NETEASE_SOURCE_ID) return getNeteaseCommentReplies(args);
+  return { list: [], total: 0, hasMore: false };
 };

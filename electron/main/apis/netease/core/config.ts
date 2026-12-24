@@ -57,7 +57,7 @@ export const OS_MAP = {
   },
   android: {
     os: "android",
-    appver: "8.20.20.231215173437",
+    appver: "9.6.48",
     osver: "14",
     channel: "xiaomi",
   },

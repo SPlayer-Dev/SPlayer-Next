@@ -1,6 +1,7 @@
 /** 从业务参数中提取请求层配置 */
 
-import type { CryptoMode } from "./config";
+import { OS_MAP, type CryptoMode } from "./config";
+import { cookieToJson } from "./cookie";
 import type { RequestOptions } from "./request";
 
 /** 调用方传入的可选参数 */
@@ -52,3 +53,16 @@ export const createWebOption = (query: Query): RequestOptions => ({
   crypto: "weapi",
   client: "web",
 });
+
+/**
+ * 使用公共 Android 客户端标识创建 EAPI 请求选项
+ * @param query - 业务接口接收到的请求参数
+ * @returns 使用公共 Android 配置的 EAPI 请求选项
+ */
+export const createAndroidOption = (query: Query): RequestOptions => {
+  const session = typeof query.cookie === "string" ? cookieToJson(query.cookie) : query.cookie;
+  return {
+    ...createOption(query, "eapi"),
+    cookie: { ...session, ...OS_MAP.android },
+  };
+};
