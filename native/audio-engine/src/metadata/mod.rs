@@ -12,7 +12,9 @@ pub use cover::{
     cover_thumb_path, extract_cover_thumbnail, make_thumbnail_jpeg, read_attached_pic,
 };
 pub use editor::{read_tags, write_tags, TagWriteRequest};
-pub use lyrics::{extract_embedded_lyric, find_all_external_lyrics, ExternalLyric};
+pub use lyrics::{
+    extract_embedded_lyric, extract_embedded_ttml, find_all_external_lyrics, ExternalLyric,
+};
 
 /// 音频元数据（包含封面路径和歌词）
 #[derive(Clone, Default)]
@@ -37,6 +39,8 @@ pub struct AudioMetadata {
     pub codec: String,
     /// 内嵌歌词
     pub embedded_lyric: Option<String>,
+    /// 专用 TTMLLYRIC 标签，含语言变体
+    pub embedded_ttml: Vec<String>,
     /// 同目录所有歌词文件
     pub external_lyrics: Vec<ExternalLyric>,
     /// 封面缩略图缓存路径（用于前端日常显示）

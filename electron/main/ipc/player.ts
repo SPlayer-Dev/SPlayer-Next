@@ -442,6 +442,7 @@ const completeTrackLoad = (
       detail: {
         quality,
         embeddedLyric: meta.embeddedLyric,
+        embeddedTtml: meta.embeddedTtml,
         externalLyrics: meta.externalLyrics,
       },
       mediaInfo: {

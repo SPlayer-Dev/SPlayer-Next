@@ -170,6 +170,8 @@ export interface PlaybackQueueItem {
 export interface TrackDetail {
   quality: AudioQuality;
   embeddedLyric?: string;
+  /** TTMLLYRIC 及其不同语言版本 */
+  embeddedTtml?: string[];
   /** 外部歌词文件列表 */
   externalLyrics: { format: LyricFormat; path: string }[];
 }
