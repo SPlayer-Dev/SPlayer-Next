@@ -8,6 +8,7 @@ import {
   type PrivateMessageItem,
 } from "@shared/types/privateMessage";
 import { neteaseCall } from "@/apis/netease";
+import { ensureOk } from "@/utils/format/netease";
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -145,7 +146,7 @@ export const fetchPrivateConversations = async (
   limit = 30,
 ): Promise<ConversationPageResult> => {
   const body = await neteaseCall("msg_private", { offset, limit });
-  return parseConversationPage(body, selfUserId);
+  return parseConversationPage(ensureOk(body), selfUserId);
 };
 
 /** 获取与指定用户的私信记录 */
@@ -160,12 +161,25 @@ export const fetchPrivateHistory = async (
     time: before,
     limit,
   });
-  return parseHistoryPage(body, selfUserId, peerUserId);
+  return parseHistoryPage(ensureOk(body), selfUserId, peerUserId);
+};
+
+/** 部分业务错误也会以 HTTP 200 返回，发送与已读操作均须核对业务结果 */
+const ensureWriteOk = (body: unknown): void => {
+  ensureOk(body);
+  if (!isRecord(body)) throw new Error("私信响应无效");
+  const data = body.data;
+  if (body.result === false || data === false || (isRecord(data) && data.result === false)) {
+    throw new Error("私信操作被拒绝");
+  }
+  if (isRecord(data) && data.code !== undefined) ensureOk(data);
 };
 
 /** 发送文字私信 */
 export const sendPrivateText = async (peerUserId: string, text: string): Promise<void> => {
-  await neteaseCall("msg_private_send", { userId: peerUserId, type: "text", msg: text });
+  ensureWriteOk(
+    await neteaseCall("msg_private_send", { userId: peerUserId, type: "text", msg: text }),
+  );
 };
 
 /** 分享单曲到私信 */
@@ -174,12 +188,14 @@ export const sendPrivateSong = async (
   songId: string,
   text = "",
 ): Promise<void> => {
-  await neteaseCall("msg_private_send", {
-    userId: peerUserId,
-    type: "song",
-    songId,
-    msg: text,
-  });
+  ensureWriteOk(
+    await neteaseCall("msg_private_send", {
+      userId: peerUserId,
+      type: "song",
+      songId,
+      msg: text,
+    }),
+  );
 };
 
 /** 发送官方双人一起听私信邀请卡片 */
@@ -187,10 +203,12 @@ export const sendTogetherInviteMessage = async (
   roomId: string,
   acceptorId: string,
 ): Promise<void> => {
-  await neteaseCall("together_invite_send", { roomId, acceptorId });
+  ensureWriteOk(await neteaseCall("together_invite_send", { roomId, acceptorId }));
 };
 
 /** 清除与指定用户的未读计数 */
 export const clearPrivateUnread = async (peerUserId: string): Promise<void> => {
-  await neteaseCall("msg_unread_clean", { userId: peerUserId }, { notifyAuthFailure: false });
+  ensureWriteOk(
+    await neteaseCall("msg_unread_clean", { userId: peerUserId }, { notifyAuthFailure: false }),
+  );
 };

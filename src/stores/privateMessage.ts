@@ -44,13 +44,18 @@ export const usePrivateMessageStore = defineStore("privateMessage", () => {
   const sending = ref(false);
   const threads = reactive<Record<string, ThreadState>>({});
   const threadOrder: string[] = [];
+  let accountVersion = 0;
+  let pendingList: Promise<void> | null = null;
 
   const getSelfUserId = (): string => {
     const uid = useUserStore().profile?.userId;
     return uid ? String(uid) : "";
   };
 
+  /** 即使切回同一个账号，先前会话中的请求也不能再提交结果 */
   const reset = (): void => {
+    accountVersion++;
+    pendingList = null;
     conversations.value = [];
     conversationsMore.value = false;
     conversationsLoading.value = false;
@@ -73,14 +78,14 @@ export const usePrivateMessageStore = defineStore("privateMessage", () => {
     return threads[peerId];
   };
 
-  /** 拉取私信会话列表 */
-  const loadConversations = async (resetList = true): Promise<void> => {
-    const selfId = getSelfUserId();
-    if (!selfId || conversationsLoading.value) return;
+  /** 只接受发起请求时所在账号的会话列表 */
+  const fetchList = async (selfId: string, resetList: boolean): Promise<void> => {
+    const version = accountVersion;
     conversationsLoading.value = true;
     try {
       const offset = resetList ? 0 : conversations.value.length;
       const page = await fetchPrivateConversations(selfId, offset, PAGE_SIZE);
+      if (version !== accountVersion) return;
       if (resetList) {
         conversations.value = page.items;
       } else {
@@ -91,39 +96,56 @@ export const usePrivateMessageStore = defineStore("privateMessage", () => {
       conversationsMore.value = page.more;
       totalUnread.value = page.totalUnread;
     } catch {
-      toast.warning(i18n.global.t("messages.loadConversationsFailed"));
+      if (version === accountVersion)
+        toast.warning(i18n.global.t("messages.loadConversationsFailed"));
     } finally {
-      conversationsLoading.value = false;
+      if (version === accountVersion) {
+        conversationsLoading.value = false;
+        pendingList = null;
+      }
     }
+  };
+
+  /** 顶栏和收件箱同时刷新时共用本次请求 */
+  const loadConversations = (resetList = true): Promise<void> => {
+    const selfId = getSelfUserId();
+    if (!selfId) return Promise.resolve();
+    pendingList ??= fetchList(selfId, resetList);
+    return pendingList;
   };
 
   /** 拉取与指定用户的最新私信记录 */
   const loadThread = async (peerId: string, loadOlder = false): Promise<void> => {
     const selfId = getSelfUserId();
     if (!selfId || !peerId) return;
+    const version = accountVersion;
     const thread = ensureThread(peerId);
     if (thread.loading) return;
     thread.loading = true;
     try {
       const before = loadOlder && thread.before ? thread.before : 0;
       const page = await fetchPrivateHistory(selfId, peerId, before, PAGE_SIZE);
+      if (version !== accountVersion || threads[peerId] !== thread) return;
       thread.items = loadOlder ? mergeMessages(thread.items, page.items) : page.items;
       thread.more = page.more;
       thread.before = page.before;
 
-      if (!loadOlder) {
+      if (!loadOlder && peerId === selectedPeerId.value) {
         const target = conversations.value.find((c) => c.userId === peerId);
         if (target && target.unreadCount > 0) {
-          const cleared = target.unreadCount;
-          conversations.value = conversations.value.map((c) =>
-            c.userId === peerId ? { ...c, unreadCount: 0 } : c,
-          );
-          totalUnread.value = Math.max(0, totalUnread.value - cleared);
-          void clearPrivateUnread(peerId).catch(() => {});
+          void clearPrivateUnread(peerId)
+            .then(() => {
+              if (version !== accountVersion || !conversations.value.includes(target)) return;
+              conversations.value = conversations.value.map((c) =>
+                c === target ? { ...c, unreadCount: 0 } : c,
+              );
+              totalUnread.value = Math.max(0, totalUnread.value - target.unreadCount);
+            })
+            .catch(() => {});
         }
       }
     } catch {
-      toast.warning(i18n.global.t("messages.loadHistoryFailed"));
+      if (version === accountVersion) toast.warning(i18n.global.t("messages.loadHistoryFailed"));
     } finally {
       thread.loading = false;
     }
@@ -131,61 +153,59 @@ export const usePrivateMessageStore = defineStore("privateMessage", () => {
 
   /** 选中并加载指定会话 */
   const selectPeer = async (peerId: string): Promise<void> => {
+    if (!getSelfUserId() || !peerId) return;
     selectedPeerId.value = peerId;
     await loadThread(peerId, false);
+  };
+
+  /** 发送、刷新和提示均归属于发起操作的账号 */
+  const send = async (
+    peerId: string,
+    kind: "text" | "song" | "invite",
+    request: () => Promise<void>,
+  ): Promise<boolean> => {
+    if (!getSelfUserId() || !peerId || sending.value) return false;
+    const version = accountVersion;
+    sending.value = true;
+    try {
+      await request();
+      if (version !== accountVersion) return false;
+      if (kind === "song") toast.success(i18n.global.t("messages.songShared"));
+      if (kind === "invite") toast.success(i18n.global.t("messages.inviteSent"));
+      await Promise.all([
+        selectedPeerId.value === peerId ? loadThread(peerId) : undefined,
+        kind !== "invite" ? loadConversations() : undefined,
+      ]);
+      return version === accountVersion;
+    } catch {
+      if (version === accountVersion) {
+        toast.warning(
+          i18n.global.t(kind === "invite" ? "messages.inviteFailed" : "messages.sendFailed"),
+        );
+      }
+      return false;
+    } finally {
+      if (version === accountVersion) sending.value = false;
+    }
   };
 
   /** 发送文字私信 */
   const sendText = async (peerId: string, rawText: string): Promise<boolean> => {
     const text = rawText.trim();
-    if (!peerId || !text || sending.value) return false;
-    sending.value = true;
-    try {
-      await sendPrivateText(peerId, text);
-      await Promise.all([loadThread(peerId, false), loadConversations(true)]);
-      return true;
-    } catch {
-      toast.warning(i18n.global.t("messages.sendFailed"));
-      return false;
-    } finally {
-      sending.value = false;
-    }
+    if (!text) return false;
+    return send(peerId, "text", () => sendPrivateText(peerId, text));
   };
 
   /** 分享当前播放的 NCM 歌曲到私信 */
   const sendSong = async (peerId: string, songId: string, note = ""): Promise<boolean> => {
-    if (!peerId || !songId || sending.value) return false;
-    sending.value = true;
-    try {
-      await sendPrivateSong(peerId, songId, note.trim());
-      toast.success(i18n.global.t("messages.songShared"));
-      await Promise.all([loadThread(peerId, false), loadConversations(true)]);
-      return true;
-    } catch {
-      toast.warning(i18n.global.t("messages.sendFailed"));
-      return false;
-    } finally {
-      sending.value = false;
-    }
+    if (!songId) return false;
+    return send(peerId, "song", () => sendPrivateSong(peerId, songId, note.trim()));
   };
 
   /** 向指定好友发送官方双人一起听邀请卡片 */
   const sendTogetherInvite = async (roomId: string, peerId: string): Promise<boolean> => {
-    if (!roomId || !peerId || sending.value) return false;
-    sending.value = true;
-    try {
-      await sendTogetherInviteMessage(roomId, peerId);
-      toast.success(i18n.global.t("messages.inviteSent"));
-      if (selectedPeerId.value === peerId) {
-        await loadThread(peerId, false);
-      }
-      return true;
-    } catch {
-      toast.warning(i18n.global.t("messages.inviteFailed"));
-      return false;
-    } finally {
-      sending.value = false;
-    }
+    if (!roomId) return false;
+    return send(peerId, "invite", () => sendTogetherInviteMessage(roomId, peerId));
   };
 
   const selectedConversation = computed(
@@ -196,12 +216,7 @@ export const usePrivateMessageStore = defineStore("privateMessage", () => {
     selectedPeerId.value ? (threads[selectedPeerId.value] ?? null) : null,
   );
 
-  watch(
-    () => useUserStore().profile?.userId ?? null,
-    (uid) => {
-      if (!uid) reset();
-    },
-  );
+  watch(getSelfUserId, reset, { flush: "sync" });
 
   return {
     conversations,

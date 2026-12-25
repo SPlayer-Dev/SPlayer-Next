@@ -49,24 +49,23 @@ const formatTime = (ms: number): string => {
   return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
 };
 
-const initPage = async (): Promise<void> => {
-  if (!user.isLoggedIn) return;
-  await dm.loadConversations(true);
-  if (!dm.selectedPeerId && dm.conversations.length > 0) {
-    await dm.selectPeer(dm.conversations[0].userId);
-    await scrollToBottom();
-  }
-};
-
-onMounted(() => {
-  void initPage();
-});
-
+// 账号切换时立即清除草稿，旧请求完成后不得替新账号选中会话
 watch(
-  () => user.isLoggedIn,
-  (loggedIn) => {
-    if (loggedIn) void initPage();
+  myUserId,
+  async (uid, _previous, onCleanup) => {
+    composerText.value = "";
+    if (!uid) return;
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
+    await dm.loadConversations(true);
+    if (current && !dm.selectedPeerId && dm.conversations.length > 0) {
+      await dm.selectPeer(dm.conversations[0].userId);
+      if (current) await scrollToBottom();
+    }
   },
+  { immediate: true, flush: "sync" },
 );
 
 const onSelectPeer = async (peerId: string): Promise<void> => {
@@ -75,19 +74,32 @@ const onSelectPeer = async (peerId: string): Promise<void> => {
   await scrollToBottom();
 };
 
+/** 只在当前会话成功发送后清空对应草稿 */
 const onSendText = async (): Promise<void> => {
-  if (!dm.selectedPeerId || !composerText.value.trim()) return;
-  const ok = await dm.sendText(dm.selectedPeerId, composerText.value);
-  if (ok) {
+  const peerId = dm.selectedPeerId;
+  const text = composerText.value;
+  if (!peerId || !text.trim()) return;
+  const ok = await dm.sendText(peerId, text);
+  if (ok && peerId === dm.selectedPeerId && text === composerText.value) {
     composerText.value = "";
     await scrollToBottom();
   }
 };
 
+/** 保留输入法确认候选词的回车，避免将未完成的输入当作消息发送 */
+const onComposerEnter = (event: KeyboardEvent): void => {
+  if (event.isComposing || event.keyCode === 229 || event.repeat) return;
+  event.preventDefault();
+  void onSendText();
+};
+
+/** 分享歌曲时保护已切换会话的草稿 */
 const onShareCurrentSong = async (): Promise<void> => {
-  if (!dm.selectedPeerId || !currentNcmSongId.value) return;
-  const ok = await dm.sendSong(dm.selectedPeerId, currentNcmSongId.value, composerText.value);
-  if (ok) {
+  const peerId = dm.selectedPeerId;
+  const text = composerText.value;
+  if (!peerId || !currentNcmSongId.value) return;
+  const ok = await dm.sendSong(peerId, currentNcmSongId.value, text);
+  if (ok && peerId === dm.selectedPeerId && text === composerText.value) {
     composerText.value = "";
     await scrollToBottom();
   }
@@ -461,11 +473,12 @@ const onCardAction = async (card: PrivateMessageCard): Promise<void> => {
             class="px-4 py-3 border-t border-outline-variant/40 flex items-center gap-2 shrink-0"
           >
             <SInput
+              :key="myUserId"
               v-model="composerText"
               class="flex-1"
               :placeholder="t('messages.composerPlaceholder')"
               :disabled="dm.sending"
-              @keydown.enter.exact.prevent="onSendText"
+              @keydown.enter.exact="onComposerEnter"
             />
             <SButton
               v-if="currentNcmSongId"

@@ -24,9 +24,9 @@ const user = useUserStore();
 const dm = usePrivateMessageStore();
 
 watch(
-  () => user.isLoggedIn,
-  (loggedIn) => {
-    if (loggedIn && dm.conversations.length === 0) void dm.loadConversations(true);
+  () => user.profile?.userId,
+  (uid) => {
+    if (uid && dm.conversations.length === 0) void dm.loadConversations(true);
   },
   { immediate: true },
 );
