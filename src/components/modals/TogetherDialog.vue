@@ -7,6 +7,7 @@ import { parseTogetherInvite } from "@shared/types/together";
 import { useTogetherStore } from "@/stores/together";
 import { usePrivateMessageStore } from "@/stores/privateMessage";
 import { useUserStore } from "@/stores/user";
+import { useStatusStore } from "@/stores/status";
 
 const props = defineProps<{
   /** 是否打开对话框 */
@@ -23,6 +24,7 @@ const router = useRouter();
 const together = useTogetherStore();
 const dm = usePrivateMessageStore();
 const user = useUserStore();
+const status = useStatusStore();
 
 const inviteInput = ref("");
 const invitePickerOpen = ref(false);
@@ -30,6 +32,7 @@ const parsedInvite = computed(() => parseTogetherInvite(inviteInput.value));
 const myUserId = computed(() => (user.profile?.userId ? String(user.profile.userId) : ""));
 const recentContacts = computed(() => dm.conversations.slice(0, 8));
 const createDisabledHint = computed(() => {
+  if (status.fmMode) return t("together.exitFmToCreate");
   const { total, cloudCount, nonNcmCount } = together.queueSummary;
   if (total === 0) return t("together.needNcmTrack");
   if (cloudCount > 0 && nonNcmCount === 0) return t("together.onlyCloudInQueue");

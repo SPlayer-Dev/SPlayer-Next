@@ -4,10 +4,13 @@ import { createPinia, setActivePinia } from "pinia";
 import type { Track } from "@shared/types/player";
 
 const mocks = vi.hoisted(() => ({
+  confirm: vi.fn(),
   toastWarning: vi.fn(),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
   isLoggedIn: true,
+  fmMode: false,
+  playingTrack: null as Track | null,
 }));
 
 const mockedQueue = ref<Track[]>([]);
@@ -38,6 +41,7 @@ vi.mock("@/stores/user", () => ({
 vi.mock("@/stores/status", () => ({
   useStatusStore: () => ({
     state: "playing",
+    fmMode: mocks.fmMode,
     trackLoading: false,
     duration: 240_000,
     playIndex: 0,
@@ -48,7 +52,7 @@ vi.mock("@/stores/status", () => ({
 
 vi.mock("@/stores/media", () => ({
   useMediaStore: () => ({
-    track: null,
+    track: mocks.playingTrack,
   }),
 }));
 
@@ -76,6 +80,8 @@ vi.mock("@/apis/together/netease", () => ({
 vi.mock("@/apis/song/netease", () => ({
   songsByIds: vi.fn(async () => []),
 }));
+
+vi.mock("@/composables/useDialog", () => ({ dialog: { confirm: mocks.confirm } }));
 
 vi.mock("@/composables/useToast", () => ({
   toast: {
@@ -253,5 +259,147 @@ describe("useTogetherStore 多音源与云盘守卫", () => {
     });
     expect(resNone).toEqual({ allowed: false, tracks: [] });
     expect(mocks.toastWarning).toHaveBeenCalledWith("together.unsupported.nonNcmTrack");
+  });
+});
+
+describe("房间入口", () => {
+  const ack = { outcome: "acknowledged", error: "none" } as const;
+  const invite = { roomId: "existing", inviterId: "20002" };
+  const endRoom = vi.fn(async () => ack);
+  const reportPlay = vi.fn(
+    async (_payload: import("@/apis/together/netease").TogetherPlayPayload) => ack,
+  );
+
+  beforeEach(async () => {
+    setActivePinia(createPinia());
+    endRoom.mockClear();
+    reportPlay.mockClear();
+    mocks.confirm.mockReset();
+    mockedQueue.value = [makeTrack("10")];
+    mocks.isLoggedIn = true;
+    mocks.playingTrack = mockedQueue.value[0];
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    const player = await import("@/core/player");
+    const original = { ...api };
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn() } });
+    vi.mocked(player.applyTogetherQueue).mockImplementation(async (items, index) => {
+      mocks.fmMode = false;
+      mocks.playingTrack = items[index];
+      return { ok: true, keptActive: false };
+    });
+    vi.mocked(player.applyTogetherTrack).mockImplementation(async (index) => {
+      mocks.fmMode = false;
+      mocks.playingTrack = mockedQueue.value[index];
+      return true;
+    });
+    Object.assign(api, {
+      getStatus: async () => ({ ...ack, inRoom: false }),
+      createRoom: vi.fn(async () => ({
+        ...ack,
+        room: { id: invite.roomId, creatorId: "10001", members: [] },
+      })),
+      reportReplaceQueue: async () => ack,
+      reportPlay,
+      checkRoom: vi
+        .fn()
+        .mockResolvedValueOnce({ ...ack, joinable: true })
+        .mockResolvedValue({ ...ack, joinable: false }),
+      acceptInvitation: async (roomId: string) => ({
+        ...ack,
+        room: { id: roomId, creatorId: invite.inviterId, members: [] },
+      }),
+      getPlaylist: async () => ({
+        ...ack,
+        playlist: {
+          display: ["10"],
+          random: [],
+          displayChanged: true,
+          randomChanged: false,
+          mode: "ORDER_LOOP",
+          versions: [],
+          replace: false,
+        },
+      }),
+      sendSyncNotice: async () => ack,
+      sendHeartbeat: async () => ({ ...ack, heartbeatAccepted: true }),
+      endRoom,
+    });
+    return async () => {
+      const store = useTogetherStore();
+      if (store.isActive) await store.leaveRoom();
+      mocks.fmMode = false;
+      mocks.playingTrack = null;
+      vi.mocked(player.applyTogetherQueue).mockReset();
+      vi.mocked(player.applyTogetherTrack).mockReset();
+      vi.unstubAllGlobals();
+      for (const key of Object.keys(api)) if (!(key in original)) Reflect.deleteProperty(api, key);
+      Object.assign(api, original);
+    };
+  });
+
+  it("审查复现 · 已经在同一房间时再次打开邀请卡片，不应请求结束当前房间", async () => {
+    const store = useTogetherStore();
+    expect(await store.joinInvite(invite)).toBe(true);
+    expect(store.isActive).toBe(true);
+    expect(await store.joinInvite(invite)).toBe(true);
+    expect(store.dialogOpen).toBe(true);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(endRoom).not.toHaveBeenCalled();
+    expect(store.isActive).toBe(true);
+  });
+
+  it("审查复现 · 正在播放私人 FM 时禁止使用旧队列建房", async () => {
+    mocks.fmMode = true;
+    mocks.playingTrack = makeTrack("99");
+    const store = useTogetherStore();
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    expect(store.canCreate).toBe(false);
+    expect(await store.createRoom()).toBe(false);
+    expect(api.createRoom).not.toHaveBeenCalled();
+    expect(reportPlay).not.toHaveBeenCalled();
+    expect(mocks.fmMode).toBe(true);
+    expect(mocks.playingTrack.id).toBe("99");
+  });
+
+  it("私人 FM 加入房间时，即使原队列相同也要切回房间歌曲", async () => {
+    mocks.fmMode = true;
+    mocks.playingTrack = makeTrack("99");
+    const store = useTogetherStore();
+    expect(await store.joinInvite(invite)).toBe(true);
+    expect(mocks.fmMode).toBe(false);
+    expect(mocks.playingTrack.id).toBe("10");
+  });
+
+  it("跨房邀请失效或取消确认时保留原房间，确认后再切换", async () => {
+    const store = useTogetherStore();
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    const other = { ...invite, roomId: "other_room" };
+    expect(await store.joinInvite(invite)).toBe(true);
+    expect(await store.joinInvite(other)).toBe(false);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(endRoom).not.toHaveBeenCalled();
+    vi.mocked(api.checkRoom).mockResolvedValue({ ...ack, joinable: true });
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(await store.joinInvite(other)).toBe(false);
+    expect(store.roomId).toBe(invite.roomId);
+    expect(endRoom).not.toHaveBeenCalled();
+    expect(await store.joinInvite(other)).toBe(true);
+    expect(endRoom).toHaveBeenCalledExactlyOnceWith(invite.roomId);
+    expect(store.roomId).toBe(other.roomId);
+  });
+
+  it("其他设备已有房间，取消新建时不结束原房间", async () => {
+    const store = useTogetherStore();
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    api.getStatus = async () => ({
+      ...ack,
+      inRoom: true,
+      room: { id: "another_room", members: [] },
+    });
+    mocks.confirm.mockResolvedValueOnce(false);
+    expect(await store.createRoom()).toBe(false);
+    expect(mocks.confirm).toHaveBeenCalledOnce();
+    expect(endRoom).not.toHaveBeenCalled();
+    expect(api.createRoom).not.toHaveBeenCalled();
   });
 });

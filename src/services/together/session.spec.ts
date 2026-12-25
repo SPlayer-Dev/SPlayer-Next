@@ -674,3 +674,107 @@ describe("TogetherSessionController", () => {
     expect(h.ineligibleEvents).toEqual(["cloud"]);
   });
 });
+
+describe("歌单版本和切歌目标校验", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { version: 0, target: "7" },
+    { version: 1, target: "2" },
+  ])("忽略过期版本或无效目标的播放指令 $version/$target", async ({ version, target }) => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    h.localSwitchPlaylist(["7", "8"], 0, 1800);
+    await vi.advanceTimersByTimeAsync(350);
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["7", "8"],
+        [{ userId: ME, version }],
+        makePlay("PROGRESS", target, "PAUSE", 90_000, 1_700_000_000_001, FRIEND),
+      ),
+    );
+    await h.controller.pollOnce();
+    expect(h.isPlaying()).toBe(true);
+    expect(h.getSeekCalls()).toEqual([]);
+  });
+
+  it("队列上报被拒绝时不推进版本，也不发送依赖新队列的播放命令", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    vi.mocked(h.api.reportReplaceQueue).mockResolvedValueOnce({
+      outcome: "rejected",
+      error: "provider_rejected",
+    });
+    h.localSwitchPlaylist(["7", "8"], 0);
+    await vi.advanceTimersByTimeAsync(350);
+    await h.controller.heartbeatOnce();
+    expect(vi.mocked(h.api.sendHeartbeat).mock.calls.at(-1)?.[0].versions).toEqual([
+      { userId: ME, version: 0 },
+    ]);
+    await h.controller.pollOnce();
+    expect(h.getQueueIds()).toEqual(["1", "2", "3"]);
+    expect(h.playReports).toHaveLength(1);
+  });
+
+  it("获取曲目详情时本地再次编辑，较早的重建和关联指令都失效", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const details = Promise.withResolvers<Track[]>();
+    vi.mocked(h.adapter.resolveTracksByIds).mockReturnValueOnce(details.promise);
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["4"],
+        [{ userId: FRIEND, version: 0 }],
+        makePlay("PLAY", "4", "PLAY", 0, 1_700_000_000_001, FRIEND),
+      ),
+    );
+    const poll = h.controller.pollOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.adapter.resolveTracksByIds).toHaveBeenCalledWith(["4"]);
+    h.localSwitchPlaylist(["7", "8"], 0);
+    details.resolve([makeTrack("4")]);
+    await poll;
+    expect(h.getQueueIds()).toEqual(["7", "8"]);
+    expect(h.adapter.applyQueue).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.playReports.at(-1)?.target).toBe("7");
+  });
+});
+
+describe("审查复现 · 切换歌单", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([0, 90_000])(
+    "切换到新歌单后，旧曲拖动到 %i ms 的迟到指令不能改变新曲进度",
+    async (oldProgress) => {
+      const h = createHarness();
+      expect(await h.controller.create()).toBe(true);
+      const response = Promise.withResolvers<TogetherCallResult>();
+      vi.mocked(h.api.getPlaylist).mockReturnValueOnce(response.promise);
+      const inFlight = h.controller.pollOnce();
+      h.localSwitchPlaylist(["7", "8"], 0, 1800);
+      await vi.advanceTimersByTimeAsync(350);
+      expect(h.replaceReports.at(-1)?.versions).toEqual([{ userId: ME, version: 1 }]);
+      response.resolve(
+        makeList(
+          ["1", "2", "3"],
+          [{ userId: ME, version: 0 }],
+          makePlay("PROGRESS", "2", "PLAY", oldProgress, 1_700_000_000_050, FRIEND),
+        ),
+      );
+      await inFlight;
+      expect(h.adapter.getPlaybackSnapshot().songId).toBe("7");
+      expect(h.adapter.getPlaybackSnapshot().positionMs).toBe(1800);
+    },
+  );
+});

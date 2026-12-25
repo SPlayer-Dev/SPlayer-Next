@@ -18,6 +18,8 @@ import type {
 import {
   getTogetherTrackIneligibleReason,
   isTogetherEligibleTrack,
+  isValidTogetherRoomId,
+  isValidTogetherUserId,
   parseTogetherInvite,
   summarizeTogetherTracks,
 } from "@shared/types/together";
@@ -35,6 +37,7 @@ import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
+import { dialog } from "@/composables/useDialog";
 import i18n from "@/i18n";
 
 /** 同一类不兼容提示的最小间隔（毫秒），防止连续点击刷屏 */
@@ -81,6 +84,8 @@ export const useTogetherStore = defineStore(
     let controller: TogetherSessionController | null = null;
     let installed = false;
     let resumeAttempted = false;
+    let probeVersion = 0;
+    let switchingRoom = false;
     let lastNoticeKey = "";
     let lastNoticeAt = 0;
 
@@ -219,7 +224,8 @@ export const useTogetherStore = defineStore(
       return { allowed: true, tracks: eligible, startIndex: options.startIndex };
     };
 
-    const readLocalSnapshot = (): TogetherLocalSnapshot => {
+    /** 读取实时进度，仅播放变化监听器消费自然曲尾标记 */
+    const readLocalSnapshot = (autoEnded = false): TogetherLocalSnapshot => {
       const status = useStatusStore();
       const media = useMediaStore();
       const track = media.track;
@@ -242,7 +248,7 @@ export const useTogetherStore = defineStore(
         positionMs: Math.round(playback.getCurrentTime()),
         durationMs: status.duration,
         seekRevision: player.seekRevision.value,
-        autoEnded: player.consumeAutoTrackEnd(),
+        autoEnded,
       };
     };
 
@@ -279,6 +285,16 @@ export const useTogetherStore = defineStore(
       toast.warning(t(keyMap[reason]));
     };
 
+    /** 切换到另一房间前确认是否退出当前房间 */
+    const confirmRoomSwitch = (): Promise<boolean> =>
+      dialog.confirm({
+        title: i18n.global.t("together.switchTitle"),
+        content: i18n.global.t("together.switchDesc"),
+        confirmText: i18n.global.t("together.switchAction"),
+        type: "warning",
+      });
+
+    /** 按需初始化当前播放器的会话控制器 */
     const ensureController = (): TogetherSessionController => {
       if (controller) return controller;
       const user = useUserStore();
@@ -290,6 +306,7 @@ export const useTogetherStore = defineStore(
           getAccountId: () => (user.profile?.userId ? String(user.profile.userId) : null),
           getPlaybackSnapshot: readLocalSnapshot,
           getQueueSnapshot: () => ({
+            fmMode: status.fmMode,
             tracks: queue.queue.value,
             originalTracks: queue.originalQueue.value?.map((e) => e.track) ?? null,
             playIndex: status.playIndex,
@@ -306,6 +323,7 @@ export const useTogetherStore = defineStore(
           seek: (posMs) => player.seek(posMs),
         },
         hooks: {
+          confirmRoomSwitch,
           onStateChange: applyView,
           onEnded: notifyEnded,
           onSavedRoomChange: (saved) => {
@@ -320,20 +338,23 @@ export const useTogetherStore = defineStore(
 
     const canCreate = computed(() => {
       const user = useUserStore();
-      if (state.value !== "idle" || !user.isLoggedIn) return false;
+      if (state.value !== "idle" || !user.isLoggedIn || useStatusStore().fmMode) return false;
       return queueSummary.value.eligibleCount > 0;
     });
 
     /** 探测服务端是否存在当前账号尚未退出的房间（如手机端或其它桌面端开启的房间） */
     const probeExistingRoom = async (): Promise<TogetherRoom | null> => {
       const user = useUserStore();
+      const version = ++probeVersion;
       if (state.value !== "idle" || !user.isLoggedIn) {
         existingRoom.value = null;
+        probing.value = false;
         return null;
       }
       probing.value = true;
       try {
         const res = await neteaseTogetherApi.getStatus();
+        if (version !== probeVersion || state.value !== "idle") return null;
         if (res.outcome === "acknowledged" && res.inRoom && res.room) {
           existingRoom.value = res.room;
           return res.room;
@@ -341,7 +362,7 @@ export const useTogetherStore = defineStore(
         existingRoom.value = null;
         return null;
       } finally {
-        probing.value = false;
+        if (version === probeVersion) probing.value = false;
       }
     };
 
@@ -366,6 +387,7 @@ export const useTogetherStore = defineStore(
 
     /** 创建一起听房间 */
     const createRoom = async (): Promise<boolean> => {
+      if (!canCreate.value) return false;
       const ctrl = ensureController();
       const ok = await ctrl.create();
       if (ok && shareLink.value) {
@@ -386,13 +408,50 @@ export const useTogetherStore = defineStore(
         toast.warning(i18n.global.t("together.loginRequired"));
         return false;
       }
-      if (String(user.profile?.userId ?? "") === invite.inviterId) {
+      if (isActive.value && roomId.value === invite.roomId) {
+        dialogOpen.value = true;
+        return true;
+      }
+      if (isBusy.value || switchingRoom) return false;
+      const uid = String(user.profile?.userId ?? "");
+      if (
+        !isValidTogetherUserId(uid) ||
+        !isValidTogetherRoomId(invite.roomId) ||
+        !isValidTogetherUserId(invite.inviterId)
+      ) {
+        toast.warning(i18n.global.t("together.invalidLink"));
+        return false;
+      }
+      if (uid === invite.inviterId) {
         toast.warning(i18n.global.t("together.cannotJoinSelf"));
         return false;
       }
       const ctrl = ensureController();
-      if (state.value !== "idle") {
-        await ctrl.leave();
+      if (isActive.value) {
+        const currentRoom = roomId.value;
+        const stillInRoom = () =>
+          isActive.value && roomId.value === currentRoom && String(user.profile?.userId) === uid;
+        switchingRoom = true;
+        try {
+          const checked = await neteaseTogetherApi.checkRoom(invite.roomId);
+          if (!stillInRoom()) return false;
+          if (checked.outcome !== "acknowledged" || !checked.joinable) {
+            toast.warning(
+              checked.hint ||
+                i18n.global.t(
+                  checked.outcome === "unknown"
+                    ? "together.reason.failed"
+                    : "together.reason.notJoinable",
+                ),
+            );
+            return false;
+          }
+          if (!(await confirmRoomSwitch()) || !stillInRoom()) return false;
+          await ctrl.leave();
+          if (String(user.profile?.userId) !== uid) return false;
+        } finally {
+          switchingRoom = false;
+        }
       }
       const ok = await ctrl.join(invite);
       if (ok) {
@@ -448,7 +507,7 @@ export const useTogetherStore = defineStore(
           () => player.seekRevision.value,
         ],
         () => {
-          ctrl.onPlaybackChanged(readLocalSnapshot());
+          ctrl.onPlaybackChanged(readLocalSnapshot(player.consumeAutoTrackEnd()));
         },
       );
 
@@ -462,6 +521,9 @@ export const useTogetherStore = defineStore(
       watch(
         () => user.profile?.userId ?? null,
         (uid) => {
+          probeVersion++;
+          probing.value = false;
+          existingRoom.value = null;
           const id = uid ? String(uid) : null;
           ctrl.onAccountChanged(id);
           if (id && !resumeAttempted && savedRoom.value && savedRoom.value.accountId === id) {
@@ -469,7 +531,7 @@ export const useTogetherStore = defineStore(
             void ctrl.resume(savedRoom.value);
           }
         },
-        { immediate: true },
+        { immediate: true, flush: "sync" },
       );
 
       window.addEventListener("beforeunload", () => {

@@ -295,11 +295,13 @@ function createClient(
   };
 
   const api = server.apiFor(userId);
+  const onSavedRoomChange = vi.fn();
   const ctrl = new TogetherSessionController({
     api,
     player: adapter,
     clock: () => server.now + clockOffsetMs,
     hooks: {
+      onSavedRoomChange,
       onEnded: (reason) => endedReasons.push(reason),
     },
   });
@@ -308,6 +310,7 @@ function createClient(
     ctrl,
     api,
     adapter,
+    onSavedRoomChange,
     endedReasons,
     getCurrentSongId: () => tracks[playIndex]?.id ?? "",
     getPositionMs: () => positionMs,
@@ -562,5 +565,200 @@ describe("双人一起听端到端全场景仿真（含服务端 999 归一化�
     await me.ctrl.pollOnce();
     expect(me.ctrl.getView().state).toBe("idle");
     expect(me.endedReasons).toEqual(["room_ended"]);
+  });
+});
+
+describe("审查复现 · 双端同步", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("本地插歌后的 300ms 内遇到旧轮询，插歌仍应到达对方", async () => {
+    const server = new MockTogetherServer();
+    const original = [makeTrack("10"), makeTrack("20")];
+    const me = createClient(server, ME, original);
+    expect(await me.ctrl.create()).toBe(true);
+    const mate = createClient(server, CLASSMATE, [], 0);
+    expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+    me.userEditQueueKeepingCurrent([original[0], makeTrack("15"), original[1]], 0);
+    await vi.advanceTimersByTimeAsync(100);
+    await me.ctrl.pollOnce();
+    await vi.advanceTimersByTimeAsync(400);
+    await mate.ctrl.pollOnce();
+    expect(mate.getQueueIds()).toEqual(["10", "15", "20"]);
+  });
+
+  it("本端 REPLACE 未送达，恢复网络后仍能接收对方的队列编辑", async () => {
+    const server = new MockTogetherServer();
+    const original = [makeTrack("10"), makeTrack("20")];
+    const me = createClient(server, ME, original);
+    expect(await me.ctrl.create()).toBe(true);
+    const mate = createClient(server, CLASSMATE, []);
+    expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+    server.failNetwork = true;
+    me.userEditQueueKeepingCurrent([...original, makeTrack("30")], 0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(server.display).toEqual(["10", "20"]);
+    server.failNetwork = false;
+    await me.ctrl.pollOnce();
+    await mate.ctrl.pollOnce();
+    mate.userEditQueueKeepingCurrent([...original, makeTrack("40")], 0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(server.display).toContain("40");
+    await me.ctrl.pollOnce();
+    await me.ctrl.pollOnce();
+    expect(me.getQueueIds()).toContain("40");
+  });
+
+  it("混合队列加入同序房间，远端指令按真实位置播放目标 NCM 歌曲", async () => {
+    const server = new MockTogetherServer();
+    const tracks = [makeTrack("10"), makeTrack("20")];
+    const me = createClient(server, ME, tracks);
+    expect(await me.ctrl.create()).toBe(true);
+    const mate = createClient(server, CLASSMATE, [makeTrack("900", "local"), ...tracks], 2);
+    expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+    expect(mate.getCurrentSongId()).toBe("10");
+  });
+
+  it("连续播放 30 秒没有操作时，心跳应携带实时进度", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10"), makeTrack("20")]);
+    expect(await me.ctrl.create()).toBe(true);
+    server.now += 30_000;
+    me.setPositionMs(30_000);
+    await me.ctrl.heartbeatOnce();
+    expect(vi.mocked(me.api.sendHeartbeat).mock.calls.at(-1)?.[0].progressMs).toBe(30_000);
+  });
+
+  it("建房成功后短暂掉线，恢复房间时一次读失败不能主动终止房间", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const saved = me.ctrl.getSavedRoom()!;
+    me.ctrl.close();
+    const reboot = createClient(server, ME, [makeTrack("10")]);
+    vi.mocked(reboot.api.getPlaylist).mockResolvedValueOnce({
+      outcome: "unknown",
+      error: "network",
+    });
+    await reboot.ctrl.resume(saved);
+    expect(reboot.api.endRoom).not.toHaveBeenCalled();
+    expect(server.roomActive).toBe(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(reboot.ctrl.getView().state).toBe("active");
+    expect(reboot.api.acceptInvitation).not.toHaveBeenCalled();
+    expect(reboot.api.getPlaylist).toHaveBeenCalledTimes(2);
+    expect(reboot.onSavedRoomChange).toHaveBeenLastCalledWith(saved);
+  });
+});
+
+describe("队列提交与断线恢复", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("提交期间再次切换歌单，按顺序确认两个版本且只广播最后一次切歌", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("1")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const permit = Promise.withResolvers<void>();
+    const original = vi.mocked(me.api.reportReplaceQueue).getMockImplementation()!;
+    vi.mocked(me.api.reportReplaceQueue).mockImplementationOnce(async (payload) => {
+      await permit.promise;
+      return original(payload);
+    });
+    me.userSwitchPlaylist([makeTrack("2")], 0);
+    await vi.advanceTimersByTimeAsync(350);
+    me.userSwitchPlaylist([makeTrack("3")], 0);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(me.api.reportPlay).toHaveBeenCalledTimes(1);
+    permit.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(server.display).toEqual(["3"]);
+    expect(server.versions).toEqual([{ userId: ME, version: 2 }]);
+    expect(vi.mocked(me.api.reportPlay).mock.calls.map(([payload]) => payload.target)).toEqual([
+      "1",
+      "3",
+    ]);
+  });
+
+  it.each([0, 1])("队列回包丢失时，读回确认后补发一次切歌，起始下标 %i", async (index) => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("1")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const original = vi.mocked(me.api.reportReplaceQueue).getMockImplementation()!;
+    vi.mocked(me.api.reportReplaceQueue).mockImplementationOnce(async (payload) => {
+      await original(payload);
+      return { outcome: "unknown", error: "network" };
+    });
+    me.userSwitchPlaylist([makeTrack("2"), makeTrack("3")], index);
+    await vi.advanceTimersByTimeAsync(350);
+    const target = index === 0 ? "2" : "3";
+    expect(server.display[0]).toBe(target);
+    expect(me.api.reportPlay).toHaveBeenCalledTimes(1);
+    me.setPositionMs(3456);
+    await me.ctrl.pollOnce();
+    await me.ctrl.pollOnce();
+    expect(me.api.reportPlay).toHaveBeenCalledTimes(2);
+    expect(server.lastPlay).toMatchObject({ target, progressMs: 3456 });
+    expect(me.api.reportReplaceQueue).toHaveBeenCalledTimes(2);
+  });
+
+  it("恢复重试耗尽后保留房间记录，换号时取消尚未执行的重试", async () => {
+    const server = new MockTogetherServer();
+    const saved = { roomId: ROOM, accountId: ME, joining: false };
+    server.failNetwork = true;
+    const me = createClient(server, ME, [makeTrack("1")]);
+    await me.ctrl.resume(saved);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(me.api.getStatus).toHaveBeenCalledTimes(3);
+    expect(me.ctrl.getView().state).toBe("idle");
+    expect(me.onSavedRoomChange).toHaveBeenLastCalledWith(saved);
+    expect(me.api.endRoom).not.toHaveBeenCalled();
+    await me.ctrl.resume(saved);
+    me.ctrl.onAccountChanged(CLASSMATE);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(me.api.getStatus).toHaveBeenCalledTimes(4);
+    expect(me.onSavedRoomChange).toHaveBeenLastCalledWith(null);
+    expect(me.api.endRoom).not.toHaveBeenCalled();
+  });
+});
+
+describe("审查复现 · 切歌进度", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("换歌单并等待 REPLACE 时，GOTO 应反映实际发送时新歌已经播放的进度", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("1")]);
+    const mate = createClient(server, CLASSMATE, []);
+    expect(await me.ctrl.create()).toBe(true);
+    expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+    const permit = Promise.withResolvers<void>();
+    const original = vi.mocked(me.api.reportReplaceQueue).getMockImplementation()!;
+    vi.mocked(me.api.reportReplaceQueue).mockImplementationOnce(async (payload) => {
+      await permit.promise;
+      return original(payload);
+    });
+    me.userSwitchPlaylist([makeTrack("40"), makeTrack("50")], 0, 0);
+    await vi.advanceTimersByTimeAsync(350);
+    server.now += 2_250;
+    me.setPositionMs(2_250);
+    await vi.advanceTimersByTimeAsync(1_900);
+    permit.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    await mate.ctrl.pollOnce();
+    expect(mate.getCurrentSongId()).toBe("40");
+    expect(Math.abs(mate.getPositionMs() - me.getPositionMs())).toBeLessThanOrEqual(1500);
   });
 });

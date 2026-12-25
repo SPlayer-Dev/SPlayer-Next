@@ -58,6 +58,8 @@ export interface TogetherLocalSnapshot {
 
 /** 本地队列快照 */
 export interface TogetherLocalQueueSnapshot {
+  /** 私人 FM 播放时普通队列不代表当前曲目 */
+  fmMode?: boolean;
   /** 队列中的所有曲目 */
   tracks: readonly Track[];
   /** 未洗牌前的原始曲目顺序（随机模式开启时非空） */
@@ -128,6 +130,7 @@ export interface TogetherViewState {
 }
 
 export interface TogetherControllerHooks {
+  confirmRoomSwitch?: () => Promise<boolean>;
   onStateChange?: (view: TogetherViewState) => void;
   onEnded?: (reason: TogetherEndReason, hint: string) => void;
   onSavedRoomChange?: (saved: TogetherSavedRoom | null) => void;
@@ -211,7 +214,10 @@ export class TogetherSessionController {
   private joining = false;
   private resuming = false;
   private generation = 0;
-  private rebuildToken = 0;
+  /** 本地编辑立即让在途的旧轮询和曲目解析失效 */
+  private queueRevision = 0;
+  /** 上次提交结果未知时，先读取服务端队列再决定是否继续上报 */
+  private unconfirmedReplace: { revision: number; version: number } | null = null;
   private me = "";
   private creatorId = "";
   private inviterId = "";
@@ -240,7 +246,6 @@ export class TogetherSessionController {
   private pendingSeek: PendingSeek | null = null;
   private local: TogetherLocalSnapshot;
   private pendingOut: TogetherPlayPayload | null = null;
-  private afterReplace: TogetherPlayPayload | null = null;
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private statusTimer: ReturnType<typeof setInterval> | null = null;
@@ -248,6 +253,7 @@ export class TogetherSessionController {
   private reportTimer: ReturnType<typeof setTimeout> | null = null;
   private replaceTimer: ReturnType<typeof setTimeout> | null = null;
   private leaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** 有界曲目元数据缓存，避免大歌单轮询重复拉 song/detail */
   private readonly trackCache = new Map<string, Track>();
@@ -314,7 +320,7 @@ export class TogetherSessionController {
 
   /** 是否可以创建房间（需已登录且队列含至少一首非云盘 NCM 歌曲） */
   public canCreate(): boolean {
-    if (this.state !== "idle") return false;
+    if (this.state !== "idle" || this.player.getQueueSnapshot().fmMode) return false;
     const uid = this.player.getAccountId();
     if (!uid || !isValidTogetherUserId(uid)) return false;
     return this.localOrder().length > 0;
@@ -335,8 +341,18 @@ export class TogetherSessionController {
     const status = await this.api.getStatus();
     if (!this.isCurrent(gen, "starting")) return false;
     if (status.outcome === "acknowledged" && status.inRoom && status.room) {
-      await this.api.endRoom(status.room.id);
+      const confirmed = await this.hooks.confirmRoomSwitch?.();
       if (!this.isCurrent(gen, "starting")) return false;
+      if (!confirmed) {
+        this.end("left", false, true);
+        return false;
+      }
+      const left = await this.api.endRoom(status.room.id);
+      if (!this.isCurrent(gen, "starting")) return false;
+      if (left.outcome !== "acknowledged" && !this.isRoomOver(left)) {
+        this.end("failed", false, true);
+        return false;
+      }
     }
 
     const created = await this.api.createRoom();
@@ -411,7 +427,7 @@ export class TogetherSessionController {
       try {
         await this.player.applyQueue(tracks, startIdx, repeatMode, keepActive, on);
       } finally {
-        this.rebuilding = false;
+        if (gen === this.generation) this.rebuilding = false;
       }
       if (!this.isCurrent(gen, "starting")) return false;
       if (summary.ineligibleCount > 0) {
@@ -499,12 +515,17 @@ export class TogetherSessionController {
     this.resuming = true;
     this.roomId = saved.roomId;
     this.emitChange();
+    this.hooks.onSavedRoomChange?.(saved);
+    return this.tryResume(gen, 2);
+  }
 
+  /** 每次恢复都重新核对账号和房间，避免重试期间房间已变更 */
+  private async tryResume(gen: number, retries: number): Promise<boolean> {
+    if (!this.isCurrent(gen, "starting") || this.player.getAccountId() !== this.me) return false;
     const status = await this.api.getStatus();
     if (!this.isCurrent(gen, "starting")) return false;
     if (status.outcome !== "acknowledged") {
-      this.hint = status.hint ?? "";
-      this.end(status.outcome === "rejected" ? "rejected" : "failed", false);
+      this.handleStartFailure(status, gen, retries);
       return false;
     }
     if (status.inRoom !== true || !status.room || status.room.id !== this.roomId) {
@@ -513,7 +534,7 @@ export class TogetherSessionController {
     }
     this.creatorId = status.room.creatorId ?? (this.joining ? "" : this.me);
     this.members = status.room.members;
-    return this.readRoom(gen);
+    return this.readRoom(gen, retries);
   }
 
   /** 主动退出当前房间 */
@@ -555,7 +576,7 @@ export class TogetherSessionController {
     this.expect = null;
     this.pendingSeek = null;
     this.pendingOut = null;
-    this.afterReplace = null;
+    this.unconfirmedReplace = null;
   }
 
   /** 账号变更或登出时终止房间 */
@@ -649,7 +670,7 @@ export class TogetherSessionController {
       former,
       target: snapshot.songId,
       status: snapshot.playing ? "PLAY" : "PAUSE",
-      progressMs: clampProgress(snapshot.songId === old.songId ? snapshot.positionMs : 0),
+      progressMs: clampProgress(snapshot.positionMs),
       clientSeq: 0,
       trigger,
     };
@@ -659,19 +680,26 @@ export class TogetherSessionController {
   /** 本地播放队列或播放模式变更入口 */
   public onQueueChanged(): void {
     if (this.state !== "active" || this.rebuilding) return;
-    const order = this.localOrder();
-    if (order.length === 0 || this.inStep()) return;
+    if (
+      !this.replacing &&
+      this.replaceTimer === null &&
+      this.unconfirmedReplace === null &&
+      this.inStep()
+    )
+      return;
     this.scheduleReplace();
   }
 
   /** 供单测主动触发一次 poll（生产由定时器调用） */
   public async pollOnce(): Promise<void> {
-    if (this.state !== "active" || this.polling) return;
+    if (this.state !== "active" || this.polling || this.replacing || this.replaceTimer !== null)
+      return;
     const gen = this.generation;
+    const revision = this.queueRevision;
     this.polling = true;
     try {
       const r = await this.api.getPlaylist(this.roomId, this.ownList());
-      if (!this.isCurrent(gen, "active")) return;
+      if (!this.isCurrent(gen, "active") || revision !== this.queueRevision) return;
       if (r.outcome !== "acknowledged" || !r.playlist) {
         this.handleReadFailure(r);
         return;
@@ -684,12 +712,17 @@ export class TogetherSessionController {
         r.reportedPlay.userId !== this.me
           ? r.reportedPlay
           : null;
-      await this.applyList(r.playlist, remotePlay, gen);
-      if (this.isCurrent(gen, "active") && r.reportedPlay) {
+      const accepted = await this.applyList(r.playlist, remotePlay, gen);
+      if (
+        accepted &&
+        this.isCurrent(gen, "active") &&
+        revision === this.queueRevision &&
+        r.reportedPlay
+      ) {
         await this.applyPlay(r.reportedPlay, false, gen);
       }
     } finally {
-      this.polling = false;
+      if (gen === this.generation) this.polling = false;
     }
   }
 
@@ -714,7 +747,7 @@ export class TogetherSessionController {
         }
       }
     } finally {
-      this.statusing = false;
+      if (gen === this.generation) this.statusing = false;
     }
   }
 
@@ -722,18 +755,19 @@ export class TogetherSessionController {
   public async heartbeatOnce(): Promise<void> {
     if (this.state !== "active" || this.beating) return;
     const order = this.roomOrder();
-    const songId = order.includes(this.local.songId) ? this.local.songId : (order[0] ?? "");
+    const current = this.player.getPlaybackSnapshot();
+    const songId = order.includes(current.songId) ? current.songId : (order[0] ?? "");
     if (!isValidTogetherSongId(songId)) return;
 
     const gen = this.generation;
     const sentAt = this.clock();
-    const progressMs = this.local.songId === songId ? clampProgress(this.local.positionMs) : 0;
+    const progressMs = current.songId === songId ? clampProgress(current.positionMs) : 0;
     this.beating = true;
     try {
       const r = await this.api.sendHeartbeat({
         roomId: this.roomId,
         songId,
-        status: this.local.playing ? "PLAY" : "PAUSE",
+        status: current.playing ? "PLAY" : "PAUSE",
         progressMs,
         versions: this.versions,
       });
@@ -748,7 +782,7 @@ export class TogetherSessionController {
         this.serverClockOffset = r.serverTimeMs - midpoint;
       }
     } finally {
-      this.beating = false;
+      if (gen === this.generation) this.beating = false;
     }
   }
 
@@ -783,18 +817,35 @@ export class TogetherSessionController {
     this.expect = null;
     this.pendingSeek = null;
     this.pendingOut = null;
-    this.afterReplace = null;
+    this.unconfirmedReplace = null;
     this.local = this.player.getPlaybackSnapshot();
     return gen;
   }
 
-  private async readRoom(gen: number): Promise<boolean> {
+  /** 恢复期间短暂读失败时有限重试，连接超时后保留恢复记录 */
+  private handleStartFailure(result: TogetherCallResult, gen: number, retries: number): void {
+    if (this.resuming && result.outcome === "unknown") {
+      if (retries > 0) {
+        this.resumeTimer = setTimeout(() => {
+          this.resumeTimer = null;
+          void this.tryResume(gen, retries - 1);
+        }, this.timing.pollMs);
+      } else {
+        this.end("connection_lost", false, true);
+      }
+      return;
+    }
+    this.hint = result.hint ?? "";
+    if (this.isRoomOver(result)) this.end("room_ended", false);
+    else this.end(result.outcome === "rejected" ? "rejected" : "failed", false);
+  }
+
+  /** 加入或恢复时读取房间快照，读失败只处理本地状态 */
+  private async readRoom(gen: number, retries = 0): Promise<boolean> {
     const r = await this.api.getPlaylist(this.roomId, this.localList());
     if (!this.isCurrent(gen, "starting")) return false;
     if (r.outcome !== "acknowledged" || !r.playlist) {
-      this.hint = r.hint ?? "";
-      const over = this.isRoomOver(r);
-      this.end(over ? "room_ended" : "failed", !over);
+      this.handleStartFailure(r, gen, retries);
       return false;
     }
     const order = effectiveOrder(
@@ -803,11 +854,11 @@ export class TogetherSessionController {
       r.playlist.mode ?? "ORDER_LOOP",
     );
     if (order.length === 0) {
-      this.end("empty_room", true);
+      this.end("empty_room", false);
       return false;
     }
-    await this.applyList(r.playlist, r.reportedPlay ?? null, gen);
-    if (!this.isCurrent(gen, "starting")) return false;
+    const accepted = await this.applyList(r.playlist, r.reportedPlay ?? null, gen);
+    if (!accepted || !this.isCurrent(gen, "starting")) return false;
     if (r.reportedPlay) {
       await this.applyPlay(r.reportedPlay, true, gen);
       if (!this.isCurrent(gen, "starting")) return false;
@@ -851,7 +902,7 @@ export class TogetherSessionController {
     }
     const elapsed = this.clock() - this.lastOk;
     if (elapsed >= this.timing.lostMs) {
-      this.end("connection_lost", true);
+      this.end("connection_lost", false, true);
       return;
     }
     if (elapsed >= 2 * this.timing.pollMs) {
@@ -865,7 +916,8 @@ export class TogetherSessionController {
     this.emitChange();
   }
 
-  private end(reason: TogetherEndReason, sendEnd: boolean): void {
+  /** 收尾本地会话，可选清理刚创建的空房间或保留待恢复记录 */
+  private end(reason: TogetherEndReason, sendEnd: boolean, keepSaved = false): void {
     const oldRoom = this.roomId;
     const savedHint = this.hint;
     this.generation++;
@@ -885,17 +937,18 @@ export class TogetherSessionController {
     this.expect = null;
     this.pendingSeek = null;
     this.pendingOut = null;
-    this.afterReplace = null;
+    this.unconfirmedReplace = null;
     this.lastReason = reason;
 
     if (sendEnd && oldRoom) {
       void this.api.endRoom(oldRoom);
     }
-    this.hooks.onSavedRoomChange?.(null);
+    if (!keepSaved) this.hooks.onSavedRoomChange?.(null);
     this.emitChange();
     this.hooks.onEnded?.(reason, savedHint);
   }
 
+  /** 退出会话时一并取消待执行的恢复重试 */
   private stopTimers(): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
     if (this.statusTimer) clearInterval(this.statusTimer);
@@ -903,12 +956,14 @@ export class TogetherSessionController {
     if (this.reportTimer) clearTimeout(this.reportTimer);
     if (this.replaceTimer) clearTimeout(this.replaceTimer);
     if (this.leaveTimer) clearTimeout(this.leaveTimer);
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
     this.pollTimer = null;
     this.statusTimer = null;
     this.beatTimer = null;
     this.reportTimer = null;
     this.replaceTimer = null;
     this.leaveTimer = null;
+    this.resumeTimer = null;
   }
 
   private sinceServer(serverSeq: number, first: boolean): number {
@@ -938,17 +993,16 @@ export class TogetherSessionController {
     for (const id of this.random) this.remoteAcceptedIds.add(id);
   }
 
+  /** 接受同一快照中的歌单与播放指令，拒绝回退到已确认版本之前 */
   private async applyList(
     p: TogetherPlaylist,
     play: TogetherReportedPlay | null,
     gen: number,
-  ): Promise<void> {
-    // 忽略落后于本端已发出 REPLACE 版本的旧快照
-    for (const v of p.versions) {
-      const mine = this.versions.find((m) => m.userId === this.me);
-      if (v.userId === this.me && mine && v.version < mine.version) return;
-    }
-    if (this.replacing) return;
+  ): Promise<boolean> {
+    const stale = p.versions.some((v) =>
+      this.versions.some((known) => known.userId === v.userId && known.version > v.version),
+    );
+    if (stale || this.replacing || this.replaceTimer !== null) return false;
     if (p.versions.length > 0) this.versions = p.versions;
     if (p.displayChanged || p.display.length > 0) this.display = [...p.display];
     if (p.randomChanged || p.random.length > 0) this.random = [...p.random];
@@ -956,24 +1010,57 @@ export class TogetherSessionController {
     this.syncRemoteAcceptedIds();
 
     const order = this.roomOrder().slice(0, TOGETHER_SONGS_MAX);
-    const wantRepeat: RepeatMode = this.mode === "SINGLE_LOOP" ? "one" : "list";
-    if (
-      order.length > 0 &&
-      (!arraysEqual(order, this.localOrder()) || this.localRepeatMode() !== wantRepeat)
-    ) {
-      await this.rebuild(order, this.mode, play, gen);
+    const validPlay = play?.target && !order.includes(play.target) ? null : play;
+    const pending = this.unconfirmedReplace;
+    if (pending) {
+      this.unconfirmedReplace = null;
+      if (this.queueRevision !== pending.revision) {
+        this.scheduleReplace();
+        return false;
+      }
+      // 服务端可能对已提交的队列去重或旋转，优先根据版本确认
+      const mine = p.versions.find((v) => v.userId === this.me);
+      const confirmed = mine ? mine.version === pending.version : this.inStep();
+      if (!confirmed || validPlay || !this.pendingOut || !order.includes(this.pendingOut.target)) {
+        this.pendingOut = null;
+      }
     }
+
+    const wantRepeat: RepeatMode = this.mode === "SINGLE_LOOP" ? "one" : "list";
+    const queue = this.player.getQueueSnapshot();
+    // 入房时清除异源曲目，播放中的长队列仍允许只同步当前窗口
+    const matches =
+      this.state === "starting"
+        ? queue.tracks.length === order.length &&
+          queue.tracks.every(
+            (track, i) => this.isTrackAllowedInSession(track) && track.id === order[i],
+          )
+        : arraysEqual(order, this.localOrder());
+    if (order.length > 0 && (queue.fmMode || !matches || queue.repeatMode !== wantRepeat)) {
+      await this.rebuild(order, this.mode, validPlay, gen);
+    }
+    if (
+      pending &&
+      this.pendingOut &&
+      pending.revision === this.queueRevision &&
+      this.isCurrent(gen, "active")
+    ) {
+      if (!this.reportTimer) await this.flushLocalPlay();
+      return false;
+    }
+    return true;
   }
 
+  /** 异步获取详情期间若本地编辑队列则放弃旧重建 */
   private async rebuild(
     order: string[],
     mode: TogetherPlayMode,
     play: TogetherReportedPlay | null,
     gen: number,
   ): Promise<void> {
-    const token = ++this.rebuildToken;
+    const revision = this.queueRevision;
     const tracks = await this.resolveTracks(order);
-    if (gen !== this.generation || token !== this.rebuildToken) return;
+    if (gen !== this.generation || revision !== this.queueRevision) return;
     if (this.state !== "active" && this.state !== "starting") return;
 
     this.local = this.player.getPlaybackSnapshot();
@@ -1016,19 +1103,23 @@ export class TogetherSessionController {
         await this.player.pause();
       }
     } finally {
-      this.rebuilding = false;
+      if (gen === this.generation) this.rebuilding = false;
     }
   }
 
+  /** 仅在房间和播放器原始队列都含目标歌曲时执行远端指令 */
   private async applyPlay(c: TogetherReportedPlay, force: boolean, gen: number): Promise<void> {
     if (!force && c.serverSeq <= this.serverSeq) return;
     this.serverSeq = Math.max(this.serverSeq, c.serverSeq);
     if (!force && (c.userId === this.me || c.serverSeq <= 0)) return;
 
     this.local = this.player.getPlaybackSnapshot();
-    const order = this.localOrder();
-    const target = order.includes(c.target) ? c.target : this.local.songId;
-    if (!isValidTogetherSongId(target)) return;
+    const target = c.target || this.local.songId;
+    if (!isValidTogetherSongId(target) || !this.roomOrder().includes(target)) return;
+    const idx = this.player
+      .getQueueSnapshot()
+      .tracks.findIndex((track) => track.id === target && this.isTrackAllowedInSession(track));
+    if (idx < 0) return;
 
     const on = c.status === "PLAY";
     const position = clampProgress(c.progressMs + (on ? this.sinceServer(c.serverSeq, force) : 0));
@@ -1040,13 +1131,10 @@ export class TogetherSessionController {
     };
 
     if (target !== this.local.songId) {
-      const idx = order.indexOf(target);
-      if (idx >= 0) {
-        this.pendingSeek = { songId: target, positionMs: position, at: this.clock(), playing: on };
-        await this.player.applyTrack(idx, on, position);
-        if (gen !== this.generation) return;
-        this.local = this.player.getPlaybackSnapshot();
-      }
+      this.pendingSeek = { songId: target, positionMs: position, at: this.clock(), playing: on };
+      await this.player.applyTrack(idx, on, position);
+      if (gen !== this.generation) return;
+      this.local = this.player.getPlaybackSnapshot();
     } else {
       const drift = Math.abs(this.local.positionMs - position);
       if (c.action === "PROGRESS" || drift > this.timing.correctMs) {
@@ -1125,7 +1213,10 @@ export class TogetherSessionController {
     }, this.timing.reportMs);
   }
 
+  /** 从编辑时刻起保护待上报的队列，合并连续修改 */
   private scheduleReplace(): void {
+    this.queueRevision++;
+    if (this.unconfirmedReplace !== null) return;
     if (this.replaceTimer) clearTimeout(this.replaceTimer);
     this.replaceTimer = setTimeout(() => {
       this.replaceTimer = null;
@@ -1133,79 +1224,79 @@ export class TogetherSessionController {
     }, this.timing.replaceMs);
   }
 
+  /** 等待队列确认后，按实际发送时的曲目和进度上报最新指令 */
   private async flushLocalPlay(): Promise<void> {
     if (!this.pendingOut || this.state !== "active") return;
-    const payload = this.pendingOut;
-    this.pendingOut = null;
-
-    this.local = this.player.getPlaybackSnapshot();
-    if (
-      this.local.songId === payload.target &&
-      payload.action !== "GOTO" &&
-      payload.action !== "NEXT"
-    ) {
-      payload.progressMs = clampProgress(this.local.positionMs);
-    }
-
-    if (this.replacing || this.replaceTimer !== null || !this.inStep()) {
-      this.afterReplace = payload;
-      if (!this.replacing && this.replaceTimer === null) {
-        this.scheduleReplace();
-      }
+    if (this.replacing || this.replaceTimer !== null || this.unconfirmedReplace !== null) return;
+    if (!this.inStep()) {
+      this.scheduleReplace();
       return;
     }
-
-    if (this.roomOrder().includes(payload.target)) {
-      await this.sendPlay(payload);
-    }
+    const payload = this.pendingOut;
+    this.pendingOut = null;
+    const current = this.player.getPlaybackSnapshot();
+    if (current.songId !== payload.target || !this.roomOrder().includes(payload.target)) return;
+    await this.sendPlay({ ...payload, progressMs: clampProgress(current.positionMs) });
   }
 
+  /** 串行提交本地队列，收到确认才推进版本并放行切歌指令 */
   private async flushReplace(): Promise<void> {
-    if (this.state !== "active" || this.replacing) return;
+    if (this.state !== "active" || this.replacing || this.unconfirmedReplace !== null) return;
     const list = this.localList();
-    if (list.display.length === 0 || this.inStep()) {
-      if (
-        this.afterReplace &&
-        this.inStep() &&
-        this.roomOrder().includes(this.afterReplace.target)
-      ) {
-        const queued = this.afterReplace;
-        this.afterReplace = null;
-        await this.sendPlay(queued);
-      }
+    if (list.display.length === 0) {
+      this.pendingOut = null;
+      return;
+    }
+    if (this.inStep()) {
+      if (!this.reportTimer) await this.flushLocalPlay();
       return;
     }
 
     const gen = this.generation;
-    const nextVersions = this.versions.map((v) => ({ ...v }));
-    const mine = nextVersions.find((v) => v.userId === this.me);
-    if (mine) {
-      mine.version++;
-    } else {
-      nextVersions.push({ userId: this.me, version: 0 });
-    }
+    const revision = this.queueRevision;
+    const version = (this.versions.find((v) => v.userId === this.me)?.version ?? -1) + 1;
+    const nextVersions = this.versions.filter((v) => v.userId !== this.me);
+    nextVersions.push({ userId: this.me, version });
 
-    this.display = [...list.display];
-    this.random = [...list.random];
-    this.mode = list.mode;
-    this.versions = nextVersions;
     this.replacing = true;
     try {
-      await this.api.reportReplaceQueue({
+      const result = await this.api.reportReplaceQueue({
         roomId: this.roomId,
         list,
         versions: nextVersions,
         clientSeq: this.clientSeq++,
       });
+      if (!this.isCurrent(gen, "active")) return;
+      if (result.outcome === "acknowledged") {
+        this.display = [...list.display];
+        this.random = [...list.random];
+        this.mode = list.mode;
+        this.versions = nextVersions;
+        this.syncRemoteAcceptedIds();
+      } else {
+        if (result.outcome === "unknown") {
+          this.unconfirmedReplace = { revision, version };
+          this.setConnected(false);
+        } else if (this.queueRevision === revision) {
+          this.pendingOut = null;
+        }
+        this.handleReadFailure(result);
+      }
     } finally {
-      this.replacing = false;
+      if (gen === this.generation) this.replacing = false;
     }
 
-    if (!this.isCurrent(gen, "active")) return;
-    if (this.afterReplace) {
-      const queued = this.afterReplace;
-      this.afterReplace = null;
-      await this.sendPlay(queued);
+    if (
+      !this.isCurrent(gen, "active") ||
+      this.unconfirmedReplace !== null ||
+      this.replaceTimer !== null
+    )
+      return;
+    if (revision !== this.queueRevision) {
+      // 在请求返回前，后续编辑的防抖时间已经过去
+      await this.flushReplace();
+    } else if (!this.reportTimer && this.inStep()) {
+      await this.flushLocalPlay();
     }
   }
 

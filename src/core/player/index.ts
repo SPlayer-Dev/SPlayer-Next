@@ -1099,6 +1099,8 @@ export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boole
   const status = useStatusStore();
   const track = await fm.start(options);
   if (!track) return false;
+  // 等待 FM 曲目期间可能已经加入房间
+  if (together?.isSyncLocked) return false;
   status.fmMode = true;
   // 心动 / FM 互斥
   status.heartMode = false;
