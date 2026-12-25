@@ -67,7 +67,9 @@ export const createDiscover = (
         if (radar) radarPlaylists.value = radar;
         if (artistList) artists.value = artistList;
         if (albums) newAlbums.value = albums;
-        loadedAt = Date.now();
+        if (recommend?.length || radar?.length || artistList?.length || albums?.length) {
+          loadedAt = Date.now();
+        }
       })
       .finally(() => {
         if (!version.aborted) pending = null;

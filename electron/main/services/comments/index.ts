@@ -33,14 +33,19 @@ const getPluginComments = async (
   if (!rt || rt.status.state !== "ready") throw new Error("plugin comment source is not ready");
   try {
     const musicInfo = await matchPluginCandidate(rt, parsed.source, args.track, 20);
-    if (!musicInfo) return { list: [], total: 0, page: args.page, limit: args.limit };
-    return await callMusicComment(rt, {
+    if (!musicInfo)
+      return { list: [], total: 0, page: args.page, limit: args.limit, hasMore: false };
+    const result = await callMusicComment(rt, {
       source: parsed.source,
       musicInfo,
-      type: args.type,
+      type: args.sort === "new" ? "new" : "hot",
       page: args.page,
       limit: args.limit,
     });
+    return {
+      ...result,
+      hasMore: result.list.length >= args.limit && args.page * args.limit < result.total,
+    };
   } catch (err) {
     pluginLog.warn(
       "matchComment failed",
@@ -63,6 +68,7 @@ export const getCommentSources = (): CommentSource[] => {
         id: `plugin:${info.manifest.id}:${source}`,
         name: cap.name,
         kind: "plugin",
+        sorts: ["hot", "new"],
         pluginId: info.manifest.id,
         pluginSource: source,
       });

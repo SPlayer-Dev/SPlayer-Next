@@ -1,4 +1,10 @@
-import type { CommentTab, MusicCommentQuery, MusicCommentPage } from "@shared/types/comment";
+import type {
+  CommentSort,
+  MusicCommentQuery,
+  MusicCommentPage,
+  MusicCommentRepliesQuery,
+  MusicCommentRepliesPage,
+} from "@shared/types/comment";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import type { TtmlPlatform } from "@shared/types/lyrics";
 import type { LyricFormat } from "lyric-kit";
@@ -424,9 +430,13 @@ export interface HeartModeRequest {
 
 /** 平台支持的评论类型和查询方式 */
 export interface PlatformComments {
-  tabs: CommentTab[];
+  sorts: CommentSort[];
   /** 匹配歌曲并读取指定类型的评论 */
   getMusicComments: (query: Omit<MusicCommentQuery, "sourceId">) => Promise<MusicCommentPage>;
+  /** 支持楼中楼的来源按游标读取回复 */
+  getMusicCommentReplies?: (
+    query: Omit<MusicCommentRepliesQuery, "sourceId">,
+  ) => Promise<MusicCommentRepliesPage>;
 }
 
 /** 平台提供可直接展示的文案和控件声明，宿主负责绑定和保存 */

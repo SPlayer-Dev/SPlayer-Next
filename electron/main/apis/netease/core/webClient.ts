@@ -12,6 +12,25 @@ import { getWatchmanTokens, resetWatchman, resolveWatchmanRule } from "./watchma
 const REQUEST_TIMEOUT_MS = 45_000;
 const MAX_PENDING_REQUESTS = 16;
 
+/** 服务端触发易盾或频控拦截时的业务码与状态码 */
+const ANTI_CHEAT_ERROR_CODES: ReadonlySet<number> = new Set([
+  -460, -462, -447, 403, 405, 460, 10004, 20001,
+]);
+
+/**
+ * 判断失败是否来自服务端风控拦截，仅此类错误才按需降级走 Watchman 补签
+ * @param error - 直连请求抛出的异常
+ * @returns 是否命中风控拦截码
+ */
+const isAntiCheatRejection = (error: unknown): boolean => {
+  if (!(error instanceof NeteaseRequestError)) return false;
+  const bodyCode = Number(error.response.body.code);
+  return (
+    (Number.isFinite(bodyCode) && ANTI_CHEAT_ERROR_CODES.has(bodyCode)) ||
+    ANTI_CHEAT_ERROR_CODES.has(error.response.status)
+  );
+};
+
 interface ActiveRequest {
   contents: WebContents | null;
   cancel: (error: Error) => void;
@@ -20,6 +39,7 @@ interface ActiveRequest {
 
 let webSession: Session | null = null;
 let sessionDirty = true;
+let preferWatchman = false;
 let generation = 0;
 let pendingRequests = 0;
 let queue: Promise<unknown> = Promise.resolve();
@@ -30,6 +50,7 @@ let quitting = false;
 export const resetWebClientSession = (): void => {
   generation++;
   sessionDirty = true;
+  preferWatchman = false;
   activeRequest?.cancel(new Error("平台会话已变更，请求已取消"));
   void resetWatchman(getMainWindow()?.webContents ?? null).catch(() => {});
   if (webSession) {
@@ -218,11 +239,16 @@ export const requestWithWebClient = (
         return result;
       };
 
-      const rule = await resolveWatchmanRule(uri, send);
-      ensureCurrent();
-      let payload = { ...data };
-      let antiCheatToken: string | undefined;
-      if (rule) {
+      const targetDomain = options.domain || DOMAIN;
+
+      /**
+       * 按官方路径白名单采集易盾凭据并发送业务请求
+       * @returns 命中白名单时返回业务响应，未命中规则时返回 null
+       */
+      const sendWithWatchman = async (): Promise<Record<string, unknown> | null> => {
+        const rule = await resolveWatchmanRule(uri, send);
+        ensureCurrent();
+        if (!rule) return null;
         if (!mainContents || mainContents.isDestroyed()) throw new Error("主窗口尚未就绪");
         operation.contents = mainContents;
         mainContents.once("render-process-gone", onGone);
@@ -238,10 +264,24 @@ export const requestWithWebClient = (
           signal: controller.signal,
         });
         ensureCurrent();
-        payload = { ...payload, ...tokens };
-        antiCheatToken = tokens.checkToken;
+        return send(uri, { ...data, ...tokens }, tokens.checkToken, targetDomain);
+      };
+
+      let body: Record<string, unknown>;
+      if (preferWatchman) {
+        body =
+          (await sendWithWatchman()) ?? (await send(uri, { ...data }, undefined, targetDomain));
+      } else {
+        try {
+          body = await send(uri, { ...data }, undefined, targetDomain);
+        } catch (error) {
+          if (!isAntiCheatRejection(error)) throw error;
+          const signedBody = await sendWithWatchman();
+          if (!signedBody) throw error;
+          if (requestGeneration === generation) preferWatchman = true;
+          body = signedBody;
+        }
       }
-      const body = await send(uri, payload, antiCheatToken, options.domain || DOMAIN);
       const cookies = await ses.cookies.get({ url: DOMAIN });
       ensureCurrent();
       return { status: 200, body, cookie: cookies.map(({ name, value }) => `${name}=${value}`) };

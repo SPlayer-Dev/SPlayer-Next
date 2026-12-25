@@ -63,15 +63,22 @@ const normalizeQQMusicCommentPage = (
   page: number,
   limit: number,
 ): MusicCommentPage => {
-  const list = (body.comments ?? [])
+  const rawList = body.comments ?? [];
+  const list = rawList
     .map((item) => normalizeQQMusicComment(item))
     .filter((item): item is MusicCommentItem => item !== null);
+  const total = body.total ?? list.length;
+  const hasMore =
+    typeof body.hasMore === "boolean"
+      ? body.hasMore
+      : rawList.length >= limit && page * limit < total;
   return {
     list,
-    total: body.total ?? list.length,
+    total,
     page,
     limit,
-    ...(body.hasMore && body.nextCursor ? { nextCursor: body.nextCursor } : {}),
+    hasMore,
+    ...(hasMore && body.nextCursor ? { nextCursor: body.nextCursor } : {}),
   };
 };
 
@@ -99,14 +106,14 @@ const findQQMusicId = async (track: Track): Promise<string | null> => {
 };
 
 export const comments: PlatformComments = {
-  tabs: ["hot", "new"],
+  sorts: ["hot", "new"],
   /** 查询并转换歌曲评论 */
   async getMusicComments(args) {
     const id = await findQQMusicId(args.track);
     if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
     const body = await qqmusicCall<QQMusicCommentBody>("comment", {
       id,
-      type: args.type,
+      type: args.sort === "new" ? "new" : "hot",
       page: args.page,
       limit: args.limit,
       cursor: args.cursor,

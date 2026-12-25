@@ -8,12 +8,18 @@
  * 响应：`{ code }`
  */
 
-import { createOption } from "../core/option";
+import { createWebOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";
 
+/**
+ * 更新歌单描述，命中风控白名单时由网页通道按需补签且不自动重试
+ * @param query - 歌单 ID 与新描述
+ * @param request - 统一 API 请求入口
+ * @returns 服务端更新结果
+ */
 const playlistDescUpdate: NeteaseModule = (query, request) => {
   const data = { id: query.id, desc: query.desc ?? "" };
-  return request("/api/playlist/desc/update", data, createOption(query, "eapi"));
+  return request("/api/playlist/desc/update", data, createWebOption(query));
 };
 
 export default playlistDescUpdate;

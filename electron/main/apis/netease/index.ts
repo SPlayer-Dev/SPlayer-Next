@@ -50,6 +50,8 @@ const SESSION_MUTATING: ReadonlySet<string> = new Set([
   "song_like",
   "artist_sub",
   "album_sub",
+  "playlist_create",
+  "playlist_desc_update",
   "playlist_subscribe",
   "playlist_tracks",
 ]);
@@ -76,9 +78,7 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "song_download_url",
   "scrobble",
   "scrobble_v1",
-  "like",
   "daily_signin",
-  "like_v1",
   "song_like",
   "likelist",
   "album_sublist",
@@ -162,7 +162,7 @@ const loadSession = (): Record<string, string> => {
   return cookies;
 };
 
-/** 终止旧凭据的请求，网页会话也随账号切换 */
+/** 终止旧凭据的请求，网页会话与在途游客注册也随账号切换重置 */
 const resetAccountRequests = (): void => {
   qrLogin.cancel();
   anonymousSessionPromise = null;
@@ -208,10 +208,11 @@ export const mergeNeteaseCookies = (patch: Record<string, string>): void => {
   });
 };
 
-/** 退出时保留匿名设备，避免反复注册游客 */
+/** 退出时保留匿名设备，无登录态时不中止在途公开请求 */
 export const clearNeteaseCookies = (): void => {
-  const { MUSIC_A, deviceId } = loadSession();
-  resetAccountRequests();
+  const { MUSIC_A, deviceId, MUSIC_U } = loadSession();
+  if (MUSIC_U) resetAccountRequests();
+  else qrLogin.cancel();
   sessionVersion++;
   resetXeapiKey();
   const device = { ...(MUSIC_A ? { MUSIC_A } : {}), ...(deviceId ? { deviceId } : {}) };
@@ -303,7 +304,6 @@ export const callNetease = async (
             realIP: _realIP,
             ip: _ip,
             domain: _domain,
-            checkToken: _checkToken,
             e_r: _e_r,
             ...data
           } = query;

@@ -9,7 +9,6 @@ vi.mock("@main/apis/netease", () => ({
 }));
 vi.mock("@main/services/engine", () => ({ getEngine: () => ({ readTrackTags: api.tags }) }));
 vi.mock("@main/utils/logger", () => ({ cloudLog: { info: vi.fn(), warn: vi.fn() } }));
-vi.mock("@main/apis/netease/core/checktoken", () => ({ getAntiCheatTokenV3: vi.fn() }));
 vi.mock("@main/apis/netease/core/device", () => ({
   getAnonymousToken: () => "",
   getDeviceId: () => "device",

@@ -74,14 +74,18 @@ const normalizeKugouCommentPage = (
   limit: number,
 ): MusicCommentPage => {
   const data = body.data ?? body;
-  const list = (data.list ?? [])
+  const rawList = data.list ?? [];
+  const list = rawList
     .map((item) => normalizeKugouComment(item))
     .filter((item): item is MusicCommentItem => item !== null);
+  const currentPage = data.current_page ?? page;
+  const total = data.count ?? list.length;
   return {
     list,
-    total: data.count ?? list.length,
-    page: data.current_page ?? page,
+    total,
+    page: currentPage,
     limit,
+    hasMore: rawList.length >= limit && currentPage * limit < total,
   };
 };
 
@@ -107,10 +111,10 @@ const findKugouId = async (track: Track): Promise<string | null> => {
 };
 
 export const comments: PlatformComments = {
-  tabs: ["hot"],
+  sorts: ["hot"],
   /** 查询并转换歌曲评论 */
   async getMusicComments(args) {
-    if (args.type !== "hot") return { list: [], total: 0, page: args.page, limit: args.limit };
+    if (args.sort !== "hot") return { list: [], total: 0, page: args.page, limit: args.limit };
     const id = await findKugouId(args.track);
     if (!id) return { list: [], total: 0, page: args.page, limit: args.limit };
     const body = await kugouCall<KugouCommentBody>("comment", {
