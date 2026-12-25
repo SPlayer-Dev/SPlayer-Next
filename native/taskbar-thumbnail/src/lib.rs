@@ -1,10 +1,11 @@
 //! Windows 任务栏缩略图自定义原生模块
 //!
-//! 借助 DWM 的 iconic representation，把任务栏悬停缩略图 / Peek 全尺寸预览
-//! 替换为指定图片（专辑封面），而非默认的实时窗口内容。
+//! 借助 DWM 的 iconic representation，把任务栏悬停缩略图替换为指定图片（专辑封面），
+//! 同时保留系统默认的实时窗口 Peek 预览。
 //!
 //! 工作原理：对主窗 HWND 打开 `DWMWA_FORCE_ICONIC_REPRESENTATION` +
-//! `DWMWA_HAS_ICONIC_BITMAP`，并子类化窗口拦截两条 DWM 消息，被动应答位图。
+//! `DWMWA_HAS_ICONIC_BITMAP`，仅拦截 `WM_DWMSENDICONICTHUMBNAIL` 应答封面位图，
+//! 将 `WM_DWMSENDICONICLIVEPREVIEWBITMAP` 交还默认窗口过程显示正常窗口。
 //! 所有访问都在主线程（NAPI 调用与窗口消息同线程），故用 `thread_local` 保存状态。
 
 use std::cell::RefCell;
@@ -12,28 +13,31 @@ use std::ffi::c_void;
 
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP, DwmInvalidateIconicBitmaps,
     DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
-    HGDIOBJ,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, HBITMAP, HGDIOBJ, SelectObject,
 };
+use windows::Win32::Storage::Xps::{PW_CLIENTONLY, PrintWindow};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, IsIconic, IsWindow, SC_MINIMIZE, WA_INACTIVE, WM_ACTIVATE, WM_SYSCOMMAND,
+};
 
 /// DWM 请求缩略图位图（lParam 低 32 位打包了请求尺寸，宽高顺序与常规相反）
 const WM_DWMSENDICONICTHUMBNAIL: u32 = 0x0323;
-/// DWM 请求 Peek 全尺寸预览位图
+/// DWM 请求 Peek 全尺寸实时预览位图
 const WM_DWMSENDICONICLIVEPREVIEWBITMAP: u32 = 0x0326;
+/// PrintWindow 扩展标志：捕获 D3D/Chromium 硬件加速渲染内容（Windows 8.1+）
+const PW_RENDERFULLCONTENT: u32 = 0x0000_0002;
 /// 子类标识
 const SUBCLASS_ID: usize = 1;
-/// Peek 预览位图的尺寸上限
-const PREVIEW_MAX: i32 = 600;
 
-/// 当前封面（BGRA、顶向下、不透明）
+/// 当前封面或窗口快照（BGRA、顶向下、不透明）
 struct CoverData {
     bgra: Vec<u8>,
     width: i32,
@@ -42,6 +46,7 @@ struct CoverData {
 
 thread_local! {
     static COVER: RefCell<Option<CoverData>> = const { RefCell::new(None) };
+    static LAST_WINDOW_PREVIEW: RefCell<Option<CoverData>> = const { RefCell::new(None) };
     static TARGET_HWND: RefCell<Option<HWND>> = const { RefCell::new(None) };
 }
 
@@ -127,8 +132,8 @@ unsafe fn create_dib(bgra: &[u8], w: i32, h: i32) -> Option<HBITMAP> {
     Some(hbmp)
 }
 
-/// 应答一次位图请求：缩放当前封面到目标上限并交给 DWM
-unsafe fn provide_bitmap(hwnd: HWND, max_w: i32, max_h: i32, is_preview: bool) {
+/// 应答一次缩略图位图请求：缩放当前封面到目标上限并交给 DWM
+unsafe fn provide_thumbnail(hwnd: HWND, max_w: i32, max_h: i32) {
     COVER.with(|cell| {
         let guard = cell.borrow();
         let Some(cover) = guard.as_ref() else {
@@ -142,17 +147,103 @@ unsafe fn provide_bitmap(hwnd: HWND, max_w: i32, max_h: i32, is_preview: bool) {
         };
         let data: &[u8] = scaled.as_deref().unwrap_or(&cover.bgra);
         if let Some(hbmp) = unsafe { create_dib(data, dw, dh) } {
-            let _ = if is_preview {
-                unsafe { DwmSetIconicLivePreviewBitmap(hwnd, hbmp, None, 0) }
-            } else {
-                unsafe { DwmSetIconicThumbnail(hwnd, hbmp, 0) }
-            };
+            let _ = unsafe { DwmSetIconicThumbnail(hwnd, hbmp, 0) };
             let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
         }
     });
 }
 
-/// 窗口子类过程：仅拦截两条 DWM 位图请求，其余透传
+/// 截取未最小化窗口的真实客户区画面并缓存，供最小化后悬停 Peek 使用
+unsafe fn capture_window_preview(hwnd: HWND) -> Option<HBITMAP> {
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return None;
+    }
+    let mut rect = RECT::default();
+    if unsafe { GetClientRect(hwnd, &mut rect) }.is_err() {
+        return None;
+    }
+    let w = rect.right - rect.left;
+    let h = rect.bottom - rect.top;
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+
+    let mut bmi: BITMAPINFO = unsafe { std::mem::zeroed() };
+    bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB.0;
+
+    let mut bits: *mut c_void = std::ptr::null_mut();
+    let Ok(hbmp) = (unsafe { CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) })
+    else {
+        return None;
+    };
+    if bits.is_null() {
+        let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+        return None;
+    }
+
+    let mem_dc = unsafe { CreateCompatibleDC(None) };
+    if mem_dc.is_invalid() {
+        let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+        return None;
+    }
+
+    let prev = unsafe { SelectObject(mem_dc, HGDIOBJ(hbmp.0)) };
+    let captured = unsafe {
+        PrintWindow(
+            hwnd,
+            mem_dc,
+            windows::Win32::Storage::Xps::PRINT_WINDOW_FLAGS(
+                PW_CLIENTONLY.0 | PW_RENDERFULLCONTENT,
+            ),
+        )
+    }
+    .as_bool();
+    let _ = unsafe { SelectObject(mem_dc, prev) };
+    let _ = unsafe { DeleteDC(mem_dc) };
+
+    if !captured {
+        let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+        return None;
+    }
+
+    if let Some(byte_len) = expected_bgra_len(w, h) {
+        let snapshot = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), byte_len) }.to_vec();
+        LAST_WINDOW_PREVIEW.with(|cell| {
+            *cell.borrow_mut() = Some(CoverData {
+                bgra: snapshot,
+                width: w,
+                height: h,
+            });
+        });
+    }
+    Some(hbmp)
+}
+
+/// 应答 Peek 实时预览：未最小化时实时截屏，已最小化时回放最近一次真实窗口快照
+unsafe fn provide_live_preview(hwnd: HWND) {
+    if let Some(hbmp) = unsafe { capture_window_preview(hwnd) } {
+        let _ = unsafe { DwmSetIconicLivePreviewBitmap(hwnd, hbmp, None, 0) };
+        let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+        return;
+    }
+    LAST_WINDOW_PREVIEW.with(|cell| {
+        let guard = cell.borrow();
+        let Some(preview) = guard.as_ref() else {
+            return;
+        };
+        if let Some(hbmp) = unsafe { create_dib(&preview.bgra, preview.width, preview.height) } {
+            let _ = unsafe { DwmSetIconicLivePreviewBitmap(hwnd, hbmp, None, 0) };
+            let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+        }
+    });
+}
+
+/// 窗口子类过程：缩略图返回专辑封面，Peek 实时预览返回真实窗口画面
 unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -162,16 +253,28 @@ unsafe extern "system" fn subclass_proc(
     _ref_data: usize,
 ) -> LRESULT {
     match msg {
+        WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
+            if let Some(hbmp) = unsafe { capture_window_preview(hwnd) } {
+                let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_SYSCOMMAND if (wparam.0 & 0xFFF0) as u32 == SC_MINIMIZE => {
+            if let Some(hbmp) = unsafe { capture_window_preview(hwnd) } {
+                let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
         WM_DWMSENDICONICTHUMBNAIL => {
             // 坑：宽在 HIWORD、高在 LOWORD（与常规相反）
             let packed = lparam.0 as u32;
             let w = (packed >> 16) as i32;
             let h = (packed & 0xFFFF) as i32;
-            unsafe { provide_bitmap(hwnd, w, h, false) };
+            unsafe { provide_thumbnail(hwnd, w, h) };
             LRESULT(0)
         }
         WM_DWMSENDICONICLIVEPREVIEWBITMAP => {
-            unsafe { provide_bitmap(hwnd, PREVIEW_MAX, PREVIEW_MAX, true) };
+            unsafe { provide_live_preview(hwnd) };
             LRESULT(0)
         }
         _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
@@ -207,6 +310,9 @@ pub fn enable(hwnd_ptr: f64) -> bool {
         let ok = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0).as_bool();
         if ok {
             TARGET_HWND.with(|cell| *cell.borrow_mut() = Some(hwnd));
+            if let Some(hbmp) = capture_window_preview(hwnd) {
+                let _ = DeleteObject(HGDIOBJ(hbmp.0));
+            }
         }
         ok
     }
@@ -225,6 +331,7 @@ pub fn disable() {
         }
     });
     COVER.with(|cell| *cell.borrow_mut() = None);
+    LAST_WINDOW_PREVIEW.with(|cell| *cell.borrow_mut() = None);
 }
 
 /// 计算无行填充 BGRA 位图的精确字节数
