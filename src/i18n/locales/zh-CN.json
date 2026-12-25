@@ -1794,7 +1794,8 @@
       "label": "外观风格",
       "description": "应用主背景的呈现方式",
       "solid": "纯色背景",
-      "image": "自定义图片"
+      "image": "自定义图片",
+      "video": "自定义视频"
     },
     "backgroundImage": {
       "label": "背景图片",
@@ -1803,9 +1804,20 @@
       "replace": "更换图片",
       "clear": "清除"
     },
+    "backgroundVideo": {
+      "label": "背景视频",
+      "description": "选择本地视频作为应用背景，支持添加多个视频组成壁纸库",
+      "select": "选择视频",
+      "add": "添加视频",
+      "replace": "更换视频",
+      "next": "切换下一个视频",
+      "remove": "移除该视频",
+      "clear": "清空全部",
+      "emptyHint": "点击添加一个或多个本地视频（支持 MP4 / WebM / MOV）"
+    },
     "backgroundBlur": {
       "label": "背景模糊",
-      "description": "对背景图片应用高斯模糊"
+      "description": "对自定义背景应用高斯模糊"
     },
     "backgroundDim": {
       "label": "遮罩浓度",
@@ -1813,7 +1825,77 @@
     },
     "backgroundScale": {
       "label": "缩放大小",
-      "description": "背景图的缩放倍数"
+      "description": "自定义背景的缩放倍数"
+    },
+    "backgroundVideoPlaybackRate": {
+      "label": "播放速度",
+      "description": "调整背景视频的播放倍速，低倍速可营造慢动作氛围"
+    },
+    "backgroundVideoFpsLimit": {
+      "label": "播放帧率",
+      "description": "限制背景视频重绘帧率，原生直出性能最佳，24/30 FPS 可选胶片感",
+      "native": "原生硬件直出",
+      "fps30": "30 FPS",
+      "fps24": "24 FPS（胶片感）"
+    },
+    "backgroundVideoMusicSync": {
+      "label": "跟随音乐播放",
+      "description": "音乐暂停时同步控制背景视频状态",
+      "off": "不跟随",
+      "pause": "暂停时定格",
+      "slow": "暂停时慢放"
+    },
+    "backgroundVideoBeatPulse": {
+      "label": "低频鼓点律动",
+      "description": "让背景视频的缩放与亮度随音乐低音节拍轻微呼吸",
+      "off": "关闭",
+      "subtle": "轻微",
+      "strong": "明显"
+    },
+    "backgroundVideoFilterPreset": {
+      "label": "氛围滤镜",
+      "description": "为背景视频叠加色彩风格预设",
+      "none": "原片",
+      "cinematic": "胶片氛围",
+      "vivid": "鲜明对比",
+      "mono": "黑白默片"
+    },
+    "backgroundVideoSaturation": {
+      "label": "色彩饱和度",
+      "description": "调整背景视频的色彩饱和度，1 为原始色彩"
+    },
+    "backgroundVideoPositionX": {
+      "label": "水平焦点位置",
+      "description": "调整裁切画面的水平偏移，避免主体被侧边栏遮挡"
+    },
+    "backgroundVideoPositionY": {
+      "label": "垂直焦点位置",
+      "description": "调整裁切画面的垂直偏移"
+    },
+    "backgroundVideoPlaylistMode": {
+      "label": "多视频切换模式",
+      "description": "壁纸库包含多个视频时的轮播策略",
+      "single": "单视频循环",
+      "interval": "定时轮播",
+      "track": "切歌自动切换"
+    },
+    "backgroundVideoRotateMinutes": {
+      "label": "轮播间隔",
+      "description": "定时轮播模式下每隔多少分钟自动切换到下一个视频"
+    },
+    "backgroundVideoFullPlayerMode": {
+      "label": "全屏播放页背景",
+      "description": "选择展开全屏播放页时是否继续使用自定义视频作为背景",
+      "default": "默认（原版）",
+      "video": "使用自定义视频"
+    },
+    "backgroundVideoPauseOnBlur": {
+      "label": "失焦暂停",
+      "description": "窗口失去焦点时暂停背景视频播放，降低资源占用"
+    },
+    "backgroundVideoPauseOnFullPlayer": {
+      "label": "展开全屏页时暂停",
+      "description": "展开全屏播放页遮住底层界面时自动暂停背景视频，收起后恢复"
     },
     "layoutMode": {
       "label": "布局模式",
@@ -2379,7 +2461,7 @@
     "cacheCategory": {
       "covers": "封面缩略图",
       "artists": "歌手头像",
-      "backgrounds": "背景图",
+      "backgrounds": "自定义背景",
       "songs": "歌曲文件",
       "motionCovers": "动态封面",
       "lyric": "歌词内容缓存",

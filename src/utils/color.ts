@@ -247,8 +247,12 @@ const loadColorFromRemote = async (url: string, token: number): Promise<void> =>
   }
 };
 
+/** 视频取色超时时间 */
+const VIDEO_COLOR_TIMEOUT_MS = 5000;
+
 /**
  * 从图片 URL 提取主色
+ * @param url - 图片地址
  * @returns 主色 HEX 或 null（图片加载失败 / 单调 / 低彩度）
  */
 export const extractColorFromImageUrl = (url: string): Promise<string | null> => {
@@ -262,24 +266,87 @@ export const extractColorFromImageUrl = (url: string): Promise<string | null> =>
 };
 
 /**
- * 从 HTMLImageElement 提取主色 HEX，纯计算，不操作 store
+ * 从视频 URL 采样代表帧提取主色，采样完成后立即释放解码器
+ * @param url - 视频地址
+ * @returns 主色 HEX 或 null（视频加载失败 / 单调 / 低彩度）
+ */
+export const extractColorFromVideoUrl = (url: string): Promise<string | null> => {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    let settled = false;
+    let seekTriggered = false;
+
+    const finish = (color: string | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      video.onloadedmetadata = null;
+      video.onloadeddata = null;
+      video.onseeked = null;
+      video.onerror = null;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      resolve(color);
+    };
+
+    const sampleCurrentFrame = (): void => {
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) {
+        finish(null);
+        return;
+      }
+      finish(extractColorFromDrawable(video, video.videoWidth, video.videoHeight));
+    };
+
+    const timer = setTimeout(() => finish(null), VIDEO_COLOR_TIMEOUT_MS);
+
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.crossOrigin = "anonymous";
+    video.onloadedmetadata = () => {
+      // 略过片头纯黑淡入帧，取前段稳定画面进行采样
+      if (Number.isFinite(video.duration) && video.duration > 0.2) {
+        seekTriggered = true;
+        video.currentTime = Math.min(1, video.duration * 0.1);
+      }
+    };
+    video.onloadeddata = () => {
+      if (!seekTriggered) sampleCurrentFrame();
+    };
+    video.onseeked = () => sampleCurrentFrame();
+    video.onerror = () => finish(null);
+    video.src = url;
+  });
+};
+
+/**
+ * 从可绘制媒体源提取主色 HEX，纯计算，不操作 store
+ * @param source - 图片或视频帧元素
+ * @param sourceWidth - 源像素宽度
+ * @param sourceHeight - 源像素高度
  * @returns 主色 HEX 或 null（单调/低彩度时）
  */
-const extractColorFromImageElement = (img: HTMLImageElement): string | null => {
+const extractColorFromDrawable = (
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+): string | null => {
+  if (sourceWidth <= 0 || sourceHeight <= 0) return null;
   const canvas = document.createElement("canvas");
   canvas.width = COVER_SAMPLE_SIZE;
   canvas.height = COVER_SAMPLE_SIZE;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
-  // 跨域无 CORS 头会污染 canvas；图片状态异常时 drawImage 也可能抛错
+  // 跨域无 CORS 头会污染 canvas；媒体状态异常时 drawImage 也可能抛错
   let data: Uint8ClampedArray;
   try {
     ctx.drawImage(
-      img,
+      source,
       0,
       0,
-      img.naturalWidth,
-      img.naturalHeight,
+      sourceWidth,
+      sourceHeight,
       0,
       0,
       COVER_SAMPLE_SIZE,
@@ -302,15 +369,22 @@ const extractColorFromImageElement = (img: HTMLImageElement): string | null => {
       for (let j = 0; j < weight; j++) pixels.push(argb);
     }
   }
+  canvas.width = 0;
+  canvas.height = 0;
   if (pixels.length === 0) return null;
   const quantized = QuantizerCelebi.quantize(pixels, 128);
   const picked = pickRepresentativeCoverColor(quantized);
   if (!picked) return null;
-  // 释放 canvas GPU 资源
-  canvas.width = 0;
-  canvas.height = 0;
   return toCoverBaseColor(picked);
 };
+
+/**
+ * 从 HTMLImageElement 提取主色 HEX，纯计算，不操作 store
+ * @param img - 图片元素
+ * @returns 主色 HEX 或 null（单调/低彩度时）
+ */
+const extractColorFromImageElement = (img: HTMLImageElement): string | null =>
+  extractColorFromDrawable(img, img.naturalWidth, img.naturalHeight);
 
 /**
  * 将色板和封面主色写入 CSS 自定义属性，并切换明暗 class

@@ -2,6 +2,7 @@
 import { useSettingsStore } from "@/stores/settings";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
+import { useThemeStore } from "@/stores/theme";
 import DEFAULT_COVER from "@/assets/images/song.jpg";
 import type { TitaniumRendererOptions } from "@applemusic-like-lyrics/core";
 
@@ -18,8 +19,16 @@ const props = defineProps<{
 const media = useMediaStore();
 const settings = useSettingsStore();
 const status = useStatusStore();
+const theme = useThemeStore();
 
 const bgType = computed(() => settings.player.playerBgType as string);
+/** 是否由自定义视频接管全屏播放页背景，接管时隐藏原版纯色/模糊/流体层以节省渲染开销 */
+const useCustomVideoBg = computed(
+  () =>
+    theme.effectiveStyle === "video" &&
+    !!theme.videoBackground.src &&
+    theme.videoBackground.fullPlayerMode === "video",
+);
 
 /** Titanium 渲染器选项，由设置面板驱动 */
 const titaniumOptions = computed<Partial<TitaniumRendererOptions>>(() => ({
@@ -120,12 +129,12 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 纯色背景 -->
-  <div class="absolute inset-0 overflow-hidden -z-1 bg-solid-wrap">
+  <div v-if="!useCustomVideoBg" class="absolute inset-0 overflow-hidden -z-1 bg-solid-wrap">
     <div class="color bg-cover-base" />
   </div>
   <!-- 流体背景就绪前用缩略图铺底 -->
   <div
-    v-if="(bgType === 'blur' || bgType === 'animation') && props.visible"
+    v-if="!useCustomVideoBg && (bgType === 'blur' || bgType === 'animation') && props.visible"
     v-show="showBlurPreview"
     class="absolute inset-0 overflow-hidden -z-1 bg-blur-wrap"
   >
@@ -140,7 +149,7 @@ onBeforeUnmount(() => {
   </div>
   <!-- 流体背景 -->
   <div
-    v-if="bgType === 'animation' && props.active"
+    v-if="!useCustomVideoBg && bgType === 'animation' && props.active"
     class="absolute inset-0 overflow-hidden -z-1 bg-fluid-wrap"
     :class="{ ready: fluidReady }"
     @transitionend="onFluidTransitionEnd"

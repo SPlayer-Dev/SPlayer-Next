@@ -1794,7 +1794,8 @@
       "label": "Appearance Style",
       "description": "How the application background is rendered",
       "solid": "Solid color",
-      "image": "Custom image"
+      "image": "Custom image",
+      "video": "Custom video"
     },
     "backgroundImage": {
       "label": "Background Image",
@@ -1803,9 +1804,20 @@
       "replace": "Replace",
       "clear": "Clear"
     },
+    "backgroundVideo": {
+      "label": "Background Video",
+      "description": "Pick one or more local videos as the app background library",
+      "select": "Choose video",
+      "add": "Add videos",
+      "replace": "Replace",
+      "next": "Next video",
+      "remove": "Remove video",
+      "clear": "Clear all",
+      "emptyHint": "Click to add one or more local videos (MP4 / WebM / MOV)"
+    },
     "backgroundBlur": {
       "label": "Background Blur",
-      "description": "Gaussian blur applied to the background image"
+      "description": "Gaussian blur applied to the custom background"
     },
     "backgroundDim": {
       "label": "Dim Overlay",
@@ -1813,7 +1825,77 @@
     },
     "backgroundScale": {
       "label": "Scale",
-      "description": "Background image scale factor"
+      "description": "Custom background scale factor"
+    },
+    "backgroundVideoPlaybackRate": {
+      "label": "Playback Speed",
+      "description": "Adjust background video playback speed for slow-motion ambience"
+    },
+    "backgroundVideoFpsLimit": {
+      "label": "Frame Rate",
+      "description": "Cap video redraw rate; native bypass uses hardware overlay directly",
+      "native": "Native hardware",
+      "fps30": "30 FPS",
+      "fps24": "24 FPS (Cinematic)"
+    },
+    "backgroundVideoMusicSync": {
+      "label": "Sync With Music",
+      "description": "Control background video when music playback pauses",
+      "off": "Off",
+      "pause": "Freeze on pause",
+      "slow": "Slow motion on pause"
+    },
+    "backgroundVideoBeatPulse": {
+      "label": "Bass Beat Pulse",
+      "description": "Subtly pulse background scale and brightness with bass beats",
+      "off": "Off",
+      "subtle": "Subtle",
+      "strong": "Strong"
+    },
+    "backgroundVideoFilterPreset": {
+      "label": "Atmosphere Filter",
+      "description": "Apply a color mood preset to the background video",
+      "none": "Original",
+      "cinematic": "Cinematic",
+      "vivid": "Vivid",
+      "mono": "Monochrome"
+    },
+    "backgroundVideoSaturation": {
+      "label": "Saturation",
+      "description": "Adjust background video color saturation (1 is original)"
+    },
+    "backgroundVideoPositionX": {
+      "label": "Horizontal Focus",
+      "description": "Shift horizontal crop focus away from the sidebar"
+    },
+    "backgroundVideoPositionY": {
+      "label": "Vertical Focus",
+      "description": "Shift vertical crop focus"
+    },
+    "backgroundVideoPlaylistMode": {
+      "label": "Video Rotation",
+      "description": "How to switch between multiple videos in the library",
+      "single": "Loop single",
+      "interval": "Timed rotation",
+      "track": "Switch on track change"
+    },
+    "backgroundVideoRotateMinutes": {
+      "label": "Rotation Interval",
+      "description": "Minutes between automatic video switches"
+    },
+    "backgroundVideoFullPlayerMode": {
+      "label": "Full-Screen Player Background",
+      "description": "Choose whether to show the custom video as the full-screen player background",
+      "default": "Default (Original)",
+      "video": "Custom video"
+    },
+    "backgroundVideoPauseOnBlur": {
+      "label": "Pause When Unfocused",
+      "description": "Pause background video playback when the window loses focus"
+    },
+    "backgroundVideoPauseOnFullPlayer": {
+      "label": "Pause In Full Player",
+      "description": "Pause background video while the full-screen player covers the main UI"
     },
     "layoutMode": {
       "label": "Layout Mode",
