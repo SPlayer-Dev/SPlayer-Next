@@ -30,6 +30,12 @@ pub struct JsScannedTrack {
     pub album: Option<String>,
     /// 音轨编号
     pub track: Option<u16>,
+    /// 完整发行日期（如 2018-11-21）
+    pub date: Option<String>,
+    /// 流派/风格
+    pub genre: Option<String>,
+    /// 备注/注释
+    pub comment: Option<String>,
     /// 时长（秒）
     pub duration: f64,
     pub codec: String,
@@ -55,6 +61,9 @@ impl From<scanner::ScannedTrack> for JsScannedTrack {
             artist: track.artist,
             album: track.album,
             track: track.track,
+            date: track.date,
+            genre: track.genre,
+            comment: track.comment,
             duration: track.duration,
             codec: track.codec,
             sample_rate: track.sample_rate,

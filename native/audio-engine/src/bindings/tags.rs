@@ -14,8 +14,12 @@ pub struct JsTrackTags {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub album_artist: Option<String>,
+    /// 完整发行日期（如 2018-11-21 / 2023/02/15 / 2015）
+    pub date: Option<String>,
     pub year: Option<u32>,
     pub genre: Option<String>,
+    /// 备注/注释
+    pub comment: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
     /// 内嵌歌词纯文本
@@ -33,8 +37,12 @@ pub struct JsTagWriteRequest {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub album_artist: Option<String>,
+    /// 完整发行日期，空串表示清除
+    pub date: Option<String>,
     pub year: Option<u32>,
     pub genre: Option<String>,
+    /// 备注/注释，空串表示清除
+    pub comment: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
     pub lyrics: Option<String>,
@@ -77,8 +85,10 @@ pub async fn read_track_tags(path: String) -> Result<JsTrackTags> {
         artist: tags.artist,
         album: tags.album,
         album_artist: tags.album_artist,
+        date: tags.date,
         year: tags.year,
         genre: tags.genre,
+        comment: tags.comment,
         track_number: tags.track_number,
         disc_number: tags.disc_number,
         lyrics: tags.lyrics,
@@ -113,8 +123,10 @@ pub async fn write_track_tags(
             artist: request.artist,
             album: request.album,
             album_artist: request.album_artist,
+            date: request.date,
             year: request.year,
             genre: request.genre,
+            comment: request.comment,
             track_number: request.track_number,
             disc_number: request.disc_number,
             lyrics: request.lyrics,

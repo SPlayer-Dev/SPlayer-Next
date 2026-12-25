@@ -83,8 +83,10 @@ fn roundtrip_all_fields() {
         artist: Some("歌手A/歌手B".into()),
         album: Some("专辑名".into()),
         album_artist: Some("专辑歌手".into()),
-        year: Some(2024),
+        date: Some("2024-05-18".into()),
+        year: None,
         genre: Some("Pop".into()),
+        comment: Some("初回限定盘".into()),
         track_number: Some(3),
         disc_number: Some(1),
         lyrics: Some("第一行歌词\n第二行歌词".into()),
@@ -97,8 +99,10 @@ fn roundtrip_all_fields() {
     assert_eq!(tags.artist.as_deref(), Some("歌手A/歌手B"));
     assert_eq!(tags.album.as_deref(), Some("专辑名"));
     assert_eq!(tags.album_artist.as_deref(), Some("专辑歌手"));
+    assert_eq!(tags.date.as_deref(), Some("2024-05-18"));
     assert_eq!(tags.year, Some(2024));
     assert_eq!(tags.genre.as_deref(), Some("Pop"));
+    assert_eq!(tags.comment.as_deref(), Some("初回限定盘"));
     assert_eq!(tags.track_number, Some(3));
     assert_eq!(tags.disc_number, Some(1));
     assert_eq!(tags.lyrics.as_deref(), Some("第一行歌词\n第二行歌词"));
@@ -137,8 +141,9 @@ fn empty_string_clears_field() {
     let full = TagWriteRequest {
         path: path.to_string_lossy().into_owned(),
         genre: Some("Rock".into()),
+        comment: Some("备注内容".into()),
         lyrics: Some("有歌词".into()),
-        year: Some(1999),
+        date: Some("1999-12-31".into()),
         ..Default::default()
     };
     write_tags(&full).unwrap();
@@ -146,15 +151,18 @@ fn empty_string_clears_field() {
     let clear = TagWriteRequest {
         path: full.path.clone(),
         genre: Some(String::new()),
+        comment: Some(String::new()),
         lyrics: Some(String::new()),
-        year: Some(0),
+        date: Some(String::new()),
         ..Default::default()
     };
     write_tags(&clear).unwrap();
 
     let tags = read_tags(&full.path).unwrap();
     assert_eq!(tags.genre, None);
+    assert_eq!(tags.comment, None);
     assert_eq!(tags.lyrics, None);
+    assert_eq!(tags.date, None);
     assert_eq!(tags.year, None);
 }
 
