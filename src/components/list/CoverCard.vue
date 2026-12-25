@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CoverItem } from "@/types/artist";
 import artistFallback from "@/assets/images/artist.jpg";
+import { formatPlayCount } from "@/utils/format/playCount";
 import { captureCover } from "@/services/coverTransition";
 
 export interface CoverCardProps {
@@ -19,6 +20,8 @@ const props = withDefaults(defineProps<CoverCardProps>(), {
   rounded: "rounded-xl",
 });
 
+const { locale } = useI18n();
+
 const emit = defineEmits<{ click: [] }>();
 /** 稳定的封面标识：页面重新挂载后仍能匹配，不能用组件实例 ID */
 const coverKey = computed(() => `${props.type}:${props.item.id}`);
@@ -31,11 +34,15 @@ const handleClick = (): void => {
 
 const coverRounded = computed(() => (props.type === "artist" ? "rounded-full" : props.rounded));
 const actualFallback = computed(() => (props.type === "artist" ? artistFallback : props.fallback));
+const showPlayBadge = computed(() => (props.item.playCount ?? 0) > 0);
+const displayPlayCount = computed(() =>
+  props.item.playCount != null ? formatPlayCount(props.item.playCount, locale.value) : "",
+);
 </script>
 
 <template>
   <div
-    class="cursor-pointer group rounded-xl transition-colors duration-300"
+    class="cursor-pointer group rounded-xl transition-colors duration-300 relative"
     :class="type !== 'artist' ? 'hover:bg-primary/10' : ''"
     @click="handleClick"
   >
@@ -61,6 +68,16 @@ const actualFallback = computed(() => (props.type === "artist" ? artistFallback 
       >
         <IconLucidePlay v-if="type !== 'artist'" class="size-4.5 text-white" />
         <IconLucideUser v-else class="size-8 text-white" />
+      </div>
+      <!-- 播放次数：顶部渐变压暗封面，白色图标与数字，随封面圆角裁剪 -->
+      <div v-if="showPlayBadge" class="absolute inset-0 z-[2] pointer-events-none">
+        <div
+          class="absolute inset-x-0 top-0 h-[30%] bg-gradient-to-b from-black/30 to-transparent"
+        />
+        <div class="absolute right-3 top-2.5 flex items-center gap-1 font-bold text-white">
+          <IconLucidePlay class="size-4 fill-current" />
+          <span class="text-sm tabular-nums">{{ displayPlayCount }}</span>
+        </div>
       </div>
     </div>
     <!-- 信息 -->
