@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NeteaseApiError, neteaseRaw } from "@/apis/netease";
+import { neteaseTogetherApi, serializeTogetherList } from "./netease";
+
+vi.mock("@/apis/netease", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/apis/netease")>();
+  return {
+    ...actual,
+    neteaseRaw: vi.fn(),
+  };
+});
+
+const rawMock = vi.mocked(neteaseRaw);
+
+describe("neteaseTogetherApi", () => {
+  beforeEach(() => {
+    rawMock.mockReset();
+  });
+
+  it("serializeTogetherList 按官方协议构造普通列表与 REPLACE 载荷", () => {
+    const list = {
+      anchor: "100",
+      anchorPosition: 1,
+      mode: "ORDER_LOOP" as const,
+      display: ["99", "100", "101"],
+      random: [],
+    };
+    expect(serializeTogetherList(list)).toEqual({
+      anchorSongId: "100",
+      anchorPosition: 1,
+      clientSeq: 0,
+      displayList: ["99", "100", "101"],
+      playMode: "ORDER_LOOP",
+    });
+
+    expect(
+      serializeTogetherList(list, { versions: [{ userId: "42", version: 2 }], clientSeq: 5 }),
+    ).toEqual({
+      anchorSongId: "100",
+      anchorPosition: 1,
+      clientSeq: 5,
+      displayList: ["99", "100", "101"],
+      playMode: "ORDER_LOOP",
+      commandType: "REPLACE",
+      version: [{ userId: 42, version: 2 }],
+    });
+  });
+
+  it("解析 sync/playlist/get 中的列表、版本与播放指令", async () => {
+    rawMock.mockResolvedValueOnce({
+      status: 200,
+      body: {
+        code: 200,
+        data: {
+          playlist: {
+            displayList: { changed: true, result: [101, "102"] },
+            randomList: { changed: false, result: [] },
+            playMode: "SINGLE_LOOP",
+            replace: false,
+            version: [{ userId: 42, version: 3 }],
+          },
+          playCommand: {
+            commandType: "GOTO",
+            playStatus: "PLAY",
+            formerSongId: "101",
+            targetSongId: 102,
+            progress: 1200,
+            clientSeq: 2,
+            serverSeq: 1700000000000,
+            userId: 99,
+            triggerType: "MANUAL",
+          },
+        },
+      },
+    });
+
+    const res = await neteaseTogetherApi.getPlaylist("room-1", {
+      anchor: "101",
+      anchorPosition: 0,
+      mode: "ORDER_LOOP",
+      display: ["101"],
+      random: [],
+    });
+
+    expect(res.outcome).toBe("acknowledged");
+    expect(res.playlist).toEqual({
+      display: ["101", "102"],
+      random: [],
+      displayChanged: true,
+      randomChanged: false,
+      replace: false,
+      mode: "SINGLE_LOOP",
+      versions: [{ userId: "42", version: 3 }],
+    });
+    expect(res.reportedPlay).toEqual({
+      action: "GOTO",
+      status: "PLAY",
+      former: "101",
+      target: "102",
+      progressMs: 1200,
+      clientSeq: 2,
+      serverSeq: 1700000000000,
+      userId: "99",
+      trigger: "MANUAL",
+    });
+  });
+
+  it("将 488 房间失效与 hintText 结构化为 provider_rejected", async () => {
+    rawMock.mockRejectedValueOnce(
+      new NeteaseApiError("room invalid", 488, {
+        code: 488,
+        data: { type: "ERROR_ROOM_INVALID", hintText: "房间已结束" },
+      }),
+    );
+
+    const res = await neteaseTogetherApi.sendHeartbeat({
+      roomId: "room-1",
+      songId: "101",
+      status: "PLAY",
+      progressMs: 0,
+      versions: [],
+    });
+
+    expect(res).toEqual({
+      outcome: "rejected",
+      error: "provider_rejected",
+      providerCode: 488,
+      resultType: "ERROR_ROOM_INVALID",
+      hint: "房间已结束",
+    });
+  });
+
+  it("写接口返回 result=false 时标记为 rejected", async () => {
+    rawMock.mockResolvedValueOnce({
+      status: 200,
+      body: { code: 200, data: { result: false } },
+    });
+
+    const res = await neteaseTogetherApi.reportPlay({
+      roomId: "room-1",
+      action: "PAUSE",
+      former: "101",
+      target: "101",
+      status: "PAUSE",
+      progressMs: 5000,
+      clientSeq: 1,
+      trigger: "MANUAL",
+    });
+
+    expect(res.outcome).toBe("rejected");
+    expect(res.error).toBe("provider_rejected");
+  });
+});

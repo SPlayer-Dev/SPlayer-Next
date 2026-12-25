@@ -2,6 +2,7 @@
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
+import { useTogetherStore } from "@/stores/together";
 import * as player from "@/core/player";
 import { VOLUME_STEP, volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import IconLucideSliders from "~icons/lucide/sliders-horizontal";
@@ -12,6 +13,7 @@ import IconLucideClock from "~icons/lucide/clock";
 import IconLucideRepeat2 from "~icons/lucide/repeat-2";
 import IconLucideRadio from "~icons/lucide/radio";
 import IconLucideAudioWaveform from "~icons/lucide/audio-waveform";
+import IconLucideUsers from "~icons/lucide/users";
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +26,7 @@ const props = withDefaults(
 const { t } = useI18n();
 const status = useStatusStore();
 const settings = useSettingsStore();
+const together = useTogetherStore();
 const { isDesktopLyricOpen } = storeToRefs(settings);
 
 const buttonType = computed<"default" | "cover">(() => (props.cover ? "cover" : "default"));
@@ -31,6 +34,10 @@ const mutedClass = computed(() => (props.cover ? "text-cover/50" : "text-on-surf
 
 const lyricButtonType = computed(() =>
   isDesktopLyricOpen.value ? (props.cover ? "cover" : "primary") : buttonType.value,
+);
+
+const togetherButtonType = computed(() =>
+  together.isActive ? (props.cover ? "cover" : "primary") : buttonType.value,
 );
 
 const volumePosition = computed(() => volumeGainToPosition(status.volume));
@@ -75,6 +82,7 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   { key: "speed", label: t("speed.title"), icon: IconLucideGauge },
   { key: "abLoop", label: t("abLoop.title"), icon: IconLucideRepeat2 },
   { key: "autoClose", label: t("autoClose.title"), icon: IconLucideClock },
+  { key: "together", label: t("together.title"), icon: IconLucideUsers },
 ]);
 
 /**
@@ -88,6 +96,7 @@ const onMoreMenuSelect = (key: string): void => {
   else if (key === "speed") speedOpen.value = true;
   else if (key === "abLoop") abLoopOpen.value = true;
   else if (key === "autoClose") autoCloseOpen.value = true;
+  else if (key === "together") together.dialogOpen = true;
 };
 </script>
 
@@ -143,6 +152,18 @@ const onMoreMenuSelect = (key: string): void => {
       @click="toggleDesktopLyric"
     >
       <template #icon><IconLucideCaptions /></template>
+    </SButton>
+    <!-- 一起听 -->
+    <SButton
+      :type="togetherButtonType"
+      :variant="together.isActive ? 'tertiary' : 'ghost'"
+      circle
+      size="large"
+      :class="together.isActive ? undefined : mutedClass"
+      :title="t('together.title')"
+      @click="together.dialogOpen = true"
+    >
+      <template #icon><IconLucideUsers /></template>
     </SButton>
     <!-- 私人 FM 模式调整 -->
     <SButton

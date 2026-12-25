@@ -1,0 +1,274 @@
+<script setup lang="ts">
+/**
+ * NCM 双人一起听（Listen Together）管理对话框
+ */
+
+import { parseTogetherInvite } from "@shared/types/together";
+import { useTogetherStore } from "@/stores/together";
+import { useUserStore } from "@/stores/user";
+
+const props = defineProps<{
+  /** 是否打开对话框 */
+  open: boolean;
+}>();
+
+const emit = defineEmits<{
+  /** 更新打开状态 */
+  "update:open": [value: boolean];
+}>();
+
+const { t } = useI18n();
+const together = useTogetherStore();
+const user = useUserStore();
+
+const inviteInput = ref("");
+const parsedInvite = computed(() => parseTogetherInvite(inviteInput.value));
+const myUserId = computed(() => (user.profile?.userId ? String(user.profile.userId) : ""));
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) {
+      void together.probeExistingRoom();
+    } else {
+      inviteInput.value = "";
+    }
+  },
+);
+
+const onResumeExisting = async (): Promise<void> => {
+  await together.resumeExistingRoom();
+};
+
+const onCreate = async (): Promise<void> => {
+  await together.createRoom();
+};
+
+const onJoin = async (): Promise<void> => {
+  if (!inviteInput.value.trim()) return;
+  const ok = await together.joinFromText(inviteInput.value);
+  if (ok) inviteInput.value = "";
+};
+
+const onPasteJoin = async (): Promise<void> => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text.trim()) {
+      inviteInput.value = text.trim();
+      if (parseTogetherInvite(text)) {
+        const ok = await together.joinFromText(text);
+        if (ok) inviteInput.value = "";
+      }
+    }
+  } catch {
+    // 剪贴板不可读时让用户手动粘贴
+  }
+};
+
+const onCopyLink = async (): Promise<void> => {
+  await together.copyShareLink();
+};
+
+const onLeave = async (): Promise<void> => {
+  await together.leaveRoom();
+};
+</script>
+
+<template>
+  <SDialog
+    :open="open"
+    :title="t('together.title')"
+    width="460px"
+    @update:open="emit('update:open', $event)"
+  >
+    <div class="flex flex-col gap-3">
+      <!-- 未登录提示 -->
+      <SAlert v-if="!user.isLoggedIn" type="warning">
+        {{ t("together.loginRequired") }}
+      </SAlert>
+
+      <!-- 连接中 / 退出中 -->
+      <SCard v-else-if="together.isBusy" class="p-4">
+        <div class="flex items-center justify-center gap-2 py-4 text-sm text-on-surface-variant">
+          <SLoading size="small" />
+          <span>
+            {{
+              together.state === "leaving"
+                ? t("together.leaving")
+                : together.resuming
+                  ? t("together.resuming")
+                  : t("together.connecting")
+            }}
+          </span>
+        </div>
+      </SCard>
+
+      <!-- 房间进行中 -->
+      <template v-else-if="together.isActive">
+        <SCard class="p-3.5 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <IconLucideUsers class="w-4 h-4 text-primary shrink-0" />
+              <span class="text-sm font-medium text-on-surface truncate">
+                {{ t("together.inRoom") }}
+              </span>
+            </div>
+            <STag :type="together.connected ? 'success' : 'warning'" size="small">
+              {{ together.connected ? t("together.connected") : t("together.reconnecting") }}
+            </STag>
+          </div>
+
+          <!-- 房间成员 -->
+          <div class="flex flex-col gap-2">
+            <div class="text-xs text-on-surface-variant">
+              {{ t("together.members", { count: together.members.length }) }}
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <div
+                v-for="member in together.members"
+                :key="member.userId"
+                class="flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-surface-container-high/80"
+              >
+                <SImg
+                  v-if="member.avatarUrl"
+                  :src="member.avatarUrl"
+                  :alt="member.nickname || member.userId"
+                  class="w-6 h-6 rounded-full shrink-0"
+                />
+                <div
+                  v-else
+                  class="w-6 h-6 rounded-full bg-primary/15 text-primary flex items-center justify-center text-xs font-medium shrink-0"
+                >
+                  {{ (member.nickname || member.userId).slice(0, 1) }}
+                </div>
+                <span class="text-xs text-on-surface max-w-32 truncate">
+                  {{ member.nickname || member.userId }}
+                </span>
+                <STag v-if="member.userId === together.creatorId" size="small" type="primary">
+                  {{ t("together.host") }}
+                </STag>
+                <STag v-else-if="member.userId === myUserId" size="small">
+                  {{ t("together.me") }}
+                </STag>
+              </div>
+              <div
+                v-if="together.members.length < 2"
+                class="flex items-center px-2.5 py-1.5 text-xs text-on-surface-variant"
+              >
+                {{ t("together.waitingFriend") }}
+              </div>
+            </div>
+          </div>
+
+          <!-- 分享链接 -->
+          <div v-if="together.shareLink" class="flex flex-col gap-1.5 pt-1">
+            <div class="text-xs text-on-surface-variant">{{ t("together.inviteLink") }}</div>
+            <div class="flex items-center gap-2">
+              <SInput :model-value="together.shareLink" readonly class="flex-1" />
+              <SButton variant="secondary" @click="onCopyLink">
+                <template #icon><IconLucideCopy /></template>
+                {{ t("together.copyLink") }}
+              </SButton>
+            </div>
+          </div>
+        </SCard>
+
+        <div class="text-xs text-on-surface-variant px-1">
+          {{ t("together.activeHint") }}
+        </div>
+      </template>
+
+      <!-- 空闲状态：创建或加入 -->
+      <template v-else>
+        <!-- 检测到账号在其它端已有未结束房间 -->
+        <SCard
+          v-if="together.existingRoom"
+          class="p-3.5 flex flex-col gap-2.5 border border-primary/40"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-sm font-medium text-primary">
+              {{ t("together.existingTitle") }}
+            </div>
+            <STag type="primary" size="small">
+              {{ t("together.members", { count: together.existingRoom.members.length }) }}
+            </STag>
+          </div>
+          <div class="text-xs text-on-surface-variant leading-relaxed">
+            {{ t("together.existingDesc") }}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <STag v-for="m in together.existingRoom.members" :key="m.userId" size="small">
+              {{ m.nickname || m.userId }}
+            </STag>
+          </div>
+          <div class="flex justify-end pt-0.5">
+            <SButton type="primary" @click="onResumeExisting">
+              <template #icon><IconLucideUsers /></template>
+              {{ t("together.resumeAction") }}
+            </SButton>
+          </div>
+        </SCard>
+        <SCard class="p-3.5 flex flex-col gap-2.5">
+          <div class="text-sm font-medium text-on-surface">{{ t("together.createTitle") }}</div>
+          <div class="text-xs text-on-surface-variant leading-relaxed">
+            {{ t("together.createDesc") }}
+          </div>
+          <div v-if="!together.canCreate" class="text-xs text-amber-500">
+            {{ t("together.needNcmTrack") }}
+          </div>
+          <div class="flex justify-end pt-0.5">
+            <SButton type="primary" :disabled="!together.canCreate" @click="onCreate">
+              <template #icon><IconLucideUsers /></template>
+              {{ t("together.createAction") }}
+            </SButton>
+          </div>
+        </SCard>
+
+        <SCard class="p-3.5 flex flex-col gap-2.5">
+          <div class="text-sm font-medium text-on-surface">{{ t("together.joinTitle") }}</div>
+          <SInput
+            v-model="inviteInput"
+            type="textarea"
+            :rows="3"
+            clearable
+            :placeholder="t('together.joinPlaceholder')"
+          />
+          <div
+            v-if="inviteInput.trim()"
+            class="text-xs"
+            :class="parsedInvite ? 'text-primary' : 'text-amber-500'"
+          >
+            {{
+              parsedInvite
+                ? t("together.parsedRoom", { roomId: parsedInvite.roomId })
+                : t("together.invalidLink")
+            }}
+          </div>
+          <div class="flex items-center justify-end gap-2 pt-0.5">
+            <SButton variant="tertiary" @click="onPasteJoin">
+              <template #icon><IconLucideLink /></template>
+              {{ t("together.pasteFromClipboard") }}
+            </SButton>
+            <SButton type="primary" :disabled="!parsedInvite" @click="onJoin">
+              {{ t("together.joinAction") }}
+            </SButton>
+          </div>
+        </SCard>
+      </template>
+    </div>
+
+    <template #footer="{ close }">
+      <SButton
+        v-if="together.isActive"
+        type="error"
+        variant="tertiary"
+        :disabled="together.isBusy"
+        @click="onLeave"
+      >
+        <template #icon><IconLucideLogOut /></template>
+        {{ t("together.leaveAction") }}
+      </SButton>
+      <SButton variant="secondary" @click="close">{{ t("common.close") }}</SButton>
+    </template>
+  </SDialog>
+</template>

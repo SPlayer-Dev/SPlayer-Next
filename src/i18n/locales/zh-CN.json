@@ -132,7 +132,11 @@
     "totalPlaylists": "共 {count} 个歌单"
   },
   "comments": {
-    "sort": { "recommended": "综合推荐", "hot": "热门优先", "new": "最新评论" },
+    "sort": {
+      "recommended": "综合推荐",
+      "hot": "热门优先",
+      "new": "最新评论"
+    },
     "name": "歌曲评论",
     "title": "「{name}」的评论",
     "loading": "评论加载中...",
@@ -2644,5 +2648,52 @@
       "discNumber": "碟号",
       "lyrics": "内嵌歌词"
     }
+  },
+  "together": {
+    "title": "一起听",
+    "loginRequired": "请先登录 NCM 账号后使用一起听",
+    "connecting": "正在连接一起听房间...",
+    "resuming": "正在恢复上次的一起听房间...",
+    "leaving": "正在退出房间...",
+    "inRoom": "正在一起听",
+    "connected": "同步中",
+    "reconnecting": "重连中",
+    "members": "房间成员（{count}/2）",
+    "host": "房主",
+    "me": "我",
+    "waitingFriend": "等待好友加入...",
+    "inviteLink": "邀请链接（兼容官方手机端与桌面端）",
+    "copyLink": "复制链接",
+    "linkCopied": "邀请链接已复制",
+    "created": "一起听房间已创建",
+    "createdAndCopied": "房间已创建，邀请链接已复制到剪贴板",
+    "joined": "已加入一起听房间",
+    "left": "已退出一起听房间",
+    "activeHint": "播放、暂停、切歌、拖动进度与更换歌单将与好友双向同步；关闭此窗口不会退出房间",
+    "createTitle": "发起一起听",
+    "createDesc": "使用当前播放队列中的 NCM 歌曲创建双人一起听房间，将邀请链接发给好友即可同步听歌",
+    "needNcmTrack": "当前播放队列中需要至少一首 NCM 歌曲才能创建房间",
+    "createAction": "创建房间",
+    "joinTitle": "加入好友房间",
+    "joinPlaceholder": "粘贴一起听邀请链接，或直接粘贴官方 App 复制的整段分享文字",
+    "parsedRoom": "已识别房间：{roomId}",
+    "invalidLink": "未识别到有效的双人一起听邀请链接（暂不支持多人房与跟听链接）",
+    "cannotJoinSelf": "不能加入自己发起的房间",
+    "pasteFromClipboard": "从剪贴板粘贴",
+    "joinAction": "加入房间",
+    "leaveAction": "退出房间",
+    "reason": {
+      "roomEnded": "一起听房间已结束",
+      "signedOut": "NCM 账号已变更或登出，一起听已结束",
+      "connectionLost": "一起听连接超时，已断开房间",
+      "notJoinable": "该一起听房间当前不可加入或已满员",
+      "emptyRoom": "房间内没有可播放的 NCM 歌曲",
+      "rejected": "服务端拒绝了此次一起听请求",
+      "failed": "一起听请求失败，请检查网络后重试"
+    },
+    "existingTitle": "检测到你已在一起听房间中",
+    "existingDesc": "可直接接入当前房间继续同步听歌，无需让好友重新邀请",
+    "resumeAction": "接入当前房间",
+    "resumed": "已接入当前一起听房间"
   }
 }

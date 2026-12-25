@@ -23,6 +23,7 @@ import {
   queueEntries,
   removeFromQueue,
   restoreQueue,
+  replaceQueueKeepingActive,
   setQueue,
   shuffleQueue,
   unshuffleQueue,
@@ -177,5 +178,18 @@ describe("queue", () => {
     await restoreQueue();
 
     expect(queueEntries.value[0]?.context).toEqual(context);
+  });
+
+  it("replaceQueueKeepingActive 保留当前播放项并替换其余曲目", () => {
+    const ctx = { originId: "pl-1", originType: "playlist" as const, originName: "歌单" };
+    setQueue([track("1"), track("2"), track("3")], ctx);
+
+    expect(replaceQueueKeepingActive([track("2"), track("4")], 1, "2")).toBe(false);
+    expect(queue.value.map((t) => t.id)).toEqual(["1", "2", "3"]);
+
+    expect(replaceQueueKeepingActive([track("2"), track("4"), track("5")], 0, "2")).toBe(true);
+    expect(queue.value.map((t) => t.id)).toEqual(["2", "4", "5"]);
+    expect(queueEntries.value[0].context).toEqual(ctx);
+    expect(queueEntries.value[1].context).toBeUndefined();
   });
 });

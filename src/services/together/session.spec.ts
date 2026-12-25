@@ -1,0 +1,484 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RepeatMode, ShuffleMode, Track } from "@shared/types/player";
+import type {
+  TogetherPlayAction,
+  TogetherPlayMode,
+  TogetherPlayStatus,
+  TogetherPlaylist,
+  TogetherReportedPlay,
+  TogetherRoom,
+  TogetherVersion,
+} from "@shared/types/together";
+import type {
+  TogetherApi,
+  TogetherCallResult,
+  TogetherPlayPayload,
+  TogetherReplaceQueuePayload,
+} from "@/apis/together/netease";
+import {
+  TogetherSessionController,
+  type TogetherLocalSnapshot,
+  type TogetherPlayerAdapter,
+} from "./session";
+
+const ME = "10001";
+const FRIEND = "20002";
+const ROOM = "room_test_01";
+
+const makeTrack = (id: string, source: Track["source"] = "netease"): Track => ({
+  id,
+  source,
+  title: `Song ${id}`,
+  artists: [{ name: "Artist" }],
+  duration: 240_000,
+});
+
+const makeRoom = (members = [ME, FRIEND]): TogetherRoom => ({
+  id: ROOM,
+  creatorId: ME,
+  members: members.map((userId) => ({ userId, nickname: `User ${userId}`, avatarUrl: "" })),
+});
+
+const ok = (extra: Partial<TogetherCallResult> = {}): TogetherCallResult => ({
+  outcome: "acknowledged",
+  error: "none",
+  providerCode: 200,
+  ...extra,
+});
+
+const makePlay = (
+  action: TogetherPlayAction,
+  target: string,
+  status: TogetherPlayStatus,
+  progressMs: number,
+  serverSeq: number,
+  userId: string,
+): TogetherReportedPlay => ({
+  action,
+  status,
+  former: target,
+  target,
+  progressMs,
+  clientSeq: 1,
+  serverSeq,
+  userId,
+  trigger: "MANUAL",
+});
+
+const makeList = (
+  display: string[],
+  versions: TogetherVersion[],
+  reportedPlay?: TogetherReportedPlay,
+  mode: TogetherPlayMode = "ORDER_LOOP",
+): TogetherCallResult =>
+  ok({
+    playlist: {
+      display,
+      random: [],
+      displayChanged: true,
+      randomChanged: false,
+      replace: false,
+      mode,
+      versions,
+    } satisfies TogetherPlaylist,
+    reportedPlay,
+  });
+
+function createHarness() {
+  let now = 1_700_000_000_000;
+  let accountId: string | null = ME;
+  let tracks: Track[] = [makeTrack("1"), makeTrack("2"), makeTrack("3")];
+  let playIndex = 1;
+  let repeatMode: RepeatMode = "list";
+  let shuffleMode: ShuffleMode = "off";
+  let state: TogetherLocalSnapshot["state"] = "playing";
+  let playing = true;
+  let positionMs = 1500;
+  let seekRevision = 0;
+
+  let playLoadCount = 0;
+  const seekCalls: number[] = [];
+  let keepActiveCount = 0;
+  const playReports: TogetherPlayPayload[] = [];
+  const replaceReports: TogetherReplaceQueuePayload[] = [];
+  const endedReasons: string[] = [];
+
+  const api: TogetherApi = {
+    createRoom: vi.fn(async () => ok({ room: makeRoom([ME]) })),
+    checkRoom: vi.fn(async () => ok({ joinable: true })),
+    acceptInvitation: vi.fn(async () => ok({ room: makeRoom([FRIEND, ME]) })),
+    getStatus: vi.fn(async () => ok({ inRoom: false })),
+    checkEnd: vi.fn(async () => ok({ endAllowed: true })),
+    endRoom: vi.fn(async () => ok()),
+    sendHeartbeat: vi.fn(async () => ok({ heartbeatAccepted: true, serverTimeMs: now + 50 })),
+    reportPlay: vi.fn(async (p) => {
+      playReports.push(p);
+      return ok();
+    }),
+    getPlaylist: vi.fn(async () => makeList(["1", "2", "3"], [{ userId: ME, version: 0 }])),
+    reportReplaceQueue: vi.fn(async (p) => {
+      replaceReports.push(p);
+      return ok();
+    }),
+    sendSyncNotice: vi.fn(async () => ok()),
+  };
+
+  const getPlaybackSnapshot = (): TogetherLocalSnapshot => ({
+    songId: tracks[playIndex]?.source === "netease" ? tracks[playIndex].id : "",
+    state,
+    loading: false,
+    playing,
+    positionMs,
+    durationMs: tracks[playIndex]?.duration ?? 240_000,
+    seekRevision,
+    autoEnded: false,
+  });
+
+  const adapter: TogetherPlayerAdapter = {
+    getAccountId: () => accountId,
+    getPlaybackSnapshot,
+    getQueueSnapshot: () => ({
+      tracks,
+      originalTracks: null,
+      playIndex,
+      repeatMode,
+      shuffleMode,
+    }),
+    resolveTracksByIds: vi.fn(async (ids) => ids.map((id) => makeTrack(id))),
+    applyQueue: vi.fn(async (items, startIndex, nextRepeat, keepActive, autoPlay) => {
+      repeatMode = nextRepeat;
+      shuffleMode = "off";
+      if (
+        keepActive &&
+        tracks[playIndex]?.id === items[startIndex]?.id &&
+        state !== "idle" &&
+        state !== "stopped"
+      ) {
+        tracks = [...items];
+        playIndex = startIndex;
+        keepActiveCount++;
+        return { ok: true, keptActive: true };
+      }
+      tracks = [...items];
+      playIndex = startIndex;
+      playLoadCount++;
+      playing = autoPlay;
+      state = autoPlay ? "playing" : "paused";
+      positionMs = 0;
+      return { ok: true, keptActive: false };
+    }),
+    applyTrack: vi.fn(async (index, autoPlay, startPositionMs) => {
+      playIndex = index;
+      playLoadCount++;
+      playing = autoPlay;
+      state = autoPlay ? "playing" : "paused";
+      positionMs = startPositionMs ?? 0;
+      return true;
+    }),
+    play: vi.fn(async () => {
+      playing = true;
+      state = "playing";
+    }),
+    pause: vi.fn(async () => {
+      playing = false;
+      state = "paused";
+    }),
+    seek: vi.fn(async (ms) => {
+      seekCalls.push(ms);
+      positionMs = ms;
+      seekRevision++;
+      return true;
+    }),
+  };
+
+  const controller = new TogetherSessionController({
+    api,
+    player: adapter,
+    clock: () => now,
+    hooks: {
+      onEnded: (reason) => endedReasons.push(reason),
+    },
+  });
+
+  return {
+    api,
+    adapter,
+    controller,
+    playReports,
+    replaceReports,
+    endedReasons,
+    getPlayLoadCount: () => playLoadCount,
+    getKeepActiveCount: () => keepActiveCount,
+    getSeekCalls: () => seekCalls,
+    getQueueIds: () => tracks.map((t) => t.id),
+    getPlayIndex: () => playIndex,
+    isPlaying: () => playing,
+    setNow: (ms: number) => {
+      now = ms;
+    },
+    advanceNow: (ms: number) => {
+      now += ms;
+    },
+    setAccount: (id: string | null) => {
+      accountId = id;
+      controller.onAccountChanged(id);
+    },
+    localSwitchPlaylist: (ids: string[], idx: number, pos = 1700) => {
+      tracks = ids.map((id) => makeTrack(id));
+      playIndex = idx;
+      playing = true;
+      state = "playing";
+      positionMs = pos;
+      controller.onQueueChanged();
+      controller.onPlaybackChanged(getPlaybackSnapshot());
+    },
+    localPause: () => {
+      playing = false;
+      state = "paused";
+      controller.onPlaybackChanged(getPlaybackSnapshot());
+    },
+  };
+}
+
+describe("TogetherSessionController", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("创建房间发送初始 REPLACE 和 PLAY 并进入 active", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+
+    expect(h.controller.getView().state).toBe("active");
+    expect(h.controller.getView().roomId).toBe(ROOM);
+    expect(h.replaceReports).toHaveLength(1);
+    expect(h.replaceReports[0].list.display).toEqual(["1", "2", "3"]);
+    expect(h.playReports).toHaveLength(1);
+    expect(h.playReports[0].action).toBe("PLAY");
+    expect(h.playReports[0].target).toBe("2");
+    expect(h.controller.getView().shareLink).toContain(`roomId=${ROOM}`);
+  });
+
+  it("切到其它歌单后，服务端归一化/旋转列表时保持当前曲不重播也不 seek", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+
+    // 本地切到新歌单中的第 2 首（song 7）
+    h.localSwitchPlaylist(["6", "7", "8", "9"], 1, 1700);
+    await vi.advanceTimersByTimeAsync(350);
+
+    expect(h.replaceReports).toHaveLength(2);
+    expect(h.playReports).toHaveLength(2);
+    expect(h.playReports[1].action).toBe("GOTO");
+    expect(h.playReports[1].target).toBe("7");
+
+    const loadsBefore = h.getPlayLoadCount();
+    const seeksBefore = h.getSeekCalls().length;
+
+    // 下一次 poll 服务端返回归一化后的旋转列表（7 在 index 0，去重/截断为 3 首）以及自己的 Goto 指令
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["7", "8", "9"],
+        [{ userId: ME, version: 1 }],
+        makePlay("GOTO", "7", "PLAY", 0, 1_700_000_002_000, ME),
+      ),
+    );
+    await h.controller.pollOnce();
+
+    expect(h.getQueueIds()).toEqual(["7", "8", "9"]);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.getKeepActiveCount()).toBe(1);
+    expect(h.getPlayLoadCount()).toBe(loadsBefore);
+    expect(h.getSeekCalls().length).toBe(seeksBefore);
+
+    // 之后本地暂停仍然能正常上报
+    h.localPause();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.playReports).toHaveLength(3);
+    expect(h.playReports[2].action).toBe("PAUSE");
+  });
+
+  it("poll 返回已处理过的旧好友指令时不会在列表同步中劫持本地切歌", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+
+    // 好友此前播放过 song 2
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["1", "2", "3"],
+        [{ userId: ME, version: 0 }],
+        makePlay("PLAY", "2", "PLAY", 5000, 1_700_000_001_000, FRIEND),
+      ),
+    );
+    await h.controller.pollOnce();
+
+    // 本地切到包含 song 2 和 song 7 的新歌单并播放 song 7
+    h.localSwitchPlaylist(["2", "7", "8"], 1, 1200);
+    await vi.advanceTimersByTimeAsync(350);
+    const loadsBefore = h.getPlayLoadCount();
+
+    // 服务端返回归一化列表，但 playCommand 仍是旧的（serverSeq <= 已见）
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["7", "8", "2"],
+        [{ userId: ME, version: 1 }],
+        makePlay("PLAY", "2", "PLAY", 5000, 1_700_000_001_000, FRIEND),
+      ),
+    );
+    await h.controller.pollOnce();
+
+    expect(h.getQueueIds()).toEqual(["7", "8", "2"]);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.getPlayLoadCount()).toBe(loadsBefore);
+  });
+
+  it("好友改队列但保持同曲并暂停时，不重载音频并执行远端暂停", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const loadsBefore = h.getPlayLoadCount();
+
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["2", "9"],
+        [
+          { userId: ME, version: 0 },
+          { userId: FRIEND, version: 1 },
+        ],
+        makePlay("PAUSE", "2", "PAUSE", 5000, 1_700_000_005_000, FRIEND),
+      ),
+    );
+    await h.controller.pollOnce();
+
+    expect(h.getQueueIds()).toEqual(["2", "9"]);
+    expect(h.getKeepActiveCount()).toBe(1);
+    expect(h.getPlayLoadCount()).toBe(loadsBefore);
+    expect(h.isPlaying()).toBe(false);
+  });
+
+  it("加入房间流程拉取歌单、切到房间曲目并发送 sync/notice", async () => {
+    const h = createHarness();
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["10", "11"],
+        [{ userId: FRIEND, version: 2 }],
+        makePlay("PLAY", "11", "PLAY", 30_000, 1_700_000_000_000, FRIEND),
+      ),
+    );
+
+    expect(await h.controller.join({ roomId: ROOM, inviterId: FRIEND })).toBe(true);
+    expect(h.controller.getView().state).toBe("active");
+    expect(h.getQueueIds()).toEqual(["10", "11"]);
+    expect(h.getPlayIndex()).toBe(1);
+    expect(h.api.sendSyncNotice).toHaveBeenCalledWith(ROOM);
+  });
+
+  it("服务端返回 488 或 ERROR_ROOM_INVALID 时自动结束房间", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce({
+      outcome: "rejected",
+      error: "provider_rejected",
+      providerCode: 488,
+      resultType: "ERROR_ROOM_INVALID",
+      hint: "好友已结束一起听",
+    });
+    await h.controller.pollOnce();
+
+    expect(h.controller.getView().state).toBe("idle");
+    expect(h.endedReasons).toEqual(["room_ended"]);
+  });
+
+  it("连续轮询超时达到 lostMs 后断开并触发 connection_lost", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+
+    vi.mocked(h.api.getPlaylist).mockResolvedValue({
+      outcome: "unknown",
+      error: "network",
+    });
+
+    h.advanceNow(5000);
+    await h.controller.pollOnce();
+    expect(h.controller.getView().connected).toBe(false);
+    expect(h.controller.getView().state).toBe("active");
+
+    h.advanceNow(60_000);
+    await h.controller.pollOnce();
+    expect(h.controller.getView().state).toBe("idle");
+    expect(h.endedReasons).toEqual(["connection_lost"]);
+  });
+
+  it("退出登录或 close 停机行为正确（close 不调用 endRoom）", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const saved = h.controller.getSavedRoom();
+    expect(saved).toEqual({ roomId: ROOM, accountId: ME, joining: false });
+
+    h.controller.close();
+    expect(h.api.endRoom).not.toHaveBeenCalled();
+    expect(h.controller.getView().state).toBe("idle");
+
+    // 重启后 resume 恢复同一房间
+    vi.mocked(h.api.getStatus).mockResolvedValueOnce(
+      ok({ inRoom: true, room: makeRoom([ME, FRIEND]) }),
+    );
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(["1", "2", "3"], [{ userId: ME, version: 0 }]),
+    );
+    expect(await h.controller.resume(saved!)).toBe(true);
+    expect(h.controller.getView().state).toBe("active");
+    expect(h.api.sendSyncNotice).not.toHaveBeenCalled();
+
+    // 切号登出自动结束房间
+    h.setAccount(null);
+    expect(h.controller.getView().state).toBe("idle");
+    expect(h.endedReasons).toEqual(["signed_out"]);
+  });
+
+  it("不切歌仅插入/编辑本地队列时，服务端返回归一化列表也不重置当前曲进度", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const loadsBefore = h.getPlayLoadCount();
+
+    // 当前正在播放 song 2，本地插入一首 song 99 到下一首
+    h.localSwitchPlaylist(["1", "2", "99", "3"], 1, 95_000);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports).toHaveLength(2);
+    // 没切歌，不应上报额外的 GOTO
+    expect(h.playReports).toHaveLength(1);
+
+    // 服务端归一化旋转列表（song 2 移至 index 0 并截去末尾）
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(["2", "99", "3"], [{ userId: ME, version: 1 }]),
+    );
+    await h.controller.pollOnce();
+
+    expect(h.getQueueIds()).toEqual(["2", "99", "3"]);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.getKeepActiveCount()).toBe(1);
+    expect(h.getPlayLoadCount()).toBe(loadsBefore);
+    expect(h.getSeekCalls()).toHaveLength(0);
+  });
+
+  it("超过 1000 首的大歌单中点播后端曲目时，以当前曲为中心开窗上报而不丢曲", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+
+    const bigIds = Array.from({ length: 1500 }, (_, i) => String(i + 1));
+    h.localSwitchPlaylist(bigIds, 1250, 1500);
+    await vi.advanceTimersByTimeAsync(350);
+
+    expect(h.replaceReports).toHaveLength(2);
+    const sent = h.replaceReports[1].list;
+    expect(sent.display).toHaveLength(1000);
+    expect(sent.anchor).toBe("1251");
+    expect(sent.display[sent.anchorPosition]).toBe("1251");
+    expect(h.playReports).toHaveLength(2);
+    expect(h.playReports[1].target).toBe("1251");
+  });
+});

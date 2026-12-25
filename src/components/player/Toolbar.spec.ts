@@ -50,6 +50,7 @@ const mountToolbar = () => {
         IconLucideVolume2: true,
         IconLucideCaptions: true,
         IconLucideListMusic: true,
+        IconLucideUsers: true,
       },
     },
   });

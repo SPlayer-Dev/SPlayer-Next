@@ -22,6 +22,7 @@ import {
   invalidatePlaybackOperation,
   isSmartTransitionActive,
   isSeeking,
+  markAutoTrackEnd,
   nextTrack,
   pause,
   play,
@@ -66,6 +67,7 @@ const finishCurrentTrack = async (generation?: number): Promise<void> => {
     if (repeatOne) {
       await restartCurrentTrack();
     } else {
+      markAutoTrackEnd();
       await nextTrack();
     }
   } finally {

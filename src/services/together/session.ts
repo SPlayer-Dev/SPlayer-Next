@@ -1,0 +1,1239 @@
+/**
+ * NCM 双人一起听（Listen Together）核心状态机
+ *
+ * 状态流转与 HTTP 轮询同步协议参考 CirrusMusic (MIT) 的 TogetherSession，
+ * 并内置针对服务端归一化/截断/旋转歌单时「保播不回滚」及过期指令过滤修复
+ */
+
+import type { PlayerState, RepeatMode, ShuffleMode, Track } from "@shared/types/player";
+import {
+  TOGETHER_PROGRESS_MAX,
+  TOGETHER_ROOM_ENDED_CODE,
+  TOGETHER_SONGS_MAX,
+  buildTogetherShareLink,
+  isValidTogetherRoomId,
+  isValidTogetherSongId,
+  isValidTogetherUserId,
+  type TogetherEndReason,
+  type TogetherInvite,
+  type TogetherList,
+  type TogetherMember,
+  type TogetherPlayAction,
+  type TogetherPlayMode,
+  type TogetherPlaylist,
+  type TogetherReportedPlay,
+  type TogetherSavedRoom,
+  type TogetherState,
+  type TogetherTrigger,
+  type TogetherVersion,
+} from "@shared/types/together";
+import type { TogetherApi, TogetherCallResult, TogetherPlayPayload } from "@/apis/together/netease";
+
+/** 播放器实时快照（毫秒精度） */
+export interface TogetherLocalSnapshot {
+  /** 当前播放的 NCM 歌曲 ID；非 NCM 或无曲目为空字符串 */
+  songId: string;
+  /** 当前播放器状态 */
+  state: PlayerState;
+  /** 当前是否处于加载中 */
+  loading: boolean;
+  /** 播放意图：true 表示播放中或期望播放 */
+  playing: boolean;
+  /** 当前播放进度（毫秒） */
+  positionMs: number;
+  /** 当前曲目总时长（毫秒） */
+  durationMs: number;
+  /** seek 单调递增版本号 */
+  seekRevision: number;
+  /** 当前是否为自然曲尾自动切歌 */
+  autoEnded: boolean;
+}
+
+/** 本地队列快照 */
+export interface TogetherLocalQueueSnapshot {
+  /** 队列中的所有曲目 */
+  tracks: readonly Track[];
+  /** 未洗牌前的原始曲目顺序（随机模式开启时非空） */
+  originalTracks: readonly Track[] | null;
+  /** 当前队列下标 */
+  playIndex: number;
+  repeatMode: RepeatMode;
+  shuffleMode: ShuffleMode;
+}
+
+/** 适配器接口：解耦具体 Pinia/播放器实现，方便离线单测 */
+export interface TogetherPlayerAdapter {
+  getAccountId: () => string | null;
+  getPlaybackSnapshot: () => TogetherLocalSnapshot;
+  getQueueSnapshot: () => TogetherLocalQueueSnapshot;
+  resolveTracksByIds: (ids: string[]) => Promise<Track[]>;
+  applyQueue: (
+    items: readonly Track[],
+    startIndex: number,
+    repeatMode: RepeatMode,
+    keepActiveIfSame: boolean,
+    autoPlay: boolean,
+  ) => Promise<{ ok: boolean; keptActive: boolean }>;
+  applyTrack: (index: number, autoPlay: boolean, startPositionMs?: number) => Promise<boolean>;
+  play: () => Promise<void>;
+  pause: () => Promise<void>;
+  seek: (positionMs: number) => Promise<boolean>;
+}
+
+/** 轮询与防抖时间参数（毫秒） */
+export interface TogetherTiming {
+  pollMs: number;
+  statusMs: number;
+  heartbeatMs: number;
+  lostMs: number;
+  settleMs: number;
+  reportMs: number;
+  replaceMs: number;
+  leaveMs: number;
+  correctMs: number;
+}
+
+export const DEFAULT_TOGETHER_TIMING: TogetherTiming = {
+  pollMs: 2000,
+  statusMs: 10_000,
+  heartbeatMs: 30_000,
+  lostMs: 60_000,
+  settleMs: 5000,
+  reportMs: 200,
+  replaceMs: 300,
+  leaveMs: 3000,
+  correctMs: 1500,
+};
+
+/** 对外暴露的只读状态视图 */
+export interface TogetherViewState {
+  state: TogetherState;
+  connected: boolean;
+  roomId: string;
+  creatorId: string;
+  members: TogetherMember[];
+  joining: boolean;
+  resuming: boolean;
+  hint: string;
+  lastReason: TogetherEndReason | null;
+  shareLink: string;
+  savedRoom: TogetherSavedRoom | null;
+}
+
+export interface TogetherControllerHooks {
+  onStateChange?: (view: TogetherViewState) => void;
+  onEnded?: (reason: TogetherEndReason, hint: string) => void;
+  onSavedRoomChange?: (saved: TogetherSavedRoom | null) => void;
+}
+
+interface ExpectState {
+  songId: string;
+  playing: boolean;
+  until: number;
+  seeking: boolean;
+}
+
+interface PendingSeek {
+  songId: string;
+  positionMs: number;
+  at: number;
+  playing: boolean;
+}
+
+const SONG_DETAIL_CHUNK_SIZE = 200;
+const TRACK_CACHE_LIMIT = 2000;
+
+const clampProgress = (ms: number): number =>
+  Math.max(0, Math.min(TOGETHER_PROGRESS_MAX, Math.round(Number.isFinite(ms) ? ms : 0)));
+
+const arraysEqual = (a: readonly string[], b: readonly string[]): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+};
+
+const membersEqual = (a: readonly TogetherMember[], b: readonly TogetherMember[]): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].userId !== b[i].userId ||
+      a[i].nickname !== b[i].nickname ||
+      a[i].avatarUrl !== b[i].avatarUrl
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const effectiveOrder = (
+  display: readonly string[],
+  random: readonly string[],
+  mode: TogetherPlayMode,
+): string[] => (mode === "RANDOM" && random.length > 0 ? [...random] : [...display]);
+
+const isNcmTrack = (track: Track): boolean =>
+  track.source === "netease" && isValidTogetherSongId(track.id);
+
+const placeholderTrack = (id: string): Track => ({
+  id,
+  source: "netease",
+  title: `Track ${id}`,
+  artists: [],
+  duration: 0,
+});
+
+const windowAroundActive = (ids: readonly string[], activeIdx: number): string[] => {
+  if (ids.length <= TOGETHER_SONGS_MAX) return [...ids];
+  if (activeIdx < 0 || activeIdx < TOGETHER_SONGS_MAX) {
+    return ids.slice(0, TOGETHER_SONGS_MAX);
+  }
+  const start = Math.max(0, Math.min(activeIdx - 200, ids.length - TOGETHER_SONGS_MAX));
+  return ids.slice(start, start + TOGETHER_SONGS_MAX);
+};
+
+export class TogetherSessionController {
+  private readonly api: TogetherApi;
+  private readonly player: TogetherPlayerAdapter;
+  private readonly timing: TogetherTiming;
+  private readonly clock: () => number;
+  private readonly hooks: TogetherControllerHooks;
+
+  private state: TogetherState = "idle";
+  private joining = false;
+  private resuming = false;
+  private generation = 0;
+  private rebuildToken = 0;
+  private me = "";
+  private creatorId = "";
+  private inviterId = "";
+  private roomId = "";
+  private members: TogetherMember[] = [];
+  private connected = true;
+  private lastOk = 0;
+  private hint = "";
+  private lastReason: TogetherEndReason | null = null;
+
+  private display: string[] = [];
+  private random: string[] = [];
+  private mode: TogetherPlayMode = "ORDER_LOOP";
+  private versions: TogetherVersion[] = [];
+  private serverSeq = -1;
+  private clientSeq = 0;
+  private serverClockOffset: number | null = null;
+
+  private polling = false;
+  private statusing = false;
+  private beating = false;
+  private replacing = false;
+  private rebuilding = false;
+
+  private expect: ExpectState | null = null;
+  private pendingSeek: PendingSeek | null = null;
+  private local: TogetherLocalSnapshot;
+  private pendingOut: TogetherPlayPayload | null = null;
+  private afterReplace: TogetherPlayPayload | null = null;
+
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private statusTimer: ReturnType<typeof setInterval> | null = null;
+  private beatTimer: ReturnType<typeof setInterval> | null = null;
+  private reportTimer: ReturnType<typeof setTimeout> | null = null;
+  private replaceTimer: ReturnType<typeof setTimeout> | null = null;
+  private leaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** 有界曲目元数据缓存，避免大歌单轮询重复拉 song/detail */
+  private readonly trackCache = new Map<string, Track>();
+
+  constructor(options: {
+    api: TogetherApi;
+    player: TogetherPlayerAdapter;
+    timing?: Partial<TogetherTiming>;
+    clock?: () => number;
+    hooks?: TogetherControllerHooks;
+  }) {
+    this.api = options.api;
+    this.player = options.player;
+    this.timing = { ...DEFAULT_TOGETHER_TIMING, ...options.timing };
+    this.clock = options.clock ?? (() => Date.now());
+    this.hooks = options.hooks ?? {};
+    this.local = this.player.getPlaybackSnapshot();
+  }
+
+  /** 当前只读状态快照 */
+  public getView(): TogetherViewState {
+    const shareLink =
+      this.state === "active" && this.roomId && this.me
+        ? buildTogetherShareLink(
+            this.roomId,
+            this.me,
+            this.roomOrder().includes(this.local.songId) ? this.local.songId : undefined,
+          )
+        : "";
+    return {
+      state: this.state,
+      connected: this.connected,
+      roomId: this.roomId,
+      creatorId: this.creatorId,
+      members: [...this.members],
+      joining: this.joining,
+      resuming: this.resuming,
+      hint: this.hint,
+      lastReason: this.lastReason,
+      shareLink,
+      savedRoom: this.getSavedRoom(),
+    };
+  }
+
+  /** 是否可以创建房间（需已登录且队列含至少一首 NCM 歌曲） */
+  public canCreate(): boolean {
+    if (this.state !== "idle") return false;
+    const uid = this.player.getAccountId();
+    if (!uid || !isValidTogetherUserId(uid)) return false;
+    return this.localOrder().length > 0;
+  }
+
+  /** 返回重启后可恢复的房间信息 */
+  public getSavedRoom(): TogetherSavedRoom | null {
+    if (this.state !== "active" || !this.roomId || !this.me) return null;
+    return { roomId: this.roomId, accountId: this.me, joining: this.joining };
+  }
+
+  /** 创建新房间，以本地 NCM 队列初始化房间歌单 */
+  public async create(): Promise<boolean> {
+    if (!this.canCreate()) return false;
+    const gen = this.begin();
+    this.emitChange();
+
+    const status = await this.api.getStatus();
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (status.outcome === "acknowledged" && status.inRoom && status.room) {
+      await this.api.endRoom(status.room.id);
+      if (!this.isCurrent(gen, "starting")) return false;
+    }
+
+    const created = await this.api.createRoom();
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (created.outcome !== "acknowledged" || !created.room) {
+      this.hint = created.hint ?? "";
+      this.end(created.outcome === "rejected" ? "rejected" : "failed", false);
+      return false;
+    }
+
+    this.roomId = created.room.id;
+    this.creatorId = created.room.creatorId ?? this.me;
+    this.members = created.room.members;
+
+    const list = this.localList();
+    if (list.display.length === 0) {
+      this.end("empty_room", true);
+      return false;
+    }
+    this.display = [...list.display];
+    this.random = [...list.random];
+    this.mode = list.mode;
+    this.versions = [{ userId: this.me, version: 0 }];
+
+    const replaced = await this.api.reportReplaceQueue({
+      roomId: this.roomId,
+      list,
+      versions: this.versions,
+      clientSeq: this.clientSeq++,
+    });
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (replaced.outcome !== "acknowledged") {
+      this.hint = replaced.hint ?? "";
+      this.end(replaced.outcome === "rejected" ? "rejected" : "failed", true);
+      return false;
+    }
+
+    this.local = this.player.getPlaybackSnapshot();
+    const anchor = list.anchor || list.display[0];
+    const progressMs = this.local.songId === anchor ? clampProgress(this.local.positionMs) : 0;
+    const on = this.local.playing;
+    await this.sendPlay({
+      roomId: this.roomId,
+      action: on ? "PLAY" : "PAUSE",
+      former: anchor,
+      target: anchor,
+      status: on ? "PLAY" : "PAUSE",
+      progressMs,
+      clientSeq: 0,
+      trigger: "MANUAL",
+    });
+    if (!this.isCurrent(gen, "starting")) return false;
+    this.activate(gen);
+    return true;
+  }
+
+  /** 加入好友的一起听房间 */
+  public async join(invite: TogetherInvite): Promise<boolean> {
+    const uid = this.player.getAccountId();
+    if (
+      this.state !== "idle" ||
+      !uid ||
+      !isValidTogetherUserId(uid) ||
+      !isValidTogetherRoomId(invite.roomId) ||
+      !isValidTogetherUserId(invite.inviterId) ||
+      invite.inviterId === uid
+    ) {
+      return false;
+    }
+    const gen = this.begin();
+    this.joining = true;
+    this.roomId = invite.roomId;
+    this.inviterId = invite.inviterId;
+    this.emitChange();
+
+    const checked = await this.api.checkRoom(this.roomId);
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (checked.outcome !== "acknowledged") {
+      this.hint = checked.hint ?? "";
+      this.end(checked.outcome === "rejected" ? "rejected" : "failed", false);
+      return false;
+    }
+    if (checked.joinable !== true) {
+      this.end("not_joinable", false);
+      return false;
+    }
+
+    const accepted = await this.api.acceptInvitation(this.roomId, this.inviterId);
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (accepted.outcome !== "acknowledged" || !accepted.room) {
+      this.hint = accepted.hint ?? "";
+      this.end(accepted.outcome === "rejected" ? "rejected" : "failed", false);
+      return false;
+    }
+
+    this.creatorId = accepted.room.creatorId ?? this.inviterId;
+    this.members = accepted.room.members;
+    return this.readRoom(gen);
+  }
+
+  /** 应用重启后恢复之前所在的房间（无需再次 accept） */
+  public async resume(saved: TogetherSavedRoom): Promise<boolean> {
+    const uid = this.player.getAccountId();
+    if (
+      this.state !== "idle" ||
+      !uid ||
+      !isValidTogetherUserId(uid) ||
+      saved.accountId !== uid ||
+      !isValidTogetherRoomId(saved.roomId)
+    ) {
+      return false;
+    }
+    const gen = this.begin();
+    this.joining = saved.joining;
+    this.resuming = true;
+    this.roomId = saved.roomId;
+    this.emitChange();
+
+    const status = await this.api.getStatus();
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (status.outcome !== "acknowledged") {
+      this.hint = status.hint ?? "";
+      this.end(status.outcome === "rejected" ? "rejected" : "failed", false);
+      return false;
+    }
+    if (status.inRoom !== true || !status.room || status.room.id !== this.roomId) {
+      this.end("room_ended", false);
+      return false;
+    }
+    this.creatorId = status.room.creatorId ?? (this.joining ? "" : this.me);
+    this.members = status.room.members;
+    return this.readRoom(gen);
+  }
+
+  /** 主动退出当前房间 */
+  public async leave(): Promise<void> {
+    if (this.state === "idle" || this.state === "leaving") return;
+    if (!this.roomId) {
+      this.end("left", false);
+      return;
+    }
+    const roomId = this.roomId;
+    const gen = ++this.generation;
+    this.stopTimers();
+    this.state = "leaving";
+    this.emitChange();
+    this.hooks.onSavedRoomChange?.(null);
+
+    this.leaveTimer = setTimeout(() => {
+      if (this.state === "leaving" && this.generation === gen) {
+        this.end("left", false);
+      }
+    }, this.timing.leaveMs);
+
+    await this.api.endRoom(roomId);
+    if (this.state === "leaving" && this.generation === gen) {
+      this.end("left", false);
+    }
+  }
+
+  /** 关闭应用时静默停机，不退出服务端房间以便下次启动自动恢复 */
+  public close(): void {
+    this.generation++;
+    this.stopTimers();
+    this.state = "idle";
+    this.roomId = "";
+    this.creatorId = "";
+    this.inviterId = "";
+    this.members = [];
+    this.expect = null;
+    this.pendingSeek = null;
+    this.pendingOut = null;
+    this.afterReplace = null;
+  }
+
+  /** 账号变更或登出时终止房间 */
+  public onAccountChanged(accountId: string | null): void {
+    if (this.state === "idle") return;
+    if (!accountId || accountId !== this.me) {
+      this.end("signed_out", false);
+    }
+  }
+
+  /** 本地播放器状态变化入口 */
+  public onPlaybackChanged(snapshot: TogetherLocalSnapshot): void {
+    const old = this.local;
+    this.local = snapshot;
+    if (this.state !== "active") return;
+    void this.tryFlushPendingSeek();
+    if (!isValidTogetherSongId(snapshot.songId)) return;
+
+    if (!this.isExpecting()) this.expect = null;
+
+    let action: TogetherPlayAction | null = null;
+    let trigger: TogetherTrigger = "MANUAL";
+
+    if (snapshot.songId !== old.songId) {
+      const order = this.localOrder();
+      const oldIdx = order.indexOf(old.songId);
+      const nearEnd =
+        oldIdx >= 0 &&
+        order[(oldIdx + 1) % order.length] === snapshot.songId &&
+        old.durationMs > 0 &&
+        old.positionMs >= old.durationMs - 3000;
+      const ended = snapshot.autoEnded || nearEnd;
+      action = ended ? "NEXT" : "GOTO";
+      trigger = ended ? "AUTO" : "MANUAL";
+    } else if (snapshot.playing !== old.playing) {
+      action = snapshot.playing ? "PLAY" : "PAUSE";
+    } else if (snapshot.seekRevision > old.seekRevision) {
+      action = "PROGRESS";
+    }
+
+    if (!action) {
+      if (this.expect) this.settle(snapshot);
+      return;
+    }
+
+    if (this.expect && this.isExpecting()) {
+      const same = snapshot.songId === this.expect.songId;
+      let absorbed = false;
+      if (action === "GOTO" || action === "NEXT") {
+        absorbed = same;
+      } else if (action === "PROGRESS") {
+        absorbed = same && this.expect.seeking;
+        if (absorbed) this.expect.seeking = false;
+      } else {
+        absorbed = same && snapshot.playing === this.expect.playing;
+      }
+      if (absorbed) {
+        this.settle(snapshot);
+        return;
+      }
+    }
+
+    this.expect = null;
+    if (
+      !this.roomOrder().includes(snapshot.songId) &&
+      !this.localOrder().includes(snapshot.songId)
+    ) {
+      return;
+    }
+
+    const former =
+      this.pendingOut && (this.pendingOut.action === "GOTO" || this.pendingOut.action === "NEXT")
+        ? this.pendingOut.former
+        : isValidTogetherSongId(old.songId)
+          ? old.songId
+          : snapshot.songId;
+
+    this.pendingOut = {
+      roomId: this.roomId,
+      action,
+      former,
+      target: snapshot.songId,
+      status: snapshot.playing ? "PLAY" : "PAUSE",
+      progressMs: clampProgress(snapshot.songId === old.songId ? snapshot.positionMs : 0),
+      clientSeq: 0,
+      trigger,
+    };
+    this.scheduleReport();
+  }
+
+  /** 本地播放队列或播放模式变更入口 */
+  public onQueueChanged(): void {
+    if (this.state !== "active" || this.rebuilding) return;
+    const order = this.localOrder();
+    if (order.length === 0 || this.inStep()) return;
+    this.scheduleReplace();
+  }
+
+  /** 供单测主动触发一次 poll（生产由定时器调用） */
+  public async pollOnce(): Promise<void> {
+    if (this.state !== "active" || this.polling) return;
+    const gen = this.generation;
+    this.polling = true;
+    try {
+      const r = await this.api.getPlaylist(this.roomId, this.ownList());
+      if (!this.isCurrent(gen, "active")) return;
+      if (r.outcome !== "acknowledged" || !r.playlist) {
+        this.handleReadFailure(r);
+        return;
+      }
+      this.lastOk = this.clock();
+      this.setConnected(true);
+      const remotePlay =
+        r.reportedPlay &&
+        r.reportedPlay.serverSeq > this.serverSeq &&
+        r.reportedPlay.userId !== this.me
+          ? r.reportedPlay
+          : null;
+      await this.applyList(r.playlist, remotePlay, gen);
+      if (this.isCurrent(gen, "active") && r.reportedPlay) {
+        await this.applyPlay(r.reportedPlay, false, gen);
+      }
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  /** 供单测主动触发一次成员状态刷新 */
+  public async refreshStatusOnce(): Promise<void> {
+    if (this.state !== "active" || this.statusing) return;
+    const gen = this.generation;
+    this.statusing = true;
+    try {
+      const r = await this.api.getStatus();
+      if (!this.isCurrent(gen, "active") || r.outcome !== "acknowledged") return;
+      if (r.inRoom === false || (r.room && r.room.id !== this.roomId)) {
+        this.end("room_ended", false);
+        return;
+      }
+      if (r.room) {
+        const nextCreator = r.room.creatorId ?? this.creatorId;
+        if (!membersEqual(r.room.members, this.members) || nextCreator !== this.creatorId) {
+          this.members = r.room.members;
+          this.creatorId = nextCreator;
+          this.emitChange();
+        }
+      }
+    } finally {
+      this.statusing = false;
+    }
+  }
+
+  /** 供单测主动触发一次心跳 */
+  public async heartbeatOnce(): Promise<void> {
+    if (this.state !== "active" || this.beating) return;
+    const order = this.roomOrder();
+    const songId = order.includes(this.local.songId) ? this.local.songId : (order[0] ?? "");
+    if (!isValidTogetherSongId(songId)) return;
+
+    const gen = this.generation;
+    const sentAt = this.clock();
+    const progressMs = this.local.songId === songId ? clampProgress(this.local.positionMs) : 0;
+    this.beating = true;
+    try {
+      const r = await this.api.sendHeartbeat({
+        roomId: this.roomId,
+        songId,
+        status: this.local.playing ? "PLAY" : "PAUSE",
+        progressMs,
+        versions: this.versions,
+      });
+      if (!this.isCurrent(gen, "active")) return;
+      if (this.isRoomOver(r) || r.heartbeatAccepted === false) {
+        this.hint = r.hint ?? "";
+        this.end("room_ended", false);
+        return;
+      }
+      if (r.outcome === "acknowledged" && r.serverTimeMs !== undefined) {
+        const midpoint = sentAt + Math.floor((this.clock() - sentAt) / 2);
+        this.serverClockOffset = r.serverTimeMs - midpoint;
+      }
+    } finally {
+      this.beating = false;
+    }
+  }
+
+  private begin(): number {
+    const gen = ++this.generation;
+    this.stopTimers();
+    this.state = "starting";
+    this.joining = false;
+    this.resuming = false;
+    this.me = this.player.getAccountId() ?? "";
+    this.creatorId = "";
+    this.inviterId = "";
+    this.roomId = "";
+    this.members = [];
+    this.connected = true;
+    this.lastOk = this.clock();
+    this.hint = "";
+    this.lastReason = null;
+    this.display = [];
+    this.random = [];
+    this.mode = "ORDER_LOOP";
+    this.versions = [];
+    this.serverSeq = -1;
+    this.clientSeq = 0;
+    this.serverClockOffset = null;
+    this.polling = false;
+    this.statusing = false;
+    this.beating = false;
+    this.replacing = false;
+    this.rebuilding = false;
+    this.expect = null;
+    this.pendingSeek = null;
+    this.pendingOut = null;
+    this.afterReplace = null;
+    this.local = this.player.getPlaybackSnapshot();
+    return gen;
+  }
+
+  private async readRoom(gen: number): Promise<boolean> {
+    const r = await this.api.getPlaylist(this.roomId, this.localList());
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (r.outcome !== "acknowledged" || !r.playlist) {
+      this.hint = r.hint ?? "";
+      const over = this.isRoomOver(r);
+      this.end(over ? "room_ended" : "failed", !over);
+      return false;
+    }
+    const order = effectiveOrder(
+      r.playlist.display,
+      r.playlist.random,
+      r.playlist.mode ?? "ORDER_LOOP",
+    );
+    if (order.length === 0) {
+      this.end("empty_room", true);
+      return false;
+    }
+    await this.applyList(r.playlist, r.reportedPlay ?? null, gen);
+    if (!this.isCurrent(gen, "starting")) return false;
+    if (r.reportedPlay) {
+      await this.applyPlay(r.reportedPlay, true, gen);
+      if (!this.isCurrent(gen, "starting")) return false;
+    }
+    if (!this.resuming) {
+      void this.api.sendSyncNotice(this.roomId);
+    }
+    this.activate(gen);
+    return true;
+  }
+
+  private activate(gen: number): void {
+    if (!this.isCurrent(gen, "starting")) return;
+    this.state = "active";
+    this.lastOk = this.clock();
+    this.connected = true;
+    this.pollTimer = setInterval(() => void this.pollOnce(), this.timing.pollMs);
+    this.statusTimer = setInterval(() => void this.refreshStatusOnce(), this.timing.statusMs);
+    this.beatTimer = setInterval(() => void this.heartbeatOnce(), this.timing.heartbeatMs);
+    this.emitChange();
+    this.hooks.onSavedRoomChange?.(this.getSavedRoom());
+    void this.heartbeatOnce();
+  }
+
+  private isRoomOver(r: TogetherCallResult): boolean {
+    return (
+      (r.outcome === "rejected" && r.providerCode === TOGETHER_ROOM_ENDED_CODE) ||
+      r.resultType === "ERROR_ROOM_INVALID"
+    );
+  }
+
+  private handleReadFailure(r: TogetherCallResult): void {
+    if (r.error === "auth_required") {
+      this.end("signed_out", false);
+      return;
+    }
+    if (this.isRoomOver(r)) {
+      this.hint = r.hint ?? "";
+      this.end("room_ended", false);
+      return;
+    }
+    const elapsed = this.clock() - this.lastOk;
+    if (elapsed >= this.timing.lostMs) {
+      this.end("connection_lost", true);
+      return;
+    }
+    if (elapsed >= 2 * this.timing.pollMs) {
+      this.setConnected(false);
+    }
+  }
+
+  private setConnected(value: boolean): void {
+    if (this.connected === value) return;
+    this.connected = value;
+    this.emitChange();
+  }
+
+  private end(reason: TogetherEndReason, sendEnd: boolean): void {
+    const oldRoom = this.roomId;
+    const savedHint = this.hint;
+    this.generation++;
+    this.stopTimers();
+    this.state = "idle";
+    this.joining = false;
+    this.resuming = false;
+    this.roomId = "";
+    this.creatorId = "";
+    this.inviterId = "";
+    this.members = [];
+    this.connected = true;
+    this.display = [];
+    this.random = [];
+    this.versions = [];
+    this.expect = null;
+    this.pendingSeek = null;
+    this.pendingOut = null;
+    this.afterReplace = null;
+    this.lastReason = reason;
+
+    if (sendEnd && oldRoom) {
+      void this.api.endRoom(oldRoom);
+    }
+    this.hooks.onSavedRoomChange?.(null);
+    this.emitChange();
+    this.hooks.onEnded?.(reason, savedHint);
+  }
+
+  private stopTimers(): void {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.statusTimer) clearInterval(this.statusTimer);
+    if (this.beatTimer) clearInterval(this.beatTimer);
+    if (this.reportTimer) clearTimeout(this.reportTimer);
+    if (this.replaceTimer) clearTimeout(this.replaceTimer);
+    if (this.leaveTimer) clearTimeout(this.leaveTimer);
+    this.pollTimer = null;
+    this.statusTimer = null;
+    this.beatTimer = null;
+    this.reportTimer = null;
+    this.replaceTimer = null;
+    this.leaveTimer = null;
+  }
+
+  private sinceServer(serverSeq: number, first: boolean): number {
+    if (serverSeq <= 0 || (this.serverClockOffset === null && !first)) return 0;
+    const raw = this.clock() + (this.serverClockOffset ?? 0) - serverSeq;
+    const cap = first ? TOGETHER_PROGRESS_MAX : 10_000;
+    return Math.max(0, Math.min(cap, raw));
+  }
+
+  private roomOrder(): string[] {
+    return effectiveOrder(this.display, this.random, this.mode);
+  }
+
+  private localRepeatMode(): RepeatMode {
+    return this.player.getQueueSnapshot().repeatMode;
+  }
+
+  private inStep(): boolean {
+    const expected = this.roomOrder().slice(0, TOGETHER_SONGS_MAX);
+    const wantRepeat: RepeatMode = this.mode === "SINGLE_LOOP" ? "one" : "list";
+    return arraysEqual(this.localOrder(), expected) && this.localRepeatMode() === wantRepeat;
+  }
+
+  private async applyList(
+    p: TogetherPlaylist,
+    play: TogetherReportedPlay | null,
+    gen: number,
+  ): Promise<void> {
+    // 忽略落后于本端已发出 REPLACE 版本的旧快照
+    for (const v of p.versions) {
+      const mine = this.versions.find((m) => m.userId === this.me);
+      if (v.userId === this.me && mine && v.version < mine.version) return;
+    }
+    if (this.replacing) return;
+    if (p.versions.length > 0) this.versions = p.versions;
+    if (p.displayChanged || p.display.length > 0) this.display = [...p.display];
+    if (p.randomChanged || p.random.length > 0) this.random = [...p.random];
+    if (p.mode) this.mode = p.mode;
+
+    const order = this.roomOrder().slice(0, TOGETHER_SONGS_MAX);
+    const wantRepeat: RepeatMode = this.mode === "SINGLE_LOOP" ? "one" : "list";
+    if (
+      order.length > 0 &&
+      (!arraysEqual(order, this.localOrder()) || this.localRepeatMode() !== wantRepeat)
+    ) {
+      await this.rebuild(order, this.mode, play, gen);
+    }
+  }
+
+  private async rebuild(
+    order: string[],
+    mode: TogetherPlayMode,
+    play: TogetherReportedPlay | null,
+    gen: number,
+  ): Promise<void> {
+    const token = ++this.rebuildToken;
+    const tracks = await this.resolveTracks(order);
+    if (gen !== this.generation || token !== this.rebuildToken) return;
+    if (this.state !== "active" && this.state !== "starting") return;
+
+    this.local = this.player.getPlaybackSnapshot();
+    let start = 0;
+    if (play && order.includes(play.target)) {
+      start = order.indexOf(play.target);
+    } else if (order.includes(this.local.songId)) {
+      start = order.indexOf(this.local.songId);
+    }
+
+    const repeatMode: RepeatMode = mode === "SINGLE_LOOP" ? "one" : "list";
+    if (!play || play.target !== order[start]) {
+      this.pendingSeek = null;
+    }
+
+    const keepActive =
+      isValidTogetherSongId(this.local.songId) && order[start] === this.local.songId;
+    const on = play ? play.status === "PLAY" : this.local.playing;
+
+    if (!keepActive) {
+      this.expect = {
+        songId: order[start],
+        playing: on,
+        until: this.clock() + this.timing.settleMs,
+        seeking: false,
+      };
+    }
+
+    this.rebuilding = true;
+    try {
+      const res = await this.player.applyQueue(tracks, start, repeatMode, keepActive, on);
+      if (gen !== this.generation) return;
+      if (res.keptActive) {
+        this.local = this.player.getPlaybackSnapshot();
+        return;
+      }
+      if (!res.ok) return;
+      this.local = this.player.getPlaybackSnapshot();
+      if (!on && this.local.playing) {
+        await this.player.pause();
+      }
+    } finally {
+      this.rebuilding = false;
+    }
+  }
+
+  private async applyPlay(c: TogetherReportedPlay, force: boolean, gen: number): Promise<void> {
+    if (!force && c.serverSeq <= this.serverSeq) return;
+    this.serverSeq = Math.max(this.serverSeq, c.serverSeq);
+    if (!force && (c.userId === this.me || c.serverSeq <= 0)) return;
+
+    this.local = this.player.getPlaybackSnapshot();
+    const order = this.localOrder();
+    const target = order.includes(c.target) ? c.target : this.local.songId;
+    if (!isValidTogetherSongId(target)) return;
+
+    const on = c.status === "PLAY";
+    const position = clampProgress(c.progressMs + (on ? this.sinceServer(c.serverSeq, force) : 0));
+    this.expect = {
+      songId: target,
+      playing: on,
+      until: this.clock() + this.timing.settleMs,
+      seeking: false,
+    };
+
+    if (target !== this.local.songId) {
+      const idx = order.indexOf(target);
+      if (idx >= 0) {
+        this.pendingSeek = { songId: target, positionMs: position, at: this.clock(), playing: on };
+        await this.player.applyTrack(idx, on, position);
+        if (gen !== this.generation) return;
+        this.local = this.player.getPlaybackSnapshot();
+      }
+    } else {
+      const drift = Math.abs(this.local.positionMs - position);
+      if (c.action === "PROGRESS" || drift > this.timing.correctMs) {
+        this.pendingSeek = { songId: target, positionMs: position, at: this.clock(), playing: on };
+      }
+      if (on && !this.local.playing) {
+        await this.player.play();
+      } else if (!on && this.local.playing) {
+        await this.player.pause();
+      }
+      if (gen !== this.generation) return;
+      this.local = this.player.getPlaybackSnapshot();
+    }
+    await this.tryFlushPendingSeek();
+  }
+
+  private async tryFlushPendingSeek(): Promise<void> {
+    if (
+      !this.pendingSeek ||
+      this.local.songId !== this.pendingSeek.songId ||
+      this.local.loading ||
+      (this.local.state !== "playing" && this.local.state !== "paused")
+    ) {
+      return;
+    }
+    const seek = this.pendingSeek;
+    this.pendingSeek = null;
+    const target = seek.positionMs + (seek.playing ? this.clock() - seek.at : 0);
+    if (this.local.durationMs > 0 && target >= this.local.durationMs) return;
+    if (Math.abs(this.local.positionMs - target) <= 300) return;
+
+    if (!this.expect) {
+      this.expect = {
+        songId: this.local.songId,
+        playing: this.local.playing,
+        until: this.clock() + this.timing.settleMs,
+        seeking: true,
+      };
+    } else {
+      this.expect.until = this.clock() + this.timing.settleMs;
+      this.expect.seeking = true;
+    }
+    const ok = await this.player.seek(Math.max(0, Math.round(target)));
+    if (ok) {
+      this.local = this.player.getPlaybackSnapshot();
+    }
+    if (this.expect) {
+      this.expect.seeking = false;
+      this.settle(this.local);
+    }
+  }
+
+  private isExpecting(): boolean {
+    return this.expect !== null && this.clock() < this.expect.until;
+  }
+
+  private settle(s: TogetherLocalSnapshot): void {
+    if (
+      this.expect &&
+      s.songId === this.expect.songId &&
+      s.playing === this.expect.playing &&
+      !this.expect.seeking &&
+      !this.pendingSeek &&
+      !s.loading &&
+      (s.state === "playing" || s.state === "paused")
+    ) {
+      this.expect = null;
+    }
+  }
+
+  private scheduleReport(): void {
+    if (this.reportTimer) clearTimeout(this.reportTimer);
+    this.reportTimer = setTimeout(() => {
+      this.reportTimer = null;
+      void this.flushLocalPlay();
+    }, this.timing.reportMs);
+  }
+
+  private scheduleReplace(): void {
+    if (this.replaceTimer) clearTimeout(this.replaceTimer);
+    this.replaceTimer = setTimeout(() => {
+      this.replaceTimer = null;
+      void this.flushReplace();
+    }, this.timing.replaceMs);
+  }
+
+  private async flushLocalPlay(): Promise<void> {
+    if (!this.pendingOut || this.state !== "active") return;
+    const payload = this.pendingOut;
+    this.pendingOut = null;
+
+    this.local = this.player.getPlaybackSnapshot();
+    if (
+      this.local.songId === payload.target &&
+      payload.action !== "GOTO" &&
+      payload.action !== "NEXT"
+    ) {
+      payload.progressMs = clampProgress(this.local.positionMs);
+    }
+
+    if (this.replacing || this.replaceTimer !== null || !this.inStep()) {
+      this.afterReplace = payload;
+      if (!this.replacing && this.replaceTimer === null) {
+        this.scheduleReplace();
+      }
+      return;
+    }
+
+    if (this.roomOrder().includes(payload.target)) {
+      await this.sendPlay(payload);
+    }
+  }
+
+  private async flushReplace(): Promise<void> {
+    if (this.state !== "active" || this.replacing) return;
+    const list = this.localList();
+    if (list.display.length === 0 || this.inStep()) {
+      if (
+        this.afterReplace &&
+        this.inStep() &&
+        this.roomOrder().includes(this.afterReplace.target)
+      ) {
+        const queued = this.afterReplace;
+        this.afterReplace = null;
+        await this.sendPlay(queued);
+      }
+      return;
+    }
+
+    const gen = this.generation;
+    const nextVersions = this.versions.map((v) => ({ ...v }));
+    const mine = nextVersions.find((v) => v.userId === this.me);
+    if (mine) {
+      mine.version++;
+    } else {
+      nextVersions.push({ userId: this.me, version: 0 });
+    }
+
+    this.display = [...list.display];
+    this.random = [...list.random];
+    this.mode = list.mode;
+    this.versions = nextVersions;
+    this.replacing = true;
+    try {
+      await this.api.reportReplaceQueue({
+        roomId: this.roomId,
+        list,
+        versions: nextVersions,
+        clientSeq: this.clientSeq++,
+      });
+    } finally {
+      this.replacing = false;
+    }
+
+    if (!this.isCurrent(gen, "active")) return;
+    if (this.afterReplace) {
+      const queued = this.afterReplace;
+      this.afterReplace = null;
+      await this.sendPlay(queued);
+    }
+  }
+
+  private async sendPlay(payload: TogetherPlayPayload): Promise<void> {
+    const seq = this.clientSeq++;
+    await this.api.reportPlay({ ...payload, clientSeq: seq });
+  }
+
+  private localOrder(): string[] {
+    const q = this.player.getQueueSnapshot();
+    const allIds: string[] = [];
+    let activePos = -1;
+    for (let i = 0; i < q.tracks.length; i++) {
+      const track = q.tracks[i];
+      if (!isNcmTrack(track)) continue;
+      if (i === q.playIndex) activePos = allIds.length;
+      allIds.push(track.id);
+      this.rememberTrack(track);
+    }
+    return windowAroundActive(allIds, activePos);
+  }
+
+  private localList(): TogetherList {
+    const q = this.player.getQueueSnapshot();
+    const mode: TogetherPlayMode =
+      q.repeatMode === "one" ? "SINGLE_LOOP" : q.shuffleMode === "on" ? "RANDOM" : "ORDER_LOOP";
+
+    const active = q.tracks[q.playIndex];
+    const activeId = active && isNcmTrack(active) ? active.id : "";
+    const currentIds = this.localOrder();
+    let display = currentIds;
+    let random: string[] = [];
+
+    if (mode === "RANDOM" && q.originalTracks && q.originalTracks.length > 0) {
+      const origIds: string[] = [];
+      for (const track of q.originalTracks) {
+        if (isNcmTrack(track)) {
+          origIds.push(track.id);
+          this.rememberTrack(track);
+        }
+      }
+      const origWindow = windowAroundActive(origIds, activeId ? origIds.indexOf(activeId) : -1);
+      if (origWindow.length > 0) {
+        display = origWindow;
+        random =
+          origWindow.length === currentIds.length &&
+          currentIds.every((id) => origWindow.includes(id))
+            ? currentIds
+            : [];
+      }
+    }
+
+    const anchor = activeId && display.includes(activeId) ? activeId : (display[0] ?? "");
+    const anchorPosition = anchor ? display.indexOf(anchor) : -1;
+
+    return { anchor, anchorPosition, mode, display, random };
+  }
+
+  private ownList(): TogetherList {
+    const anchor = this.roomOrder().includes(this.local.songId)
+      ? this.local.songId
+      : (this.display[0] ?? "");
+    const anchorPosition = anchor ? this.display.indexOf(anchor) : -1;
+    return {
+      anchor,
+      anchorPosition,
+      mode: this.mode,
+      display: [...this.display],
+      random: [...this.random],
+    };
+  }
+
+  private rememberTrack(track: Track): void {
+    if (!isNcmTrack(track)) return;
+    if (this.trackCache.has(track.id)) {
+      this.trackCache.set(track.id, track);
+      return;
+    }
+    if (this.trackCache.size >= TRACK_CACHE_LIMIT) {
+      const oldest = this.trackCache.keys().next().value;
+      if (oldest !== undefined) this.trackCache.delete(oldest);
+    }
+    this.trackCache.set(track.id, track);
+  }
+
+  private async resolveTracks(songIds: readonly string[]): Promise<Track[]> {
+    const q = this.player.getQueueSnapshot();
+    for (const t of q.tracks) this.rememberTrack(t);
+    if (q.originalTracks) {
+      for (const t of q.originalTracks) this.rememberTrack(t);
+    }
+
+    const missing: string[] = [];
+    const seenMissing = new Set<string>();
+    for (const id of songIds) {
+      if (!this.trackCache.has(id) && !seenMissing.has(id)) {
+        seenMissing.add(id);
+        missing.push(id);
+      }
+    }
+
+    for (let i = 0; i < missing.length; i += SONG_DETAIL_CHUNK_SIZE) {
+      const chunk = missing.slice(i, i + SONG_DETAIL_CHUNK_SIZE);
+      try {
+        const fetched = await this.player.resolveTracksByIds(chunk);
+        for (const t of fetched) this.rememberTrack(t);
+      } catch {
+        // 拉取部分详情失败时降级用占位曲目，保证队列顺序与同步不中断
+      }
+    }
+
+    return songIds.map((id) => this.trackCache.get(id) ?? placeholderTrack(id));
+  }
+
+  private isCurrent(gen: number, expectedState: TogetherState): boolean {
+    return this.generation === gen && this.state === expectedState;
+  }
+
+  private emitChange(): void {
+    this.hooks.onStateChange?.(this.getView());
+  }
+}

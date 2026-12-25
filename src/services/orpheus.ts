@@ -1,4 +1,6 @@
+import { parseTogetherInvite } from "@shared/types/together";
 import * as player from "@/core/player";
+import { useTogetherStore } from "@/stores/together";
 import { songsByIds } from "@/apis/song/netease";
 import { navigateToAlbum, navigateToPlaylist } from "@/utils/navigate";
 
@@ -43,6 +45,13 @@ export const parseOrpheus = (url: string): OrpheusPayload | null => {
  * @param url - orpheus:// 链接
  */
 export const handleOrpheus = async (url: string): Promise<void> => {
+  const invite = parseTogetherInvite(url);
+  if (invite) {
+    const together = useTogetherStore();
+    together.dialogOpen = true;
+    await together.joinInvite(invite);
+    return;
+  }
   const data = parseOrpheus(url);
   if (!data) return;
   switch (data.type) {

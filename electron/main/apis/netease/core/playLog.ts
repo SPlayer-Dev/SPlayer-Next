@@ -67,6 +67,7 @@ export const buildPlv = (
   ctx: PlaybackLogContext,
   resource: PlaybackLogResource,
   source: PlaybackLogSource,
+  isListenTogether = false,
 ): Record<string, unknown> => ({
   mode: "circulation",
   download: 0,
@@ -78,7 +79,7 @@ export const buildPlv = (
   ...(resource.type === "dj" && resource.categoryId !== undefined
     ? { categoryId: resource.categoryId }
     : {}),
-  is_listentogether: 0,
+  is_listentogether: isListenTogether ? 1 : 0,
   source: source.name,
   is_heart: 0,
   resource_ratio: "",
@@ -102,6 +103,7 @@ export const buildPld = (
   resource: PlaybackLogResource,
   source: PlaybackLogSource,
   played: number,
+  isListenTogether = false,
 ): Record<string, unknown> => ({
   mode: "circulation",
   download: 0,
@@ -113,7 +115,7 @@ export const buildPld = (
   ...(resource.type === "dj" && resource.categoryId !== undefined
     ? { categoryId: resource.categoryId }
     : {}),
-  is_listentogether: 0,
+  is_listentogether: isListenTogether ? 1 : 0,
   source: source.name,
   is_heart: 0,
   realtime: played,

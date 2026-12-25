@@ -132,7 +132,11 @@
     "totalPlaylists": "{count} playlists"
   },
   "comments": {
-    "sort": { "recommended": "Recommended", "hot": "Most popular", "new": "Newest first" },
+    "sort": {
+      "recommended": "Recommended",
+      "hot": "Most popular",
+      "new": "Newest first"
+    },
     "name": "Song Comments",
     "title": "Comments for \"{name}\"",
     "loading": "Loading comments...",
@@ -2644,5 +2648,52 @@
       "discNumber": "Disc No.",
       "lyrics": "Embedded Lyrics"
     }
+  },
+  "together": {
+    "title": "Listen Together",
+    "loginRequired": "Sign in to your NCM account to use Listen Together.",
+    "connecting": "Connecting to Listen Together room...",
+    "resuming": "Resuming your previous Listen Together room...",
+    "leaving": "Leaving room...",
+    "inRoom": "Listening Together",
+    "connected": "Synced",
+    "reconnecting": "Reconnecting",
+    "members": "Members ({count}/2)",
+    "host": "Host",
+    "me": "You",
+    "waitingFriend": "Waiting for a friend to join...",
+    "inviteLink": "Invite link (compatible with official mobile & desktop apps)",
+    "copyLink": "Copy Link",
+    "linkCopied": "Invite link copied",
+    "created": "Listen Together room created",
+    "createdAndCopied": "Room created and invite link copied to clipboard",
+    "joined": "Joined Listen Together room",
+    "left": "Left Listen Together room",
+    "activeHint": "Play, pause, track changes, seeking, and queue updates stay synced both ways. Closing this dialog keeps the room active.",
+    "createTitle": "Start a Room",
+    "createDesc": "Create a 2-person Listen Together room from the NCM tracks in your current queue and share the link with a friend.",
+    "needNcmTrack": "Add at least one NCM track to your playback queue to create a room.",
+    "createAction": "Create Room",
+    "joinTitle": "Join a Friend's Room",
+    "joinPlaceholder": "Paste an invite link or the full share message copied from the official app",
+    "parsedRoom": "Detected room: {roomId}",
+    "invalidLink": "No valid 2-person Listen Together invite link found (multi-person and follow-listen links are not supported yet)",
+    "cannotJoinSelf": "Cannot join your own room",
+    "pasteFromClipboard": "Paste from Clipboard",
+    "joinAction": "Join Room",
+    "leaveAction": "Leave Room",
+    "reason": {
+      "roomEnded": "Listen Together room has ended",
+      "signedOut": "NCM account changed or signed out; Listen Together ended",
+      "connectionLost": "Lost connection to Listen Together room",
+      "notJoinable": "This room cannot be joined or is already full",
+      "emptyRoom": "The room has no playable NCM tracks",
+      "rejected": "The server rejected the Listen Together request",
+      "failed": "Listen Together request failed; check your network and try again"
+    },
+    "existingTitle": "Active room detected on your account",
+    "existingDesc": "Reconnect directly to keep listening together without re-inviting your friend.",
+    "resumeAction": "Reconnect to Room",
+    "resumed": "Reconnected to Listen Together room"
   }
 }

@@ -64,11 +64,12 @@ const scrobbleV1: NeteaseModule = async (query) => {
   const cookieStr = buildCookieStr(ctx);
   const ts = Math.floor(Date.now() / 1000);
   const played = Math.min(playTime, totalTime);
+  const isListenTogether = Boolean(query.isListenTogether);
   const plvBody = buildRecords([
-    { time: ts, action: "_plv", data: buildPlv(ctx, resource, source) },
+    { time: ts, action: "_plv", data: buildPlv(ctx, resource, source, isListenTogether) },
   ]);
   const pldBody = buildRecords([
-    { time: ts, action: "_pld", data: buildPld(ctx, resource, source, played) },
+    { time: ts, action: "_pld", data: buildPld(ctx, resource, source, played, isListenTogether) },
   ]);
 
   try {

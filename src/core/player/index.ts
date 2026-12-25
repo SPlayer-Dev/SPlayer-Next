@@ -16,6 +16,7 @@ import { handleEvent } from "./events";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
+import { useTogetherStore } from "@/stores/together";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
 import { useHistoryStore } from "@/stores/history";
@@ -755,6 +756,24 @@ export const hasReachedSeekTarget = (position: number): boolean => {
   return false;
 };
 
+/** 最近一次成功 seek 的单调递增版本号（供一起听检测本地拖动进度） */
+export const seekRevision = ref(0);
+
+/** 最近一次自然曲尾切歌的时间戳（供一起听区分 AUTO 与 MANUAL） */
+let lastAutoTrackEndAt = 0;
+
+/** 标记自然播完切到下一首 */
+export const markAutoTrackEnd = (): void => {
+  lastAutoTrackEndAt = Date.now();
+};
+
+/** 消费自然播完切歌标记（2 秒内有效） */
+export const consumeAutoTrackEnd = (now = Date.now()): boolean => {
+  const valid = lastAutoTrackEndAt > 0 && now - lastAutoTrackEndAt <= 2000;
+  lastAutoTrackEndAt = 0;
+  return valid;
+};
+
 /** 当前是否正在 seek */
 export const isSeeking = (): boolean => seekTarget !== null;
 
@@ -786,6 +805,7 @@ export const seek = async (posMs: number, restartRound = false): Promise<boolean
   if (result.success) {
     status.position = posMs;
     playback.setCurrentTime(posMs);
+    seekRevision.value++;
     return true;
   }
   seekTarget = null;
@@ -1231,6 +1251,75 @@ export const trySmartTransition = async (
  * 同一首则不重新加载，仅在暂停时恢复播放
  * @param index - 队列位置
  */
+/**
+ * 一起听同步房间队列：当目标首曲已在本地播放时可保留音频加载不中断
+ * @param items - 房间歌曲列表
+ * @param startIndex - 目标起始下标
+ * @param repeatMode - 房间循环模式
+ * @param keepActiveIfSame - 若目标曲与当前已加载曲目一致，是否保留播放不重载
+ * @param autoPlay - 需要重新加载时是否自动播放
+ */
+export const applyTogetherQueue = async (
+  items: readonly Track[],
+  startIndex: number,
+  repeatMode: RepeatMode,
+  keepActiveIfSame: boolean,
+  autoPlay: boolean,
+): Promise<{ ok: boolean; keptActive: boolean }> => {
+  if (items.length === 0) return { ok: false, keptActive: false };
+  const status = useStatusStore();
+  const media = useMediaStore();
+  const idx = Math.max(0, Math.min(startIndex, items.length - 1));
+  status.heartMode = false;
+  status.fmMode = false;
+  status.shuffleMode = "off";
+  status.repeatMode = repeatMode;
+  if (repeatMode === "one") cancelPendingTransition();
+  syncPlayMode();
+
+  const targetTrack = items[idx];
+  const canKeep =
+    keepActiveIfSame &&
+    media.track?.source === "netease" &&
+    media.track.id === targetTrack.id &&
+    status.state !== "idle" &&
+    status.state !== "stopped";
+  if (canKeep && queue.replaceQueueKeepingActive(items, idx, media.track!.id)) {
+    status.playIndex = idx;
+    scheduleNextTrackPreload();
+    return { ok: true, keptActive: true };
+  }
+
+  queue.setQueue(items);
+  status.playIndex = idx;
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay);
+  return { ok: true, keptActive: false };
+};
+
+/**
+ * 一起听切换到房间队列中指定下标的歌曲（支持携带初始进度与暂停态加载）
+ * @param index - 队列位置
+ * @param autoPlay - 加载后是否开始播放
+ * @param startPositionMs - 期望起始位置（毫秒）
+ */
+export const applyTogetherTrack = async (
+  index: number,
+  autoPlay: boolean,
+  startPositionMs?: number,
+): Promise<boolean> => {
+  const status = useStatusStore();
+  if (index < 0 || index >= queue.queueLength.value) return false;
+  status.fmMode = false;
+  status.playIndex = index;
+  await loadTrack(
+    status.currentTrack,
+    status.currentPlaybackContext,
+    autoPlay,
+    startPositionMs && startPositionMs > 0 ? { startPosition: startPositionMs } : {},
+  );
+  return true;
+};
+
 export const playAtIndex = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
@@ -1590,6 +1679,8 @@ export const initPlayer = async (): Promise<void> => {
   unsubscribe = window.api.player.onEvent(handleEvent);
   // 安装播放统计累加器
   installPlayStats();
+  // 安装 NCM 双人一起听同步服务
+  useTogetherStore().install();
   // 订阅主进程下发的歌词偏移变化
   const media = useMediaStore();
   // 当前歌曲喜欢状态变化时同步到托盘菜单

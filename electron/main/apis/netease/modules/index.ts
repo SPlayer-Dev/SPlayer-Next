@@ -90,6 +90,7 @@ import artist_songs from "./artist_songs";
 import album_sublist from "./album_sublist";
 import artist_sub from "./artist_sub";
 import artist_sublist from "./artist_sublist";
+import { togetherModules } from "./listen_together";
 
 export const modules: Record<string, NeteaseModule> = {
   captcha_sent,
@@ -182,4 +183,6 @@ export const modules: Record<string, NeteaseModule> = {
   album_sublist,
   artist_sub,
   artist_sublist,
+
+  ...togetherModules,
 };
