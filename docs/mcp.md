@@ -46,7 +46,7 @@ MCP 服务默认关闭。先在 **设置 → AI 集成 → MCP** 中启用，再
 | `set_volume`          | `volume`                               | 设置音量，范围 `0` 到 `1`                          |
 | `set_play_mode`       | `repeat?`, `shuffle?`                  | 设置循环和随机播放模式                             |
 | `play_track`          | `track`                                | 传入完整 Track 请求播放，可直接使用搜索结果        |
-| `add_to_queue`        | `tracks`, `position?`                  | 添加 1–50 个完整 Track；`position` 为 `next`/`end` |
+| `add_to_queue`        | `tracks`, `position?`                  | 添加 1–50 个完整 Track，可在指定的待播曲目之前插入 |
 | `search_library`      | `query`, `limit?`                      | 搜索本地曲库，默认返回 20 条，最多 100 条          |
 | `search_online_songs` | `platform`, `query`, `page?`, `limit?` | 搜索在线音乐资源，单页最多返回 50 条               |
 | `get_random_tracks`   | `limit?`                               | 随机获取曲目，默认 10 条，最多 50 条               |
@@ -66,6 +66,8 @@ MCP 服务默认关闭。先在 **设置 → AI 集成 → MCP** 中启用，再
 ```
 
 主窗口不可用或未响应时，工具返回错误。
+
+`add_to_queue` 的 `position` 默认为 `"next"`（当前曲目之后），也可传 `"end"`（队尾）或 `{ "beforeTrackId": "目标曲目 ID" }`。从 `get_queue` 取出目标的 `id`。播放器在第一首匹配的待播曲目之前插入，找不到时跳过整批。返回的 `count` 是提交数量，可用 `get_queue` 核对实际队列。
 
 ## 资源
 

@@ -5,7 +5,7 @@
 
 import type { LyricLine } from "lyric-kit";
 
-import type { Track, PlayerState, RepeatMode, ShuffleMode } from "./player";
+import type { Track, PlayerState, QueueInsertPosition, RepeatMode, ShuffleMode } from "./player";
 import type {
   OnlineSearchOptions,
   OnlineSearchResult,
@@ -115,7 +115,13 @@ export interface PluginPlayerApi {
   getPosition(): Promise<number>;
   stop(): Promise<void>;
   playTrack(track: Track): Promise<{ id: string; source: Track["source"] }>;
-  addToQueue(tracks: Track[], position?: "next" | "end"): Promise<{ count: number }>;
+  /**
+   * 提交批量入队请求
+   * @param tracks - 要插入的曲目
+   * @param position - 默认插入当前曲目之后，也可追加到队尾或插入指定待播曲目之前
+   * @returns 提交的曲目数量
+   */
+  addToQueue(tracks: Track[], position?: QueueInsertPosition): Promise<{ count: number }>;
   setPlayMode(mode: { repeat?: RepeatMode; shuffle?: ShuffleMode }): Promise<void>;
   /**
    * 按当前播放顺序读取队列
