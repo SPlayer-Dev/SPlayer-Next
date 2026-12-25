@@ -61,15 +61,10 @@ impl TaskbarStrategy for Win11Strategy {
         self.h_taskbar
     }
 
+    /// 扫描任务栏两侧的可用空间，不缓存收起期间退化的控件边界
     fn update_layout(&mut self, _params: LayoutParams) -> Option<TaskbarLayout> {
-        if self.h_taskbar.0.is_null() {
-            return None;
-        }
-
         let mut tb_rect = RECT::default();
-        unsafe {
-            let _ = GetWindowRect(self.h_taskbar, &raw mut tb_rect);
-        }
+        unsafe { GetWindowRect(self.h_taskbar, &raw mut tb_rect) }.ok()?;
 
         let tray_rect = unsafe {
             let h_notify = FindWindowExW(Some(self.h_taskbar), None, w!("TrayNotifyWnd"), None)
@@ -111,7 +106,13 @@ impl TaskbarStrategy for Win11Strategy {
         let tb_height = tb_rect.bottom - tb_rect.top;
 
         let content_left = uia_bounds.content.x;
-        let content_right = uia_bounds.content.x + uia_bounds.content.width;
+        let content_right = content_left.checked_add(uia_bounds.content.width)?;
+        if content_left < tb_rect.left
+            || content_right > tb_rect.right
+            || content_left >= content_right
+        {
+            return None;
+        }
 
         let left_x = if uia_bounds.widgets.width > 0 && uia_bounds.widgets.x < content_left {
             uia_bounds.widgets.x + uia_bounds.widgets.width
