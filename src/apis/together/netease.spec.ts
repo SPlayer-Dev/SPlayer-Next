@@ -130,6 +130,32 @@ describe("neteaseTogetherApi", () => {
     });
   });
 
+  it.each([{ result: false }, { code: 400 }, { type: "ERROR_ROOM_INVALID" }])(
+    "退出房间时识别 HTTP 200 内的业务错误 %o",
+    async (data) => {
+      rawMock.mockResolvedValueOnce({ status: 200, body: { code: 200, data } });
+      expect((await neteaseTogetherApi.endRoom("room-1")).outcome).toBe("rejected");
+    },
+  );
+
+  it("退出接口兼容没有 data 的成功响应，保留内层 488 错误", async () => {
+    rawMock.mockResolvedValueOnce({ status: 200, body: { code: 200 } });
+    expect((await neteaseTogetherApi.endRoom("room-1")).outcome).toBe("acknowledged");
+    rawMock.mockResolvedValueOnce({ status: 200, body: { code: 200, data: { code: 488 } } });
+    expect(
+      await neteaseTogetherApi.reportPlay({
+        roomId: "room-1",
+        action: "PLAY",
+        former: "101",
+        target: "101",
+        status: "PLAY",
+        progressMs: 0,
+        clientSeq: 1,
+        trigger: "MANUAL",
+      }),
+    ).toMatchObject({ outcome: "rejected", error: "provider_rejected", providerCode: 488 });
+  });
+
   it("写接口返回 result=false 时标记为 rejected", async () => {
     rawMock.mockResolvedValueOnce({
       status: 200,

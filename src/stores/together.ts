@@ -401,6 +401,16 @@ export const useTogetherStore = defineStore(
       return ok;
     };
 
+    /** 主动退出和切换房间共用同一套退出确认 */
+    const leaveCurrentRoom = async (): Promise<boolean> => {
+      const current = roomId.value;
+      const left = await ensureController().leave();
+      if (!left && isActive.value && roomId.value === current) {
+        toast.warning(i18n.global.t("together.leaveFailed"));
+      }
+      return left;
+    };
+
     /** 通过已解析的邀请参数加入房间 */
     const joinInvite = async (invite: TogetherInvite): Promise<boolean> => {
       const user = useUserStore();
@@ -447,7 +457,7 @@ export const useTogetherStore = defineStore(
             return false;
           }
           if (!(await confirmRoomSwitch()) || !stillInRoom()) return false;
-          await ctrl.leave();
+          if (!(await leaveCurrentRoom())) return false;
           if (String(user.profile?.userId) !== uid) return false;
         } finally {
           switchingRoom = false;
@@ -472,8 +482,7 @@ export const useTogetherStore = defineStore(
 
     /** 退出当前一起听房间 */
     const leaveRoom = async (): Promise<void> => {
-      await ensureController().leave();
-      toast.info(i18n.global.t("together.left"));
+      if (await leaveCurrentRoom()) toast.info(i18n.global.t("together.left"));
     };
 
     /** 复制当前房间邀请链接 */

@@ -388,6 +388,51 @@ describe("房间入口", () => {
     expect(store.roomId).toBe(other.roomId);
   });
 
+  it("发布验收 · 服务端拒绝退出且账号仍在房间时不能显示退出成功", async () => {
+    const store = useTogetherStore();
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    expect(await store.joinInvite(invite)).toBe(true);
+    api.getStatus = async () => ({
+      ...ack,
+      inRoom: true,
+      room: { id: invite.roomId, creatorId: invite.inviterId, members: [] },
+    });
+    vi.mocked(api.endRoom).mockResolvedValueOnce({
+      outcome: "rejected",
+      error: "provider_rejected",
+    });
+    await store.leaveRoom();
+    expect(endRoom).toHaveBeenCalledExactlyOnceWith(invite.roomId);
+    expect(mocks.toastInfo).not.toHaveBeenCalledWith("together.left");
+    expect(store.isActive).toBe(true);
+    expect(store.savedRoom?.roomId).toBe(invite.roomId);
+    expect(mocks.toastWarning).toHaveBeenCalledWith("together.leaveFailed");
+  });
+
+  it("发布验收 · 退出原房间失败时不能继续接受新邀请", async () => {
+    const store = useTogetherStore();
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    expect(await store.joinInvite(invite)).toBe(true);
+    api.getStatus = async () => ({
+      ...ack,
+      inRoom: true,
+      room: { id: invite.roomId, creatorId: invite.inviterId, members: [] },
+    });
+    const accept = vi.spyOn(api, "acceptInvitation");
+    vi.mocked(api.endRoom).mockResolvedValueOnce({
+      outcome: "rejected",
+      error: "provider_rejected",
+    });
+    vi.mocked(api.checkRoom).mockResolvedValue({ ...ack, joinable: true });
+    mocks.confirm.mockResolvedValueOnce(true);
+    const switched = await store.joinInvite({ ...invite, roomId: "other_room" });
+    expect(endRoom).toHaveBeenCalledExactlyOnceWith(invite.roomId);
+    expect(accept).not.toHaveBeenCalled();
+    expect(switched).toBe(false);
+    expect(store.roomId).toBe(invite.roomId);
+    expect(store.isActive).toBe(true);
+  });
+
   it("其他设备已有房间，取消新建时不结束原房间", async () => {
     const store = useTogetherStore();
     const { neteaseTogetherApi: api } = await import("@/apis/together/netease");

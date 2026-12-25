@@ -370,6 +370,7 @@ const invoke = async (
   return out;
 };
 
+/** 写入接口同时核对外层状态和业务返回，保留房间失效及登录过期信息 */
 const parseWriteResult = (
   data: unknown,
   out: TogetherCallResult,
@@ -377,21 +378,28 @@ const parseWriteResult = (
 ): boolean => {
   if (data === undefined || data === null) return !requireResult;
   if (!isRecord(data)) return false;
-  if (requireResult && typeof data.result !== "boolean") return false;
-  if (data.result !== undefined) {
-    if (typeof data.result !== "boolean") return false;
-    if (!data.result) {
-      out.outcome = "rejected";
-      out.error = "provider_rejected";
-    }
+  out.resultType = readOptionalText(data.type, 128);
+  out.hint = readOptionalText(data.hintText, 512);
+  if (out.resultType === "ERROR_ROOM_INVALID") {
+    out.outcome = "rejected";
+    out.error = "provider_rejected";
+    return true;
   }
   if (data.code !== undefined) {
     const inner = readCounter(data.code);
     if (inner === null) return false;
     if (inner !== 200) {
       out.outcome = "rejected";
-      out.error = "provider_rejected";
+      out.error = inner === 301 ? "auth_required" : "provider_rejected";
+      out.providerCode = inner;
+      return true;
     }
+  }
+  if (data.result === undefined) return !requireResult;
+  if (typeof data.result !== "boolean") return false;
+  if (!data.result) {
+    out.outcome = "rejected";
+    out.error = "provider_rejected";
   }
   return true;
 };
@@ -450,11 +458,7 @@ export const neteaseTogetherApi: TogetherApi = {
     }),
 
   endRoom: (roomId) =>
-    invoke(
-      "together_end",
-      { roomId },
-      (data) => data === undefined || data === null || isRecord(data),
-    ),
+    invoke("together_end", { roomId }, (data, out) => parseWriteResult(data, out, false)),
 
   sendHeartbeat: ({ roomId, songId, status, progressMs, versions }) =>
     invoke(

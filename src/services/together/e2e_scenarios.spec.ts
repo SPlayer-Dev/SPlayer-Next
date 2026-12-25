@@ -655,6 +655,272 @@ describe("审查复现 · 双端同步", () => {
   });
 });
 
+describe("发布验收 · 播放指令失败", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(["暂停", "切歌"])(
+    "一次%s上报未送达，恢复网络 30 秒后双端播放状态应一致",
+    async (action) => {
+      const server = new MockTogetherServer();
+      const me = createClient(server, ME, [makeTrack("10"), makeTrack("20")]);
+      const mate = createClient(server, CLASSMATE, []);
+      expect(await me.ctrl.create()).toBe(true);
+      expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+      await me.ctrl.pollOnce();
+      await mate.ctrl.pollOnce();
+      expect(me.isPlaying()).toBe(true);
+      expect(mate.isPlaying()).toBe(true);
+      server.failNetwork = true;
+      if (action === "暂停") me.userPause();
+      else me.userSelectIndex(1);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(vi.mocked(me.api.reportPlay).mock.calls.at(-1)?.[0].action).toBe(
+        action === "暂停" ? "PAUSE" : "GOTO",
+      );
+      server.failNetwork = false;
+      for (let i = 0; i < 15; i++) {
+        server.now += 2000;
+        await vi.advanceTimersByTimeAsync(2000);
+      }
+      expect(me.ctrl.getView().connected).toBe(true);
+      expect(mate.ctrl.getView().connected).toBe(true);
+      expect(me.ctrl.getView().state).toBe("active");
+      expect(mate.ctrl.getView().state).toBe("active");
+      expect(mate.isPlaying()).toBe(me.isPlaying());
+      expect(mate.getCurrentSongId()).toBe(me.getCurrentSongId());
+    },
+  );
+
+  it("建房时第一条播放指令被明确告知房间已失效，不能返回成功", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    vi.mocked(me.api.reportPlay).mockImplementationOnce(async () => {
+      server.roomActive = false;
+      return rejected({ providerCode: 488, resultType: "ERROR_ROOM_INVALID" });
+    });
+    expect(await me.ctrl.create()).toBe(false);
+    expect(me.ctrl.getView().state).toBe("idle");
+  });
+});
+
+describe("写入确认与并发操作", () => {
+  const networkError = { outcome: "unknown", error: "network" } as const;
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("建房首份队列已送达但回包丢失时，读回确认后继续建房", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10"), makeTrack("20")], 1);
+    const replace = vi.mocked(me.api.reportReplaceQueue);
+    const send = replace.getMockImplementation()!;
+    replace.mockImplementationOnce(async (payload) => {
+      await send(payload);
+      return networkError;
+    });
+    expect(await me.ctrl.create()).toBe(true);
+    expect(me.api.getPlaylist).toHaveBeenCalledOnce();
+    expect(replace).toHaveBeenCalledOnce();
+    expect(server.lastPlay?.target).toBe("20");
+    expect(me.api.endRoom).not.toHaveBeenCalled();
+    expect(server.roomActive).toBe(true);
+  });
+
+  it("建房首条播放指令未确认时保留恢复记录，不宣布成功或主动结束房间", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    vi.mocked(me.api.reportPlay).mockResolvedValueOnce(networkError);
+    expect(await me.ctrl.create()).toBe(false);
+    expect(me.onSavedRoomChange).toHaveBeenLastCalledWith({
+      roomId: ROOM,
+      accountId: ME,
+      joining: false,
+    });
+    expect(me.api.endRoom).not.toHaveBeenCalled();
+    expect(server.roomActive).toBe(true);
+  });
+
+  it.each([false, true])("退出被拒绝时保留之前的暂停操作，是否已发出 %s", async (sent) => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const pending = Promise.withResolvers<TogetherCallResult>();
+    if (sent) vi.mocked(me.api.reportPlay).mockReturnValueOnce(pending.promise);
+    me.userPause();
+    if (sent) await vi.advanceTimersByTimeAsync(250);
+    vi.mocked(me.api.endRoom).mockResolvedValueOnce(rejected());
+    expect(await me.ctrl.leave()).toBe(false);
+    pending.resolve(networkError);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(me.ctrl.getView().state).toBe("active");
+    expect(server.lastPlay?.status).toBe("PAUSE");
+  });
+
+  it("建房及自动切歌已送达但回包丢失时，读回确认且不重复切歌", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10"), makeTrack("20")]);
+    const report = vi.mocked(me.api.reportPlay);
+    const send = report.getMockImplementation()!;
+    report.mockImplementation(async (command) => {
+      await send(command);
+      return networkError;
+    });
+    expect(await me.ctrl.create()).toBe(true);
+    expect(me.api.getPlaylist).toHaveBeenCalledOnce();
+    me.userAutoAdvance();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(me.ctrl.getView().connected).toBe(false);
+    await me.ctrl.pollOnce();
+    await me.ctrl.pollOnce();
+    expect(me.ctrl.getView().connected).toBe(true);
+    expect(report.mock.calls.map(([p]) => p.action)).toEqual(["PLAY", "NEXT"]);
+    expect(server.lastPlay?.target).toBe("20");
+  });
+
+  it("重启后客户端序号重用时，旧进度不能误确认新的拖动指令", async () => {
+    const server = new MockTogetherServer();
+    const first = createClient(server, ME, [makeTrack("10")]);
+    expect(await first.ctrl.create()).toBe(true);
+    const saved = first.ctrl.getSavedRoom()!;
+    first.ctrl.close();
+    const restored = createClient(server, ME, [makeTrack("10")]);
+    expect(await restored.ctrl.resume(saved)).toBe(true);
+    restored.userSeek(15_000);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(server.lastPlay?.action).toBe("PROGRESS");
+    restored.ctrl.close();
+    const reboot = createClient(server, ME, [makeTrack("10")]);
+    expect(await reboot.ctrl.resume(saved)).toBe(true);
+    expect(reboot.getPositionMs()).toBe(15_000);
+    vi.mocked(reboot.api.reportPlay).mockResolvedValueOnce(networkError);
+    reboot.userSeek(55_000);
+    await vi.advanceTimersByTimeAsync(250);
+    await reboot.ctrl.pollOnce();
+    expect(server.lastPlay?.progressMs).toBe(55_000);
+  });
+
+  it("好友在断网期间切歌，恢复后接受好友的新操作，不重放本地的旧暂停", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10"), makeTrack("20")]);
+    const mate = createClient(server, CLASSMATE, []);
+    expect(await me.ctrl.create()).toBe(true);
+    expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+    vi.mocked(me.api.reportPlay).mockResolvedValueOnce(networkError);
+    me.userPause();
+    await vi.advanceTimersByTimeAsync(250);
+    mate.userSelectIndex(1);
+    await vi.advanceTimersByTimeAsync(250);
+    await me.ctrl.pollOnce();
+    expect(me.getCurrentSongId()).toBe("20");
+    expect(me.isPlaying()).toBe(true);
+    expect(me.api.reportPlay).toHaveBeenCalledTimes(2);
+    expect(server.lastPlay?.userId).toBe(CLASSMATE);
+  });
+
+  it("暂停回包迟到期间连续切歌，只补发最后的本地意图", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10"), makeTrack("20"), makeTrack("30")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const slow = Promise.withResolvers<TogetherCallResult>();
+    vi.mocked(me.api.reportPlay).mockReturnValueOnce(slow.promise);
+    me.userPause();
+    await vi.advanceTimersByTimeAsync(250);
+    me.userSelectIndex(1);
+    await vi.advanceTimersByTimeAsync(250);
+    me.userSelectIndex(2);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(me.api.reportPlay).toHaveBeenCalledTimes(2);
+    slow.resolve(networkError);
+    await vi.advanceTimersByTimeAsync(1);
+    await me.ctrl.pollOnce();
+    expect(server.lastPlay).toMatchObject({ target: "30", status: "PLAY" });
+    expect(me.api.reportPlay).toHaveBeenCalledTimes(3);
+  });
+
+  it("自动切歌未送达时以绝对目标和当前进度重试，禁止重复下一首", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10"), makeTrack("20"), makeTrack("30")]);
+    expect(await me.ctrl.create()).toBe(true);
+    vi.mocked(me.api.reportPlay).mockResolvedValueOnce(networkError);
+    me.userAutoAdvance();
+    await vi.advanceTimersByTimeAsync(250);
+    me.setPositionMs(2560);
+    await me.ctrl.pollOnce();
+    expect(server.lastPlay).toMatchObject({ action: "GOTO", target: "20", progressMs: 2560 });
+    expect(vi.mocked(me.api.reportPlay).mock.calls.map(([p]) => p.clientSeq)).toEqual([1, 2, 3]);
+  });
+
+  it("持续写失败只补发两次，保留恢复记录且不结束服务端房间", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const saved = me.ctrl.getSavedRoom();
+    vi.mocked(me.api.reportPlay).mockResolvedValue(networkError);
+    me.userPause();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(me.api.reportPlay).toHaveBeenCalledTimes(4);
+    expect(me.ctrl.getView().state).toBe("idle");
+    expect(me.onSavedRoomChange).toHaveBeenLastCalledWith(saved);
+    expect(me.api.endRoom).not.toHaveBeenCalled();
+  });
+
+  it("退出请求已送达时从状态确认退出，不重复结束房间", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    expect(await me.ctrl.create()).toBe(true);
+    vi.mocked(me.api.endRoom).mockImplementationOnce(async () => {
+      server.roomActive = false;
+      return networkError;
+    });
+    expect(await me.ctrl.leave()).toBe(true);
+    expect(me.ctrl.getView().state).toBe("idle");
+    expect(me.onSavedRoomChange).toHaveBeenLastCalledWith(null);
+    expect(me.api.endRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("退出超时后恢复轮询，迟到的响应不能清除当前房间", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const saved = me.ctrl.getSavedRoom();
+    const slow = Promise.withResolvers<TogetherCallResult>();
+    vi.mocked(me.api.endRoom).mockReturnValueOnce(slow.promise);
+    const leave = me.ctrl.leave();
+    await vi.advanceTimersByTimeAsync(3001);
+    expect(await leave).toBe(false);
+    expect(me.ctrl.getView()).toMatchObject({ state: "active", connected: false });
+    slow.resolve(ok());
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(me.ctrl.getView()).toMatchObject({ state: "active", connected: true });
+    expect(me.onSavedRoomChange).toHaveBeenLastCalledWith(saved);
+    expect(me.api.getPlaylist).toHaveBeenCalledTimes(1);
+  });
+
+  it("换号时撤销退出等待并丢弃上一账号的回包", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    expect(await me.ctrl.create()).toBe(true);
+    const slow = Promise.withResolvers<TogetherCallResult>();
+    vi.mocked(me.api.endRoom).mockReturnValueOnce(slow.promise);
+    const leave = me.ctrl.leave();
+    me.ctrl.onAccountChanged(CLASSMATE);
+    expect(await leave).toBe(false);
+    slow.resolve(networkError);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(me.ctrl.getView().state).toBe("idle");
+    expect(me.api.getStatus).toHaveBeenCalledTimes(1);
+    expect(me.endedReasons).toEqual(["signed_out"]);
+  });
+});
+
 describe("队列提交与断线恢复", () => {
   beforeEach(() => {
     vi.useFakeTimers();

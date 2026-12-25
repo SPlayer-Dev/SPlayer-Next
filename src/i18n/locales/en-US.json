@@ -2669,6 +2669,7 @@
     "createdAndCopied": "Room created and invite link copied to clipboard",
     "joined": "Joined Listen Together room",
     "left": "Left Listen Together room",
+    "leaveFailed": "Couldn’t confirm you left. Reconnecting to the previous room. Please try again later.",
     "activeHint": "Play, pause, track changes, seeks, and queue updates sync both ways (NCM catalog tracks only; Cloud Drive and other sources are skipped). Closing this window will not leave the room.",
     "createTitle": "Start a Room",
     "createDesc": "Create a 2-person Listen Together room from NCM catalog tracks in your queue (Cloud Drive, local, and other sources are not supported).",
