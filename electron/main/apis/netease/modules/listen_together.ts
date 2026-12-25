@@ -148,6 +148,17 @@ export const together_sync_notice: NeteaseModule = (query, request) =>
     createTogetherOption(query, false),
   );
 
+/** 向指定好友发送官方双人一起听私信邀请卡片 */
+export const together_invite_send: NeteaseModule = (query, request) =>
+  request(
+    "/api/listen/together/invite/message/send",
+    {
+      roomId: String(query.roomId ?? ""),
+      acceptorId: String(query.acceptorId ?? ""),
+    },
+    createTogetherOption(query, false),
+  );
+
 export const TOGETHER_MODULE_NAMES = [
   "together_room_create",
   "together_room_check",
@@ -162,6 +173,7 @@ export const TOGETHER_MODULE_NAMES = [
   "together_reconnect_info",
   "together_device_notice",
   "together_sync_notice",
+  "together_invite_send",
 ] as const;
 
 export const togetherModules: Record<(typeof TOGETHER_MODULE_NAMES)[number], NeteaseModule> = {
@@ -178,4 +190,5 @@ export const togetherModules: Record<(typeof TOGETHER_MODULE_NAMES)[number], Net
   together_reconnect_info,
   together_device_notice,
   together_sync_notice,
+  together_invite_send,
 };

@@ -2694,6 +2694,41 @@
     "existingTitle": "Active room detected on your account",
     "existingDesc": "Reconnect directly to keep listening together without re-inviting your friend.",
     "resumeAction": "Reconnect to Room",
-    "resumed": "Reconnected to Listen Together room"
+    "resumed": "Reconnected to Listen Together room",
+    "inviteViaDm": "Invite via DM",
+    "openMessages": "Open Messages",
+    "fromMessages": "From Messages"
+  },
+  "messages": {
+    "title": "Messages",
+    "loginRequired": "Sign in to your NCM account to view private messages.",
+    "refresh": "Refresh",
+    "loading": "Loading...",
+    "emptyConversations": "No conversations yet",
+    "emptyThread": "No messages in this conversation",
+    "selectConversation": "Select a conversation to view messages",
+    "noPreview": "No preview",
+    "unreadCount": "{count} unread",
+    "loadMore": "Load more",
+    "loadOlder": "Load older messages",
+    "composerPlaceholder": "Send a message (Enter to send)",
+    "send": "Send",
+    "shareCurrentSong": "Share currently playing track",
+    "sendTogetherInvite": "Send Listen Together Invite",
+    "togetherInviteCaption": "2-person Listen Together invite",
+    "joinTogether": "Join Room",
+    "sentByMe": "Sent by you",
+    "songShared": "Track shared",
+    "inviteSent": "Listen Together invite sent",
+    "inviteFailed": "Failed to send Listen Together invite",
+    "sendFailed": "Failed to send message",
+    "loadConversationsFailed": "Failed to load conversations",
+    "loadHistoryFailed": "Failed to load message history",
+    "openResourceFailed": "Failed to open shared item",
+    "card": {
+      "song": "Shared Track",
+      "playlist": "Shared Playlist",
+      "album": "Shared Album"
+    }
   }
 }

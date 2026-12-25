@@ -5,6 +5,7 @@
 
 import { parseTogetherInvite } from "@shared/types/together";
 import { useTogetherStore } from "@/stores/together";
+import { usePrivateMessageStore } from "@/stores/privateMessage";
 import { useUserStore } from "@/stores/user";
 
 const props = defineProps<{
@@ -18,12 +19,16 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const router = useRouter();
 const together = useTogetherStore();
+const dm = usePrivateMessageStore();
 const user = useUserStore();
 
 const inviteInput = ref("");
+const invitePickerOpen = ref(false);
 const parsedInvite = computed(() => parseTogetherInvite(inviteInput.value));
 const myUserId = computed(() => (user.profile?.userId ? String(user.profile.userId) : ""));
+const recentContacts = computed(() => dm.conversations.slice(0, 8));
 
 watch(
   () => props.open,
@@ -32,6 +37,7 @@ watch(
       void together.probeExistingRoom();
     } else {
       inviteInput.value = "";
+      invitePickerOpen.value = false;
     }
   },
 );
@@ -71,6 +77,23 @@ const onCopyLink = async (): Promise<void> => {
 
 const onLeave = async (): Promise<void> => {
   await together.leaveRoom();
+};
+
+const onOpenMessages = (): void => {
+  emit("update:open", false);
+  void router.push("/messages");
+};
+
+const onToggleInvitePicker = async (): Promise<void> => {
+  invitePickerOpen.value = !invitePickerOpen.value;
+  if (invitePickerOpen.value && dm.conversations.length === 0) {
+    await dm.loadConversations(true);
+  }
+};
+
+const onInviteContact = async (peerId: string): Promise<void> => {
+  if (!together.roomId) return;
+  await dm.sendTogetherInvite(together.roomId, peerId);
 };
 </script>
 
@@ -171,6 +194,46 @@ const onLeave = async (): Promise<void> => {
               </SButton>
             </div>
           </div>
+
+          <!-- 私信邀请好友 -->
+          <div class="flex flex-col gap-2 pt-1">
+            <div class="flex items-center justify-between">
+              <SButton variant="tertiary" size="small" @click="onToggleInvitePicker">
+                <template #icon><IconLucideMail /></template>
+                {{ t("together.inviteViaDm") }}
+              </SButton>
+              <SButton variant="ghost" size="small" @click="onOpenMessages">
+                {{ t("together.openMessages") }}
+              </SButton>
+            </div>
+            <div
+              v-if="invitePickerOpen"
+              class="flex flex-wrap gap-1.5 p-2 rounded-xl bg-surface-container-high/60"
+            >
+              <span
+                v-if="dm.conversationsLoading"
+                class="text-xs text-on-surface-variant px-1 py-0.5"
+              >
+                {{ t("messages.loading") }}
+              </span>
+              <span
+                v-else-if="recentContacts.length === 0"
+                class="text-xs text-on-surface-variant px-1 py-0.5"
+              >
+                {{ t("messages.emptyConversations") }}
+              </span>
+              <SButton
+                v-for="contact in recentContacts"
+                :key="contact.userId"
+                size="small"
+                variant="secondary"
+                :disabled="dm.sending"
+                @click="onInviteContact(contact.userId)"
+              >
+                {{ contact.nickname || contact.userId }}
+              </SButton>
+            </div>
+          </div>
         </SCard>
 
         <div class="text-xs text-on-surface-variant px-1">
@@ -208,6 +271,7 @@ const onLeave = async (): Promise<void> => {
             </SButton>
           </div>
         </SCard>
+
         <SCard class="p-3.5 flex flex-col gap-2.5">
           <div class="text-sm font-medium text-on-surface">{{ t("together.createTitle") }}</div>
           <div class="text-xs text-on-surface-variant leading-relaxed">
@@ -225,7 +289,13 @@ const onLeave = async (): Promise<void> => {
         </SCard>
 
         <SCard class="p-3.5 flex flex-col gap-2.5">
-          <div class="text-sm font-medium text-on-surface">{{ t("together.joinTitle") }}</div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-sm font-medium text-on-surface">{{ t("together.joinTitle") }}</div>
+            <SButton variant="ghost" size="small" @click="onOpenMessages">
+              <template #icon><IconLucideMail /></template>
+              {{ t("together.fromMessages") }}
+            </SButton>
+          </div>
           <SInput
             v-model="inviteInput"
             type="textarea"

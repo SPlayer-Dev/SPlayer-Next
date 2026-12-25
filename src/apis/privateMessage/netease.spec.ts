@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+  extractTogetherInviteFromPayload,
+  parsePrivateMessageBody,
+} from "@shared/types/privateMessage";
+import { parseConversationPage, parseHistoryPage } from "./netease";
+
+describe("NCM 私信与一起听邀请卡片解析", () => {
+  it("从真实 type=23 原生 generalMsg.nativeUrl 嵌套 url1 中提取双人一起听邀请", () => {
+    const nested =
+      "orpheus://open?url1=" +
+      encodeURIComponent(
+        "orpheus://nm/play/listenTogether?roomId=room_abc_12345&inviterId=1983042710&inviterName=Friend&showWindow=true",
+      ) +
+      "&url2=" +
+      encodeURIComponent(
+        "https://st.music.163.com/app-upgrade/index/index.html?type=listenTogether",
+      );
+
+    const raw = JSON.stringify({
+      type: 23,
+      msg: "我邀请你一起听歌",
+      generalMsg: {
+        title: "邀请你一起听歌",
+        subTitle: "点击加入房间",
+        cover: "http://p1.music.126.net/cover.jpg",
+        nativeUrl: nested,
+        webUrl: "https://st.music.163.com/app-upgrade/index/index.html?type=listenTogether",
+      },
+    });
+
+    const parsed = parsePrivateMessageBody(raw);
+    expect(parsed.card).toEqual({
+      kind: "together_invite",
+      roomId: "room_abc_12345",
+      inviterId: "1983042710",
+      title: "邀请你一起听歌",
+      subtitle: "点击加入房间",
+      cover: "https://p1.music.126.net/cover.jpg",
+    });
+  });
+
+  it("拒绝多人房与跟听卡片，避免误走双人入房流程", () => {
+    const multi =
+      "orpheus://open?url1=" +
+      encodeURIComponent(
+        "orpheus://nm/multiListenTogether/joinRoom?roomId=room_multi&inviterId=1983042710",
+      );
+    expect(extractTogetherInviteFromPayload({ generalMsg: { nativeUrl: multi } })).toBeNull();
+
+    const flt =
+      "https://st.music.163.com/listen-together/share/index.html?roomId=room_flt&inviterId=1983042710&isFLT=true";
+    expect(extractTogetherInviteFromPayload(flt)).toBeNull();
+  });
+
+  it("解析 type=51 一起听记录卡片与单曲分享卡片", () => {
+    const recordRaw = JSON.stringify({
+      type: 51,
+      bizChannel: "music_listen_together",
+      bizAdaptiveBody: {
+        title: "你们一起听了 35 分钟",
+        timeTitle: "今天 22:10",
+        creatorAvatarUrl: "http://p1.music.126.net/a.jpg",
+        acceptorAvatarUrl: "https://p1.music.126.net/b.jpg",
+      },
+    });
+    expect(parsePrivateMessageBody(recordRaw).card).toEqual({
+      kind: "together_record",
+      title: "你们一起听了 35 分钟",
+      subtitle: "今天 22:10",
+      creatorAvatar: "https://p1.music.126.net/a.jpg",
+      acceptorAvatar: "https://p1.music.126.net/b.jpg",
+    });
+
+    const songRaw = JSON.stringify({
+      type: 1,
+      msg: "推荐这首",
+      song: {
+        id: 430026359,
+        name: "夏の肖像",
+        artists: [{ name: "ヨルシカ" }],
+        album: { picUrl: "http://p1.music.126.net/s.jpg" },
+      },
+    });
+    expect(parsePrivateMessageBody(songRaw)).toEqual({
+      text: "推荐这首",
+      card: {
+        kind: "song",
+        id: "430026359",
+        title: "夏の肖像",
+        subtitle: "ヨルシカ",
+        cover: "https://p1.music.126.net/s.jpg",
+      },
+    });
+  });
+
+  it("正确解析会话列表与按时间升序的聊天记录", () => {
+    const conv = parseConversationPage(
+      {
+        code: 200,
+        more: false,
+        newMsgCount: 3,
+        msgs: [
+          {
+            fromUser: { userId: 20002, nickname: "同学", avatarUrl: "https://a/1.jpg" },
+            toUser: { userId: 10001, nickname: "我", avatarUrl: "" },
+            lastMsg: JSON.stringify({
+              type: 6,
+              msg: "来听歌 https://st.music.163.com/listen-together/share/index.html?roomId=r1&inviterId=20002",
+            }),
+            lastMsgTime: 1700000005000,
+            newMsgCount: 2,
+          },
+        ],
+      },
+      "10001",
+    );
+    expect(conv.totalUnread).toBe(3);
+    expect(conv.items).toHaveLength(1);
+    expect(conv.items[0].hasTogetherInvite).toBe(true);
+
+    const hist = parseHistoryPage(
+      {
+        code: 200,
+        more: false,
+        msgs: [
+          {
+            id: 2,
+            time: 1700000002000,
+            fromUser: { userId: 10001 },
+            toUser: { userId: 20002 },
+            msg: JSON.stringify({ msg: "来了" }),
+          },
+          {
+            id: 1,
+            time: 1700000001000,
+            fromUser: { userId: 20002 },
+            toUser: { userId: 10001 },
+            msg: JSON.stringify({ msg: "一起听吗" }),
+          },
+        ],
+      },
+      "10001",
+      "20002",
+    );
+    expect(hist.items.map((m) => m.text)).toEqual(["一起听吗", "来了"]);
+    expect(hist.before).toBe(1700000001000);
+  });
+});

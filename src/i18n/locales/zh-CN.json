@@ -2694,6 +2694,41 @@
     "existingTitle": "检测到你已在一起听房间中",
     "existingDesc": "可直接接入当前房间继续同步听歌，无需让好友重新邀请",
     "resumeAction": "接入当前房间",
-    "resumed": "已接入当前一起听房间"
+    "resumed": "已接入当前一起听房间",
+    "inviteViaDm": "私信邀请好友",
+    "openMessages": "打开私信",
+    "fromMessages": "从私信查看邀请"
+  },
+  "messages": {
+    "title": "私信",
+    "loginRequired": "请先登录 NCM 账号后查看私信",
+    "refresh": "刷新",
+    "loading": "加载中...",
+    "emptyConversations": "暂无私信会话",
+    "emptyThread": "这段对话还没有消息",
+    "selectConversation": "选择一个会话查看私信",
+    "noPreview": "暂无消息预览",
+    "unreadCount": "{count} 条未读",
+    "loadMore": "加载更多会话",
+    "loadOlder": "加载更早消息",
+    "composerPlaceholder": "发私信（Enter 发送）",
+    "send": "发送",
+    "shareCurrentSong": "分享当前播放的歌曲",
+    "sendTogetherInvite": "发送一起听邀请",
+    "togetherInviteCaption": "双人一起听邀请，点击直接加入",
+    "joinTogether": "加入一起听",
+    "sentByMe": "我发出的邀请",
+    "songShared": "已分享当前歌曲",
+    "inviteSent": "一起听邀请卡片已发送",
+    "inviteFailed": "发送一起听邀请失败",
+    "sendFailed": "发送私信失败",
+    "loadConversationsFailed": "加载私信列表失败",
+    "loadHistoryFailed": "加载私信记录失败",
+    "openResourceFailed": "打开分享资源失败",
+    "card": {
+      "song": "单曲分享",
+      "playlist": "歌单分享",
+      "album": "专辑分享"
+    }
   }
 }

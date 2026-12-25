@@ -24,8 +24,8 @@ const makeRequestMock = () =>
   vi.fn<RequestFn>().mockResolvedValue({ status: 200, body: { code: 200 }, cookie: [] });
 
 describe("listen_together NCM eapi modules", () => {
-  it("导出全部 13 个一起听接口模块", () => {
-    expect(TOGETHER_MODULE_NAMES).toHaveLength(13);
+  it("导出全部 14 个一起听接口模块", () => {
+    expect(TOGETHER_MODULE_NAMES).toHaveLength(14);
     for (const name of TOGETHER_MODULE_NAMES) {
       expect(typeof togetherModules[name]).toBe("function");
     }

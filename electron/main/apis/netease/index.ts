@@ -15,6 +15,7 @@ import { resetXeapiKey } from "./core/xeapi";
 import { resetWebClientSession } from "./core/webClient";
 import { modules } from "./modules";
 import { TOGETHER_MODULE_NAMES } from "./modules/listen_together";
+import { PRIVATE_MESSAGE_MODULE_NAMES } from "./modules/private_message";
 import { neteaseLog } from "@main/utils/logger";
 import { createOption, type Query } from "./core/option";
 import { DOMAIN } from "./core/config";
@@ -89,6 +90,7 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "fm_trash",
   "recommend_songs",
   ...TOGETHER_MODULE_NAMES,
+  ...PRIVATE_MESSAGE_MODULE_NAMES,
 ]);
 
 /** 无需初始化平台匿名登录态的公开接口 */
