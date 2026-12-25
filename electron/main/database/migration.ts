@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 
 /** 当前 schema 版本 */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 type TableInfoRow = { name: string };
 
@@ -50,6 +50,17 @@ export const migrate = (d: Database.Database): void => {
       d.exec("ALTER TABLE tracks ADD COLUMN cue_end_ms INTEGER");
     }
     v = 4;
+  }
+
+  // v4 → v5：让未读取碟号的旧记录在下次增量扫描时重新探测，保留 ID、路径与文件时间。
+  if (v < 5) {
+    if (!hasColumn(d, "tracks", "disc")) {
+      d.transaction(() => {
+        d.exec("ALTER TABLE tracks ADD COLUMN disc INTEGER");
+        d.exec("UPDATE tracks SET scanned_at = 0 WHERE cue_path IS NULL");
+      })();
+    }
+    v = 5;
   }
 
   // 版本无关部分

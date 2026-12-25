@@ -20,6 +20,7 @@ interface TrackRow {
   cue_end_ms: number | null;
   title: string;
   track?: number;
+  disc?: number;
   artists: string;
   album: string | null;
   duration: number;
@@ -58,6 +59,7 @@ const rowToTrack = (row: TrackRow): Track => {
     cueEndMs: row.cue_end_ms ?? undefined,
     title: row.title,
     track: row.track ?? undefined,
+    disc: row.disc ?? undefined,
     artists: JSON.parse(row.artists) as Artist[],
     album: row.album ? (JSON.parse(row.album) as Album) : undefined,
     duration: row.duration,
@@ -158,11 +160,11 @@ export interface FileRecord {
   size: number;
 }
 
-/** 获取所有真实音频文件记录（path + mtime + size），用于增量扫描比对 */
+/** 读取增量扫描记录；尚未重读标签的旧记录以零字节触发重扫，不改变真实文件大小 */
 export const getFileRecords = (): FileRecord[] => {
   return getDb()
     .prepare(
-      "SELECT path, COALESCE(file_mtime, 0) as mtime, file_size as size FROM tracks WHERE cue_path IS NULL",
+      "SELECT path, COALESCE(file_mtime, 0) as mtime, CASE WHEN scanned_at = 0 THEN 0 ELSE file_size END as size FROM tracks WHERE cue_path IS NULL",
     )
     .all() as FileRecord[];
 };
@@ -177,6 +179,7 @@ export interface UpsertTrack {
   cueEndMs?: number;
   title: string;
   track?: number;
+  disc?: number;
   artists: Artist[];
   album?: Album;
   duration: number;
@@ -197,9 +200,9 @@ export const upsertTracks = (tracks: UpsertTrack[]): void => {
   const d = getDb();
   const stmt = d.prepare(`
     INSERT OR REPLACE INTO tracks
-      (id, path, cue_path, cue_audio_path, cue_start_ms, cue_end_ms, title, track, artists, album, duration, cover, codec, sample_rate, bit_rate, channels, bits_per_sample, file_size, file_mtime, file_ctime, scanned_at)
+      (id, path, cue_path, cue_audio_path, cue_start_ms, cue_end_ms, title, track, disc, artists, album, duration, cover, codec, sample_rate, bit_rate, channels, bits_per_sample, file_size, file_mtime, file_ctime, scanned_at)
     VALUES
-      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const now = Date.now();
   const tx = d.transaction(() => {
@@ -213,6 +216,7 @@ export const upsertTracks = (tracks: UpsertTrack[]): void => {
         t.cueEndMs ?? null,
         t.title,
         t.track ?? null,
+        t.disc ?? null,
         JSON.stringify(t.artists),
         t.album ? JSON.stringify(t.album) : null,
         t.duration,
@@ -412,13 +416,13 @@ export const getArtistList = (): ArtistSummary[] => {
  * 按专辑名获取全部曲目
  *
  * 必须显式排序：曲目按并行扫描的完成顺序入库，不排序时专辑内顺序是随机的。
- * 缺音轨号的排末尾，同号时以路径兜底。
+ * 未标碟号的曲目归入第一碟；每碟内缺音轨号的排末尾，同号时以路径兜底。
  */
 export const getAlbumTracks = (albumName: string): Track[] => {
   const rows = getDb()
     .prepare(
       `SELECT * FROM tracks WHERE json_extract(album, '$.name') = ? AND ${libraryTrackFilter()}
-       ORDER BY track IS NULL, track, path`,
+       ORDER BY COALESCE(disc, 1), track IS NULL, track, path`,
     )
     .all(albumName) as TrackRow[];
   return rows.map(rowToTrack);
