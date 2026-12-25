@@ -1,5 +1,5 @@
 import localforage from "localforage";
-import type { PlaybackContext, PlaybackQueueItem, Track } from "@shared/types/player";
+import type { PlaybackContext, PlaybackQueueItem, Track, TrackSource } from "@shared/types/player";
 
 /** 持久化存储实例 */
 const db = localforage.createInstance({ name: "splayer", storeName: "queue" });
@@ -81,10 +81,15 @@ export const replaceQueueKeepingActive = (
   activeIndex: number,
   expectedActiveTrackId: string,
   context?: PlaybackContext,
+  expectedSource?: TrackSource,
 ): boolean => {
   if (items.length === 0 || activeIndex < 0 || activeIndex >= items.length) return false;
-  if (items[activeIndex].id !== expectedActiveTrackId) return false;
-  const existing = queueEntries.value.find((entry) => entry.track.id === expectedActiveTrackId);
+  const target = items[activeIndex];
+  const source = expectedSource ?? target.source;
+  if (target.id !== expectedActiveTrackId || target.source !== source) return false;
+  const existing = queueEntries.value.find(
+    (entry) => entry.track.id === expectedActiveTrackId && entry.track.source === source,
+  );
   queueEntries.value = items.map((track, idx) =>
     idx === activeIndex && existing ? existing : createQueueItem(track, context),
   );

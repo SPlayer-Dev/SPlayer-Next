@@ -1,18 +1,26 @@
 /**
  * NCM 双人一起听（Listen Together）Pinia 状态管理
  *
- * 桥接 TogetherSessionController 与本地播放器、用户登录态、持久化恢复和 UI 弹窗
+ * 桥接 TogetherSessionController 与本地播放器、用户登录态、持久化恢复、音源守卫与 UI 弹窗
  */
 
+import type { Track } from "@shared/types/player";
 import type {
   TogetherEndReason,
+  TogetherIneligibleReason,
   TogetherInvite,
   TogetherMember,
+  TogetherQueueSummary,
   TogetherRoom,
   TogetherSavedRoom,
   TogetherState,
 } from "@shared/types/together";
-import { parseTogetherInvite } from "@shared/types/together";
+import {
+  getTogetherTrackIneligibleReason,
+  isTogetherEligibleTrack,
+  parseTogetherInvite,
+  summarizeTogetherTracks,
+} from "@shared/types/together";
 import { neteaseTogetherApi } from "@/apis/together/netease";
 import { songsByIds } from "@/apis/song/netease";
 import {
@@ -28,6 +36,18 @@ import { useStatusStore } from "@/stores/status";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
+
+/** 同一类不兼容提示的最小间隔（毫秒），防止连续点击刷屏 */
+const UNSUPPORTED_TOAST_COOLDOWN_MS = 1500;
+
+export interface TogetherTrackFilterResult {
+  /** 本次操作是否允许继续执行 */
+  allowed: boolean;
+  /** 过滤后允许同步的曲目列表 */
+  tracks: Track[];
+  /** 映射后的起始下标（仅播放列表时有意义） */
+  startIndex?: number;
+}
 
 export const useTogetherStore = defineStore(
   "together",
@@ -51,21 +71,171 @@ export const useTogetherStore = defineStore(
 
     const isActive = computed(() => state.value === "active");
     const isBusy = computed(() => state.value === "starting" || state.value === "leaving");
+    /** 连接中或进行中时限制队列仅同步受支持的 NCM 曲库歌曲 */
+    const isSyncLocked = computed(() => state.value === "active" || state.value === "starting");
+    /** 当前队列中可同步与不可同步曲目统计 */
+    const queueSummary = computed<TogetherQueueSummary>(() =>
+      summarizeTogetherTracks(queue.queue.value),
+    );
 
     let controller: TogetherSessionController | null = null;
     let installed = false;
     let resumeAttempted = false;
+    let lastNoticeKey = "";
+    let lastNoticeAt = 0;
+
+    const showThrottledWarning = (key: string, message: string): void => {
+      const now = Date.now();
+      if (key === lastNoticeKey && now - lastNoticeAt < UNSUPPORTED_TOAST_COOLDOWN_MS) return;
+      lastNoticeKey = key;
+      lastNoticeAt = now;
+      toast.warning(message);
+    };
+
+    /** 判断某曲目在当前一起听状态下是否允许播放或入队 */
+    const isTrackAllowed = (track: Track | null | undefined): boolean => {
+      if (!isSyncLocked.value) return true;
+      return controller
+        ? controller.isTrackAllowedInSession(track)
+        : isTogetherEligibleTrack(track);
+    };
+
+    /** 提示单首曲目不支持一起听 */
+    const notifyIneligibleTrack = (reason: TogetherIneligibleReason): void => {
+      const t = i18n.global.t;
+      if (reason === "cloud") {
+        showThrottledWarning("cloud", t("together.unsupported.cloudTrack"));
+      } else if (reason === "non_ncm") {
+        showThrottledWarning("non_ncm", t("together.unsupported.nonNcmTrack"));
+      } else {
+        showThrottledWarning("invalid", t("together.unsupported.invalidTrack"));
+      }
+    };
+
+    /** 提示已自动跳过队列或列表中的不支持曲目 */
+    const notifySkippedTracks = (summary: TogetherQueueSummary): void => {
+      if (summary.ineligibleCount <= 0) return;
+      const t = i18n.global.t;
+      if (summary.cloudCount > 0 && summary.nonNcmCount > 0) {
+        showThrottledWarning(
+          `skip:mixed:${summary.ineligibleCount}`,
+          t("together.unsupported.skippedMixed", {
+            count: summary.ineligibleCount,
+            cloud: summary.cloudCount,
+            nonNcm: summary.nonNcmCount,
+          }),
+        );
+      } else if (summary.cloudCount > 0) {
+        showThrottledWarning(
+          `skip:cloud:${summary.cloudCount}`,
+          t("together.unsupported.skippedCloud", { count: summary.cloudCount }),
+        );
+      } else if (summary.nonNcmCount > 0) {
+        showThrottledWarning(
+          `skip:nonNcm:${summary.nonNcmCount}`,
+          t("together.unsupported.skippedNonNcm", { count: summary.nonNcmCount }),
+        );
+      } else {
+        showThrottledWarning(
+          `skip:other:${summary.ineligibleCount}`,
+          t("together.unsupported.skippedGeneric", { count: summary.ineligibleCount }),
+        );
+      }
+    };
+
+    /** 提示一起听进行中不支持私人 FM */
+    const notifyPersonalFmUnsupported = (): void => {
+      showThrottledWarning("fm", i18n.global.t("together.unsupported.personalFm"));
+    };
+
+    /**
+     * 在一起听会话中过滤即将播放或入队的曲目列表
+     * - 显式点击不支持曲目时拒绝切歌并提示原因，避免静默播别的歌
+     * - 混合列表点播受支持曲目或播放全部时自动跳过云盘/非 NCM 曲目并提示跳过数量
+     */
+    const filterTracksForActiveSession = (
+      items: readonly Track[],
+      options: { startIndex?: number; action: "play" | "enqueue" },
+    ): TogetherTrackFilterResult => {
+      if (!isSyncLocked.value) {
+        return { allowed: true, tracks: [...items], startIndex: options.startIndex };
+      }
+
+      const eligible: Track[] = [];
+      let cloudCount = 0;
+      let nonNcmCount = 0;
+      for (const track of items) {
+        if (isTrackAllowed(track)) {
+          eligible.push(track);
+        } else {
+          const reason = getTogetherTrackIneligibleReason(track);
+          if (reason === "cloud") cloudCount++;
+          else if (reason === "non_ncm") nonNcmCount++;
+        }
+      }
+      const summary: TogetherQueueSummary = {
+        total: items.length,
+        eligibleCount: eligible.length,
+        ineligibleCount: items.length - eligible.length,
+        cloudCount,
+        nonNcmCount,
+      };
+
+      if (options.action === "play" && options.startIndex !== undefined) {
+        const idx = Math.max(0, Math.min(options.startIndex, items.length - 1));
+        const clicked = items[idx];
+        if (clicked && !isTrackAllowed(clicked)) {
+          notifyIneligibleTrack(getTogetherTrackIneligibleReason(clicked) ?? "non_ncm");
+          return { allowed: false, tracks: [] };
+        }
+        if (eligible.length === 0) {
+          notifyIneligibleTrack(cloudCount > 0 && nonNcmCount === 0 ? "cloud" : "non_ncm");
+          return { allowed: false, tracks: [] };
+        }
+        const mappedIndex = clicked ? eligible.indexOf(clicked) : 0;
+        if (summary.ineligibleCount > 0) notifySkippedTracks(summary);
+        return {
+          allowed: true,
+          tracks: eligible,
+          startIndex: mappedIndex >= 0 ? mappedIndex : 0,
+        };
+      }
+
+      if (eligible.length === 0) {
+        if (options.action === "play") {
+          const t = i18n.global.t;
+          if (cloudCount > 0 && nonNcmCount === 0) {
+            showThrottledWarning("list:cloud", t("together.unsupported.cloudList"));
+          } else {
+            showThrottledWarning("list:non_ncm", t("together.unsupported.nonNcmList"));
+          }
+        } else {
+          notifyIneligibleTrack(cloudCount > 0 && nonNcmCount === 0 ? "cloud" : "non_ncm");
+        }
+        return { allowed: false, tracks: [] };
+      }
+
+      if (summary.ineligibleCount > 0) notifySkippedTracks(summary);
+      return { allowed: true, tracks: eligible, startIndex: options.startIndex };
+    };
 
     const readLocalSnapshot = (): TogetherLocalSnapshot => {
       const status = useStatusStore();
       const media = useMediaStore();
       const track = media.track;
-      const songId = track?.source === "netease" ? track.id : "";
+      const allowed = track
+        ? controller
+          ? controller.isTrackAllowedInSession(track)
+          : isTogetherEligibleTrack(track)
+        : false;
+      const songId = allowed && track ? track.id : "";
+      const ineligibleReason = track && !allowed ? getTogetherTrackIneligibleReason(track) : null;
       const playing = status.trackLoading
         ? player.shouldContinuePlayback()
         : status.state === "playing";
       return {
         songId,
+        ineligibleReason,
         state: status.state,
         loading: status.trackLoading,
         playing,
@@ -141,6 +311,8 @@ export const useTogetherStore = defineStore(
           onSavedRoomChange: (saved) => {
             savedRoom.value = saved;
           },
+          onSkippedTracks: notifySkippedTracks,
+          onIneligibleTrack: notifyIneligibleTrack,
         },
       });
       return controller;
@@ -149,9 +321,7 @@ export const useTogetherStore = defineStore(
     const canCreate = computed(() => {
       const user = useUserStore();
       if (state.value !== "idle" || !user.isLoggedIn) return false;
-      return queue.queue.value.some(
-        (track) => track.source === "netease" && /^\d+$/.test(track.id),
-      );
+      return queueSummary.value.eligibleCount > 0;
     });
 
     /** 探测服务端是否存在当前账号尚未退出的房间（如手机端或其它桌面端开启的房间） */
@@ -272,6 +442,7 @@ export const useTogetherStore = defineStore(
         [
           () => media.track?.source,
           () => media.track?.id,
+          () => media.track?.cloud,
           () => status.state,
           () => status.trackLoading,
           () => player.seekRevision.value,
@@ -323,7 +494,14 @@ export const useTogetherStore = defineStore(
       savedRoom,
       isActive,
       isBusy,
+      isSyncLocked,
+      queueSummary,
       canCreate,
+      isTrackAllowed,
+      notifyIneligibleTrack,
+      notifySkippedTracks,
+      notifyPersonalFmUnsupported,
+      filterTracksForActiveSession,
       probeExistingRoom,
       resumeExistingRoom,
       createRoom,

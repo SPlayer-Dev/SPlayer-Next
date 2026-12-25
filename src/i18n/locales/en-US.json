@@ -2669,10 +2669,10 @@
     "createdAndCopied": "Room created and invite link copied to clipboard",
     "joined": "Joined Listen Together room",
     "left": "Left Listen Together room",
-    "activeHint": "Play, pause, track changes, seeking, and queue updates stay synced both ways. Closing this dialog keeps the room active.",
+    "activeHint": "Play, pause, track changes, seeks, and queue updates sync both ways (NCM catalog tracks only; Cloud Drive and other sources are skipped). Closing this window will not leave the room.",
     "createTitle": "Start a Room",
-    "createDesc": "Create a 2-person Listen Together room from the NCM tracks in your current queue and share the link with a friend.",
-    "needNcmTrack": "Add at least one NCM track to your playback queue to create a room.",
+    "createDesc": "Create a 2-person Listen Together room from NCM catalog tracks in your queue (Cloud Drive, local, and other sources are not supported).",
+    "needNcmTrack": "Add at least one NCM catalog track to your queue before creating a room.",
     "createAction": "Create Room",
     "joinTitle": "Join a Friend's Room",
     "joinPlaceholder": "Paste an invite link or the full share message copied from the official app",
@@ -2697,7 +2697,23 @@
     "resumed": "Reconnected to Listen Together room",
     "inviteViaDm": "Invite via DM",
     "openMessages": "Open Messages",
-    "fromMessages": "From Messages"
+    "fromMessages": "From Messages",
+    "onlyCloudInQueue": "Your queue only contains NCM Cloud Drive tracks, which are not supported in Listen Together.",
+    "onlyNonNcmInQueue": "Your queue only contains non-NCM tracks. Listen Together supports NCM catalog tracks only.",
+    "onlyUnsupportedInQueue": "Your queue only contains Cloud Drive or non-NCM tracks. Listen Together supports NCM catalog tracks only.",
+    "mixedQueueNotice": "{eligible} NCM catalog tracks will sync; {skipped} unsupported tracks (Cloud Drive / non-NCM sources) will be skipped automatically when creating the room.",
+    "unsupported": {
+      "cloudTrack": "NCM Cloud Drive tracks are not supported in Listen Together. Leave the room first to play it.",
+      "nonNcmTrack": "Listen Together supports NCM catalog tracks only. Leave the room first to play other sources.",
+      "invalidTrack": "This track cannot be synced in Listen Together.",
+      "cloudList": "NCM Cloud Drive tracks cannot be synced in Listen Together. Leave the room first to play them.",
+      "nonNcmList": "This list has no NCM catalog tracks available for Listen Together. Leave the room first to play it.",
+      "skippedCloud": "Skipped {count} NCM Cloud Drive track(s) (not supported in Listen Together).",
+      "skippedNonNcm": "Skipped {count} non-NCM track(s) (Listen Together supports NCM catalog only).",
+      "skippedMixed": "Skipped {count} unsupported track(s) ({cloud} Cloud Drive, {nonNcm} non-NCM).",
+      "skippedGeneric": "Skipped {count} track(s) not supported in Listen Together.",
+      "personalFm": "Personal FM is unavailable during Listen Together. Leave the room first."
+    }
   },
   "messages": {
     "title": "Messages",

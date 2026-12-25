@@ -29,6 +29,13 @@ const invitePickerOpen = ref(false);
 const parsedInvite = computed(() => parseTogetherInvite(inviteInput.value));
 const myUserId = computed(() => (user.profile?.userId ? String(user.profile.userId) : ""));
 const recentContacts = computed(() => dm.conversations.slice(0, 8));
+const createDisabledHint = computed(() => {
+  const { total, cloudCount, nonNcmCount } = together.queueSummary;
+  if (total === 0) return t("together.needNcmTrack");
+  if (cloudCount > 0 && nonNcmCount === 0) return t("together.onlyCloudInQueue");
+  if (nonNcmCount > 0 && cloudCount === 0) return t("together.onlyNonNcmInQueue");
+  return t("together.onlyUnsupportedInQueue");
+});
 
 watch(
   () => props.open,
@@ -278,7 +285,18 @@ const onInviteContact = async (peerId: string): Promise<void> => {
             {{ t("together.createDesc") }}
           </div>
           <div v-if="!together.canCreate" class="text-xs text-amber-500">
-            {{ t("together.needNcmTrack") }}
+            {{ createDisabledHint }}
+          </div>
+          <div
+            v-else-if="together.queueSummary.ineligibleCount > 0"
+            class="text-xs text-amber-500 leading-relaxed"
+          >
+            {{
+              t("together.mixedQueueNotice", {
+                eligible: together.queueSummary.eligibleCount,
+                skipped: together.queueSummary.ineligibleCount,
+              })
+            }}
           </div>
           <div class="flex justify-end pt-0.5">
             <SButton type="primary" :disabled="!together.canCreate" @click="onCreate">

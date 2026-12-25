@@ -1,0 +1,257 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ref } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import type { Track } from "@shared/types/player";
+
+const mocks = vi.hoisted(() => ({
+  toastWarning: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
+  isLoggedIn: true,
+}));
+
+const mockedQueue = ref<Track[]>([]);
+const mockedQueueEntries = ref<Array<{ track: Track }>>([]);
+const mockedOriginalQueue = ref<Array<{ track: Track }> | null>(null);
+
+vi.mock("@/stores/queue", () => ({
+  get queue() {
+    return mockedQueue;
+  },
+  get queueEntries() {
+    return mockedQueueEntries;
+  },
+  get originalQueue() {
+    return mockedOriginalQueue;
+  },
+}));
+
+vi.mock("@/stores/user", () => ({
+  useUserStore: () => ({
+    get isLoggedIn() {
+      return mocks.isLoggedIn;
+    },
+    profile: { userId: 10001 },
+  }),
+}));
+
+vi.mock("@/stores/status", () => ({
+  useStatusStore: () => ({
+    state: "playing",
+    trackLoading: false,
+    duration: 240_000,
+    playIndex: 0,
+    repeatMode: "list",
+    shuffleMode: "off",
+  }),
+}));
+
+vi.mock("@/stores/media", () => ({
+  useMediaStore: () => ({
+    track: null,
+  }),
+}));
+
+vi.mock("@/core/player", () => ({
+  shouldContinuePlayback: () => true,
+  seekRevision: { value: 0 },
+  consumeAutoTrackEnd: () => false,
+  applyTogetherQueue: vi.fn(),
+  applyTogetherTrack: vi.fn(),
+  play: vi.fn(),
+  pause: vi.fn(),
+  seek: vi.fn(),
+}));
+
+vi.mock("@/services/playback", () => ({
+  getCurrentTime: () => 0,
+}));
+
+vi.mock("@/apis/together/netease", () => ({
+  neteaseTogetherApi: {
+    getStatus: vi.fn(),
+  },
+}));
+
+vi.mock("@/apis/song/netease", () => ({
+  songsByIds: vi.fn(async () => []),
+}));
+
+vi.mock("@/composables/useToast", () => ({
+  toast: {
+    warning: mocks.toastWarning,
+    success: mocks.toastSuccess,
+    info: mocks.toastInfo,
+  },
+}));
+
+vi.mock("@/i18n", () => ({
+  default: {
+    global: {
+      t: (key: string, params?: Record<string, unknown>) =>
+        params ? `${key}:${JSON.stringify(params)}` : key,
+    },
+  },
+}));
+
+import { useTogetherStore } from "./together";
+
+const makeTrack = (
+  id: string,
+  source: Track["source"] = "netease",
+  extra: Partial<Track> = {},
+): Track => ({
+  id,
+  source,
+  title: `Song ${id}`,
+  artists: [],
+  duration: 200_000,
+  ...extra,
+});
+
+describe("useTogetherStore 多音源与云盘守卫", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    mockedQueue.value = [];
+    mockedQueueEntries.value = [];
+    mockedOriginalQueue.value = null;
+    mocks.isLoggedIn = true;
+    mocks.toastWarning.mockReset();
+    mocks.toastSuccess.mockReset();
+    mocks.toastInfo.mockReset();
+  });
+
+  it("canCreate 与 queueSummary 准确统计云盘与非 NCM 曲目", () => {
+    const store = useTogetherStore();
+
+    // 仅云盘歌曲不可创建
+    mockedQueue.value = [makeTrack("9001", "netease", { cloud: true })];
+    expect(store.canCreate).toBe(false);
+    expect(store.queueSummary).toEqual({
+      total: 1,
+      eligibleCount: 0,
+      ineligibleCount: 1,
+      cloudCount: 1,
+      nonNcmCount: 0,
+    });
+
+    // 仅非 NCM 音源不可创建
+    mockedQueue.value = [
+      makeTrack("1", "qqmusic"),
+      makeTrack("2", "kugou"),
+      makeTrack("local:/a.flac", "local"),
+    ];
+    expect(store.canCreate).toBe(false);
+    expect(store.queueSummary.nonNcmCount).toBe(3);
+
+    // 混合队列可创建并统计待跳过曲目数
+    mockedQueue.value = [
+      makeTrack("9001", "netease", { cloud: true }),
+      makeTrack("101", "netease"),
+      makeTrack("202", "qqmusic"),
+    ];
+    expect(store.canCreate).toBe(true);
+    expect(store.queueSummary).toEqual({
+      total: 3,
+      eligibleCount: 1,
+      ineligibleCount: 2,
+      cloudCount: 1,
+      nonNcmCount: 1,
+    });
+  });
+
+  it("未开启一起听时不过滤任何音源曲目", () => {
+    const store = useTogetherStore();
+    const list = [
+      makeTrack("9001", "netease", { cloud: true }),
+      makeTrack("1", "qqmusic"),
+      makeTrack("local:/a.flac", "local"),
+    ];
+
+    const res = store.filterTracksForActiveSession(list, { startIndex: 0, action: "play" });
+    expect(res).toEqual({ allowed: true, tracks: list, startIndex: 0 });
+    expect(mocks.toastWarning).not.toHaveBeenCalled();
+  });
+
+  it("一起听进行中显式点击云盘或非 NCM 曲目时拒绝切歌并提示具体原因", () => {
+    const store = useTogetherStore();
+    store.state = "active";
+
+    const cloud = makeTrack("9001", "netease", { cloud: true });
+    const ncm = makeTrack("101", "netease");
+    const qq = makeTrack("202", "qqmusic");
+
+    const resCloud = store.filterTracksForActiveSession([cloud, ncm], {
+      startIndex: 0,
+      action: "play",
+    });
+    expect(resCloud).toEqual({ allowed: false, tracks: [] });
+    expect(mocks.toastWarning).toHaveBeenCalledWith("together.unsupported.cloudTrack");
+
+    const resQq = store.filterTracksForActiveSession([qq, ncm], {
+      startIndex: 0,
+      action: "play",
+    });
+    expect(resQq).toEqual({ allowed: false, tracks: [] });
+    expect(mocks.toastWarning).toHaveBeenCalledWith("together.unsupported.nonNcmTrack");
+  });
+
+  it("一起听进行中在混合列表点击合法 NCM 歌曲时自动剔除云盘与异源并正确映射起始下标", () => {
+    const store = useTogetherStore();
+    store.state = "active";
+
+    const cloud = makeTrack("9001", "netease", { cloud: true });
+    const qq = makeTrack("202", "qqmusic");
+    const ncm1 = makeTrack("101", "netease");
+    const ncm2 = makeTrack("102", "netease");
+
+    const res = store.filterTracksForActiveSession([cloud, qq, ncm1, ncm2], {
+      startIndex: 2,
+      action: "play",
+    });
+    expect(res.allowed).toBe(true);
+    expect(res.tracks).toEqual([ncm1, ncm2]);
+    expect(res.startIndex).toBe(0);
+    expect(mocks.toastWarning).toHaveBeenCalledWith(
+      'together.unsupported.skippedMixed:{"count":2,"cloud":1,"nonNcm":1}',
+    );
+  });
+
+  it("一起听进行中播放全部全云盘/全异源列表时阻止替换队列并提示", () => {
+    const store = useTogetherStore();
+    store.state = "active";
+
+    const resCloud = store.filterTracksForActiveSession(
+      [makeTrack("9001", "netease", { cloud: true })],
+      { action: "play" },
+    );
+    expect(resCloud).toEqual({ allowed: false, tracks: [] });
+    expect(mocks.toastWarning).toHaveBeenCalledWith("together.unsupported.cloudList");
+
+    const resQq = store.filterTracksForActiveSession([makeTrack("202", "qqmusic")], {
+      action: "play",
+    });
+    expect(resQq).toEqual({ allowed: false, tracks: [] });
+    expect(mocks.toastWarning).toHaveBeenCalledWith("together.unsupported.nonNcmList");
+  });
+
+  it("一起听进行中批量加入队列时自动跳过云盘与异源，全不支持时阻止入队", () => {
+    const store = useTogetherStore();
+    store.state = "active";
+
+    const ncm = makeTrack("101", "netease");
+    const cloud = makeTrack("9001", "netease", { cloud: true });
+    const resMixed = store.filterTracksForActiveSession([cloud, ncm], { action: "enqueue" });
+    expect(resMixed.allowed).toBe(true);
+    expect(resMixed.tracks).toEqual([ncm]);
+    expect(mocks.toastWarning).toHaveBeenCalledWith(
+      'together.unsupported.skippedCloud:{"count":1}',
+    );
+
+    const resNone = store.filterTracksForActiveSession([makeTrack("local:/a.flac", "local")], {
+      action: "enqueue",
+    });
+    expect(resNone).toEqual({ allowed: false, tracks: [] });
+    expect(mocks.toastWarning).toHaveBeenCalledWith("together.unsupported.nonNcmTrack");
+  });
+});

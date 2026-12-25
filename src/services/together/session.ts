@@ -2,7 +2,8 @@
  * NCM 双人一起听（Listen Together）核心状态机
  *
  * 状态流转与 HTTP 轮询同步协议参考 CirrusMusic (MIT) 的 TogetherSession，
- * 并内置针对服务端归一化/截断/旋转歌单时「保播不回滚」及过期指令过滤修复
+ * 并内置针对服务端归一化/截断/旋转歌单时「保播不回滚」、过期指令过滤
+ * 以及多音源 / NCM 云盘曲目过滤与同步对齐
  */
 
 import type { PlayerState, RepeatMode, ShuffleMode, Track } from "@shared/types/player";
@@ -11,16 +12,20 @@ import {
   TOGETHER_ROOM_ENDED_CODE,
   TOGETHER_SONGS_MAX,
   buildTogetherShareLink,
+  isTogetherEligibleTrack,
   isValidTogetherRoomId,
   isValidTogetherSongId,
   isValidTogetherUserId,
+  summarizeTogetherTracks,
   type TogetherEndReason,
+  type TogetherIneligibleReason,
   type TogetherInvite,
   type TogetherList,
   type TogetherMember,
   type TogetherPlayAction,
   type TogetherPlayMode,
   type TogetherPlaylist,
+  type TogetherQueueSummary,
   type TogetherReportedPlay,
   type TogetherSavedRoom,
   type TogetherState,
@@ -31,8 +36,10 @@ import type { TogetherApi, TogetherCallResult, TogetherPlayPayload } from "@/api
 
 /** 播放器实时快照（毫秒精度） */
 export interface TogetherLocalSnapshot {
-  /** 当前播放的 NCM 歌曲 ID；非 NCM 或无曲目为空字符串 */
+  /** 当前播放的可同步 NCM 歌曲 ID；非 NCM、云盘或无曲目为空字符串 */
   songId: string;
+  /** 当前播放曲目不可同步的原因（存在当前曲目且不可同步时填充） */
+  ineligibleReason?: TogetherIneligibleReason | null;
   /** 当前播放器状态 */
   state: PlayerState;
   /** 当前是否处于加载中 */
@@ -124,6 +131,8 @@ export interface TogetherControllerHooks {
   onStateChange?: (view: TogetherViewState) => void;
   onEnded?: (reason: TogetherEndReason, hint: string) => void;
   onSavedRoomChange?: (saved: TogetherSavedRoom | null) => void;
+  onSkippedTracks?: (summary: TogetherQueueSummary) => void;
+  onIneligibleTrack?: (reason: TogetherIneligibleReason) => void;
 }
 
 interface ExpectState {
@@ -173,9 +182,6 @@ const effectiveOrder = (
   random: readonly string[],
   mode: TogetherPlayMode,
 ): string[] => (mode === "RANDOM" && random.length > 0 ? [...random] : [...display]);
-
-const isNcmTrack = (track: Track): boolean =>
-  track.source === "netease" && isValidTogetherSongId(track.id);
 
 const placeholderTrack = (id: string): Track => ({
   id,
@@ -246,6 +252,13 @@ export class TogetherSessionController {
   /** 有界曲目元数据缓存，避免大歌单轮询重复拉 song/detail */
   private readonly trackCache = new Map<string, Track>();
 
+  /**
+   * 服务端房间歌单中已接收的公开 NCM 歌曲 ID 集合
+   * 仅用于兼容「对方放入公开曲库歌曲、本端账号恰好存在同 ID 已匹配云盘副本」的场景，
+   * 避免本端 `song/detail` 返回 `pc/cs` 标记后触发无限重排循环
+   */
+  private readonly remoteAcceptedIds = new Set<string>();
+
   constructor(options: {
     api: TogetherApi;
     player: TogetherPlayerAdapter;
@@ -259,6 +272,19 @@ export class TogetherSessionController {
     this.clock = options.clock ?? (() => Date.now());
     this.hooks = options.hooks ?? {};
     this.local = this.player.getPlaybackSnapshot();
+  }
+
+  /** 判断曲目在当前会话中是否允许同步 */
+  public isTrackAllowedInSession(track: Track | null | undefined): boolean {
+    if (!track) return false;
+    if (isTogetherEligibleTrack(track)) return true;
+    return (
+      (this.state === "active" || this.state === "starting") &&
+      track.source === "netease" &&
+      track.cloud === true &&
+      isValidTogetherSongId(track.id) &&
+      this.remoteAcceptedIds.has(track.id)
+    );
   }
 
   /** 当前只读状态快照 */
@@ -286,7 +312,7 @@ export class TogetherSessionController {
     };
   }
 
-  /** 是否可以创建房间（需已登录且队列含至少一首 NCM 歌曲） */
+  /** 是否可以创建房间（需已登录且队列含至少一首非云盘 NCM 歌曲） */
   public canCreate(): boolean {
     if (this.state !== "idle") return false;
     const uid = this.player.getAccountId();
@@ -300,7 +326,7 @@ export class TogetherSessionController {
     return { roomId: this.roomId, accountId: this.me, joining: this.joining };
   }
 
-  /** 创建新房间，以本地 NCM 队列初始化房间歌单 */
+  /** 创建新房间，以本地合法 NCM 队列初始化房间歌单 */
   public async create(): Promise<boolean> {
     if (!this.canCreate()) return false;
     const gen = this.begin();
@@ -325,6 +351,13 @@ export class TogetherSessionController {
     this.creatorId = created.room.creatorId ?? this.me;
     this.members = created.room.members;
 
+    const rawQueue = this.player.getQueueSnapshot();
+    const summary = summarizeTogetherTracks(rawQueue.tracks);
+    const rawActive = rawQueue.tracks[rawQueue.playIndex];
+    const activeWasIneligible =
+      (rawActive !== undefined && !isTogetherEligibleTrack(rawActive)) ||
+      (this.local.ineligibleReason != null && this.local.ineligibleReason !== "invalid_id");
+
     const list = this.localList();
     if (list.display.length === 0) {
       this.end("empty_room", true);
@@ -346,6 +379,44 @@ export class TogetherSessionController {
       this.hint = replaced.hint ?? "";
       this.end(replaced.outcome === "rejected" ? "rejected" : "failed", true);
       return false;
+    }
+
+    // 队列含云盘或非 NCM 曲目时，同步剔除本地队列中的不支持项，避免本地播着云盘/异源与房间脱节
+    if (summary.ineligibleCount > 0 || activeWasIneligible) {
+      const order = effectiveOrder(list.display, list.random, list.mode).slice(
+        0,
+        TOGETHER_SONGS_MAX,
+      );
+      const tracks = await this.resolveTracks(order);
+      if (!this.isCurrent(gen, "starting")) return false;
+
+      this.local = this.player.getPlaybackSnapshot();
+      const anchor = list.anchor || order[0];
+      const startIdx = Math.max(0, order.indexOf(anchor));
+      const keepActive =
+        isValidTogetherSongId(this.local.songId) && order[startIdx] === this.local.songId;
+      const on = this.local.playing;
+      const repeatMode: RepeatMode = list.mode === "SINGLE_LOOP" ? "one" : "list";
+
+      if (!keepActive) {
+        this.expect = {
+          songId: order[startIdx],
+          playing: on,
+          until: this.clock() + this.timing.settleMs,
+          seeking: false,
+        };
+      }
+
+      this.rebuilding = true;
+      try {
+        await this.player.applyQueue(tracks, startIdx, repeatMode, keepActive, on);
+      } finally {
+        this.rebuilding = false;
+      }
+      if (!this.isCurrent(gen, "starting")) return false;
+      if (summary.ineligibleCount > 0) {
+        this.hooks.onSkippedTracks?.(summary);
+      }
     }
 
     this.local = this.player.getPlaybackSnapshot();
@@ -480,6 +551,7 @@ export class TogetherSessionController {
     this.creatorId = "";
     this.inviterId = "";
     this.members = [];
+    this.remoteAcceptedIds.clear();
     this.expect = null;
     this.pendingSeek = null;
     this.pendingOut = null;
@@ -500,7 +572,17 @@ export class TogetherSessionController {
     this.local = snapshot;
     if (this.state !== "active") return;
     void this.tryFlushPendingSeek();
-    if (!isValidTogetherSongId(snapshot.songId)) return;
+    if (!isValidTogetherSongId(snapshot.songId)) {
+      if (
+        snapshot.ineligibleReason &&
+        snapshot.ineligibleReason !== "invalid_id" &&
+        (old.songId !== "" || old.ineligibleReason !== snapshot.ineligibleReason)
+      ) {
+        this.pendingOut = null;
+        this.hooks.onIneligibleTrack?.(snapshot.ineligibleReason);
+      }
+      return;
+    }
 
     if (!this.isExpecting()) this.expect = null;
 
@@ -687,6 +769,7 @@ export class TogetherSessionController {
     this.lastReason = null;
     this.display = [];
     this.random = [];
+    this.remoteAcceptedIds.clear();
     this.mode = "ORDER_LOOP";
     this.versions = [];
     this.serverSeq = -1;
@@ -797,6 +880,7 @@ export class TogetherSessionController {
     this.connected = true;
     this.display = [];
     this.random = [];
+    this.remoteAcceptedIds.clear();
     this.versions = [];
     this.expect = null;
     this.pendingSeek = null;
@@ -848,6 +932,12 @@ export class TogetherSessionController {
     return arraysEqual(this.localOrder(), expected) && this.localRepeatMode() === wantRepeat;
   }
 
+  private syncRemoteAcceptedIds(): void {
+    this.remoteAcceptedIds.clear();
+    for (const id of this.display) this.remoteAcceptedIds.add(id);
+    for (const id of this.random) this.remoteAcceptedIds.add(id);
+  }
+
   private async applyList(
     p: TogetherPlaylist,
     play: TogetherReportedPlay | null,
@@ -863,6 +953,7 @@ export class TogetherSessionController {
     if (p.displayChanged || p.display.length > 0) this.display = [...p.display];
     if (p.randomChanged || p.random.length > 0) this.random = [...p.random];
     if (p.mode) this.mode = p.mode;
+    this.syncRemoteAcceptedIds();
 
     const order = this.roomOrder().slice(0, TOGETHER_SONGS_MAX);
     const wantRepeat: RepeatMode = this.mode === "SINGLE_LOOP" ? "one" : "list";
@@ -1129,7 +1220,7 @@ export class TogetherSessionController {
     let activePos = -1;
     for (let i = 0; i < q.tracks.length; i++) {
       const track = q.tracks[i];
-      if (!isNcmTrack(track)) continue;
+      if (!this.isTrackAllowedInSession(track)) continue;
       if (i === q.playIndex) activePos = allIds.length;
       allIds.push(track.id);
       this.rememberTrack(track);
@@ -1143,7 +1234,7 @@ export class TogetherSessionController {
       q.repeatMode === "one" ? "SINGLE_LOOP" : q.shuffleMode === "on" ? "RANDOM" : "ORDER_LOOP";
 
     const active = q.tracks[q.playIndex];
-    const activeId = active && isNcmTrack(active) ? active.id : "";
+    const activeId = active && this.isTrackAllowedInSession(active) ? active.id : "";
     const currentIds = this.localOrder();
     let display = currentIds;
     let random: string[] = [];
@@ -1151,7 +1242,7 @@ export class TogetherSessionController {
     if (mode === "RANDOM" && q.originalTracks && q.originalTracks.length > 0) {
       const origIds: string[] = [];
       for (const track of q.originalTracks) {
-        if (isNcmTrack(track)) {
+        if (this.isTrackAllowedInSession(track)) {
           origIds.push(track.id);
           this.rememberTrack(track);
         }
@@ -1188,7 +1279,7 @@ export class TogetherSessionController {
   }
 
   private rememberTrack(track: Track): void {
-    if (!isNcmTrack(track)) return;
+    if (!this.isTrackAllowedInSession(track)) return;
     if (this.trackCache.has(track.id)) {
       this.trackCache.set(track.id, track);
       return;

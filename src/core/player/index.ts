@@ -16,6 +16,8 @@ import { handleEvent } from "./events";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
+import { getActivePinia } from "pinia";
+import { getTogetherTrackIneligibleReason } from "@shared/types/together";
 import { useTogetherStore } from "@/stores/together";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
@@ -938,21 +940,45 @@ export interface PlayFromOptions {
  * @param items - 歌曲列表
  * @param options - 起始位置和播放来源选项
  */
+const getActiveTogetherStore = (): ReturnType<typeof useTogetherStore> | null => {
+  if (!getActivePinia()) return null;
+  try {
+    return useTogetherStore();
+  } catch {
+    return null;
+  }
+};
+
 export const playFrom = async (
   items: readonly Track[],
   { startIndex, context }: PlayFromOptions = {},
 ): Promise<void> => {
   if (items.length === 0) return;
+  const together = getActiveTogetherStore();
+  let effectiveItems = items;
+  let effectiveStartIndex = startIndex;
+  if (together?.isSyncLocked) {
+    const filtered = together.filterTracksForActiveSession(items, {
+      startIndex,
+      action: "play",
+    });
+    if (!filtered.allowed || filtered.tracks.length === 0) return;
+    effectiveItems = filtered.tracks;
+    effectiveStartIndex = filtered.startIndex;
+  }
+
   const status = useStatusStore();
   const media = useMediaStore();
   // 退出特殊模式
   status.heartMode = false;
   status.fmMode = false;
   const start =
-    startIndex ?? (status.shuffleMode === "on" ? Math.floor(Math.random() * items.length) : 0);
-  const idx = Math.max(0, Math.min(start, items.length - 1));
-  const isSameTrack = media.track?.id === items[idx]?.id;
-  queue.setQueue(items, context);
+    effectiveStartIndex ??
+    (status.shuffleMode === "on" ? Math.floor(Math.random() * effectiveItems.length) : 0);
+  const idx = Math.max(0, Math.min(start, effectiveItems.length - 1));
+  const target = effectiveItems[idx];
+  const isSameTrack = media.track?.id === target?.id && media.track?.source === target?.source;
+  queue.setQueue(effectiveItems, context);
   status.playIndex = idx;
   if (status.shuffleMode === "on") {
     queue.shuffleQueue(status.playIndex);
@@ -1033,10 +1059,17 @@ export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOu
  * 进入心动模式：用智能推荐列表替换队列并从头播放
  * @param tracks - NCM 智能推荐曲目
  */
-export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => {
-  if (tracks.length === 0) return;
+export const playHeartMode = async (tracks: readonly Track[]): Promise<boolean> => {
+  if (tracks.length === 0) return false;
+  const together = getActiveTogetherStore();
+  let effectiveTracks = tracks;
+  if (together?.isSyncLocked) {
+    const filtered = together.filterTracksForActiveSession(tracks, { action: "play" });
+    if (!filtered.allowed || filtered.tracks.length === 0) return false;
+    effectiveTracks = filtered.tracks;
+  }
   const status = useStatusStore();
-  queue.setQueue(tracks);
+  queue.setQueue(effectiveTracks);
   status.playIndex = 0;
   status.shuffleMode = "off";
   status.heartMode = true;
@@ -1044,6 +1077,7 @@ export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => 
   status.fmMode = false;
   syncPlayMode();
   await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  return true;
 };
 
 /** 退出心动模式，保留当前队列继续播放 */
@@ -1057,6 +1091,11 @@ export const exitHeartMode = (): void => {
  * @returns 是否成功进入并开始播放
  */
 export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boolean> => {
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked) {
+    together.notifyPersonalFmUnsupported();
+    return false;
+  }
   const status = useStatusStore();
   const track = await fm.start(options);
   if (!track) return false;
@@ -1284,7 +1323,10 @@ export const applyTogetherQueue = async (
     media.track.id === targetTrack.id &&
     status.state !== "idle" &&
     status.state !== "stopped";
-  if (canKeep && queue.replaceQueueKeepingActive(items, idx, media.track!.id)) {
+  if (
+    canKeep &&
+    queue.replaceQueueKeepingActive(items, idx, media.track!.id, undefined, "netease")
+  ) {
     status.playIndex = idx;
     scheduleNextTrackPreload();
     return { ok: true, keptActive: true };
@@ -1323,6 +1365,14 @@ export const applyTogetherTrack = async (
 export const playAtIndex = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked) {
+    const target = queue.queue.value[index];
+    if (target && !together.isTrackAllowed(target)) {
+      together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(target) ?? "non_ncm");
+      return;
+    }
+  }
   if (index === status.playIndex) {
     if (!status.isPlaying && useMediaStore().track) play();
     return;
@@ -1488,6 +1538,11 @@ export const insertToQueue = (
   afterIndex?: number,
   context?: PlaybackContext,
 ): number => {
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked && !together.isTrackAllowed(item)) {
+    together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(item) ?? "non_ncm");
+    return -1;
+  }
   const status = useStatusStore();
   const len = queue.queue.value.length;
   const raw = afterIndex ?? status.playIndex + 1;
@@ -1521,10 +1576,17 @@ export const insertManyToQueue = (
   context?: PlaybackContext,
 ): number => {
   if (items.length === 0) return 0;
+  const together = getActiveTogetherStore();
+  let effectiveItems = items;
+  if (together?.isSyncLocked) {
+    const filtered = together.filterTracksForActiveSession(items, { action: "enqueue" });
+    if (!filtered.allowed || filtered.tracks.length === 0) return 0;
+    effectiveItems = filtered.tracks;
+  }
   const status = useStatusStore();
   const seen = new Set(queue.queue.value.map((track) => track.id));
   const fresh: Track[] = [];
-  for (const item of items) {
+  for (const item of effectiveItems) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     fresh.push(item);
@@ -1540,16 +1602,23 @@ export const insertManyToQueue = (
  * 如果是当前正在播放的歌曲则继续播放，不重新加载
  */
 export const playNow = async (item: Track, context?: PlaybackContext): Promise<void> => {
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked && !together.isTrackAllowed(item)) {
+    together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(item) ?? "non_ncm");
+    return;
+  }
   const status = useStatusStore();
   const media = useMediaStore();
   // 同一首歌且已成功加载
-  if (media.track?.id === item.id && status.currentSource) {
+  if (media.track?.id === item.id && media.track?.source === item.source && status.currentSource) {
     if (!status.isPlaying) play();
     return;
   }
   // 退出 FM
   status.fmMode = false;
-  status.playIndex = insertToQueue(item, undefined, context);
+  const idx = insertToQueue(item, undefined, context);
+  if (idx < 0) return;
+  status.playIndex = idx;
   await loadTrack(item, context);
 };
 

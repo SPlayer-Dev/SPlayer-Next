@@ -4,6 +4,7 @@
  */
 
 import type { PrivateMessageCard } from "@shared/types/privateMessage";
+import { isTogetherEligibleTrack } from "@shared/types/together";
 import { usePrivateMessageStore } from "@/stores/privateMessage";
 import { useTogetherStore } from "@/stores/together";
 import { useMediaStore } from "@/stores/media";
@@ -23,7 +24,7 @@ const composerText = ref("");
 const threadScrollRef = ref<HTMLElement | null>(null);
 const myUserId = computed(() => (user.profile?.userId ? String(user.profile.userId) : ""));
 const currentNcmSongId = computed(() =>
-  media.track?.source === "netease" && /^\d+$/.test(media.track.id) ? media.track.id : "",
+  isTogetherEligibleTrack(media.track) ? media.track!.id : "",
 );
 
 const scrollToBottom = async (): Promise<void> => {

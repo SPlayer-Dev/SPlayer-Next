@@ -4,6 +4,8 @@
  * 协议字段参考 CirrusMusic (MIT) 的 HTTP 轮询实现与官方 Android 客户端 9.6.x 抓包契约
  */
 
+import type { Track } from "./player";
+
 /** 房间单次请求的歌曲上限 */
 export const TOGETHER_SONGS_MAX = 1000;
 
@@ -33,6 +35,18 @@ export type TogetherTrigger = "AUTO" | "MANUAL";
 
 /** 会话生命周期状态 */
 export type TogetherState = "idle" | "starting" | "active" | "leaving";
+
+/** 曲目不可参与一起听的原因 */
+export type TogetherIneligibleReason = "non_ncm" | "cloud" | "invalid_id";
+
+/** 队列中曲目的一起听兼容性统计 */
+export interface TogetherQueueSummary {
+  total: number;
+  eligibleCount: number;
+  ineligibleCount: number;
+  cloudCount: number;
+  nonNcmCount: number;
+}
 
 /** 会话结束原因 */
 export type TogetherEndReason =
@@ -141,6 +155,51 @@ export const isValidTogetherCounter = (n: number): boolean =>
 /** 校验合法播放进度（毫秒） */
 export const isValidTogetherProgress = (n: number): boolean =>
   Number.isSafeInteger(n) && n >= 0 && n <= TOGETHER_PROGRESS_MAX;
+
+/**
+ * 判断曲目不可参与 NCM 一起听的原因
+ * 仅 NCM 公开曲库歌曲（非云盘、合法数字 ID）支持一起听
+ */
+export const getTogetherTrackIneligibleReason = (
+  track: Pick<Track, "source" | "id" | "cloud"> | null | undefined,
+): TogetherIneligibleReason | null => {
+  if (!track) return "invalid_id";
+  if (track.source !== "netease") return "non_ncm";
+  if (track.cloud === true) return "cloud";
+  if (!isValidTogetherSongId(track.id)) return "invalid_id";
+  return null;
+};
+
+/** 判断曲目是否支持 NCM 一起听（同时适用于 NCM 歌曲私信分享） */
+export const isTogetherEligibleTrack = (
+  track: Pick<Track, "source" | "id" | "cloud"> | null | undefined,
+): boolean => getTogetherTrackIneligibleReason(track) === null;
+
+/** 统计曲目列表中可参与与不可参与一起听的数量 */
+export const summarizeTogetherTracks = (
+  tracks: readonly Pick<Track, "source" | "id" | "cloud">[],
+): TogetherQueueSummary => {
+  let eligibleCount = 0;
+  let cloudCount = 0;
+  let nonNcmCount = 0;
+  for (const track of tracks) {
+    const reason = getTogetherTrackIneligibleReason(track);
+    if (reason === null) {
+      eligibleCount++;
+    } else if (reason === "cloud") {
+      cloudCount++;
+    } else if (reason === "non_ncm") {
+      nonNcmCount++;
+    }
+  }
+  return {
+    total: tracks.length,
+    eligibleCount,
+    ineligibleCount: tracks.length - eligibleCount,
+    cloudCount,
+    nonNcmCount,
+  };
+};
 
 /**
  * 从分享链接或官方 App 复制的整段分享文案中解析双人一起听邀请参数

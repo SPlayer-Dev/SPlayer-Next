@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NeteaseSong } from "@shared/types/platform/netease";
-import { songToTrack } from "./netease";
+import { songToTrack, songsToTracks } from "./netease";
 
 describe("NCM歌曲歌手格式化", () => {
   it.each(["ar", "artists"])("过滤 %s 中的空名称，保留有效歌手", (field) => {
@@ -55,5 +55,33 @@ describe("NCM歌曲碟片解析", () => {
     const song = { id: 1, name: "歌曲", cd } as unknown as NeteaseSong;
     const track = songToTrack(song);
     expect({ disc: track.disc, discTitle: track.discTitle }).toEqual(expected);
+  });
+});
+
+describe("NCM云盘歌曲标记解析", () => {
+  it("song.privilege.cs 为 true 时标记 cloud: true", () => {
+    const track = songToTrack({
+      id: 9001,
+      name: "云盘曲目",
+      privilege: { id: 9001, cs: true },
+    } as unknown as NeteaseSong);
+
+    expect(track.cloud).toBe(true);
+  });
+
+  it("songsToTracks 从并行 privileges.cs 补充云盘标记且不影响普通曲库歌曲", () => {
+    const tracks = songsToTracks(
+      [
+        { id: 1001, name: "普通歌曲" } as NeteaseSong,
+        { id: 1002, name: "云盘歌曲" } as NeteaseSong,
+      ],
+      [
+        { id: 1001, cs: false },
+        { id: 1002, cs: true },
+      ] as any,
+    );
+
+    expect(tracks[0].cloud).toBeUndefined();
+    expect(tracks[1].cloud).toBe(true);
   });
 });

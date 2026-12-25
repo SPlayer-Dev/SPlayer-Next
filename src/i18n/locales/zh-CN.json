@@ -2669,10 +2669,10 @@
     "createdAndCopied": "房间已创建，邀请链接已复制到剪贴板",
     "joined": "已加入一起听房间",
     "left": "已退出一起听房间",
-    "activeHint": "播放、暂停、切歌、拖动进度与更换歌单将与好友双向同步；关闭此窗口不会退出房间",
+    "activeHint": "播放、暂停、切歌、拖动进度与更换歌单将与好友双向同步（仅支持 NCM 曲库歌曲，云盘及其他音源将自动跳过）；关闭此窗口不会退出房间",
     "createTitle": "发起一起听",
-    "createDesc": "使用当前播放队列中的 NCM 歌曲创建双人一起听房间，将邀请链接发给好友即可同步听歌",
-    "needNcmTrack": "当前播放队列中需要至少一首 NCM 歌曲才能创建房间",
+    "createDesc": "使用当前播放队列中的 NCM 曲库歌曲创建双人一起听房间（云盘及本地/其他平台音源不支持一起听）",
+    "needNcmTrack": "当前播放队列中需要至少一首 NCM 曲库歌曲才能创建房间",
     "createAction": "创建房间",
     "joinTitle": "加入好友房间",
     "joinPlaceholder": "粘贴一起听邀请链接，或直接粘贴官方 App 复制的整段分享文字",
@@ -2697,7 +2697,23 @@
     "resumed": "已接入当前一起听房间",
     "inviteViaDm": "私信邀请好友",
     "openMessages": "打开私信",
-    "fromMessages": "从私信查看邀请"
+    "fromMessages": "从私信查看邀请",
+    "onlyCloudInQueue": "当前播放队列均为 NCM 云盘曲目，云盘歌曲不支持一起听",
+    "onlyNonNcmInQueue": "当前播放队列均为非 NCM 音源曲目，一起听仅支持 NCM 曲库歌曲",
+    "onlyUnsupportedInQueue": "当前播放队列仅包含云盘或非 NCM 音源曲目，一起听仅支持 NCM 曲库歌曲",
+    "mixedQueueNotice": "队列中有 {eligible} 首可同步的 NCM 曲库歌曲，创建房间时将自动跳过 {skipped} 首不支持的曲目（云盘 / 非 NCM 音源）",
+    "unsupported": {
+      "cloudTrack": "NCM 云盘曲目不支持一起听，如需播放请先退出一起听",
+      "nonNcmTrack": "一起听仅支持 NCM 曲库歌曲，当前音源无法同步；如需播放请先退出一起听",
+      "invalidTrack": "该曲目不支持一起听同步",
+      "cloudList": "NCM 云盘歌曲不支持一起听，如需播放请先退出一起听",
+      "nonNcmList": "该列表没有可用于一起听的 NCM 曲库歌曲，如需播放请先退出一起听",
+      "skippedCloud": "已自动跳过 {count} 首 NCM 云盘曲目（云盘歌曲不支持一起听）",
+      "skippedNonNcm": "已自动跳过 {count} 首非 NCM 音源曲目（一起听仅支持 NCM 曲库）",
+      "skippedMixed": "已自动跳过 {count} 首不支持一起听的曲目（含 {cloud} 首云盘、{nonNcm} 首非 NCM 音源）",
+      "skippedGeneric": "已自动跳过 {count} 首不支持一起听的曲目",
+      "personalFm": "一起听进行中不支持私人 FM，请先退出一起听"
+    }
   },
   "messages": {
     "title": "私信",

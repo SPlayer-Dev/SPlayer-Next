@@ -79,6 +79,8 @@ export interface NeteasePrivilege {
   maxBrLevel: string;
   plLevel: string;
   dlLevel: string;
+  /** 是否云盘歌曲 */
+  cs?: boolean;
   freeTrialPrivilege?: NeteaseFreeTrialPrivilege;
   chargeInfoList?: NeteaseChargeInfo[];
 }

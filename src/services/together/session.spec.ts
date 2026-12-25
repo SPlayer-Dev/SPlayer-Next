@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepeatMode, ShuffleMode, Track } from "@shared/types/player";
-import type {
-  TogetherPlayAction,
+import {
+  getTogetherTrackIneligibleReason,
+  isTogetherEligibleTrack,
+  summarizeTogetherTracks,
+  type TogetherIneligibleReason,
+  type TogetherQueueSummary,
+  type TogetherPlayAction,
   TogetherPlayMode,
   TogetherPlayStatus,
   TogetherPlaylist,
@@ -25,12 +30,17 @@ const ME = "10001";
 const FRIEND = "20002";
 const ROOM = "room_test_01";
 
-const makeTrack = (id: string, source: Track["source"] = "netease"): Track => ({
+const makeTrack = (
+  id: string,
+  source: Track["source"] = "netease",
+  extra: Partial<Track> = {},
+): Track => ({
   id,
   source,
   title: `Song ${id}`,
   artists: [{ name: "Artist" }],
   duration: 240_000,
+  ...extra,
 });
 
 const makeRoom = (members = [ME, FRIEND]): TogetherRoom => ({
@@ -102,6 +112,8 @@ function createHarness() {
   const playReports: TogetherPlayPayload[] = [];
   const replaceReports: TogetherReplaceQueuePayload[] = [];
   const endedReasons: string[] = [];
+  const skippedSummaries: TogetherQueueSummary[] = [];
+  const ineligibleEvents: TogetherIneligibleReason[] = [];
 
   const api: TogetherApi = {
     createRoom: vi.fn(async () => ok({ room: makeRoom([ME]) })),
@@ -123,16 +135,26 @@ function createHarness() {
     sendSyncNotice: vi.fn(async () => ok()),
   };
 
-  const getPlaybackSnapshot = (): TogetherLocalSnapshot => ({
-    songId: tracks[playIndex]?.source === "netease" ? tracks[playIndex].id : "",
-    state,
-    loading: false,
-    playing,
-    positionMs,
-    durationMs: tracks[playIndex]?.duration ?? 240_000,
-    seekRevision,
-    autoEnded: false,
-  });
+  let controller: TogetherSessionController | null = null;
+  const getPlaybackSnapshot = (): TogetherLocalSnapshot => {
+    const active = tracks[playIndex];
+    const allowed = active
+      ? controller
+        ? controller.isTrackAllowedInSession(active)
+        : isTogetherEligibleTrack(active)
+      : false;
+    return {
+      songId: allowed && active ? active.id : "",
+      ineligibleReason: active && !allowed ? getTogetherTrackIneligibleReason(active) : null,
+      state,
+      loading: false,
+      playing,
+      positionMs,
+      durationMs: active?.duration ?? 240_000,
+      seekRevision,
+      autoEnded: false,
+    };
+  };
 
   const adapter: TogetherPlayerAdapter = {
     getAccountId: () => accountId,
@@ -191,22 +213,31 @@ function createHarness() {
     }),
   };
 
-  const controller = new TogetherSessionController({
+  controller = new TogetherSessionController({
     api,
     player: adapter,
     clock: () => now,
     hooks: {
       onEnded: (reason) => endedReasons.push(reason),
+      onSkippedTracks: (summary) => skippedSummaries.push(summary),
+      onIneligibleTrack: (reason) => ineligibleEvents.push(reason),
     },
   });
 
   return {
     api,
     adapter,
-    controller,
+    controller: controller!,
     playReports,
     replaceReports,
     endedReasons,
+    skippedSummaries,
+    ineligibleEvents,
+    setTracks: (nextTracks: Track[], idx: number, pos = 0) => {
+      tracks = [...nextTracks];
+      playIndex = idx;
+      positionMs = pos;
+    },
     getPlayLoadCount: () => playLoadCount,
     getKeepActiveCount: () => keepActiveCount,
     getSeekCalls: () => seekCalls,
@@ -480,5 +511,166 @@ describe("TogetherSessionController", () => {
     expect(sent.display[sent.anchorPosition]).toBe("1251");
     expect(h.playReports).toHaveLength(2);
     expect(h.playReports[1].target).toBe("1251");
+  });
+
+  it("正确区分 NCM 曲库、NCM 云盘及各类非 NCM 音源的一起听资格", () => {
+    const catalog = makeTrack("12345", "netease");
+    const cloud = makeTrack("54321", "netease", { cloud: true });
+    const invalidNcm = makeTrack("abc", "netease");
+    const qq = makeTrack("12345", "qqmusic");
+    const kg = makeTrack("999", "kugou");
+    const local = makeTrack("local:/a.flac", "local");
+    const streaming = makeTrack("st-1", "streaming");
+    const plugin = makeTrack("pl-1", "plugin");
+
+    expect(isTogetherEligibleTrack(catalog)).toBe(true);
+    expect(getTogetherTrackIneligibleReason(catalog)).toBeNull();
+    expect(getTogetherTrackIneligibleReason(cloud)).toBe("cloud");
+    expect(getTogetherTrackIneligibleReason(invalidNcm)).toBe("invalid_id");
+    expect(getTogetherTrackIneligibleReason(qq)).toBe("non_ncm");
+    expect(getTogetherTrackIneligibleReason(kg)).toBe("non_ncm");
+    expect(getTogetherTrackIneligibleReason(local)).toBe("non_ncm");
+    expect(getTogetherTrackIneligibleReason(streaming)).toBe("non_ncm");
+    expect(getTogetherTrackIneligibleReason(plugin)).toBe("non_ncm");
+
+    expect(
+      summarizeTogetherTracks([catalog, cloud, invalidNcm, qq, kg, local, streaming, plugin]),
+    ).toEqual({
+      total: 8,
+      eligibleCount: 1,
+      ineligibleCount: 7,
+      cloudCount: 1,
+      nonNcmCount: 5,
+    });
+  });
+
+  it("队列仅含 NCM 云盘或非 NCM 音源时禁止创建房间", () => {
+    const h = createHarness();
+    h.setTracks([makeTrack("9001", "netease", { cloud: true })], 0);
+    expect(h.controller.canCreate()).toBe(false);
+
+    h.setTracks(
+      [
+        makeTrack("1001", "qqmusic"),
+        makeTrack("1002", "kugou"),
+        makeTrack("local:/x.mp3", "local"),
+        makeTrack("st-1", "streaming"),
+        makeTrack("pl-1", "plugin"),
+      ],
+      0,
+    );
+    expect(h.controller.canCreate()).toBe(false);
+  });
+
+  it("混合队列建房且当前播着云盘曲目时：过滤非支持项并切到首首合法 NCM 曲目", async () => {
+    const h = createHarness();
+    h.setTracks(
+      [
+        makeTrack("8001", "netease", { cloud: true }),
+        makeTrack("101", "netease"),
+        makeTrack("202", "qqmusic"),
+        makeTrack("local:/a.flac", "local"),
+        makeTrack("102", "netease"),
+      ],
+      0,
+      40_000,
+    );
+
+    expect(h.controller.canCreate()).toBe(true);
+    expect(await h.controller.create()).toBe(true);
+
+    expect(h.replaceReports).toHaveLength(1);
+    expect(h.replaceReports[0].list.display).toEqual(["101", "102"]);
+    expect(h.replaceReports[0].list.anchor).toBe("101");
+    expect(h.getQueueIds()).toEqual(["101", "102"]);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.getKeepActiveCount()).toBe(0);
+    expect(h.playReports[0].target).toBe("101");
+    expect(h.playReports[0].progressMs).toBe(0);
+    expect(h.skippedSummaries).toEqual([
+      { total: 5, eligibleCount: 2, ineligibleCount: 3, cloudCount: 1, nonNcmCount: 2 },
+    ]);
+  });
+
+  it("混合队列建房且当前正在播放合法 NCM 曲目时：剔除异源与云盘且不中断当前进度", async () => {
+    const h = createHarness();
+    h.setTracks(
+      [
+        makeTrack("8001", "netease", { cloud: true }),
+        makeTrack("101", "netease"),
+        makeTrack("202", "kugou"),
+        makeTrack("102", "netease"),
+      ],
+      1,
+      35_000,
+    );
+
+    expect(await h.controller.create()).toBe(true);
+
+    expect(h.replaceReports[0].list.display).toEqual(["101", "102"]);
+    expect(h.getQueueIds()).toEqual(["101", "102"]);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.getKeepActiveCount()).toBe(1);
+    expect(h.getPlayLoadCount()).toBe(0);
+    expect(h.playReports[0].target).toBe("101");
+    expect(h.playReports[0].progressMs).toBe(35_000);
+    expect(h.skippedSummaries).toHaveLength(1);
+  });
+
+  it("对方加入公开 NCM 歌曲但本端账号存在同 ID 匹配云盘副本时不触发无限重排，且本端其它云盘仍被拒绝", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+
+    // 模拟本端 song/detail 对房间歌曲 186016 返回了 cloud: true（本端恰好匹配了云盘文件）
+    vi.mocked(h.adapter.resolveTracksByIds).mockResolvedValueOnce([
+      makeTrack("186016", "netease", { cloud: true }),
+    ]);
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["186016", "2"],
+        [
+          { userId: ME, version: 0 },
+          { userId: FRIEND, version: 1 },
+        ],
+      ),
+    );
+
+    await h.controller.pollOnce();
+    expect(h.getQueueIds()).toEqual(["186016", "2"]);
+    expect(
+      h.controller.isTrackAllowedInSession(makeTrack("186016", "netease", { cloud: true })),
+    ).toBe(true);
+    // 其它未在服务端房间中的本端云盘歌曲依然不允许
+    expect(
+      h.controller.isTrackAllowedInSession(makeTrack("999999", "netease", { cloud: true })),
+    ).toBe(false);
+
+    // 再次轮询保持同歌单，不应触发新的 applyQueue 或 REPLACE
+    const applyCalls = vi.mocked(h.adapter.applyQueue).mock.calls.length;
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(
+        ["186016", "2"],
+        [
+          { userId: ME, version: 0 },
+          { userId: FRIEND, version: 1 },
+        ],
+      ),
+    );
+    await h.controller.pollOnce();
+    expect(vi.mocked(h.adapter.applyQueue).mock.calls.length).toBe(applyCalls);
+    expect(h.replaceReports).toHaveLength(1);
+  });
+
+  it("房间进行中若意外切到云盘或非 NCM 曲目：不上报 PLAY 且触发不兼容提醒", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    expect(h.playReports).toHaveLength(1);
+
+    h.setTracks([makeTrack("9001", "netease", { cloud: true })], 0);
+    h.controller.onPlaybackChanged(h.adapter.getPlaybackSnapshot());
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(h.playReports).toHaveLength(1);
+    expect(h.ineligibleEvents).toEqual(["cloud"]);
   });
 });

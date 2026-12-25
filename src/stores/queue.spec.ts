@@ -192,4 +192,23 @@ describe("queue", () => {
     expect(queueEntries.value[0].context).toEqual(ctx);
     expect(queueEntries.value[1].context).toBeUndefined();
   });
+
+  it("replaceQueueKeepingActive 会核对音源，不保留不同平台的同 ID 曲目", () => {
+    const qqTrack: Track = { ...track("100"), source: "qqmusic" };
+    const ncmTrack: Track = { ...track("100"), source: "netease" };
+    const ctx = { originId: "qq-pl", originType: "playlist" as const, originName: "QM 歌单" };
+    setQueue([qqTrack], ctx);
+
+    expect(
+      replaceQueueKeepingActive(
+        [ncmTrack, { ...track("200"), source: "netease" }],
+        0,
+        "100",
+        undefined,
+        "netease",
+      ),
+    ).toBe(true);
+    expect(queue.value[0].source).toBe("netease");
+    expect(queueEntries.value[0].context).toBeUndefined();
+  });
 });
