@@ -1,5 +1,7 @@
 import os from "os";
+import * as timers from "node:timers";
 import type { LyricFormat } from "lyric-kit";
+import type { TogetherPush, TogetherSchedule } from "@shared/types/together";
 import type { PlaybackQueueSnapshot } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
@@ -55,6 +57,21 @@ import type {
   AutoMixPrepareOptions,
   PlaybackTransitionMode,
 } from "@shared/types/automix";
+
+let togetherSubscription = 0;
+
+/** 页面隐藏后浏览器会将短间隔定时器合并至约一分钟，房间使用进程内计时 */
+const scheduleTogether: TogetherSchedule = (callback, delayMs, repeat = false) => {
+  if (typeof callback !== "function" || !Number.isFinite(delayMs))
+    throw new TypeError("无效的房间计时参数");
+  const delay = Math.min(60_000, Math.max(repeat ? 1000 : 16, Math.round(delayMs)));
+  if (repeat) {
+    const timer = timers.setInterval(callback, delay);
+    return () => timers.clearInterval(timer);
+  }
+  const timer = timers.setTimeout(callback, delay);
+  return () => timers.clearTimeout(timer);
+};
 
 /** 订阅主进程推送的事件 */
 const subscribe = <T>(channel: string, callback: (data: T) => void): (() => void) => {
@@ -565,6 +582,23 @@ const api = {
       subscribe<PluginInfo>("plugin:status", callback),
   },
   apis: {
+    scheduleTogether,
+    resolveTogetherInvite: (code: string) => ipcRenderer.invoke("together:resolveInvite", code),
+    /** 先监听再申请连接，订阅编号隔离退出重入同一个房间时的迟到事件 */
+    subscribeTogether: (chatRoomId: string, callback: (event: TogetherPush) => void) => {
+      const id = ++togetherSubscription;
+      const unsubscribe = subscribe<{ id: number; event: TogetherPush }>(
+        "together:push",
+        (data) => {
+          if (data.id === id) callback(data.event);
+        },
+      );
+      ipcRenderer.send("together:subscribe", id, chatRoomId);
+      return () => {
+        unsubscribe();
+        ipcRenderer.send("together:unsubscribe", id);
+      };
+    },
     // 调用任意平台的任意接口
     call: (platform: string, name: string, params?: Record<string, unknown>) =>
       ipcRenderer.invoke("apis:call", platform, name, params ?? {}),

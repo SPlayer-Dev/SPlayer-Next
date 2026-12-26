@@ -6,6 +6,7 @@ import { registerNowPlayingIpc } from "./nowPlaying";
 import { registerWindowIpc } from "./window";
 import { registerPluginIpc } from "./plugin";
 import { registerApisIpc } from "./apis";
+import { registerTogetherIpc } from "./together";
 import { registerLyricsIpc } from "./lyrics";
 import { registerHotkeyIpc } from "./hotkey";
 import { registerThemeIpc } from "./theme";
@@ -42,6 +43,7 @@ export const registerIpcHandlers = (onStartupComplete: () => void): void => {
   registerWindowIpc(onStartupComplete);
   registerPluginIpc();
   registerApisIpc();
+  registerTogetherIpc();
   registerCloudIpc();
   registerCommentsIpc();
   registerLyricsIpc();

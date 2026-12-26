@@ -2,6 +2,8 @@
  * 主进程音源 API 统一类型
  */
 
+import type { TogetherInvite, TogetherPush, TogetherSchedule } from "./together";
+
 /** 支持的音源平台 */
 export type ApiPlatform = "netease" | "qqmusic" | "kugou";
 
@@ -12,6 +14,12 @@ export type ApiCallResponse =
 
 /** 渲染端统一入口 */
 export interface ApisApi {
+  /** 房间计时与页面动画隔离，隐藏窗口时继续按需同步 */
+  scheduleTogether: TogetherSchedule;
+  /** 解析用户主动提供的短码，只返回经校验的双人房邀请 */
+  resolveTogetherInvite: (code: string) => Promise<TogetherInvite | null>;
+  /** 仅在一起听房间内订阅推送，返回退订函数 */
+  subscribeTogether: (chatRoomId: string, callback: (event: TogetherPush) => void) => () => void;
   /**
    * 调用任意音源接口
    * @param platform 音源平台
