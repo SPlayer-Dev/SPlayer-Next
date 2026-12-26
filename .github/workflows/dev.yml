@@ -6,18 +6,17 @@ on:
     branches:
       - dev
     paths:
-      - "src/**"
-      - "electron/**"
+      - "packages/desktop/**"
+      - "packages/docs/agreement.md"
+      - "packages/sdk/**"
       - "native/**"
-      - "shared/**"
-      - "public/**"
-      - "resources/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - "scripts/**"
       - "package.json"
+      - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
-      - "electron-builder.config.ts"
-      - "electron.vite.config.ts"
-      - "tsconfig*.json"
+      - "LICENSE"
       - ".github/workflows/dev.yml"
   workflow_dispatch:
 
@@ -82,7 +81,7 @@ jobs:
       # 清理旧构建产物
       - name: Clean workspace
         shell: bash
-        run: rm -rf dist out
+        run: rm -rf packages/desktop/dist packages/desktop/out
 
       # CI 不需要国内镜像
       - name: 移除 .npmrc
@@ -128,13 +127,13 @@ jobs:
         with:
           name: SPlayer-Next-${{ matrix.target }}
           path: |
-            dist/*.exe
-            dist/*.dmg
-            dist/*.zip
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.rpm
-            dist/*.tar.gz
-            dist/*.pacman
+            packages/desktop/dist/*.exe
+            packages/desktop/dist/*.dmg
+            packages/desktop/dist/*.zip
+            packages/desktop/dist/*.AppImage
+            packages/desktop/dist/*.deb
+            packages/desktop/dist/*.rpm
+            packages/desktop/dist/*.tar.gz
+            packages/desktop/dist/*.pacman
           compression-level: 0
           if-no-files-found: error

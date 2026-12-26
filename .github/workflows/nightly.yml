@@ -125,7 +125,7 @@ jobs:
       # 清理旧构建产物
       - name: Clean workspace
         shell: bash
-        run: rm -rf dist out
+        run: rm -rf packages/desktop/dist packages/desktop/out
 
       # CI 不需要国内镜像
       - name: 移除 .npmrc
@@ -179,7 +179,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: SPlayer-Next-${{ matrix.target }}
-          path: dist/*.*
+          path: packages/desktop/dist/*.*
           compression-level: 0
           if-no-files-found: error
 
@@ -211,7 +211,7 @@ jobs:
         shell: bash
         run: |
           node scripts/gen-version.cjs nightly
-          VERSION="$(node -p "require('./package.json').version")"
+          VERSION="$(node -p "require('./packages/desktop/package.json').version")"
           echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Generate Nightly release notes

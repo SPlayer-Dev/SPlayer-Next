@@ -5,7 +5,7 @@ SPlayer-Next is a desktop music player built with Electron, Vue 3, TypeScript, a
 ## Development
 
 - Use Git Bash syntax on Windows and Windows-format paths for native tools.
-- Use pnpm for installs and scripts. Run `pnpm install` from the repository root. Use the pnpm version in `packageManager` and the Node.js requirement in [package.json](package.json). See the [contributing guide](docs/contributing.md) for setup and packaging.
+- Use pnpm for installs and scripts. Run `pnpm install` from the repository root. Use the pnpm version in `packageManager` and the Node.js requirement in [package.json](package.json). See the [contributing guide](packages/docs/contributing.md) for setup and packaging.
 - `pnpm dev` builds debug native addons and starts Electron. Use `SKIP_NATIVE_BUILD=true pnpm dev` for work that can use existing addons or does not need them.
 - See [scripts/build-native.ts](scripts/build-native.ts) for the native build, [test.yml](.github/workflows/test.yml) for Linux build dependencies, and [audio-engine/README.md](native/audio-engine/README.md) for audio engine tests.
 
@@ -22,15 +22,17 @@ SPlayer-Next is a desktop music player built with Electron, Vue 3, TypeScript, a
 
 ## Project boundaries
 
+The pnpm workspace contains the desktop player in `packages/desktop/`, the VitePress site in `packages/docs/`, and `@splayer/sdk` in `packages/sdk/`. Run project commands from the repository root. Keep the desktop version in `packages/desktop/package.json` and plugin-facing types in the SDK. Desktop paths below are relative to `packages/desktop/` unless explicitly marked.
+
 - `electron/main/` owns services, data storage, and IPC. `electron/preload/` exposes `window.api`. `src/` is the Vue renderer.
-- `windows/` contains the standalone desktop lyric, Dynamic Island, and taskbar lyric windows. `native/` contains the Rust modules. `shared/` contains cross-process types and defaults.
+- `windows/` contains the standalone desktop lyric, Dynamic Island, and taskbar lyric windows. The repository root contains the `native/` directory for Rust modules. `shared/` contains cross-process types and defaults.
 - Use `@/` for `src/`, `@main/` for `electron/main/`, `@shared/` for `shared/`, and `@windows/` for `windows/`. Keep shared types in `shared/types` aligned with IPC payloads and return values.
 - Use milliseconds throughout TypeScript. The Rust audio engine uses seconds internally. Convert at the IPC boundary in `electron/main/ipc/player.ts`.
 - Use the preload `subscribe` helper for push events. Each unsubscribe removes its own handler. Reserve channel-wide cleanup for explicitly single-consumer channels. Components and composables unsubscribe on disposal. Application-wide singletons subscribe once.
 - Use Pinia status for low-frequency playback UI updates and `src/services/playback.ts` for frame-by-frame time reads. Lyric windows use the shared synchronization and line-selection logic in `windows/shared`.
 - Keep main-process data paths in `electron/main/utils/paths.ts`. Local playlists use main-process SQLite. The old renderer playlist store is migration-only.
 - Define settings in `src/settings/schema.ts`. Route `system.*` bindings through main-process configuration. Update both renderer locales for new UI copy.
-- For changes to streaming services, see [the streaming rules](electron/main/services/streaming/AGENTS.md).
+- For changes to streaming services, see [the streaming rules](packages/desktop/electron/main/services/streaming/AGENTS.md).
 
 ## Memory discipline
 

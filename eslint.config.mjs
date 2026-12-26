@@ -3,7 +3,7 @@ import tseslint from "@electron-toolkit/eslint-config-ts";
 import eslintConfigPrettier from "eslint-config-prettier";
 import eslintPluginVue from "eslint-plugin-vue";
 import vueParser from "vue-eslint-parser";
-import autoImports from "./auto-eslint.mjs";
+import autoImports from "./packages/desktop/auto-eslint.mjs";
 
 export default defineConfig(
   globalIgnores([
@@ -15,12 +15,13 @@ export default defineConfig(
     "**/resources/",
     "**/public/",
     "**/.git/",
-    "**/.vitepress/",
+    "**/.vitepress/cache/",
+    "packages/docs/superpowers/",
     "native/*/index.d.ts",
     ".github/scripts/",
   ]),
   tseslint.configs.recommended,
-  { languageOptions: { globals: autoImports.globals } },
+  { files: ["packages/desktop/**"], languageOptions: { globals: autoImports.globals } },
   eslintPluginVue.configs["flat/recommended"],
   {
     files: ["**/*.vue"],
