@@ -254,8 +254,9 @@ export const useTrackMenu = (
         player.playNow(current, options.playbackContext?.value);
         break;
       case "playNext":
-        player.insertToQueue(current, undefined, options.playbackContext?.value);
-        toast.success(t("songList.toast.addedToNext"));
+        if (player.insertToQueue(current, undefined, options.playbackContext?.value) >= 0) {
+          toast.success(t("songList.toast.addedToNext"));
+        }
         break;
       case "addToPlaylist":
         options.onAddToPlaylist?.(current);

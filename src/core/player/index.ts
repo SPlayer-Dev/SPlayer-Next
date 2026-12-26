@@ -16,6 +16,9 @@ import { handleEvent } from "./events";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
+import { getActivePinia } from "pinia";
+import { getTogetherTrackIneligibleReason } from "@shared/types/together";
+import { useTogetherStore } from "@/stores/together";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
 import { useHistoryStore } from "@/stores/history";
@@ -52,6 +55,8 @@ import i18n from "@/i18n";
 
 /** 加载运行时选项 */
 interface LoadRuntimeOptions {
+  /** 一起听在遇到不可播曲目时按原切歌方向寻找下一首 */
+  togetherStep?: 1 | -1;
   /** 待消费的原生预载槽位标识，仅用于首次加载尝试 */
   preparedId?: string;
   /** 是否抑制错误提示 */
@@ -94,6 +99,8 @@ type LoadSourceResult =
 let loadToken = 0;
 /** loadTrack 竞态 token */
 let trackToken = 0;
+/** 多次选歌可能共用一份在途权限查询，按用户发起顺序保留最后一次 */
+let selectionRevision = 0;
 /** 每次播放或暂停请求推进一次，迟到的命令结果不能覆盖新操作 */
 let intentRevision = 0;
 /** 用户播放意图独立于引擎自然结束或故障时发出的状态 */
@@ -102,6 +109,9 @@ let stoppedByUser = false;
 /** 仅在等待原生加载响应期间暂存故障，由响应中的代次确认归属 */
 let pendingLoad: { failure?: PlaybackFailure; ended?: number } | undefined;
 let activeSourceProvider: ResolvedTrackSource["provider"] | undefined;
+
+/** 仅平台返回的试听片段使用从零开始的相对时间轴 */
+export const isTrialSource = (): boolean => activeSourceProvider === "trial";
 let activeTransition: ActiveTransition | undefined;
 let lastLoggedTransitionId: string | null = null;
 /** 连续播放失败计数，实际播放推进后重置 */
@@ -350,6 +360,13 @@ const loadTrackSourceWithFallback = async (
   let startPosition = options.startPosition;
   let lastFailure: LoadSourceResult | undefined;
   while (true) {
+    const room = getActiveTogetherStore();
+    const preview = room?.trialWindow(track.id);
+    if (room?.isSyncLocked && !room.canPlayTogether(track.id)) {
+      await stop();
+      return { status: "cancelled" };
+    }
+    if (preview) initial = undefined;
     useStatusStore().trackLoading = true;
     let resolutionError: string | undefined;
     const preparedId = initial ? options.preparedId : undefined;
@@ -358,6 +375,7 @@ const loadTrackSourceWithFallback = async (
       initial ??
       (await resolveTrackSource(track, {
         silent: true,
+        ...(preview ? { officialOnly: true } : {}),
         onError: (error) => {
           resolutionError = error;
         },
@@ -368,13 +386,24 @@ const loadTrackSourceWithFallback = async (
       }));
     initial = undefined;
     if (token !== trackToken) return { status: "cancelled" };
+    if (room?.isSyncLocked && !room.canPlayTogether(track.id)) {
+      await stop();
+      return { status: "cancelled" };
+    }
     if (!resolved) return lastFailure ?? { status: "unresolved", error: resolutionError };
+    const trial = room?.trialWindow(track.id);
+    if (trial && !preview && resolved.provider !== "official" && resolved.provider !== "trial")
+      continue;
+    const offset = trial && resolved.provider === "trial" ? trial.startMs : 0;
+    const sourcePosition = trial
+      ? Math.max(trial.startMs, Math.min(trial.endMs - 1, startPosition ?? 0)) - offset
+      : startPosition;
     const result = await load(resolved.source, playRequested ?? true, track, {
       ...options,
       resolved,
       preparedId,
       transitionResult,
-      startPosition,
+      startPosition: sourcePosition,
       suppressErrorToast: true,
     });
     if (token !== trackToken) return { status: "cancelled" };
@@ -391,7 +420,7 @@ const loadTrackSourceWithFallback = async (
       canRefreshUrl(track, result)
     ) {
       refreshed = true;
-      startPosition = result.position ?? startPosition;
+      if (result.position !== undefined) startPosition = result.position + offset;
       sourceRecovery = { token, position: startPosition ?? 0, succeeded: true };
       continue;
     }
@@ -419,10 +448,58 @@ const loadTrack = async (
   options: LoadRuntimeOptions & { restart?: boolean } = {},
 ): Promise<void> => {
   if (!track) return;
-  // 跳过指定关键词歌曲
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked) {
+    const choice = ++selectionRevision;
+    const roomId = together.roomId;
+    const token = trackToken;
+    const revision = intentRevision;
+    const check = together.prepareLocalPlayback();
+    if (check) {
+      await check;
+      if (
+        choice !== selectionRevision ||
+        token !== trackToken ||
+        !together.isSyncLocked ||
+        together.roomId !== roomId
+      )
+        return;
+      if (revision !== intentRevision) autoPlay = playRequested ?? autoPlay;
+    }
+    if (!together.canPlayTogether(track.id)) {
+      const status = useStatusStore();
+      const items = queue.queue.value;
+      const step = options.togetherStep ?? 1;
+      let next = -1;
+      for (let i = 1; i < items.length; i++) {
+        const index = (status.playIndex + step * i + items.length) % items.length;
+        const item = items[index];
+        if (item && together.isTrackAllowed(item) && together.canPlayTogether(item.id)) {
+          next = index;
+          break;
+        }
+      }
+      if (next < 0) {
+        together.notifyRestricted();
+        if (useMediaStore().track?.id === track.id && !status.trackLoading) {
+          if (status.isPlaying) await pause();
+        } else {
+          useMediaStore().setTrack(track);
+          await stop();
+        }
+        return;
+      }
+      status.playIndex = next;
+      track = items[next];
+      context = status.currentPlaybackContext;
+      options = {};
+    }
+  }
+  // 一起听按房间曲序播放，避免本地过滤引起双方跳曲或单曲递归
   const settings = useSettingsStore();
   if (
     settings.preset.skipKeywordsSongs &&
+    !together?.isSyncLocked &&
     shouldSkipKeywordTrack(track, settings.preset.skipTrackKeywords)
   ) {
     await nextTrack(autoPlay);
@@ -435,7 +512,8 @@ const loadTrack = async (
   activeSourceProvider = undefined;
   lastFailureGeneration = undefined;
   // 消费预载结果
-  const preloaded = transitionResult ? null : consumePreloadedTrack(track);
+  const preloaded =
+    transitionResult || together?.trialWindow(track.id) ? null : consumePreloadedTrack(track);
   // 乐观更新
   const media = useMediaStore();
   media.setTrack(track);
@@ -502,7 +580,9 @@ export const reloadCurrentTrack = async (
   status.trackLoading = true;
   const loaded = await loadTrackSourceWithFallback(track, {
     context: media.playbackContext,
-    startPosition: position,
+    startPosition:
+      position +
+      (isTrialSource() ? (getActiveTogetherStore()?.trialWindow(track.id)?.startMs ?? 0) : 0),
     failedProvider,
     preservePlayback: !restart,
     refreshing: true,
@@ -623,6 +703,37 @@ export const recoverFromSourceFailure = async (
 export const play = async (): Promise<void> => {
   const status = useStatusStore();
   const revision = ++intentRevision;
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked && status.currentTrack) {
+    const token = trackToken;
+    const roomId = together.roomId;
+    const choice = selectionRevision;
+    const check = together.prepareLocalPlayback();
+    if (check) {
+      await check;
+      if (
+        token !== trackToken ||
+        revision !== intentRevision ||
+        choice !== selectionRevision ||
+        !together.isSyncLocked ||
+        roomId !== together.roomId ||
+        !status.currentTrack
+      )
+        return;
+    }
+    const id = status.currentTrack.id;
+    if (!together.canPlayTogether(id)) {
+      together.notifyRestricted();
+      return;
+    }
+    const trial = together.trialWindow(id);
+    if (trial && !status.trackLoading && status.state === "paused") {
+      const offset = isTrialSource() ? trial.startMs : 0;
+      if (status.position + offset < trial.startMs || status.position + offset >= trial.endMs) {
+        if (!(await seek(trial.startMs - offset)) || revision !== intentRevision) return;
+      }
+    }
+  }
   playRequested = true;
   stoppedByUser = false;
   if (status.trackLoading) return;
@@ -755,6 +866,24 @@ export const hasReachedSeekTarget = (position: number): boolean => {
   return false;
 };
 
+/** 最近一次成功 seek 的单调递增版本号（供一起听检测本地拖动进度） */
+export const seekRevision = ref(0);
+
+/** 最近一次自然曲尾切歌的时间戳（供一起听区分 AUTO 与 MANUAL） */
+let lastAutoTrackEndAt = 0;
+
+/** 标记自然播完切到下一首 */
+export const markAutoTrackEnd = (): void => {
+  lastAutoTrackEndAt = Date.now();
+};
+
+/** 消费自然播完切歌标记（2 秒内有效） */
+export const consumeAutoTrackEnd = (now = Date.now()): boolean => {
+  const valid = lastAutoTrackEndAt > 0 && now - lastAutoTrackEndAt <= 2000;
+  lastAutoTrackEndAt = 0;
+  return valid;
+};
+
 /** 当前是否正在 seek */
 export const isSeeking = (): boolean => seekTarget !== null;
 
@@ -766,6 +895,16 @@ export const isSeeking = (): boolean => seekTarget !== null;
  */
 export const seek = async (posMs: number, restartRound = false): Promise<boolean> => {
   const status = useStatusStore();
+  const together = getActiveTogetherStore();
+  const id = useMediaStore().track?.id;
+  if (together?.isSyncLocked && id) {
+    if (!together.canPlayTogether(id)) return false;
+    const trial = together.trialWindow(id);
+    if (trial) {
+      const offset = isTrialSource() ? trial.startMs : 0;
+      posMs = Math.max(trial.startMs - offset, Math.min(trial.endMs - offset - 1, posMs));
+    }
+  }
   // 歌曲加载中 seek 无意义：引擎此刻没有可 seek 的解码线程，
   // 且 seekTarget 残留会让加载完成后的 position 推送被持续丢弃
   if (status.trackLoading) return false;
@@ -786,6 +925,7 @@ export const seek = async (posMs: number, restartRound = false): Promise<boolean
   if (result.success) {
     status.position = posMs;
     playback.setCurrentTime(posMs);
+    seekRevision.value++;
     return true;
   }
   seekTarget = null;
@@ -913,6 +1053,16 @@ export interface PlayFromOptions {
   context?: PlaybackContext;
 }
 
+/** 在播放器初始化完成前允许一起听状态暂时不可用 */
+const getActiveTogetherStore = (): ReturnType<typeof useTogetherStore> | null => {
+  if (!getActivePinia()) return null;
+  try {
+    return useTogetherStore();
+  } catch {
+    return null;
+  }
+};
+
 /**
  * 设置队列并开始播放，未指定起点时遵循随机模式
  * @param items - 歌曲列表
@@ -923,16 +1073,31 @@ export const playFrom = async (
   { startIndex, context }: PlayFromOptions = {},
 ): Promise<void> => {
   if (items.length === 0) return;
+  const together = getActiveTogetherStore();
+  let effectiveItems = items;
+  let effectiveStartIndex = startIndex;
+  if (together?.isSyncLocked) {
+    const filtered = together.filterTracksForActiveSession(items, {
+      startIndex,
+      action: "play",
+    });
+    if (!filtered.allowed || filtered.tracks.length === 0) return;
+    effectiveItems = filtered.tracks;
+    effectiveStartIndex = filtered.startIndex;
+  }
+
   const status = useStatusStore();
   const media = useMediaStore();
   // 退出特殊模式
   status.heartMode = false;
   status.fmMode = false;
   const start =
-    startIndex ?? (status.shuffleMode === "on" ? Math.floor(Math.random() * items.length) : 0);
-  const idx = Math.max(0, Math.min(start, items.length - 1));
-  const isSameTrack = media.track?.id === items[idx]?.id;
-  queue.setQueue(items, context);
+    effectiveStartIndex ??
+    (status.shuffleMode === "on" ? Math.floor(Math.random() * effectiveItems.length) : 0);
+  const idx = Math.max(0, Math.min(start, effectiveItems.length - 1));
+  const target = effectiveItems[idx];
+  const isSameTrack = media.track?.id === target?.id && media.track?.source === target?.source;
+  queue.setQueue(effectiveItems, context);
   status.playIndex = idx;
   if (status.shuffleMode === "on") {
     queue.shuffleQueue(status.playIndex);
@@ -1013,10 +1178,17 @@ export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOu
  * 进入心动模式：用智能推荐列表替换队列并从头播放
  * @param tracks - NCM 智能推荐曲目
  */
-export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => {
-  if (tracks.length === 0) return;
+export const playHeartMode = async (tracks: readonly Track[]): Promise<boolean> => {
+  if (tracks.length === 0) return false;
+  const together = getActiveTogetherStore();
+  let effectiveTracks = tracks;
+  if (together?.isSyncLocked) {
+    const filtered = together.filterTracksForActiveSession(tracks, { action: "play" });
+    if (!filtered.allowed || filtered.tracks.length === 0) return false;
+    effectiveTracks = filtered.tracks;
+  }
   const status = useStatusStore();
-  queue.setQueue(tracks);
+  queue.setQueue(effectiveTracks);
   status.playIndex = 0;
   status.shuffleMode = "off";
   status.heartMode = true;
@@ -1024,6 +1196,7 @@ export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => 
   status.fmMode = false;
   syncPlayMode();
   await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  return true;
 };
 
 /** 退出心动模式，保留当前队列继续播放 */
@@ -1037,9 +1210,16 @@ export const exitHeartMode = (): void => {
  * @returns 是否成功进入并开始播放
  */
 export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boolean> => {
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked) {
+    together.notifyPersonalFmUnsupported();
+    return false;
+  }
   const status = useStatusStore();
   const track = await fm.start(options);
   if (!track) return false;
+  // 等待 FM 曲目期间可能已经加入房间
+  if (together?.isSyncLocked) return false;
   status.fmMode = true;
   // 心动 / FM 互斥
   status.heartMode = false;
@@ -1072,7 +1252,12 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
   if (queue.queueLength.value === 0) return;
   // 到末尾了
   if (status.playIndex >= queue.queueLength.value - 1) {
-    if (status.shuffleMode === "on" && queue.queueLength.value > 1) {
+    // 一起听已按共享随机队列排序，队尾从房间首曲继续
+    if (
+      status.shuffleMode === "on" &&
+      queue.queueLength.value > 1 &&
+      !getActiveTogetherStore()?.isSyncLocked
+    ) {
       // 重新洗牌产生新顺序，当前歌在 index 0，从 1 开始避免重复
       queue.shuffleQueue(status.playIndex);
       status.playIndex = 1;
@@ -1132,10 +1317,13 @@ export const trySmartTransition = async (
     (!gapless && remainingWallMs < 1000)
   )
     return;
+  const together = getActiveTogetherStore();
   const candidate = getNextTrackCandidate({
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    togetherLocked: together?.isSyncLocked,
+    togetherAccess: together?.preloadAccess,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -1203,6 +1391,7 @@ export const trySmartTransition = async (
       return;
     }
     onTrackEnded(false);
+    markAutoTrackEnd();
     status.playIndex = candidate.index;
     const loading = loadTrack(candidate.track, status.currentPlaybackContext, true, {
       transitionResult: result,
@@ -1227,13 +1416,103 @@ export const trySmartTransition = async (
 };
 
 /**
- * 跳到队列指定位置并播放
- * 同一首则不重新加载，仅在暂停时恢复播放
- * @param index - 队列位置
+ * 一起听同步房间队列：当目标首曲已在本地播放时可保留音频加载不中断
+ * @param items - 房间歌曲列表
+ * @param startIndex - 目标起始下标
+ * @param repeatMode - 房间循环模式
+ * @param keepActiveIfSame - 若目标曲与当前已加载曲目一致，是否保留播放不重载
+ * @param autoPlay - 需要重新加载时是否自动播放
+ * @param originalOrder - 房间原序在已洗牌队列中的下标，无随机模式时省略
  */
+export const applyTogetherQueue = async (
+  items: readonly Track[],
+  startIndex: number,
+  repeatMode: RepeatMode,
+  keepActiveIfSame: boolean,
+  autoPlay: boolean,
+  originalOrder?: readonly number[],
+): Promise<{ ok: boolean; keptActive: boolean }> => {
+  if (items.length === 0) return { ok: false, keptActive: false };
+  const status = useStatusStore();
+  const media = useMediaStore();
+  const idx = Math.max(0, Math.min(startIndex, items.length - 1));
+  status.heartMode = false;
+  status.fmMode = false;
+  // 房间已指定实际播放顺序，避免再洗牌
+  status.shuffleMode = originalOrder ? "on" : "off";
+  status.repeatMode = repeatMode;
+  if (repeatMode === "one") cancelPendingTransition();
+  syncPlayMode();
+
+  const targetTrack = items[idx];
+  const canKeep =
+    keepActiveIfSame &&
+    media.track?.source === "netease" &&
+    media.track.id === targetTrack.id &&
+    status.state !== "idle" &&
+    status.state !== "stopped";
+  if (
+    canKeep &&
+    queue.replaceQueueKeepingActive(
+      items,
+      idx,
+      media.track!.id,
+      undefined,
+      "netease",
+      originalOrder,
+    )
+  ) {
+    status.playIndex = idx;
+    scheduleNextTrackPreload();
+    return { ok: true, keptActive: true };
+  }
+
+  queue.setQueue(items, undefined, originalOrder);
+  status.playIndex = idx;
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay);
+  return { ok: true, keptActive: false };
+};
+
+/**
+ * 一起听切换到房间队列中指定下标的歌曲（支持携带初始进度与暂停态加载）
+ * @param index - 队列位置
+ * @param autoPlay - 加载后是否开始播放
+ * @param startPositionMs - 期望起始位置（毫秒）
+ */
+export const applyTogetherTrack = async (
+  index: number,
+  autoPlay: boolean,
+  startPositionMs?: number,
+): Promise<boolean> => {
+  const status = useStatusStore();
+  if (index < 0 || index >= queue.queueLength.value) return false;
+  status.fmMode = false;
+  status.playIndex = index;
+  await loadTrack(
+    status.currentTrack,
+    status.currentPlaybackContext,
+    autoPlay,
+    startPositionMs && startPositionMs > 0 ? { startPosition: startPositionMs } : {},
+  );
+  return true;
+};
+
+/** 点播指定队列位置，受限曲目保留原下标并提示，点当前曲时仅恢复播放 */
 export const playAtIndex = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked) {
+    const target = queue.queue.value[index];
+    if (target && !together.isTrackAllowed(target)) {
+      together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(target) ?? "non_ncm");
+      return;
+    }
+    if (target && !together.canPlayTogether(target.id)) {
+      together.notifyRestricted();
+      return;
+    }
+  }
   if (index === status.playIndex) {
     if (!status.isPlaying && useMediaStore().track) play();
     return;
@@ -1250,7 +1529,7 @@ export const prevTrack = async (): Promise<void> => {
   if (status.fmMode) return;
   if (queue.queueLength.value === 0) return;
   status.playIndex = status.playIndex > 0 ? status.playIndex - 1 : queue.queueLength.value - 1;
-  await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, true, { togetherStep: -1 });
 };
 
 /** 队列播放结束，通知主进程停止并更新状态 */
@@ -1399,6 +1678,11 @@ export const insertToQueue = (
   afterIndex?: number,
   context?: PlaybackContext,
 ): number => {
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked && !together.isTrackAllowed(item)) {
+    together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(item) ?? "non_ncm");
+    return -1;
+  }
   const status = useStatusStore();
   const len = queue.queue.value.length;
   const raw = afterIndex ?? status.playIndex + 1;
@@ -1432,10 +1716,17 @@ export const insertManyToQueue = (
   context?: PlaybackContext,
 ): number => {
   if (items.length === 0) return 0;
+  const together = getActiveTogetherStore();
+  let effectiveItems = items;
+  if (together?.isSyncLocked) {
+    const filtered = together.filterTracksForActiveSession(items, { action: "enqueue" });
+    if (!filtered.allowed || filtered.tracks.length === 0) return 0;
+    effectiveItems = filtered.tracks;
+  }
   const status = useStatusStore();
   const seen = new Set(queue.queue.value.map((track) => track.id));
   const fresh: Track[] = [];
-  for (const item of items) {
+  for (const item of effectiveItems) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     fresh.push(item);
@@ -1451,16 +1742,27 @@ export const insertManyToQueue = (
  * 如果是当前正在播放的歌曲则继续播放，不重新加载
  */
 export const playNow = async (item: Track, context?: PlaybackContext): Promise<void> => {
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked && !together.isTrackAllowed(item)) {
+    together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(item) ?? "non_ncm");
+    return;
+  }
+  if (together?.isSyncLocked && !together.canPlayTogether(item.id)) {
+    together.notifyRestricted();
+    return;
+  }
   const status = useStatusStore();
   const media = useMediaStore();
   // 同一首歌且已成功加载
-  if (media.track?.id === item.id && status.currentSource) {
+  if (media.track?.id === item.id && media.track?.source === item.source && status.currentSource) {
     if (!status.isPlaying) play();
     return;
   }
   // 退出 FM
   status.fmMode = false;
-  status.playIndex = insertToQueue(item, undefined, context);
+  const idx = insertToQueue(item, undefined, context);
+  if (idx < 0) return;
+  status.playIndex = idx;
   await loadTrack(item, context);
 };
 
@@ -1590,6 +1892,10 @@ export const initPlayer = async (): Promise<void> => {
   unsubscribe = window.api.player.onEvent(handleEvent);
   // 安装播放统计累加器
   installPlayStats();
+  // 安装 NCM 双人一起听同步服务
+  const together = useTogetherStore();
+  together.install();
+  installNextTrackPreloadWatchers(together);
   // 订阅主进程下发的歌词偏移变化
   const media = useMediaStore();
   // 当前歌曲喜欢状态变化时同步到托盘菜单
@@ -1610,13 +1916,19 @@ export const initPlayer = async (): Promise<void> => {
   } catch (error) {
     console.error("[player] requestSnapshot failed", error);
   }
-  // 下一首预载的监听器
-  installNextTrackPreloadWatchers();
   scheduleNextTrackPreload();
 };
 
-/** 恢复上次播放状态 */
+/** 一起听优先恢复，房间失效且期间无新播放操作时才回退到本地进度 */
 export const restoreLastTrack = async (): Promise<void> => {
+  const together = getActiveTogetherStore();
+  if (together?.state === "starting" && together.resuming) {
+    const pendingToken = trackToken;
+    const revision = intentRevision;
+    await until(() => together.state).not.toBe("starting");
+    if (pendingToken !== trackToken || revision !== intentRevision) return;
+  }
+  if (together && together.state !== "idle") return;
   const status = useStatusStore();
   const settings = useSettingsStore();
   const media = useMediaStore();

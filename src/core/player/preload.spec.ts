@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
   };
   return {
     track,
+    preset: { skipKeywordsSongs: false, skipTrackKeywords: ["Next"] },
     transitionPreference: "standard" as "conservative" | "standard" | "eager",
     transitionMode: "crossfade" as TransitionMode,
     automixCrossfadeFallback: false,
@@ -51,7 +52,7 @@ vi.mock("./fm", () => ({}));
 vi.mock("./stats", () => ({ installPlayStats: vi.fn(), onTrackEnded: mocks.onTrackEnded }));
 vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({
-    preset: { skipKeywordsSongs: false, skipTrackKeywords: [] },
+    preset: mocks.preset,
     player: {
       transitionMode: mocks.transitionMode,
       transitionPreference: mocks.transitionPreference,
@@ -115,7 +116,6 @@ vi.mock("@/utils/errors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/errors")>()),
   handleError: vi.fn(),
 }));
-vi.mock("@/utils/preset/skipKeywords", () => ({ shouldSkipKeywordTrack: () => false }));
 vi.mock("@/i18n", () => ({ default: { global: { t: (value: string) => value } } }));
 
 describe("切歌消费真实预载", () => {
@@ -342,6 +342,8 @@ describe("交叉过渡的队列交接", () => {
     mocks.status.repeatMode = "off";
     mocks.status.abLoop.enable = false;
     mocks.status.fmMode = false;
+    mocks.preset.skipKeywordsSongs = false;
+    mocks.status.shuffleMode = "off";
     mocks.transitionPreference = "standard";
     mocks.transitionMode = "crossfade";
     mocks.automixCrossfadeFallback = false;
@@ -386,6 +388,33 @@ describe("交叉过渡的队列交接", () => {
     expect(mocks.stop).not.toHaveBeenCalled();
     expect(mocks.onTrackEnded).toHaveBeenCalledWith(false);
   });
+
+  it.for([0, 1])(
+    "一起听从随机队列下标 %i 按房间曲序过渡，只标记一次自然切歌",
+    async (index, { onTestFinished }) => {
+      const { createPinia, getActivePinia, setActivePinia } = await import("pinia");
+      const previous = getActivePinia();
+      setActivePinia(createPinia());
+      onTestFinished(() => {
+        setActivePinia(previous);
+      });
+      const together = (await import("@/stores/together")).useTogetherStore();
+      together.state = "active";
+      mocks.status.shuffleMode = "on";
+      mocks.status.playIndex = index;
+      if (index === 1) {
+        mocks.status.currentTrack = mocks.track;
+        mocks.media.track = mocks.track;
+      }
+      mocks.preset.skipKeywordsSongs = true;
+      const player = await import("./index");
+      await player.trySmartTransition(5000);
+      expect(mocks.media.track.id).toBe(index === 0 ? "next" : "old");
+      expect(mocks.status.playIndex).toBe(1 - index);
+      expect(player.consumeAutoTrackEnd()).toBe(true);
+      expect(player.consumeAutoTrackEnd()).toBe(false);
+    },
+  );
 
   it.each([
     [10000, 5000],
@@ -804,6 +833,7 @@ describe("交叉过渡的队列交接", () => {
     await transition;
     expect(mocks.status.playIndex).toBe(0);
     expect(mocks.load).not.toHaveBeenCalled();
+    expect(player.consumeAutoTrackEnd()).toBe(false);
     finishStop({ success: true });
     await stopping;
     expect(mocks.status.state).toBe("stopped");

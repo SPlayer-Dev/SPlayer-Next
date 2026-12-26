@@ -1,5 +1,5 @@
 import localforage from "localforage";
-import type { PlaybackContext, PlaybackQueueItem, Track } from "@shared/types/player";
+import type { PlaybackContext, PlaybackQueueItem, Track, TrackSource } from "@shared/types/player";
 
 /** 持久化存储实例 */
 const db = localforage.createInstance({ name: "splayer", storeName: "queue" });
@@ -58,14 +58,54 @@ export const restoreQueue = async (): Promise<void> => {
 };
 
 /**
- * 替换整个队列，清除洗牌备份
+ * 替换整个队列，同时保存已有随机顺序对应的原序
  * @param items - 新的歌曲列表
  * @param context - 队列中曲目共用的播放来源上下文
+ * @param originalOrder - 原序中各项在新队列中的下标，未传则清除洗牌备份
  */
-export const setQueue = (items: readonly Track[], context?: PlaybackContext): void => {
-  queueEntries.value = items.map((track) => createQueueItem(track, context));
-  originalQueue.value = null;
+export const setQueue = (
+  items: readonly Track[],
+  context?: PlaybackContext,
+  originalOrder?: readonly number[],
+): void => {
+  const entries = items.map((track) => createQueueItem(track, context));
+  queueEntries.value = entries;
+  originalQueue.value = originalOrder?.map((i) => entries[i]) ?? null;
   save();
+};
+
+/**
+ * 围绕当前正在播放的曲目替换整个队列，保留该曲目原有队列项与上下文而不触发重载
+ * @param items - 新的歌曲列表
+ * @param activeIndex - 当前播放曲目在新列表中的索引
+ * @param expectedActiveTrackId - 期望保留的当前歌曲 ID
+ * @param context - 新增项共用的播放来源上下文
+ * @param expectedSource - 期望保留的当前歌曲来源
+ * @param originalOrder - 原序中各项在新队列中的下标，未传则清除洗牌备份
+ * @returns 是否成功替换
+ */
+export const replaceQueueKeepingActive = (
+  items: readonly Track[],
+  activeIndex: number,
+  expectedActiveTrackId: string,
+  context?: PlaybackContext,
+  expectedSource?: TrackSource,
+  originalOrder?: readonly number[],
+): boolean => {
+  if (items.length === 0 || activeIndex < 0 || activeIndex >= items.length) return false;
+  const target = items[activeIndex];
+  const source = expectedSource ?? target.source;
+  if (target.id !== expectedActiveTrackId || target.source !== source) return false;
+  const existing = queueEntries.value.find(
+    (entry) => entry.track.id === expectedActiveTrackId && entry.track.source === source,
+  );
+  const entries = items.map((track, idx) =>
+    idx === activeIndex && existing ? existing : createQueueItem(track, context),
+  );
+  queueEntries.value = entries;
+  originalQueue.value = originalOrder?.map((i) => entries[i]) ?? null;
+  save();
+  return true;
 };
 
 /**

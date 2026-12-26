@@ -40,7 +40,7 @@ export const fetchPlaylist = async (
   options.onMeta?.(toPlaylist(raw));
   options.onTrackIds?.((raw.trackIds ?? []).map((item: { id: number }) => String(item.id)));
 
-  const firstBatch = songsToTracks(raw.tracks);
+  const firstBatch = songsToTracks(raw.tracks, body?.privileges);
   if (firstBatch.length > 0) options.onBatch?.(firstBatch);
 
   const have = new Set(firstBatch.map((t) => Number(t.id)));

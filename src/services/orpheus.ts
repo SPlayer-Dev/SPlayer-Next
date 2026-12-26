@@ -1,4 +1,6 @@
+import { parseTogetherInvite } from "@shared/types/together";
 import * as player from "@/core/player";
+import { useTogetherStore } from "@/stores/together";
 import { songsByIds } from "@/apis/song/netease";
 import { navigateToAlbum, navigateToPlaylist } from "@/utils/navigate";
 
@@ -39,10 +41,17 @@ export const parseOrpheus = (url: string): OrpheusPayload | null => {
 };
 
 /**
- * 处理一次 orpheus 唤起：单曲立即播放，专辑/歌单跳应用内详情页
+ * 处理 orpheus 唤起的外部一起听邀请、单曲播放与专辑或歌单跳转
  * @param url - orpheus:// 链接
  */
 export const handleOrpheus = async (url: string): Promise<void> => {
+  const invite = parseTogetherInvite(url);
+  if (invite) {
+    const together = useTogetherStore();
+    together.dialogOpen = true;
+    await together.joinInvite(invite, "third_party_invite");
+    return;
+  }
   const data = parseOrpheus(url);
   if (!data) return;
   switch (data.type) {

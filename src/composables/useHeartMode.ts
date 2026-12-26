@@ -50,8 +50,8 @@ export const useHeartMode = () => {
         toast.warning(t("player.heartMode.failed"));
         return;
       }
-      await player.playHeartMode(tracks);
-      toast.success(t("player.heartMode.entered"));
+      const ok = await player.playHeartMode(tracks);
+      if (ok) toast.success(t("player.heartMode.entered"));
     } catch (error) {
       console.error("[heartMode] 进入失败:", error);
       toast.warning(t("player.heartMode.failed"));

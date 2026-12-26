@@ -20,6 +20,8 @@ const PLATFORM_TO_PLUGIN_SOURCE: Record<Platform, string> = {
 
 /** 解析选项 */
 export interface ResolveTrackSourceOptions {
+  /** 共同试听只使用平台返回的授权音源 */
+  officialOnly?: boolean;
   /** 当前磁盘缓存已读失败，恢复时直接选择其他源 */
   skipCache?: boolean;
   /** 已下载文件加载失败时跳过，继续解析缓存或在线音源 */
@@ -257,7 +259,9 @@ const resolveOnlineUrl = async (
       officialErrorCode = ErrorCode.NETWORK_ERROR;
     }
   }
-  const pluginResolved = await resolveByPlugin(track, songLevel, options.skipPluginIds ?? []);
+  const pluginResolved: OnlineResolveResult = options.officialOnly
+    ? { ok: false, errorCode: officialErrorCode ?? ErrorCode.PLAYBACK_FAILED }
+    : await resolveByPlugin(track, songLevel, options.skipPluginIds ?? []);
   if (pluginResolved.ok) return pluginResolved;
   if (trial && settings.player.allowTrialPlay) {
     return {
@@ -335,7 +339,7 @@ export const resolveTrackSource = async (
       pluginId: resolved.pluginId,
     };
   }
-  if (!options.skipDownloaded) {
+  if (!options.skipDownloaded && !options.officialOnly) {
     try {
       const downloaded = await window.api.download.lookup({
         source: track.source,
@@ -355,7 +359,7 @@ export const resolveTrackSource = async (
   }
   const cacheKey = cacheKeyForTrack(track, songLevel);
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
-  if (cacheEnabled && !options.skipCache) {
+  if (cacheEnabled && !options.skipCache && !options.officialOnly) {
     const cached = await window.api.cache.song.lookup(cacheKey!);
     if (cached) return { source: cached, fromCache: true, provider: "cache" };
   }
@@ -402,7 +406,7 @@ export const resolveTrackSource = async (
         provider: resolved.provider,
         pluginId: resolved.pluginId,
       };
-      if (cacheEnabled && !resolved.isTrial) {
+      if (cacheEnabled && !resolved.isTrial && !options.officialOnly) {
         result.cacheRequest = async (preloadId, signal) => {
           if (signal?.aborted) return null;
           if (resolved.refreshAt != null && resolved.refreshAt <= Date.now()) return null;

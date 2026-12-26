@@ -12,6 +12,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
 import { useMediaStore } from "@/stores/media";
+import type { useTogetherStore } from "@/stores/together";
 import * as queue from "@/stores/queue";
 import { isAutoMixReady, connectAutoMixComponents } from "@/services/automix";
 import { AUTOMIX_ARM_LEAD_MS } from "@shared/constants/playback";
@@ -36,6 +37,10 @@ let pendingCover: HTMLImageElement | null = null;
 let transitionPreparedId: string | null = null;
 let stopContextWatch: (() => void) | null = null;
 let stopAutoMixComponents: (() => void) | null = null;
+type TogetherStore = ReturnType<typeof useTogetherStore>;
+let together:
+  | (Pick<TogetherStore, "isSyncLocked"> & Partial<Pick<TogetherStore, "access" | "preloadAccess">>)
+  | undefined;
 
 /**
  * 拼装上下文指纹，用于去重与作废
@@ -233,6 +238,8 @@ export const scheduleNextTrackPreload = (): void => {
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    togetherLocked: together?.isSyncLocked,
+    togetherAccess: together?.preloadAccess,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -334,9 +341,13 @@ export const scheduleNextTrackPreload = (): void => {
   })();
 };
 
-/** 安装预载上下文监听 */
-export const installNextTrackPreloadWatchers = (): void => {
+/**
+ * 安装预载上下文监听
+ * @param session - 播放器注入的一起听状态，进退房时同步重选预载曲目
+ */
+export const installNextTrackPreloadWatchers = (session?: typeof together): void => {
   if (stopContextWatch) return;
+  together = session;
   const settings = useSettingsStore();
   if (settings.player.transitionMode === "automix")
     stopAutoMixComponents = connectAutoMixComponents();
@@ -359,6 +370,9 @@ export const installNextTrackPreloadWatchers = (): void => {
       status.state,
       status.fmMode,
       status.shuffleMode,
+      together?.isSyncLocked,
+      together?.access?.revision,
+      together?.access?.state,
       settings.preset.skipKeywordsSongs,
       settings.preset.skipTrackKeywords.join(","),
       queue.queue.value,
@@ -399,6 +413,7 @@ export const installNextTrackPreloadWatchers = (): void => {
 export const disposeNextTrackPreload = (): void => {
   stopContextWatch?.();
   stopContextWatch = null;
+  together = undefined;
   stopAutoMixComponents?.();
   stopAutoMixComponents = null;
   invalidateNextTrackPreload();

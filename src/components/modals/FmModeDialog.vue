@@ -7,6 +7,7 @@ import type { PersonalFmMode, PersonalFmSubMode } from "@shared/types/platform/n
 import * as player from "@/core/player";
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
+import { useTogetherStore } from "@/stores/together";
 
 const props = defineProps<{
   /** 是否打开对话框 */
@@ -142,8 +143,14 @@ watch(
  * 切换模式
  * @param mode - 目标模式
  */
+const together = useTogetherStore();
+
 const selectMode = async (mode: PersonalFmMode): Promise<void> => {
   if (switching.value) return;
+  if (together.isSyncLocked) {
+    together.notifyPersonalFmUnsupported();
+    return;
+  }
   activeMode.value = mode;
 
   if (mode !== "SCENE_RCMD") {
@@ -172,6 +179,10 @@ const selectMode = async (mode: PersonalFmMode): Promise<void> => {
  */
 const selectSubMode = async (submode: PersonalFmSubMode, label: string): Promise<void> => {
   if (switching.value) return;
+  if (together.isSyncLocked) {
+    together.notifyPersonalFmUnsupported();
+    return;
+  }
   activeMode.value = "SCENE_RCMD";
   activeSubMode.value = submode;
 

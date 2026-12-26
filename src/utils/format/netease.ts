@@ -1,6 +1,6 @@
 import type { Album, Artist, AudioQuality, Playlist, Track } from "@shared/types/player";
 import type { UserSubcount } from "@/types/user";
-import type { NeteaseSong } from "@shared/types/platform/netease";
+import type { NeteasePrivilege, NeteaseSong } from "@shared/types/platform/netease";
 
 /** NCM mark 位标识中的脏标（1 << 20） */
 const NETEASE_EXPLICIT_MARK = 1 << 20;
@@ -126,16 +126,36 @@ export const songToTrack = (song: NeteaseSong): Track => {
     quality: pickQuality(song),
     fee: song.fee,
     explicit: song.mark != null && (song.mark & NETEASE_EXPLICIT_MARK) !== 0 ? true : undefined,
-    cloud: song.pc != null ? true : undefined,
+    cloud: song.pc != null || song.privilege?.cs === true ? true : undefined,
   };
 };
 
 /**
- *  songs 列表 → Track 列表，空/缺省安全
+ * songs 列表 → Track 列表，空/缺省安全
  * @param songs - 接口返回的 songs 数组
+ * @param privileges - 与 songs 同序或按 id 对应的权限列表（用于补充云盘标记）
  */
-export const songsToTracks = (songs: NeteaseSong[] | undefined | null): Track[] =>
-  songs?.map(songToTrack) ?? [];
+export const songsToTracks = (
+  songs: NeteaseSong[] | undefined | null,
+  privileges?: NeteasePrivilege[] | null,
+): Track[] => {
+  if (!songs?.length) return [];
+  const cloudIds = new Set<number>();
+  if (privileges?.length) {
+    for (const priv of privileges) {
+      if (priv?.cs === true && typeof priv.id === "number") {
+        cloudIds.add(priv.id);
+      }
+    }
+  }
+  return songs.map((song) => {
+    const track = songToTrack(song);
+    if (!track.cloud && cloudIds.has(song.id)) {
+      return { ...track, cloud: true };
+    }
+    return track;
+  });
+};
 
 /**
  * 歌单条目 → 应用层 Playlist
