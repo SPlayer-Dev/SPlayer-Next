@@ -1179,6 +1179,47 @@ describe("一起听实时消息", () => {
     kind: "play",
     play: makePlay("GOTO", target, "PLAY", 0, 1_700_000_000_050 + seq, FRIEND),
   });
+  it("原版消息未指明发送者时即时应用暂停、继续和拖动，不发回操作", async () => {
+    const h = await setup();
+    const start = 1_700_000_000_100;
+    h.push({ kind: "play", play: makePlay("PAUSE", "2", "PAUSE", 7800, start, "") });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.isPlaying()).toBe(false);
+    h.push({ kind: "play", play: makePlay("PLAY", "2", "PLAY", 7800, start + 200, "") });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.isPlaying()).toBe(true);
+    h.push({ kind: "play", play: makePlay("PROGRESS", "2", "PLAY", 25500, start + 300, "") });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(h.getSeekCalls().at(-1)).toBe(25500);
+    expect(h.playReports).toHaveLength(1);
+    expect(h.api.getPlaylist).not.toHaveBeenCalled();
+  });
+  it("未指明发送者的疑似本端回声须查快照，不把已暂停的播放器切回播放", async () => {
+    const h = await setup();
+    const initial = h.playReports[0];
+    h.localPause();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.playReports.at(-1)?.action).toBe("PAUSE");
+    const echo = {
+      ...makePlay(
+        initial.action,
+        initial.target,
+        initial.status,
+        initial.progressMs,
+        1_700_000_000_100,
+        "",
+      ),
+      clientSeq: initial.clientSeq,
+    };
+    h.push({ kind: "play", play: echo });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(h.isPlaying()).toBe(false);
+    expect(h.adapter.play).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(h.api.getPlaylist).toHaveBeenCalledTimes(1);
+    expect(h.playReports).toHaveLength(2);
+  });
+
   it("实时切歌无需等待轮询，慢快照不能覆盖新指令", async () => {
     const h = await setup();
     const slow = Promise.withResolvers<TogetherCallResult>();

@@ -61,7 +61,8 @@ const parseRoomEvent = (data: unknown, chatRoomId: string): TogetherPush | null 
   switch (payload.type) {
     case 20000: {
       const play = parseReportedPlay(payload.content);
-      return play?.target && play.serverSeq && play.userId
+      // 原版有时仅在业务外层附带用户编号，不能据此认定播放指令来自本机
+      return play?.target && play.serverSeq && (play.userId || readUser(ext.userId))
         ? { kind: "play", play }
         : { kind: "sync" };
     }

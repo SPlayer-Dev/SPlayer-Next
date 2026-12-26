@@ -1214,6 +1214,18 @@ export class TogetherSessionController {
         const play = this.pendingPush;
         this.pendingPush = null;
         if (play.serverSeq <= this.serverSeq) continue;
+        // 外层用户编号不能证明发送者。疑似本机回声时回查，避免用旧操作覆盖新状态
+        if (
+          !play.userId &&
+          this.recentPlays.some(
+            (sent) =>
+              this.samePlayIntent(play, sent) &&
+              (play.progressMs === sent.progressMs || (play.action === "GOTO" && !play.progressMs)),
+          )
+        ) {
+          this.wakePoll();
+          continue;
+        }
         if (this.recentPlays.some((sent) => this.matchesPlay(play, sent))) {
           if (this.unconfirmedPlay && this.matchesPlay(play, this.unconfirmedPlay.command)) {
             this.unconfirmedPlay = null;
@@ -2114,6 +2126,16 @@ export class TogetherSessionController {
     return this.api.reportPlay(command);
   }
 
+  /** 同一序号、动作和目标可能来自本机，进度归一化时仍需防止重复执行 */
+  private samePlayIntent(play: TogetherReportedPlay, command: TogetherPlayPayload): boolean {
+    return (
+      play.clientSeq === command.clientSeq &&
+      play.target === command.target &&
+      play.status === command.status &&
+      play.action === command.action
+    );
+  }
+
   /** 回显须来自比操作前更新的服务端快照，避免重启后旧指令误确认 */
   private matchesPlay(
     play: TogetherReportedPlay | undefined,
@@ -2122,11 +2144,8 @@ export class TogetherSessionController {
     return (
       play?.userId === this.me &&
       play.serverSeq > this.serverSeq &&
-      play.clientSeq === command.clientSeq &&
-      play.target === command.target &&
       play.progressMs === command.progressMs &&
-      play.status === command.status &&
-      play.action === command.action
+      this.samePlayIntent(play, command)
     );
   }
 

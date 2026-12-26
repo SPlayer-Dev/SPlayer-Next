@@ -28,6 +28,7 @@ const frame = (
   content: unknown,
   roomid: string | number = "chat",
   attach = true,
+  outerUser?: number | string,
 ) => {
   const message = { content: { type, content } };
   const room = attach ? { roomid, attach: JSON.stringify(message) } : { roomid, ...message };
@@ -37,6 +38,7 @@ const frame = (
     id,
     data: JSON.stringify({
       bizType: "listen_together",
+      userId: outerUser,
       content: JSON.stringify(room),
     }),
   });
@@ -110,6 +112,42 @@ describe("一起听主进程推送", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it.each(["PAUSE", "PLAY", "PROGRESS", "GOTO"] as const)(
+    "原版 %s 仅外层带用户编号，直接分发指令但不推断发送者",
+    async (commandType) => {
+      const h = harness();
+      await h.start();
+      const content = {
+        ...play,
+        commandType,
+        playStatus: commandType === "PAUSE" ? "PAUSE" : "PLAY",
+        userId: undefined,
+        triggerType: null,
+      };
+      h.receive(frame(1, 20000, content, "chat", true, 42));
+      expect(h.notify).toHaveBeenLastCalledWith({
+        kind: "play",
+        play: expect.objectContaining({
+          action: commandType,
+          userId: "",
+          target: "88",
+          serverSeq: 1001,
+        }),
+      });
+      h.receive(frame(2, 20000, content, "chat", false, "invalid"));
+      h.receive(frame(3, 20000, { ...content, serverSeq: 0 }, "chat", true, 42));
+      h.receive(frame(4, 20000, { ...content, userId: [] }, "chat", true, 42));
+      h.receive(frame(5, 20000, content));
+      expect(h.notify.mock.calls.slice(2).map(([event]) => event.kind)).toEqual([
+        "sync",
+        "sync",
+        "sync",
+        "sync",
+      ]);
+      h.client.close();
+    },
+  );
 
   it("消息中的数值聊天室编号匹配快照字符串，不接受相似或丢失精度的编号", async () => {
     const h = harness("101");
