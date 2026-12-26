@@ -5,6 +5,7 @@ import persistedState from "pinia-plugin-persistedstate";
 import { createI18n } from "vue-i18n";
 import { nextTick } from "vue";
 import { useStatusStore } from "@/stores/status";
+import { useTogetherStore } from "@/stores/together";
 import * as player from "@/core/player";
 import { buildRegistry, dispatch } from "@/core/hotkey/registry";
 import Toolbar from "./Toolbar.vue";
@@ -36,8 +37,15 @@ const mountToolbar = () => {
       ],
       stubs: {
         SPopover: { template: '<div><slot name="trigger" /><slot /></div>' },
-        SButton: { template: '<button><slot name="icon" /><slot /></button>' },
-        SDropdownMenu: { template: "<div><slot /></div>" },
+        SButton: {
+          props: ["title"],
+          template: '<button :title="title"><slot name="icon" /><slot /></button>',
+        },
+        SDropdownMenu: {
+          name: "SDropdownMenu",
+          props: ["items"],
+          template: '<div data-test="more-menu"><slot /></div>',
+        },
         EqualizerDialog: true,
         SpeedDialog: true,
         AutoCloseDialog: true,
@@ -50,16 +58,18 @@ const mountToolbar = () => {
         IconLucideVolume2: true,
         IconLucideCaptions: true,
         IconLucideListMusic: true,
+        IconLucideUsers: true,
       },
     },
   });
   wrappers.push(wrapper);
   const status = useStatusStore(pinia);
+  const together = useTogetherStore(pinia);
   vi.mocked(player.setVolume).mockImplementation(async (gain) => {
     status.volume = gain;
   });
   buildRegistry();
-  return { wrapper, status };
+  return { wrapper, status, together };
 };
 
 beforeEach(() => localStorage.clear());
@@ -143,5 +153,25 @@ describe("感知音量控制", () => {
     await nextTick();
     await wrapper.get("button").trigger("wheel", { deltaY: -100 });
     expect(status.volume).toBe(1);
+  });
+});
+
+describe("一起听入口去重", () => {
+  it("空闲时仅在更多菜单显示，进入房间后仅在工具栏高亮显示", async () => {
+    const { wrapper, together } = mountToolbar();
+    const getTogetherMenuItem = () => {
+      const dropdown = wrapper.getComponent({ name: "SDropdownMenu" });
+      const items = (dropdown.props("items") ?? []) as Array<{ key: string; show?: boolean }>;
+      return items.find((item) => item.key === "together");
+    };
+
+    expect(wrapper.find('button[title="together.title"]').exists()).toBe(false);
+    expect(getTogetherMenuItem()?.show).toBe(true);
+
+    together.state = "active";
+    await nextTick();
+
+    expect(wrapper.find('button[title="together.title"]').exists()).toBe(true);
+    expect(getTogetherMenuItem()?.show).toBe(false);
   });
 });

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useSettingsStore } from "@/stores/settings";
+import { useTogetherStore } from "@/stores/together";
 
 const settings = useSettingsStore();
+const together = useTogetherStore();
 
 watchEffect(() => {
   document.documentElement.toggleAttribute("data-reduced-motion", settings.reducedMotion);
@@ -15,4 +17,5 @@ watchEffect(() => {
 <template>
   <AppBackground />
   <RouterView />
+  <TogetherDialog v-model:open="together.dialogOpen" />
 </template>
