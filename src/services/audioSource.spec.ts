@@ -163,3 +163,28 @@ describe("音源解析失败原因", () => {
     expect(mocks.error).toHaveBeenCalledExactlyOnceWith(ErrorCode.NETEASE_UNAVAILABLE);
   });
 });
+
+describe("NCM 共同试听只使用平台音源", () => {
+  it.each([false, true])(
+    "平台返回试听片段为 %s 时跳过已有下载和缓存，不安排新缓存",
+    async (clip) => {
+      mocks.settings.player.allowTrialPlay = true;
+      mocks.settings.system.cache.songCache.enabled = true;
+      mocks.lookup.mockResolvedValue("local.flac");
+      mocks.cacheLookup.mockResolvedValue("cached.flac");
+      mocks.netease.mockResolvedValueOnce({
+        available: true,
+        url: "https://example.invalid/official",
+        isTrial: clip,
+      });
+      const result = await resolveTrackSource(
+        { id: "10", source: "netease", title: "10", artists: [], duration: 180000 },
+        { officialOnly: true },
+      );
+      expect(result?.provider).toBe(clip ? "trial" : "official");
+      expect(result?.cacheRequest).toBeUndefined();
+      expect(mocks.lookup).not.toHaveBeenCalled();
+      expect(mocks.cacheLookup).not.toHaveBeenCalled();
+    },
+  );
+});

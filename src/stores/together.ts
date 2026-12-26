@@ -35,6 +35,8 @@ import * as playback from "@/services/playback";
 import * as queue from "@/stores/queue";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
+import { useSettingsStore } from "@/stores/settings";
+import type { TogetherAccessSummary } from "@/services/together/privileges";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
@@ -57,6 +59,13 @@ export const useTogetherStore = defineStore(
   () => {
     const state = ref<TogetherState>("idle");
     const connected = ref(true);
+    const realtime = ref(false);
+    const access = shallowRef<TogetherAccessSummary>({
+      state: "solo",
+      unavailable: 0,
+      trials: 0,
+      revision: 0,
+    });
     const roomId = ref("");
     const creatorId = ref("");
     const members = ref<TogetherMember[]>([]);
@@ -97,13 +106,31 @@ export const useTogetherStore = defineStore(
       toast.warning(message);
     };
 
-    /** 判断某曲目在当前一起听状态下是否允许播放或入队 */
+    /** 判断一首歌能否加入共享队列，共同播放限制单独处理 */
     const isTrackAllowed = (track: Track | null | undefined): boolean => {
       if (!isSyncLocked.value) return true;
       return controller
         ? controller.isTrackAllowedInSession(track)
         : isTogetherEligibleTrack(track);
     };
+
+    /** 仅在房间内限制双方不能共同播放的歌曲，不删除共享队列中的条目 */
+    const canPlayTogether = (id: string): boolean =>
+      !isSyncLocked.value || !controller || controller.privileges.canPlay(id);
+
+    /** 读取试听范围，区间相对整曲且以毫秒计 */
+    const trialWindow = (id: string) =>
+      isSyncLocked.value && controller ? controller.privileges.trial(id) : null;
+
+    /** 本地换单或点歌时按当前队列校验共同权限 */
+    const prepareLocalPlayback = () => controller?.prepareLocalPlayback() ?? null;
+
+    /** 预载与原生无缝切歌共用一次权限判断 */
+    const preloadAccess = (id: string) => controller?.privileges.preloadAccess(id) ?? "full";
+
+    /** 合并连续手动点击受限歌曲产生的提示 */
+    const notifyRestricted = () =>
+      showThrottledWarning("privilege", i18n.global.t("together.restricted"));
 
     /** 提示单首曲目不支持一起听 */
     const notifyIneligibleTrack = (reason: TogetherIneligibleReason): void => {
@@ -246,6 +273,7 @@ export const useTogetherStore = defineStore(
         loading: status.trackLoading,
         playing,
         positionMs: Math.round(playback.getCurrentTime()),
+        trialClip: player.isTrialSource(),
         durationMs: status.duration,
         seekRevision: player.seekRevision.value,
         autoEnded,
@@ -255,6 +283,8 @@ export const useTogetherStore = defineStore(
     const applyView = (view: TogetherViewState): void => {
       state.value = view.state;
       connected.value = view.connected;
+      realtime.value = view.realtime;
+      access.value = view.access;
       roomId.value = view.roomId;
       creatorId.value = view.creatorId;
       members.value = view.members;
@@ -302,7 +332,9 @@ export const useTogetherStore = defineStore(
 
       controller = new TogetherSessionController({
         api: neteaseTogetherApi,
+        schedule: window.api?.apis?.scheduleTogether,
         player: {
+          allowTrial: () => useSettingsStore().player.allowTrialPlay,
           getAccountId: () => (user.profile?.userId ? String(user.profile.userId) : null),
           getPlaybackSnapshot: readLocalSnapshot,
           getQueueSnapshot: () => ({
@@ -487,6 +519,13 @@ export const useTogetherStore = defineStore(
       if (await leaveCurrentRoom()) toast.info(i18n.global.t("together.left"));
     };
 
+    /** 清除本机的自动恢复记录，保留其他已接入客户端的房间 */
+    const detachRoom = async (): Promise<void> => {
+      if (!(await ensureController().detach())) return;
+      toast.info(i18n.global.t("together.detached"));
+      void probeExistingRoom();
+    };
+
     /** 复制当前房间邀请链接 */
     const copyShareLink = async (): Promise<boolean> => {
       if (!shareLink.value) return false;
@@ -507,6 +546,13 @@ export const useTogetherStore = defineStore(
       const user = useUserStore();
       const status = useStatusStore();
       const media = useMediaStore();
+      const settings = useSettingsStore();
+      watch(
+        () => settings.player.allowTrialPlay,
+        () => {
+          if (isActive.value) void ctrl.refreshPrivileges();
+        },
+      );
 
       watch(
         [
@@ -545,7 +591,10 @@ export const useTogetherStore = defineStore(
         { immediate: true, flush: "sync" },
       );
 
+      const reconnect = () => ctrl.onNetworkAvailable();
+      window.addEventListener("online", reconnect);
       window.addEventListener("beforeunload", () => {
+        window.removeEventListener("online", reconnect);
         ctrl.close();
       });
     };
@@ -553,6 +602,13 @@ export const useTogetherStore = defineStore(
     return {
       state,
       connected,
+      realtime,
+      access,
+      canPlayTogether,
+      trialWindow,
+      prepareLocalPlayback,
+      preloadAccess,
+      notifyRestricted,
       roomId,
       creatorId,
       members,
@@ -581,6 +637,7 @@ export const useTogetherStore = defineStore(
       joinInvite,
       joinFromText,
       leaveRoom,
+      detachRoom,
       copyShareLink,
       install,
     };

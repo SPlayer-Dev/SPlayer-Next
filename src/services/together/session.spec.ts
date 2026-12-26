@@ -7,6 +7,7 @@ import {
   type TogetherIneligibleReason,
   type TogetherQueueSummary,
   type TogetherPlayAction,
+  type TogetherPush,
   TogetherPlayMode,
   TogetherPlayStatus,
   TogetherPlaylist,
@@ -487,6 +488,23 @@ describe("TogetherSessionController", () => {
       former: "2",
       status: "PAUSE",
     });
+  });
+
+  it("房间轮询、状态和心跳使用后台计时器，仅断开本机时逐一释放", async () => {
+    const h = createHarness();
+    const cancel = vi.fn();
+    const schedule = vi.fn((_callback: () => void, _delayMs: number, _repeat?: boolean) => cancel);
+    const controller = new TogetherSessionController({ api: h.api, player: h.adapter, schedule });
+    expect(await controller.create()).toBe(true);
+    expect(schedule.mock.calls.map(([, delay, repeat]) => [delay, repeat])).toEqual([
+      [2000, true],
+      [10_000, true],
+      [20_000, true],
+    ]);
+    expect(await controller.detach()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(3);
+    expect(h.api.endRoom).not.toHaveBeenCalled();
+    expect(h.adapter.pause).toHaveBeenCalledTimes(1);
   });
 
   it("活动期间首次定时心跳在 20 秒送出", async () => {
@@ -1132,5 +1150,488 @@ describe("一起听随机模式", () => {
     expect(h.adapter.getQueueSnapshot().shuffleMode).toBe("on");
     expect(h.adapter.getQueueSnapshot().originalTracks?.map((t) => t.id)).toEqual(["1", "2"]);
     expect(h.getPlayLoadCount()).toBe(0);
+  });
+});
+
+describe("一起听实时消息", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const setup = async () => {
+    const h = createHarness();
+    const unsubscribe = vi.fn();
+    const subscriptions: Array<{ id: string; push: (e: TogetherPush) => void }> = [];
+    h.api.subscribe = (id, push) => {
+      subscriptions.push({ id, push });
+      return unsubscribe;
+    };
+    vi.mocked(h.api.createRoom).mockResolvedValue(
+      ok({ room: { ...makeRoom(), chatRoomId: "chat" } }),
+    );
+    expect(await h.controller.create()).toBe(true);
+    expect(subscriptions[0].id).toBe("chat");
+    return { ...h, unsubscribe, subscriptions, push: subscriptions[0].push };
+  };
+  const go = (target = "3", seq = 2): TogetherPush => ({
+    kind: "play",
+    play: makePlay("GOTO", target, "PLAY", 0, 1_700_000_000_050 + seq, FRIEND),
+  });
+  it("实时切歌无需等待轮询，慢快照不能覆盖新指令", async () => {
+    const h = await setup();
+    const slow = Promise.withResolvers<TogetherCallResult>();
+    vi.mocked(h.api.getPlaylist).mockReturnValueOnce(slow.promise);
+    const poll = h.controller.pollOnce();
+    h.push(go());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.controller.getView().realtime).toBe(true);
+    slow.resolve(makeList(["2", "1"], [], makePlay("GOTO", "1", "PLAY", 0, 100, FRIEND)));
+    await poll;
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.getQueueIds()).toEqual(["1", "2", "3"]);
+    h.push(go("1", 1));
+    h.push(go("3", 2));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.getPlayLoadCount()).toBe(1);
+  });
+  it("播放器首次接收切歌失败时，用同一序号的服务端快照重试", async () => {
+    const h = await setup();
+    const play = makePlay("GOTO", "3", "PLAY", 12_000, 1_700_000_000_055, FRIEND);
+    vi.mocked(h.adapter.applyTrack).mockRejectedValueOnce(new Error("暂时未就绪"));
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(makeList(["1", "2", "3"], [], play));
+    h.push({ kind: "play", play });
+    await vi.advanceTimersByTimeAsync(60);
+    expect(h.api.getPlaylist).toHaveBeenCalledTimes(1);
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.adapter.applyTrack).toHaveBeenCalledTimes(2);
+    expect(h.playReports).toHaveLength(1);
+  });
+
+  it("实时切歌未加载完就收到暂停，顺序执行且不反向广播", async () => {
+    const h = await setup();
+    const release = Promise.withResolvers<void>();
+    const apply = vi.mocked(h.adapter.applyTrack).getMockImplementation()!;
+    vi.mocked(h.adapter.applyTrack).mockImplementationOnce(async (...args) => {
+      await release.promise;
+      return apply(...args);
+    });
+    h.push(go());
+    h.push({
+      kind: "play",
+      play: makePlay("PAUSE", "3", "PAUSE", 7400, 1_700_000_000_080, FRIEND),
+    });
+    release.resolve();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.adapter.getPlaybackSnapshot()).toMatchObject({
+      songId: "3",
+      playing: false,
+      positionMs: 7400,
+    });
+    expect(h.playReports).toHaveLength(1);
+  });
+  it("跨曲进度先核实，连续队列通知合并为一次刷新", async () => {
+    const h = await setup();
+    h.push({
+      kind: "play",
+      play: makePlay("PROGRESS", "1", "PLAY", 3200, 1_700_000_000_052, FRIEND),
+    });
+    h.push({ kind: "queue" });
+    h.push({ kind: "queue" });
+    expect(h.getPlayIndex()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(h.api.getPlaylist).toHaveBeenCalledTimes(1);
+    expect(h.getPlayLoadCount()).toBe(0);
+  });
+  it("只按指名的进度补报请求发送并限制重复上报", async () => {
+    const h = await setup();
+    h.push({ kind: "heartbeat", ignoreUserIds: [ME] });
+    expect(h.playReports).toHaveLength(1);
+    h.push({ kind: "heartbeat", ignoreUserIds: [FRIEND] });
+    await vi.advanceTimersByTimeAsync(1);
+    h.push({ kind: "heartbeat", ignoreUserIds: [] });
+    expect(h.playReports).toHaveLength(2);
+    expect(h.playReports.at(-1)).toMatchObject({ action: "PROGRESS", progressMs: 1500 });
+  });
+  it("接通长连接不等同于已收到实时消息，断线时继续走轮询", async () => {
+    const h = await setup();
+    h.push({ kind: "online" });
+    expect(h.controller.getView().realtime).toBe(false);
+    h.push({ kind: "queue" });
+    expect(h.controller.getView().realtime).toBe(true);
+    h.push({ kind: "offline" });
+    expect(h.controller.getView()).toMatchObject({ realtime: false, connected: true });
+    await vi.advanceTimersByTimeAsync(2010);
+    expect(h.api.getPlaylist).toHaveBeenCalledTimes(2);
+  });
+  it("网络恢复仅重启断开的订阅，同一聊天室的过期回调不再生效", async () => {
+    const h = await setup();
+    h.push({ kind: "online" });
+    h.controller.onNetworkAvailable();
+    expect(h.subscriptions).toHaveLength(1);
+    h.push({ kind: "offline" });
+    h.controller.onNetworkAvailable();
+    h.controller.onNetworkAvailable();
+    expect(h.subscriptions).toHaveLength(2);
+    expect(h.unsubscribe).toHaveBeenCalledTimes(1);
+    h.push({ kind: "ended" });
+    expect(h.controller.getView().state).toBe("active");
+    h.subscriptions[1].push(go());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.getPlayIndex()).toBe(2);
+    await h.controller.detach();
+    h.controller.onNetworkAvailable();
+    expect(h.subscriptions).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("慢轮询遇到原版换单，旧快照不落地并在读完后立即补查一次", async () => {
+    const h = await setup();
+    const old = Promise.withResolvers<TogetherCallResult>();
+    vi.mocked(h.api.getPlaylist)
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(makeList(["3", "2"], []));
+    const poll = h.controller.pollOnce();
+    h.push({ kind: "queue" });
+    h.push({ kind: "queue" });
+    await vi.advanceTimersByTimeAsync(100);
+    old.resolve(makeList(["4", "1"], []));
+    await poll;
+    expect(h.getQueueIds()).toEqual(["1", "2", "3"]);
+    await vi.advanceTimersByTimeAsync(55);
+    expect(h.api.getPlaylist).toHaveBeenCalledTimes(2);
+    expect(h.getQueueIds()).toEqual(["3", "2"]);
+  });
+
+  it("成员刷新后切换聊天室并忽略旧聊天室的结束通知", async () => {
+    const h = await setup();
+    vi.mocked(h.api.getStatus).mockResolvedValue(
+      ok({ inRoom: true, room: { ...makeRoom(), chatRoomId: "chat2" } }),
+    );
+    h.push({ kind: "members" });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(h.subscriptions[1].id).toBe("chat2");
+    h.push({ kind: "ended" });
+    expect(h.controller.getView().state).toBe("active");
+    h.subscriptions[1].push({ kind: "ended" });
+    expect(h.controller.getView().state).toBe("idle");
+    expect(h.unsubscribe).toHaveBeenCalledTimes(2);
+    expect(h.api.endRoom).not.toHaveBeenCalled();
+  });
+  it("账号退出时取消订阅，迟到事件不会重新激活播放器", async () => {
+    const h = await setup();
+    h.push({ kind: "sync" });
+    h.setAccount(null);
+    h.push(go());
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(h.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(h.getPlayLoadCount()).toBe(0);
+    expect(h.api.getPlaylist).not.toHaveBeenCalled();
+  });
+});
+
+describe("共同可播范围与共享队列", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const ids = ["1", "2", "3"];
+  const trial = {
+    songId: "2",
+    access: "trial",
+    startMs: 30_000,
+    endMs: 60_000,
+    localTrial: false,
+  } as const;
+  const blocked = (songId: string) => ({ songId, access: "blocked", reason: "vip" }) as const;
+  const full = (songId: string) => ({ songId, access: "full" }) as const;
+  const setup = (result: TogetherCallResult, progress = 42_000, clip = false) => {
+    const h = createHarness();
+    const getPrivileges = vi.fn(async () => result);
+    h.api.getPrivileges = getPrivileges;
+    const original = h.adapter.getPlaybackSnapshot;
+    let push: (e: TogetherPush) => void = () => {};
+    h.api.subscribe = (_, handler) => {
+      push = handler;
+      return vi.fn();
+    };
+    if (clip)
+      h.adapter.getPlaybackSnapshot = () => ({
+        ...original(),
+        trialClip: true,
+        durationMs: 30_000,
+      });
+    h.adapter.allowTrial = () => true;
+    vi.mocked(h.api.acceptInvitation).mockResolvedValue(
+      ok({ room: { ...makeRoom([FRIEND, ME]), chatRoomId: "chat" } }),
+    );
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(ids, [], makePlay("PLAY", "2", "PLAY", progress, 1_700_000_000_000, FRIEND)),
+    );
+    const join = () => h.controller.join({ roomId: ROOM, inviterId: FRIEND });
+    return { ...h, getPrivileges, join, push: (e: TogetherPush) => push(e) };
+  };
+  it("进房时跳过任一方受限的曲目，保留顺序和双方的列表编号", async () => {
+    const h = setup(ok({ privileges: [full("1"), blocked("2"), full("3")] }));
+    expect(await h.join()).toBe(true);
+    expect(h.getPrivileges).toHaveBeenCalledWith(FRIEND, ids, ME);
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.getQueueIds()).toEqual(ids);
+    expect(h.getSeekCalls()).not.toContain(42000);
+    expect(h.controller.getView().access).toMatchObject({ unavailable: 1, state: "ready" });
+    h.push({
+      kind: "play",
+      play: makePlay("PREVIOUS", "2", "PLAY", 500, 1_700_000_000_100, FRIEND),
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.replaceReports).toHaveLength(0);
+    expect(h.playReports).toHaveLength(0);
+  });
+
+  it("全队列受限只暂停，不递归跳转或覆盖远端列表", async () => {
+    const h = setup(ok({ privileges: ids.map(blocked) }));
+    expect(await h.join()).toBe(true);
+    expect(h.isPlaying()).toBe(false);
+    await h.controller.pollOnce();
+    await h.controller.refreshPrivileges();
+    expect(h.adapter.applyTrack).not.toHaveBeenCalled();
+    expect(h.adapter.pause).toHaveBeenCalledTimes(1);
+    expect(h.getQueueIds()).toEqual(ids);
+    expect(h.replaceReports).toHaveLength(0);
+    expect(h.playReports).toHaveLength(0);
+  });
+
+  it("本机使用片段时入站定位扣除起点，心跳和对方索取进度加回起点", async () => {
+    const h = setup(
+      ok({ privileges: [full("1"), { ...trial, localTrial: true }, full("3")] }),
+      42_000,
+      true,
+    );
+    expect(await h.join()).toBe(true);
+    expect(h.getSeekCalls().at(-1)).toBe(12_000);
+    expect(h.api.sendHeartbeat).toHaveBeenCalledWith(
+      expect.objectContaining({ progressMs: 42_000 }),
+    );
+    h.advanceNow(5000);
+    h.push({ kind: "heartbeat", ignoreUserIds: [] });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.playReports.at(-1)).toMatchObject({
+      action: "PROGRESS",
+      target: "2",
+      progressMs: 42_000,
+    });
+  });
+
+  it("对方只能试听时，完整音源从共同起点播放且到终点自动切下一首", async () => {
+    const h = setup(ok({ privileges: [full("1"), trial, full("3")] }), 0);
+    h.adapter.allowTrial = () => false;
+    expect(await h.join()).toBe(true);
+    expect(h.getSeekCalls().at(-1)).toBe(30_000);
+    h.setTracks(
+      ids.map((id) => makeTrack(id)),
+      1,
+      60_000,
+    );
+    await vi.advanceTimersByTimeAsync(501);
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.isPlaying()).toBe(true);
+    expect(h.getQueueIds()).toEqual(ids);
+  });
+
+  it("关闭试听后跳过本机试听曲，房间内的会员变化通知立即刷新权限", async () => {
+    const h = setup(ok({ privileges: [full("1"), { ...trial, localTrial: true }, full("3")] }));
+    h.adapter.allowTrial = () => false;
+    await h.join();
+    expect(h.getPlayIndex()).toBe(2);
+    h.getPrivileges.mockResolvedValueOnce(ok({ privileges: [full("1"), full("2"), blocked("3")] }));
+    for (let i = 0; i < 12; i++) h.push({ kind: "privilege" });
+    await vi.advanceTimersByTimeAsync(51);
+    expect(h.getPrivileges).toHaveBeenCalledTimes(2);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.getQueueIds()).toEqual(ids);
+    expect(h.replaceReports).toHaveLength(0);
+  });
+
+  it("轮询恰逢试听段结束，不重播同一试听段", async () => {
+    const h = setup(ok({ privileges: [full("1"), trial, full("3")] }));
+    await h.join();
+    h.setTracks(
+      ids.map((id) => makeTrack(id)),
+      1,
+      60000,
+    );
+    await h.controller.pollOnce();
+    await vi.advanceTimersByTimeAsync(501);
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.adapter.applyTrack).toHaveBeenCalledTimes(1);
+  });
+
+  it("从原版直接接入时成员列表尚未返回，使用已确认的好友房主查询共同权限", async () => {
+    const h = setup(ok({ privileges: [full("1"), blocked("2"), full("3")] }));
+    const room = { id: ROOM, creatorId: FRIEND, members: [] };
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room }));
+    expect(await h.controller.resume({ accountId: ME, roomId: ROOM, joining: true })).toBe(true);
+    expect(h.getPrivileges).toHaveBeenCalledExactlyOnceWith(FRIEND, ids, ME);
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.controller.getView().access.state).toBe("ready");
+    expect(h.api.acceptInvitation).not.toHaveBeenCalled();
+  });
+
+  it("恢复被邀请的房间时未下发房主，不把本机账号误写为邀请者", async () => {
+    const h = createHarness();
+    const room = { id: ROOM, members: [] };
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room }));
+    expect(await h.controller.resume({ accountId: ME, roomId: ROOM, joining: true })).toBe(true);
+    expect(h.controller.getView().shareLink).toBe("");
+    vi.mocked(h.api.getStatus).mockResolvedValue(
+      ok({ inRoom: true, room: { ...room, creatorId: FRIEND } }),
+    );
+    await h.controller.refreshStatusOnce();
+    expect(new URL(h.controller.getView().shareLink).searchParams.get("inviterId")).toBe(FRIEND);
+  });
+
+  it("对方离开后撤销双方限制，不用旧邀请人继续查询", async () => {
+    const h = setup(ok({ privileges: [full("1"), blocked("2"), full("3")] }));
+    await h.join();
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room: makeRoom([ME]) }));
+    await h.controller.refreshStatusOnce();
+    expect(h.controller.getView().access.state).toBe("solo");
+    expect(h.controller.privileges.canPlay("2")).toBe(true);
+    expect(h.getPrivileges).toHaveBeenCalledTimes(1);
+  });
+
+  it("对方加入后才启用共同权限，退出房间后迟到的校验不干预本地播放", async () => {
+    const h = createHarness();
+    const slow = Promise.withResolvers<TogetherCallResult>();
+    h.api.getPrivileges = vi.fn(() => slow.promise);
+    expect(await h.controller.create()).toBe(true);
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room: makeRoom() }));
+    expect(h.api.getPrivileges).not.toHaveBeenCalled();
+    const refresh = h.controller.refreshStatusOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.api.getPrivileges).toHaveBeenCalledWith(FRIEND, ids, ME);
+    h.setAccount(null);
+    slow.resolve(ok({ privileges: ids.map(blocked) }));
+    await refresh;
+    expect(h.controller.getView().state).toBe("idle");
+    expect(h.controller.getView().access.state).toBe("solo");
+    expect(h.adapter.pause).not.toHaveBeenCalled();
+  });
+});
+
+describe("原版 NCM 和 SPlayer 间接入同一双人房", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const invite = { roomId: ROOM, inviterId: FRIEND };
+  const existing = { ...makeRoom([FRIEND, ME]), creatorId: FRIEND, chatRoomId: "chat" };
+  const status = ok({ inRoom: true, room: existing });
+  it.each([true, false])(
+    "账号已在原版加入时从活动快照恢复，不重复接受邀请，可加入标记为 %s",
+    async (joinable) => {
+      const h = createHarness();
+      vi.mocked(h.api.getStatus).mockResolvedValue(status);
+      vi.mocked(h.api.checkRoom).mockResolvedValue(ok({ joinable }));
+      vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+        makeList(["3", "1"], [], makePlay("PAUSE", "1", "PAUSE", 45000, 100, FRIEND)),
+      );
+      expect(await h.controller.join(invite, "third_party_invite")).toBe(true);
+      expect(h.getQueueIds()).toEqual(["3", "1"]);
+      expect(h.getPlayIndex()).toBe(1);
+      expect(h.isPlaying()).toBe(false);
+      expect(h.getSeekCalls().at(-1)).toBe(45000);
+      expect(h.api.getPlaylist).toHaveBeenCalledExactlyOnceWith(ROOM);
+      expect(h.api.acceptInvitation).not.toHaveBeenCalled();
+      expect(h.api.sendSyncNotice).not.toHaveBeenCalled();
+      expect(h.api.endRoom).not.toHaveBeenCalled();
+      expect(h.replaceReports).toHaveLength(0);
+      expect(h.playReports).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    { ...existing, id: "different" },
+    { ...existing, ended: true },
+    { ...existing, members: makeRoom([FRIEND, "30003"]).members },
+  ])("满员邀请不允许接入其他房间、已结束或不含自己的房间 %#", async (room) => {
+    const h = createHarness();
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room }));
+    vi.mocked(h.api.checkRoom).mockResolvedValue(ok({ joinable: false }));
+    expect(await h.controller.join(invite)).toBe(false);
+    expect(h.api.getPlaylist).not.toHaveBeenCalled();
+    expect(h.api.acceptInvitation).not.toHaveBeenCalled();
+    expect(h.api.endRoom).not.toHaveBeenCalled();
+    expect(h.controller.getView().state).toBe("idle");
+  });
+
+  it("接受邀请时丢失回执，仅在服务端确认本人已加入后恢复", async () => {
+    const h = createHarness();
+    vi.mocked(h.api.getStatus)
+      .mockResolvedValueOnce(ok({ inRoom: false }))
+      .mockResolvedValue(status);
+    vi.mocked(h.api.acceptInvitation).mockResolvedValue({ outcome: "unknown", error: "network" });
+    expect(await h.controller.join(invite)).toBe(true);
+    expect(h.api.acceptInvitation).toHaveBeenCalledTimes(1);
+    expect(h.api.getStatus).toHaveBeenCalledTimes(2);
+    expect(h.replaceReports).toHaveLength(0);
+  });
+
+  it("原版抢先入房时不得用本机队列覆盖服务器的已有房间", async () => {
+    const h = createHarness();
+    vi.mocked(h.api.getStatus)
+      .mockResolvedValueOnce(ok({ inRoom: false }))
+      .mockResolvedValue(status);
+    vi.mocked(h.api.createRoom).mockResolvedValue(
+      ok({ resultType: "ALREADY_IN_ROOM", room: existing }),
+    );
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(["20", "10"], [], makePlay("PLAY", "20", "PLAY", 1000, 1_700_000_000_000, FRIEND)),
+    );
+    expect(await h.controller.create()).toBe(true);
+    expect(h.controller.getView().joining).toBe(true);
+    expect(h.getQueueIds()).toEqual(["20", "10"]);
+    expect(h.api.reportReplaceQueue).not.toHaveBeenCalled();
+    expect(h.api.reportPlay).not.toHaveBeenCalled();
+    expect(h.api.endRoom).not.toHaveBeenCalled();
+  });
+
+  it("仅断开本机后关闭推送和心跳，不广播暂停、不结束房间、旧回调失效", async () => {
+    const h = createHarness();
+    const unsubscribe = vi.fn();
+    let push: (e: TogetherPush) => void = () => {};
+    h.api.subscribe = (_, callback) => {
+      push = callback;
+      return unsubscribe;
+    };
+    vi.mocked(h.api.getStatus).mockResolvedValue(status);
+    await h.controller.join(invite);
+    const pending = Promise.withResolvers<TogetherCallResult>();
+    vi.mocked(h.api.getPlaylist).mockReturnValueOnce(pending.promise);
+    const poll = h.controller.pollOnce();
+    expect(await h.controller.detach()).toBe(true);
+    expect(h.controller.getSavedRoom()).toBeNull();
+    expect(h.controller.getView().state).toBe("idle");
+    expect(h.isPlaying()).toBe(false);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    push({ kind: "play", play: makePlay("GOTO", "3", "PLAY", 0, 99, FRIEND) });
+    pending.resolve(makeList(["3", "1"], [], makePlay("PLAY", "3", "PLAY", 0, 100, FRIEND)));
+    await poll;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(h.api.sendHeartbeat).toHaveBeenCalledTimes(1);
+    expect(h.api.getStatus).toHaveBeenCalledTimes(1);
+    expect(h.api.endRoom).not.toHaveBeenCalled();
+    expect(h.playReports).toHaveLength(0);
+    expect(h.isPlaying()).toBe(false);
+    expect(h.getQueueIds()).toEqual(["1", "2", "3"]);
+    expect(await h.controller.detach()).toBe(false);
   });
 });

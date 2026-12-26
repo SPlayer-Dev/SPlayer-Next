@@ -57,6 +57,7 @@ vi.mock("@/stores/media", () => ({
 }));
 
 vi.mock("@/core/player", () => ({
+  isTrialSource: () => false,
   shouldContinuePlayback: () => true,
   seekRevision: { value: 0 },
   consumeAutoTrackEnd: () => false,
@@ -337,6 +338,24 @@ describe("房间入口", () => {
       for (const key of Object.keys(api)) if (!(key in original)) Reflect.deleteProperty(api, key);
       Object.assign(api, original);
     };
+  });
+
+  it("好友开房后仅断开本机，再从服务端接回时沿用房主邀请链接且不结束或重入", async () => {
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    const accept = vi.spyOn(api, "acceptInvitation");
+    const store = useTogetherStore();
+    expect(await store.joinInvite(invite)).toBe(true);
+    const room = { id: invite.roomId, creatorId: invite.inviterId, members: [] };
+    vi.spyOn(api, "getStatus").mockResolvedValue({ ...ack, inRoom: true, room });
+    expect(new URL(store.shareLink).searchParams.get("inviterId")).toBe(invite.inviterId);
+    await store.detachRoom();
+    expect(store.savedRoom).toBeNull();
+    expect(store.existingRoom?.id).toBe(invite.roomId);
+    expect(await store.resumeExistingRoom()).toBe(true);
+    expect(new URL(store.shareLink).searchParams.get("inviterId")).toBe(invite.inviterId);
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(endRoom).not.toHaveBeenCalled();
+    expect(reportPlay).not.toHaveBeenCalled();
   });
 
   it("私信卡片默认以 inbox_invite 接受邀请", async () => {

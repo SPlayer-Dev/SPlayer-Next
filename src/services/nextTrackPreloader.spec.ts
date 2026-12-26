@@ -133,6 +133,28 @@ describe("下一曲真实预载", () => {
     expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith(mocks.prepare.mock.calls[0][0]);
   });
 
+  it("房间权限更新会撤销原预载，跳过受限歌曲并在试听或待核实时停止预载", async () => {
+    mocks.resolve.mockResolvedValue({ source: "example.flac", provider: "cache", fromCache: true });
+    let permission: "full" | "blocked" | "trial" | "unknown" = "full";
+    const together = reactive({
+      isSyncLocked: true,
+      access: { state: "ready" as const, revision: 0, unavailable: 0, trials: 0 },
+      preloadAccess: (id: string) => (id === "next" ? permission : ("full" as const)),
+    });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.installNextTrackPreloadWatchers(together);
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    for (const p of ["blocked", "trial", "unknown"] as const) {
+      permission = p;
+      together.access.revision++;
+      await flushPromises();
+    }
+    expect(mocks.resolve.mock.calls.map(([track]) => track.id)).toEqual(["next", "last"]);
+    expect(mocks.prepare).toHaveBeenCalledTimes(2);
+    expect(mocks.cancel).toHaveBeenCalledTimes(2);
+  });
+
   it("已下载歌曲直接准备原生预载槽位", async () => {
     mocks.resolve.mockResolvedValueOnce({
       source: "C:/downloads/next.flac",

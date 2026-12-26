@@ -45,7 +45,13 @@ vi.mock("./modules", () => ({
   },
 }));
 
-import { callNetease, clearNeteaseCookies, setNeteaseCookies } from "./index";
+import {
+  callNetease,
+  clearNeteaseCookies,
+  setNeteaseCookies,
+  getTogetherPushSession,
+} from "./index";
+import { createRequest } from "./core/request";
 import { NeteaseRequestError } from "./core/response";
 
 const response = (code: number, cookie: string[] = []) => ({
@@ -55,6 +61,28 @@ const response = (code: number, cookie: string[] = []) => ({
 });
 
 describe("平台主进程缓存与会话", () => {
+  it("仅登录账号申请推送地址，重连不复用旧地址，切换账号会取消订阅", async () => {
+    const push = getTogetherPushSession()!;
+    const stop = new AbortController();
+    vi.mocked(createRequest).mockResolvedValue({
+      status: 200,
+      body: { code: 200, data: { linkAddress: [] } },
+      cookie: [],
+    });
+    await push.getLink(stop.signal);
+    await push.getLink(stop.signal);
+    expect(createRequest).toHaveBeenCalledTimes(2);
+    expect(createRequest).toHaveBeenCalledWith(
+      "/api/im/service/link/info",
+      {},
+      expect.objectContaining({ retry: false }),
+    );
+    setNeteaseCookies({ MUSIC_U: "new-session" });
+    expect(push.signal.aborted).toBe(true);
+    await expect(push.getLink(stop.signal)).rejects.toThrow();
+    clearNeteaseCookies();
+    expect(getTogetherPushSession()).toBeNull();
+  });
   beforeEach(() => {
     setNeteaseCookies({ MUSIC_U: "test-session" });
     api.saveSessionCookies.mockClear();

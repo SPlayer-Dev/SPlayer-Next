@@ -17,8 +17,8 @@ import { modules } from "./modules";
 import { TOGETHER_MODULE_NAMES } from "./modules/listen_together";
 import { PRIVATE_MESSAGE_MODULE_NAMES } from "./modules/private_message";
 import { neteaseLog } from "@main/utils/logger";
-import { createOption, type Query } from "./core/option";
-import { DOMAIN } from "./core/config";
+import { createAndroidOption, createOption, type Query } from "./core/option";
+import { API_DOMAIN, DOMAIN } from "./core/config";
 
 /** 会更新登录凭据或网页 SDK 状态的接口 */
 const SESSION_MUTATING: ReadonlySet<string> = new Set([
@@ -161,6 +161,30 @@ const persistSession = (cookies: Record<string, string>, replaceAccount = true):
   sessionCache = cookies;
   syncDeviceState(cookies);
   saveSessionCookies("netease", cookies);
+};
+
+/** 绑定当前登录会话，推送地址仅由主进程按需获取，不写入业务缓存 */
+export const getTogetherPushSession = () => {
+  if (!loadSession().MUSIC_U) return null;
+  const { signal } = accountController;
+  return {
+    signal,
+    /** 重连需要新地址，离房或切换账号时及时取消请求 */
+    async getLink(stop: AbortSignal): Promise<unknown> {
+      signal.throwIfAborted();
+      const { body } = await createRequest(
+        "/api/im/service/link/info",
+        {},
+        {
+          ...createAndroidOption({ cookie: loadSession() }),
+          domain: API_DOMAIN,
+          signal: AbortSignal.any([signal, stop]),
+          retry: false,
+        },
+      );
+      return body?.code === 200 ? body.data : null;
+    },
+  };
 };
 
 /** "k1=v1; k2=v2; ..." 形式序列化 */
@@ -314,7 +338,10 @@ export const callNetease = async (
 
   const requestSessionVersion = sessionVersion;
   const res = await fn(query, (uri, data, options) =>
-    createRequest(uri, data, { ...options, signal }),
+    createRequest(uri, data, {
+      ...options,
+      signal: options?.signal ? AbortSignal.any([signal, options.signal]) : signal,
+    }),
   ).catch((error: unknown) => {
     signal.throwIfAborted();
     if (session.MUSIC_U !== loadSession().MUSIC_U) throw new Error("平台凭据已更新，请重试");

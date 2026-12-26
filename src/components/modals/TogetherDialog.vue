@@ -3,11 +3,16 @@
  * NCM 双人一起听（Listen Together）管理对话框
  */
 
-import { parseTogetherInvite } from "@shared/types/together";
+import {
+  buildTogetherShareLink,
+  extractTogetherShortCode,
+  parseTogetherInvite,
+} from "@shared/types/together";
 import { useTogetherStore } from "@/stores/together";
 import { usePrivateMessageStore } from "@/stores/privateMessage";
 import { useUserStore } from "@/stores/user";
 import { useStatusStore } from "@/stores/status";
+import { useSettingsStore } from "@/stores/settings";
 
 const props = defineProps<{
   /** 是否打开对话框 */
@@ -25,10 +30,37 @@ const together = useTogetherStore();
 const dm = usePrivateMessageStore();
 const user = useUserStore();
 const status = useStatusStore();
+const settings = useSettingsStore();
 
 const inviteInput = ref("");
 const invitePickerOpen = ref(false);
 const parsedInvite = computed(() => parseTogetherInvite(inviteInput.value));
+const shortCode = computed(() =>
+  parsedInvite.value ? null : extractTogetherShortCode(inviteInput.value),
+);
+const resolving = ref(false);
+const resolveFailed = ref(false);
+watch(inviteInput, () => {
+  resolveFailed.value = false;
+});
+
+/** 短链须由用户主动展开，先显示目标房间，再沿用普通邀请流程 */
+const onResolveInvite = async (): Promise<void> => {
+  const code = shortCode.value;
+  if (!code || resolving.value) return;
+  resolving.value = true;
+  resolveFailed.value = false;
+  try {
+    const result = await window.api.apis.resolveTogetherInvite(code);
+    if (!props.open || code !== shortCode.value) return;
+    if (result) inviteInput.value = buildTogetherShareLink(result.roomId, result.inviterId);
+    else resolveFailed.value = true;
+  } catch {
+    if (code === shortCode.value) resolveFailed.value = true;
+  } finally {
+    resolving.value = false;
+  }
+};
 const myUserId = computed(() => (user.profile?.userId ? String(user.profile.userId) : ""));
 const recentContacts = computed(() => dm.conversations.slice(0, 8));
 const createDisabledHint = computed(() => {
@@ -147,8 +179,40 @@ const onInviteContact = async (peerId: string): Promise<void> => {
               </span>
             </div>
             <STag :type="together.connected ? 'success' : 'warning'" size="small">
-              {{ together.connected ? t("together.connected") : t("together.reconnecting") }}
+              {{
+                !together.connected
+                  ? t("together.reconnecting")
+                  : together.realtime
+                    ? t("together.realtime")
+                    : t("together.polling")
+              }}
             </STag>
+          </div>
+
+          <div
+            v-if="together.access.state !== 'solo'"
+            class="text-xs text-on-surface-variant leading-relaxed"
+          >
+            <template v-if="together.access.state === 'ready'">
+              {{
+                t("together.commonAccess", {
+                  blocked: together.access.unavailable,
+                  trials: together.access.trials,
+                })
+              }}
+              <span v-if="together.access.trials && !settings.player.allowTrialPlay">
+                {{ t("together.trialsOff") }}
+              </span>
+            </template>
+            <template v-else>
+              {{
+                t(
+                  together.access.state === "checking"
+                    ? "together.checkingAccess"
+                    : "together.accessUnknown",
+                )
+              }}
+            </template>
           </div>
 
           <!-- 房间成员 -->
@@ -249,6 +313,12 @@ const onInviteContact = async (peerId: string): Promise<void> => {
         <div class="text-xs text-on-surface-variant px-1">
           {{ t("together.activeHint") }}
         </div>
+        <div class="flex items-center justify-between gap-3 px-1">
+          <span class="text-xs text-on-surface-variant">{{ t("together.detachHint") }}</span>
+          <SButton variant="secondary" size="small" class="shrink-0" @click="together.detachRoom">
+            {{ t("together.detachAction") }}
+          </SButton>
+        </div>
       </template>
 
       <!-- 空闲状态：创建或加入 -->
@@ -327,12 +397,16 @@ const onInviteContact = async (peerId: string): Promise<void> => {
           <div
             v-if="inviteInput.trim()"
             class="text-xs"
-            :class="parsedInvite ? 'text-primary' : 'text-amber-500'"
+            :class="
+              parsedInvite || (shortCode && !resolveFailed) ? 'text-primary' : 'text-amber-500'
+            "
           >
             {{
               parsedInvite
                 ? t("together.parsedRoom", { roomId: parsedInvite.roomId })
-                : t("together.invalidLink")
+                : shortCode
+                  ? t(resolveFailed ? "together.resolveFailed" : "together.shortInvite")
+                  : t("together.invalidLink")
             }}
           </div>
           <div class="flex items-center justify-end gap-2 pt-0.5">
@@ -340,7 +414,10 @@ const onInviteContact = async (peerId: string): Promise<void> => {
               <template #icon><IconLucideLink /></template>
               {{ t("together.pasteFromClipboard") }}
             </SButton>
-            <SButton type="primary" :disabled="!parsedInvite" @click="onJoin">
+            <SButton v-if="shortCode" type="primary" :disabled="resolving" @click="onResolveInvite">
+              {{ t(resolving ? "together.resolvingInvite" : "together.resolveInvite") }}
+            </SButton>
+            <SButton v-else type="primary" :disabled="!parsedInvite" @click="onJoin">
               {{ t("together.joinAction") }}
             </SButton>
           </div>

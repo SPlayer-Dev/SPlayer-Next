@@ -55,6 +55,8 @@ import i18n from "@/i18n";
 
 /** 加载运行时选项 */
 interface LoadRuntimeOptions {
+  /** 一起听在遇到不可播曲目时按原切歌方向寻找下一首 */
+  togetherStep?: 1 | -1;
   /** 待消费的原生预载槽位标识，仅用于首次加载尝试 */
   preparedId?: string;
   /** 是否抑制错误提示 */
@@ -97,6 +99,8 @@ type LoadSourceResult =
 let loadToken = 0;
 /** loadTrack 竞态 token */
 let trackToken = 0;
+/** 多次选歌可能共用一份在途权限查询，按用户发起顺序保留最后一次 */
+let selectionRevision = 0;
 /** 每次播放或暂停请求推进一次，迟到的命令结果不能覆盖新操作 */
 let intentRevision = 0;
 /** 用户播放意图独立于引擎自然结束或故障时发出的状态 */
@@ -105,6 +109,9 @@ let stoppedByUser = false;
 /** 仅在等待原生加载响应期间暂存故障，由响应中的代次确认归属 */
 let pendingLoad: { failure?: PlaybackFailure; ended?: number } | undefined;
 let activeSourceProvider: ResolvedTrackSource["provider"] | undefined;
+
+/** 仅平台返回的试听片段使用从零开始的相对时间轴 */
+export const isTrialSource = (): boolean => activeSourceProvider === "trial";
 let activeTransition: ActiveTransition | undefined;
 let lastLoggedTransitionId: string | null = null;
 /** 连续播放失败计数，实际播放推进后重置 */
@@ -353,6 +360,13 @@ const loadTrackSourceWithFallback = async (
   let startPosition = options.startPosition;
   let lastFailure: LoadSourceResult | undefined;
   while (true) {
+    const room = getActiveTogetherStore();
+    const preview = room?.trialWindow(track.id);
+    if (room?.isSyncLocked && !room.canPlayTogether(track.id)) {
+      await stop();
+      return { status: "cancelled" };
+    }
+    if (preview) initial = undefined;
     useStatusStore().trackLoading = true;
     let resolutionError: string | undefined;
     const preparedId = initial ? options.preparedId : undefined;
@@ -361,6 +375,7 @@ const loadTrackSourceWithFallback = async (
       initial ??
       (await resolveTrackSource(track, {
         silent: true,
+        ...(preview ? { officialOnly: true } : {}),
         onError: (error) => {
           resolutionError = error;
         },
@@ -371,13 +386,24 @@ const loadTrackSourceWithFallback = async (
       }));
     initial = undefined;
     if (token !== trackToken) return { status: "cancelled" };
+    if (room?.isSyncLocked && !room.canPlayTogether(track.id)) {
+      await stop();
+      return { status: "cancelled" };
+    }
     if (!resolved) return lastFailure ?? { status: "unresolved", error: resolutionError };
+    const trial = room?.trialWindow(track.id);
+    if (trial && !preview && resolved.provider !== "official" && resolved.provider !== "trial")
+      continue;
+    const offset = trial && resolved.provider === "trial" ? trial.startMs : 0;
+    const sourcePosition = trial
+      ? Math.max(trial.startMs, Math.min(trial.endMs - 1, startPosition ?? 0)) - offset
+      : startPosition;
     const result = await load(resolved.source, playRequested ?? true, track, {
       ...options,
       resolved,
       preparedId,
       transitionResult,
-      startPosition,
+      startPosition: sourcePosition,
       suppressErrorToast: true,
     });
     if (token !== trackToken) return { status: "cancelled" };
@@ -394,7 +420,7 @@ const loadTrackSourceWithFallback = async (
       canRefreshUrl(track, result)
     ) {
       refreshed = true;
-      startPosition = result.position ?? startPosition;
+      if (result.position !== undefined) startPosition = result.position + offset;
       sourceRecovery = { token, position: startPosition ?? 0, succeeded: true };
       continue;
     }
@@ -422,11 +448,58 @@ const loadTrack = async (
   options: LoadRuntimeOptions & { restart?: boolean } = {},
 ): Promise<void> => {
   if (!track) return;
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked) {
+    const choice = ++selectionRevision;
+    const roomId = together.roomId;
+    const token = trackToken;
+    const revision = intentRevision;
+    const check = together.prepareLocalPlayback();
+    if (check) {
+      await check;
+      if (
+        choice !== selectionRevision ||
+        token !== trackToken ||
+        !together.isSyncLocked ||
+        together.roomId !== roomId
+      )
+        return;
+      if (revision !== intentRevision) autoPlay = playRequested ?? autoPlay;
+    }
+    if (!together.canPlayTogether(track.id)) {
+      const status = useStatusStore();
+      const items = queue.queue.value;
+      const step = options.togetherStep ?? 1;
+      let next = -1;
+      for (let i = 1; i < items.length; i++) {
+        const index = (status.playIndex + step * i + items.length) % items.length;
+        const item = items[index];
+        if (item && together.isTrackAllowed(item) && together.canPlayTogether(item.id)) {
+          next = index;
+          break;
+        }
+      }
+      if (next < 0) {
+        together.notifyRestricted();
+        if (useMediaStore().track?.id === track.id && !status.trackLoading) {
+          if (status.isPlaying) await pause();
+        } else {
+          useMediaStore().setTrack(track);
+          await stop();
+        }
+        return;
+      }
+      status.playIndex = next;
+      track = items[next];
+      context = status.currentPlaybackContext;
+      options = {};
+    }
+  }
   // 一起听按房间曲序播放，避免本地过滤引起双方跳曲或单曲递归
   const settings = useSettingsStore();
   if (
     settings.preset.skipKeywordsSongs &&
-    !getActiveTogetherStore()?.isSyncLocked &&
+    !together?.isSyncLocked &&
     shouldSkipKeywordTrack(track, settings.preset.skipTrackKeywords)
   ) {
     await nextTrack(autoPlay);
@@ -439,7 +512,8 @@ const loadTrack = async (
   activeSourceProvider = undefined;
   lastFailureGeneration = undefined;
   // 消费预载结果
-  const preloaded = transitionResult ? null : consumePreloadedTrack(track);
+  const preloaded =
+    transitionResult || together?.trialWindow(track.id) ? null : consumePreloadedTrack(track);
   // 乐观更新
   const media = useMediaStore();
   media.setTrack(track);
@@ -506,7 +580,9 @@ export const reloadCurrentTrack = async (
   status.trackLoading = true;
   const loaded = await loadTrackSourceWithFallback(track, {
     context: media.playbackContext,
-    startPosition: position,
+    startPosition:
+      position +
+      (isTrialSource() ? (getActiveTogetherStore()?.trialWindow(track.id)?.startMs ?? 0) : 0),
     failedProvider,
     preservePlayback: !restart,
     refreshing: true,
@@ -627,6 +703,37 @@ export const recoverFromSourceFailure = async (
 export const play = async (): Promise<void> => {
   const status = useStatusStore();
   const revision = ++intentRevision;
+  const together = getActiveTogetherStore();
+  if (together?.isSyncLocked && status.currentTrack) {
+    const token = trackToken;
+    const roomId = together.roomId;
+    const choice = selectionRevision;
+    const check = together.prepareLocalPlayback();
+    if (check) {
+      await check;
+      if (
+        token !== trackToken ||
+        revision !== intentRevision ||
+        choice !== selectionRevision ||
+        !together.isSyncLocked ||
+        roomId !== together.roomId ||
+        !status.currentTrack
+      )
+        return;
+    }
+    const id = status.currentTrack.id;
+    if (!together.canPlayTogether(id)) {
+      together.notifyRestricted();
+      return;
+    }
+    const trial = together.trialWindow(id);
+    if (trial && !status.trackLoading && status.state === "paused") {
+      const offset = isTrialSource() ? trial.startMs : 0;
+      if (status.position + offset < trial.startMs || status.position + offset >= trial.endMs) {
+        if (!(await seek(trial.startMs - offset)) || revision !== intentRevision) return;
+      }
+    }
+  }
   playRequested = true;
   stoppedByUser = false;
   if (status.trackLoading) return;
@@ -788,6 +895,16 @@ export const isSeeking = (): boolean => seekTarget !== null;
  */
 export const seek = async (posMs: number, restartRound = false): Promise<boolean> => {
   const status = useStatusStore();
+  const together = getActiveTogetherStore();
+  const id = useMediaStore().track?.id;
+  if (together?.isSyncLocked && id) {
+    if (!together.canPlayTogether(id)) return false;
+    const trial = together.trialWindow(id);
+    if (trial) {
+      const offset = isTrialSource() ? trial.startMs : 0;
+      posMs = Math.max(trial.startMs - offset, Math.min(trial.endMs - offset - 1, posMs));
+    }
+  }
   // 歌曲加载中 seek 无意义：引擎此刻没有可 seek 的解码线程，
   // 且 seekTarget 残留会让加载完成后的 position 推送被持续丢弃
   if (status.trackLoading) return false;
@@ -1200,11 +1317,13 @@ export const trySmartTransition = async (
     (!gapless && remainingWallMs < 1000)
   )
     return;
+  const together = getActiveTogetherStore();
   const candidate = getNextTrackCandidate({
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
-    togetherLocked: getActiveTogetherStore()?.isSyncLocked,
+    togetherLocked: together?.isSyncLocked,
+    togetherAccess: together?.preloadAccess,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -1297,11 +1416,6 @@ export const trySmartTransition = async (
 };
 
 /**
- * 跳到队列指定位置并播放
- * 同一首则不重新加载，仅在暂停时恢复播放
- * @param index - 队列位置
- */
-/**
  * 一起听同步房间队列：当目标首曲已在本地播放时可保留音频加载不中断
  * @param items - 房间歌曲列表
  * @param startIndex - 目标起始下标
@@ -1383,6 +1497,7 @@ export const applyTogetherTrack = async (
   return true;
 };
 
+/** 点播指定队列位置，受限曲目保留原下标并提示，点当前曲时仅恢复播放 */
 export const playAtIndex = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
@@ -1391,6 +1506,10 @@ export const playAtIndex = async (index: number): Promise<void> => {
     const target = queue.queue.value[index];
     if (target && !together.isTrackAllowed(target)) {
       together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(target) ?? "non_ncm");
+      return;
+    }
+    if (target && !together.canPlayTogether(target.id)) {
+      together.notifyRestricted();
       return;
     }
   }
@@ -1410,7 +1529,7 @@ export const prevTrack = async (): Promise<void> => {
   if (status.fmMode) return;
   if (queue.queueLength.value === 0) return;
   status.playIndex = status.playIndex > 0 ? status.playIndex - 1 : queue.queueLength.value - 1;
-  await loadTrack(status.currentTrack, status.currentPlaybackContext);
+  await loadTrack(status.currentTrack, status.currentPlaybackContext, true, { togetherStep: -1 });
 };
 
 /** 队列播放结束，通知主进程停止并更新状态 */
@@ -1626,6 +1745,10 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   const together = getActiveTogetherStore();
   if (together?.isSyncLocked && !together.isTrackAllowed(item)) {
     together.notifyIneligibleTrack(getTogetherTrackIneligibleReason(item) ?? "non_ncm");
+    return;
+  }
+  if (together?.isSyncLocked && !together.canPlayTogether(item.id)) {
+    together.notifyRestricted();
     return;
   }
   const status = useStatusStore();

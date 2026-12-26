@@ -37,7 +37,10 @@ let pendingCover: HTMLImageElement | null = null;
 let transitionPreparedId: string | null = null;
 let stopContextWatch: (() => void) | null = null;
 let stopAutoMixComponents: (() => void) | null = null;
-let together: Pick<ReturnType<typeof useTogetherStore>, "isSyncLocked"> | undefined;
+type TogetherStore = ReturnType<typeof useTogetherStore>;
+let together:
+  | (Pick<TogetherStore, "isSyncLocked"> & Partial<Pick<TogetherStore, "access" | "preloadAccess">>)
+  | undefined;
 
 /**
  * 拼装上下文指纹，用于去重与作废
@@ -236,6 +239,7 @@ export const scheduleNextTrackPreload = (): void => {
     queue: queue.queue.value,
     fmMode: status.fmMode,
     togetherLocked: together?.isSyncLocked,
+    togetherAccess: together?.preloadAccess,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -367,6 +371,8 @@ export const installNextTrackPreloadWatchers = (session?: typeof together): void
       status.fmMode,
       status.shuffleMode,
       together?.isSyncLocked,
+      together?.access?.revision,
+      together?.access?.state,
       settings.preset.skipKeywordsSongs,
       settings.preset.skipTrackKeywords.join(","),
       queue.queue.value,

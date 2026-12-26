@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildTogetherShareLink, parseTogetherInvite } from "@shared/types/together";
+import {
+  buildTogetherShareLink,
+  extractTogetherShortCode,
+  parseTogetherInvite,
+} from "@shared/types/together";
 import {
   extractTogetherInviteFromPayload,
   parsePrivateMessageBody,
@@ -12,6 +16,22 @@ describe("双人邀请在分享文案、协议唤起和私信中的识别一致"
   const web = buildTogetherShareLink(invite.roomId, invite.inviterId, "10");
   const wrapped = "orpheus://open?url1=" + encodeURIComponent(native);
   const shortLink = buildTogetherShareLink(invite.roomId, invite.inviterId);
+
+  it("只从明确的 NCM 短链入口提取短码，不将未知短链直接当成邀请", () => {
+    const link = "https://163cn.tv/Abc_d-1";
+    expect(extractTogetherShortCode("一起听吧～" + link + "（分享）")).toBe("Abc_d-1");
+    expect(extractTogetherShortCode(link)).toBe("Abc_d-1");
+    expect(parseTogetherInvite(link)).toBeNull();
+    for (const text of [
+      link + "/path",
+      link + "?x=1",
+      "https://163cn.tv.example.org/Abc",
+      "https://example.org/?url=" + link,
+      link + "a".repeat(66),
+    ]) {
+      expect(extractTogetherShortCode(text)).toBeNull();
+    }
+  });
 
   it.each([
     `来一起听歌吧～ ${web}。`,

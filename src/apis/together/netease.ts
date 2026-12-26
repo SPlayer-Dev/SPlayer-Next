@@ -6,22 +6,32 @@
  */
 
 import {
-  isValidTogetherCounter,
-  isValidTogetherProgress,
   isValidTogetherRoomId,
   isValidTogetherSongId,
   isValidTogetherUserId,
+  TOGETHER_SONGS_MAX,
+  TOGETHER_PROGRESS_MAX,
+  type TogetherPrivilege,
   type TogetherList,
   type TogetherMember,
   type TogetherPlayAction,
   type TogetherPlayMode,
   type TogetherPlayStatus,
   type TogetherPlaylist,
+  type TogetherPush,
   type TogetherReportedPlay,
   type TogetherRoom,
   type TogetherTrigger,
   type TogetherVersion,
 } from "@shared/types/together";
+import {
+  isRecord,
+  readChatRoomId,
+  readCounter,
+  readUser,
+  readOptionalSong,
+  parseReportedPlay,
+} from "@shared/utils/togetherProtocol";
 import { NeteaseApiError, neteaseRaw } from "@/apis/netease";
 import { isExplicitNeteaseAuthFailure } from "@/apis/neteaseAuth";
 
@@ -46,6 +56,7 @@ export interface TogetherCallResult {
   serverTimeMs?: number;
   reportedPlay?: TogetherReportedPlay;
   playlist?: TogetherPlaylist;
+  privileges?: TogetherPrivilege[];
 }
 
 export interface TogetherPlayPayload {
@@ -76,6 +87,12 @@ export interface TogetherHeartbeatPayload {
 }
 
 export interface TogetherApi {
+  getPrivileges?: (
+    otherUserId: string,
+    songIds: string[],
+    accountId: string,
+  ) => Promise<TogetherCallResult>;
+  subscribe?: (chatRoomId: string, callback: (event: TogetherPush) => void) => () => void;
   createRoom: () => Promise<TogetherCallResult>;
   checkRoom: (roomId: string) => Promise<TogetherCallResult>;
   acceptInvitation: (
@@ -93,51 +110,7 @@ export interface TogetherApi {
   sendSyncNotice: (roomId: string) => Promise<TogetherCallResult>;
 }
 
-const VALID_ACTIONS = new Set<TogetherPlayAction>([
-  "PLAY",
-  "PAUSE",
-  "NEXT",
-  "PREVIOUS",
-  "GOTO",
-  "PROGRESS",
-]);
-const VALID_STATUSES = new Set<TogetherPlayStatus>(["PLAY", "PAUSE"]);
 const VALID_MODES = new Set<TogetherPlayMode>(["ORDER_LOOP", "RANDOM", "SINGLE_LOOP"]);
-const VALID_TRIGGERS = new Set<TogetherTrigger>(["AUTO", "MANUAL"]);
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-const readCounter = (v: unknown): number | null => {
-  if (typeof v !== "number") return null;
-  return isValidTogetherCounter(v) ? v : null;
-};
-
-const readUser = (v: unknown): string | null => {
-  if (v === undefined || v === null) return "";
-  if (typeof v === "number") {
-    if (!isValidTogetherCounter(v)) return null;
-    return v === 0 ? "" : String(v);
-  }
-  if (typeof v === "string") {
-    if (v === "" || v === "0") return "";
-    return isValidTogetherUserId(v) ? v : null;
-  }
-  return null;
-};
-
-const readOptionalSong = (v: unknown): string | null => {
-  if (v === undefined || v === null || v === "" || v === "0" || v === 0) return "";
-  if (typeof v === "number") {
-    if (!isValidTogetherCounter(v)) return null;
-    const s = String(v);
-    return isValidTogetherSongId(s) ? s : null;
-  }
-  if (typeof v === "string") {
-    return isValidTogetherSongId(v) ? v : null;
-  }
-  return null;
-};
 
 const readOptionalText = (v: unknown, maxLen = 512): string | undefined => {
   if (typeof v !== "string") return undefined;
@@ -170,6 +143,7 @@ const parseVersions = (v: unknown): TogetherVersion[] | null => {
   return out;
 };
 
+/** 房间 ID 与聊天室 ID 分开解析，缺少后者仍允许通过快照同步 */
 const parseRoom = (v: unknown): TogetherRoom | null => {
   if (!isRecord(v)) return null;
   const id = typeof v.roomId === "string" ? v.roomId : "";
@@ -196,10 +170,7 @@ const parseRoom = (v: unknown): TogetherRoom | null => {
 
   return {
     id,
-    chatRoomId:
-      typeof v.chatRoomId === "string" && isValidTogetherRoomId(v.chatRoomId)
-        ? v.chatRoomId
-        : undefined,
+    chatRoomId: readChatRoomId(v.chatRoomId),
     imType: readOptionalText(v.imType, 64),
     roomType: readOptionalText(v.roomType, 64),
     creatorId: creatorIdRaw || undefined,
@@ -208,39 +179,6 @@ const parseRoom = (v: unknown): TogetherRoom | null => {
     canJoin: readOptionalBool(v.roomCanJoin),
     ended: readOptionalBool(v.roomEnd),
   };
-};
-
-const parseReportedPlay = (v: unknown): TogetherReportedPlay | null => {
-  if (!isRecord(v)) return null;
-  const action = v.commandType as TogetherPlayAction;
-  const status = v.playStatus as TogetherPlayStatus;
-  if (!VALID_ACTIONS.has(action) || !VALID_STATUSES.has(status)) return null;
-
-  const progressMs = readCounter(v.progress);
-  const clientSeq = readCounter(v.clientSeq);
-  const serverSeq = readCounter(v.serverSeq);
-  const userId = readUser(v.userId);
-  const former = readOptionalSong(v.formerSongId);
-  const target = readOptionalSong(v.targetSongId);
-  if (
-    progressMs === null ||
-    !isValidTogetherProgress(progressMs) ||
-    clientSeq === null ||
-    serverSeq === null ||
-    userId === null ||
-    former === null ||
-    target === null
-  ) {
-    return null;
-  }
-
-  let trigger: TogetherTrigger | undefined;
-  if (v.triggerType !== undefined && v.triggerType !== null) {
-    if (!VALID_TRIGGERS.has(v.triggerType as TogetherTrigger)) return null;
-    trigger = v.triggerType as TogetherTrigger;
-  }
-
-  return { action, status, former, target, progressMs, clientSeq, serverSeq, userId, trigger };
 };
 
 const parseSongList = (v: unknown): { songs: string[]; changed: boolean } | null => {
@@ -416,8 +354,66 @@ const parseWriteResult = (
   return true;
 };
 
+/** 共同试听范围由 NCM 按秒返回，无有效区间时不能当作整曲可播 */
+const parsePrivilege = (item: unknown, otherUserId: string): TogetherPrivilege | null => {
+  if (!isRecord(item) || typeof item.playable !== "boolean") return null;
+  const songId = readOptionalSong(item.songId);
+  if (!songId) return null;
+  if (item.playable) return { songId, access: "full" };
+  const reason = readOptionalText(item.unplayableType, 64) ?? "unknown";
+  if (reason === "trial" && typeof item.start === "number" && typeof item.end === "number") {
+    const startMs = Math.round(item.start * 1000);
+    const endMs = Math.round(item.end * 1000);
+    const users = Array.isArray(item.unplayableUserIds) ? item.unplayableUserIds.map(readUser) : [];
+    if (
+      Number.isSafeInteger(startMs) &&
+      Number.isSafeInteger(endMs) &&
+      startMs >= 0 &&
+      endMs > startMs &&
+      endMs <= TOGETHER_PROGRESS_MAX
+    ) {
+      // 只有对方明确为唯一受限成员时才允许用本机整曲跟随，否则尊重本机试听开关
+      return {
+        songId,
+        access: "trial",
+        startMs,
+        endMs,
+        localTrial: users.length !== 1 || users[0] !== otherUserId,
+      };
+    }
+  }
+  return { songId, access: "blocked", reason };
+};
+
 /** 生产环境 NCM 双人一起听 API 客户端 */
 export const neteaseTogetherApi: TogetherApi = {
+  /** 唯一歌曲编号按原序请求，成员身份仅在本地用于判断试听片段属于哪一端 */
+  getPrivileges: async (otherUserId, songIds, accountId) => {
+    const ids = new Set(songIds);
+    if (
+      !isValidTogetherUserId(otherUserId) ||
+      !isValidTogetherUserId(accountId) ||
+      otherUserId === accountId ||
+      !ids.size ||
+      ids.size > TOGETHER_SONGS_MAX ||
+      ![...ids].every(isValidTogetherSongId)
+    )
+      return { outcome: "unknown", error: "invalid_response" };
+    return invoke("together_privilege_get", { otherUserId, songIds: [...ids] }, (data, out) => {
+      if (!isRecord(data) || !Array.isArray(data.result) || data.result.length > TOGETHER_SONGS_MAX)
+        return false;
+      const privileges: TogetherPrivilege[] = [];
+      for (const item of data.result) {
+        const access = parsePrivilege(item, otherUserId);
+        if (!access || !ids.delete(access.songId)) return false;
+        privileges.push(access);
+      }
+      out.privileges = privileges;
+      return true;
+    });
+  },
+  /** 使用主进程连接，订阅仅在激活房间后创建 */
+  subscribe: (chatRoomId, callback) => window.api.apis.subscribeTogether(chatRoomId, callback),
   createRoom: () =>
     invoke("together_room_create", { inviteUid: "", refer: "songplay_more" }, (data, out) => {
       if (!isRecord(data)) return false;
@@ -429,10 +425,12 @@ export const neteaseTogetherApi: TogetherApi = {
       return true;
     }),
 
+  /** 检查邀请是否有效，保留原版返回的原因提示 */
   checkRoom: (roomId) =>
     invoke("together_room_check", { roomId }, (data, out) => {
       if (!isRecord(data) || typeof data.joinable !== "boolean") return false;
       out.joinable = data.joinable;
+      out.hint = readOptionalText(data.copywriting, 512);
       return true;
     }),
 

@@ -17,6 +17,98 @@ describe("neteaseTogetherApi", () => {
     rawMock.mockReset();
   });
 
+  it.each([
+    [101, "101"],
+    ["chat_2", "chat_2"],
+    [Number.MAX_SAFE_INTEGER + 1, undefined],
+    ["invalid room", undefined],
+    [null, undefined],
+  ])("聊天室编号为 %s 时独立于房间号解析，非法编号仍可轮询", async (chatRoomId, expected) => {
+    const roomInfo = { roomId: "room-1", chatRoomId };
+    rawMock.mockResolvedValueOnce({
+      status: 200,
+      body: { code: 200, data: { inRoom: true, roomInfo } },
+    });
+    const result = await neteaseTogetherApi.getStatus();
+    expect(result.room?.id).toBe("room-1");
+    expect(result.room?.chatRoomId).toBe(expected);
+  });
+
+  it("共同权限按歌曲去重，保留双方受限端并换算成毫秒", async () => {
+    rawMock.mockResolvedValue({
+      status: 200,
+      body: {
+        code: 200,
+        data: {
+          result: [
+            { songId: 1, playable: true },
+            {
+              songId: "2",
+              playable: false,
+              unplayableType: "trial",
+              unplayableUserIds: [42],
+              start: 31.25,
+              end: 60,
+            },
+            {
+              songId: "3",
+              playable: false,
+              unplayableType: "trial",
+              unplayableUserIds: ["88"],
+              start: 1,
+              end: 31,
+            },
+            { songId: 4, playable: false, unplayableType: "digital_album" },
+            { songId: 5, playable: false, unplayableType: "trial", start: 50, end: 20 },
+          ],
+        },
+      },
+    });
+    const response = await neteaseTogetherApi.getPrivileges!(
+      "88",
+      ["1", "2", "3", "2", "4", "5"],
+      "42",
+    );
+    expect(rawMock).toHaveBeenCalledWith(
+      "together_privilege_get",
+      {
+        otherUserId: "88",
+        songIds: ["1", "2", "3", "4", "5"],
+      },
+      { notifyAuthFailure: false },
+    );
+    expect(response.privileges).toEqual([
+      { songId: "1", access: "full" },
+      { songId: "2", access: "trial", startMs: 31250, endMs: 60000, localTrial: true },
+      { songId: "3", access: "trial", startMs: 1000, endMs: 31000, localTrial: false },
+      { songId: "4", access: "blocked", reason: "digital_album" },
+      { songId: "5", access: "blocked", reason: "trial" },
+    ]);
+  });
+
+  it.each(
+    [
+      [{ songId: 3, playable: true }],
+      [
+        { songId: 1, playable: true },
+        { songId: "1", playable: false },
+      ],
+      [{ songId: 1, playable: "false" }],
+    ].map((result) => ({ result })),
+  )("拒绝未请求、重复或类型错误的权限结果 %#", async ({ result }) => {
+    rawMock.mockResolvedValue({ status: 200, body: { code: 200, data: { result } } });
+    const response = await neteaseTogetherApi.getPrivileges!("88", ["1", "2"], "42");
+    expect(response.outcome).toBe("unknown");
+    expect(response.privileges).toBeUndefined();
+  });
+
+  it("不发送同一账号、空列表或包含错误曲目的查询", async () => {
+    await neteaseTogetherApi.getPrivileges!("42", ["1"], "42");
+    await neteaseTogetherApi.getPrivileges!("88", [], "42");
+    await neteaseTogetherApi.getPrivileges!("88", ["abc"], "42");
+    expect(rawMock).not.toHaveBeenCalled();
+  });
+
   it("接受邀请时默认上报私信来源，外部分享使用指定来源", async () => {
     rawMock.mockResolvedValue({ status: 200, body: { code: 200, data: {} } });
     await neteaseTogetherApi.acceptInvitation("room-1", "42");

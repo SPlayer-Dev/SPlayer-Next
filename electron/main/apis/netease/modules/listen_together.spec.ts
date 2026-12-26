@@ -12,6 +12,7 @@ import {
   together_list_report,
   together_play_report,
   together_playlist_get,
+  together_privilege_get,
   together_reconnect_info,
   together_room_check,
   together_room_create,
@@ -24,8 +25,8 @@ const makeRequestMock = () =>
   vi.fn<RequestFn>().mockResolvedValue({ status: 200, body: { code: 200 }, cookie: [] });
 
 describe("listen_together NCM eapi modules", () => {
-  it("导出全部 14 个一起听接口模块", () => {
-    expect(TOGETHER_MODULE_NAMES).toHaveLength(14);
+  it("导出全部 15 个一起听接口模块", () => {
+    expect(TOGETHER_MODULE_NAMES).toHaveLength(15);
     for (const name of TOGETHER_MODULE_NAMES) {
       expect(typeof togetherModules[name]).toBe("function");
     }
@@ -50,7 +51,7 @@ describe("listen_together NCM eapi modules", () => {
     );
   });
 
-  it("全部 13 个端点路径、载荷序列化与写入 retry: false 策略正确", async () => {
+  it("验证房间端点路径、载荷序列化与写入 retry: false 策略", async () => {
     const request = makeRequestMock();
 
     await together_room_check({ roomId: "room-1" }, request);
@@ -93,6 +94,13 @@ describe("listen_together NCM eapi modules", () => {
         exitReason: "null",
       },
       expect.objectContaining({ retry: false }),
+    );
+
+    await together_privilege_get({ otherUserId: "42", songIds: ["20", "30"] }, request);
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/listen/together/privilege/get",
+      { otherUserId: "42", songIds: '["20","30"]' },
+      expect.objectContaining({ retry: false, signal: expect.any(AbortSignal) }),
     );
 
     await together_heartbeat(

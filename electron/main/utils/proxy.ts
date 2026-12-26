@@ -29,7 +29,7 @@ export const getNetworkProxyUrl = (): string | null => {
  * @param url - 代理地址
  * @returns 与全局 fetch 共用的代理连接池
  */
-const getProxyAgent = async (url: string): Promise<Dispatcher> => {
+export const getProxyAgent = async (url: string): Promise<Dispatcher> => {
   const { ProxyAgent, Socks5ProxyAgent } = await import("undici");
   if (!proxyAgent || proxyAgentUrl !== url) {
     proxyAgent?.close().catch(() => {});

@@ -1,5 +1,5 @@
 /**
- * NCM 双人一起听（Listen Together）HTTP 轮询接口模块
+ * NCM 双人一起听（Listen Together）房间和共同可播权限接口
  *
  * 所有端点均以 Android EAPI 协议请求 `interface.music.163.com/eapi/listen/together/*`
  * 协议路径与参数结构参考 CirrusMusic (MIT) 及官方 Android 客户端 9.6.x
@@ -78,6 +78,18 @@ export const together_end: NeteaseModule = (query, request) =>
       exitReason: "null",
     },
     createTogetherOption(query, false),
+  );
+
+/** 查询当前账号与另一位房间成员的共同可播范围 */
+export const together_privilege_get: NeteaseModule = (query, request) =>
+  request(
+    "/api/listen/together/privilege/get",
+    {
+      otherUserId: String(query.otherUserId ?? ""),
+      songIds: serializeJsonParam(query.songIds, "[]"),
+    },
+    // 共同权限超时由会话层退避补查，避免请求层连续阻塞切歌
+    { ...createTogetherOption(query, false), signal: AbortSignal.timeout(3000) },
   );
 
 /** 房间心跳（同时返回服务端时钟 data.time） */
@@ -166,6 +178,7 @@ export const TOGETHER_MODULE_NAMES = [
   "together_room_check",
   "together_invitation_accept",
   "together_status",
+  "together_privilege_get",
   "together_end_check",
   "together_end",
   "together_heartbeat",
@@ -183,6 +196,7 @@ export const togetherModules: Record<(typeof TOGETHER_MODULE_NAMES)[number], Net
   together_room_check,
   together_invitation_accept,
   together_status,
+  together_privilege_get,
   together_end_check,
   together_end,
   together_heartbeat,

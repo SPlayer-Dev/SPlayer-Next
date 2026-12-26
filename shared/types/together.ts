@@ -21,6 +21,13 @@ export const TOGETHER_ROOM_ENDED_CODE = 488;
 /** 官方双人一起听分享落地页 */
 export const TOGETHER_SHARE_URL = "https://st.music.163.com/listen-together/share/index.html";
 
+/** 只在会话存活期间计时，调用返回的函数即可取消 */
+export type TogetherSchedule = (
+  callback: () => void,
+  delayMs: number,
+  repeat?: boolean,
+) => () => void;
+
 /** 播放意图 */
 export type TogetherPlayStatus = "PLAY" | "PAUSE";
 
@@ -112,6 +119,18 @@ export interface TogetherReportedPlay {
   trigger?: TogetherTrigger;
 }
 
+/** 主进程仅向当前房间传递已校验的事件，连接地址和其他业务消息不跨进程 */
+export type TogetherPush =
+  | { kind: "play"; play: TogetherReportedPlay }
+  | { kind: "heartbeat"; ignoreUserIds: string[] }
+  | { kind: "online" | "offline" | "queue" | "members" | "ended" | "privilege" | "sync" };
+
+/** 双方共同可播范围，试听区间按整首歌的毫秒时间轴记录 */
+export type TogetherPrivilege =
+  | { songId: string; access: "full" }
+  | { songId: string; access: "blocked"; reason: string }
+  | { songId: string; access: "trial"; startMs: number; endMs: number; localTrial: boolean };
+
 /** 服务端返回的房间播放列表快照 */
 export interface TogetherPlaylist {
   display: string[];
@@ -202,7 +221,7 @@ export const summarizeTogetherTracks = (
 };
 
 /** 识别官方双人分享页和原生卡片，逐层解析受支持的跳转链接 */
-const parseInviteUrl = (candidate: string, depth = 0): TogetherInvite | null => {
+export const parseTogetherInviteUrl = (candidate: string, depth = 0): TogetherInvite | null => {
   if (!candidate || depth > 6) return null;
   let url: URL;
   try {
@@ -239,7 +258,7 @@ const parseInviteUrl = (candidate: string, depth = 0): TogetherInvite | null => 
   if (!wrapper && !pair) return null;
   for (const key of ["url1", "url2", "url"]) {
     for (const nested of params.getAll(key).slice(0, 3)) {
-      const invite = parseInviteUrl(nested, depth + 1);
+      const invite = parseTogetherInviteUrl(nested, depth + 1);
       if (invite) return invite;
     }
   }
@@ -263,10 +282,25 @@ export const parseTogetherInvite = (text: string, maxLength = 4096): TogetherInv
     // 昵称中的引号、括号可能未经编码，不能截掉后续 &isFLT 或嵌套链接中的 %26isFLT
     const tailStart = Math.max(raw.lastIndexOf("&"), raw.lastIndexOf("%")) + 1;
     const tail = raw.slice(tailStart).split(/[(“”‘’【】（）：《》。，、；！？～｜…]/, 1)[0];
-    const invite = parseInviteUrl(raw.slice(0, tailStart) + tail.replace(/[.,;:!?'\])]+$/, ""));
+    const invite = parseTogetherInviteUrl(
+      raw.slice(0, tailStart) + tail.replace(/[.,;:!?'\])]+$/, ""),
+    );
     if (invite) return invite;
   }
   return null;
+};
+
+/** 短码只能作为指定域名下的一段路径，不能携带其他 URL */
+export const isTogetherShortCode = (code: unknown): code is string =>
+  typeof code === "string" && /^[A-Za-z0-9_-]{3,64}$/.test(code);
+
+/** 只在手动粘贴分享文案时提取短码，解析私信列表时不联网 */
+export const extractTogetherShortCode = (text: string): string | null => {
+  if (!text || text.length > 4096) return null;
+  const match = text.match(
+    /(?:^|[\s，。！：、（(“‘"'～])https?:\/\/163cn\.tv\/([\w-]{3,64})(?=$|[\s，。！？（）()”’"'～!,]|[.?](?:\s|$))/i,
+  );
+  return match?.[1] ?? null;
 };
 
 /** 构造官方兼容的双人一起听分享链接 */

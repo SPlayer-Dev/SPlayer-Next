@@ -1085,3 +1085,55 @@ describe("审查复现 · 切歌进度", () => {
     expect(Math.abs(mate.getPositionMs() - me.getPositionMs())).toBeLessThanOrEqual(1500);
   });
 });
+
+describe("已有双人房跨客户端恢复", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it("好友建房、同账号先加入、SPlayer 恢复并双向控制、断开后另一端继续", async () => {
+    const server = new MockTogetherServer();
+    const friend = createClient(server, CLASSMATE, [
+      makeTrack("101"),
+      makeTrack("102"),
+      makeTrack("103"),
+    ]);
+    const original = createClient(server, ME, []);
+    const invite = { roomId: ROOM, inviterId: CLASSMATE };
+    expect(await friend.ctrl.create()).toBe(true);
+    expect(await original.ctrl.join(invite)).toBe(true);
+    const sp = createClient(server, ME, [makeTrack("999")]);
+    original.ctrl.close();
+    expect(await sp.ctrl.join(invite, "third_party_invite")).toBe(true);
+    expect(server.members).toEqual([CLASSMATE, ME]);
+    expect(sp.api.acceptInvitation).not.toHaveBeenCalled();
+    expect(sp.api.reportReplaceQueue).not.toHaveBeenCalled();
+    expect(sp.getQueueIds()).toEqual(["101", "102", "103"]);
+    server.now += 6000;
+    friend.userSelectIndex(2, 11_000);
+    await vi.advanceTimersByTimeAsync(250);
+    await sp.ctrl.pollOnce();
+    expect(sp.getCurrentSongId()).toBe("103");
+    server.now += 6000;
+    sp.userPause();
+    await vi.advanceTimersByTimeAsync(250);
+    await friend.ctrl.pollOnce();
+    expect(friend.isPlaying()).toBe(false);
+    sp.userSeek(44_000);
+    await vi.advanceTimersByTimeAsync(250);
+    await friend.ctrl.pollOnce();
+    expect(friend.getPositionMs()).toBe(44_000);
+    expect(await sp.ctrl.detach()).toBe(true);
+    expect(sp.api.endRoom).not.toHaveBeenCalled();
+    expect(server.roomActive).toBe(true);
+    expect(await original.ctrl.resume({ accountId: ME, roomId: ROOM, joining: true })).toBe(true);
+    expect(original.getCurrentSongId()).toBe("103");
+    expect(original.getPositionMs()).toBe(44_000);
+    expect(original.isPlaying()).toBe(false);
+    expect(server.members).toHaveLength(2);
+    original.ctrl.close();
+    friend.ctrl.close();
+  });
+});
