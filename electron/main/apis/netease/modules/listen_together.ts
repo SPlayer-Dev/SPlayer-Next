@@ -105,13 +105,15 @@ export const together_play_report: NeteaseModule = (query, request) =>
     createTogetherOption(query, false),
   );
 
-/** 拉取房间当前播放列表与最新播放指令 */
+/** 初次读取完整房间快照，轮询时才携带本地歌单请求差量 */
 export const together_playlist_get: NeteaseModule = (query, request) =>
   request(
     "/api/listen/together/sync/playlist/get",
     {
       roomId: String(query.roomId ?? ""),
-      playlistParam: serializeJsonParam(query.playlistParam, "{}"),
+      ...(query.playlistParam == null
+        ? {}
+        : { playlistParam: serializeJsonParam(query.playlistParam, "{}") }),
     },
     createTogetherOption(query),
   );

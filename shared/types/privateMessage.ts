@@ -2,12 +2,7 @@
  * NCM 私信收件箱与一起听邀请卡片共享类型和解析工具
  */
 
-import {
-  isValidTogetherRoomId,
-  isValidTogetherUserId,
-  parseTogetherInvite,
-  type TogetherInvite,
-} from "./together";
+import { parseTogetherInvite, type TogetherInvite } from "./together";
 
 /** 私信中可交互的卡片类型 */
 export type PrivateMessageCard =
@@ -99,80 +94,18 @@ const safeHttpsUrl = (raw: unknown): string => {
   }
 };
 
-/**
- * 递归解析私信原生卡片（如 type=23 的 generalMsg.nativeUrl）或嵌套 JSON/文本中的双人一起听邀请
- * 支持 `orpheus://open?url1=orpheus://nm/play/listenTogether?roomId=...&inviterId=...` 及官方分享链接
- * 显式拒绝多人房（multishare / multiListenTogether）和跟听（isFLT=true）链接
- */
+/** 遍历私信原生卡片和嵌套 JSON，复用粘贴入口的双人邀请解析 */
 export const extractTogetherInviteFromPayload = (value: unknown): TogetherInvite | null => {
   const seen = new Set<string>();
   let budget = 200;
 
-  const visitUrl = (candidate: string, depth: number): TogetherInvite | null => {
-    if (--budget < 0 || depth > 6 || candidate.length > 20_000 || seen.has(candidate)) return null;
-    seen.add(candidate);
-    const clean = candidate.replace(/\\&/g, "&").replace(/&amp;|&#0*38;|&#x0*26;/gi, "&");
-
-    if (/^(?:https?|orpheus)%3a/i.test(clean)) {
-      try {
-        return visitUrl(decodeURIComponent(clean), depth + 1);
-      } catch {
-        return null;
-      }
-    }
-
-    let url: URL;
-    try {
-      url = new URL(clean);
-    } catch {
-      return null;
-    }
-
-    if (
-      url.pathname.includes("multishare") ||
-      url.pathname.includes("multiListenTogether") ||
-      url.searchParams.get("isFLT") === "true"
-    ) {
-      return null;
-    }
-
-    const isOfficialWeb =
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      (url.hostname === "st.music.163.com" || url.hostname === "music.163.com");
-    const isOrpheusPair =
-      url.protocol === "orpheus:" &&
-      url.hostname === "nm" &&
-      url.pathname === "/play/listenTogether";
-
-    if (isOfficialWeb || isOrpheusPair) {
-      const roomId = url.searchParams.get("roomId")?.trim() ?? "";
-      const inviterId = (
-        url.searchParams.get("inviterId") ??
-        url.searchParams.get("inviterUid") ??
-        ""
-      ).trim();
-      if (isValidTogetherRoomId(roomId) && isValidTogetherUserId(inviterId)) {
-        return { roomId, inviterId };
-      }
-    }
-
-    // 原生卡片会把真实目标嵌套在 url1 / url2 / url 查询参数里
-    if (url.protocol === "orpheus:" || isOfficialWeb) {
-      for (const key of ["url1", "url2", "url"]) {
-        for (const nested of url.searchParams.getAll(key).slice(0, 3)) {
-          const found = visitUrl(nested, depth + 1);
-          if (found) return found;
-        }
-      }
-    }
-    return null;
-  };
-
+  /** 限制递归层数和字段数量，优先读取原生跳转信息 */
   const visit = (item: unknown, depth: number): TogetherInvite | null => {
     if (--budget < 0 || depth > 8 || item === null || item === undefined) return null;
     if (typeof item === "string") {
       const trimmed = item.trim().slice(0, 20_000);
-      if (!trimmed) return null;
+      if (!trimmed || seen.has(trimmed)) return null;
+      seen.add(trimmed);
       if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
         try {
           return visit(JSON.parse(trimmed), depth + 1);
@@ -180,17 +113,7 @@ export const extractTogetherInviteFromPayload = (value: unknown): TogetherInvite
           // 非 JSON 文本则继续按 URL 扫描
         }
       }
-      if (/^(?:https?|orpheus)%3a/i.test(trimmed)) {
-        return visitUrl(trimmed, 0);
-      }
-      const direct = parseTogetherInvite(trimmed);
-      if (direct) return direct;
-      const matches = trimmed.match(/(?:https?:\/\/|orpheus:\/\/)[^\s<>"“”\])]+/gi) ?? [];
-      for (const m of matches.slice(0, 12)) {
-        const found = visitUrl(m, 0);
-        if (found) return found;
-      }
-      return null;
+      return parseTogetherInvite(trimmed, 20_000);
     }
     if (Array.isArray(item)) {
       for (const child of item.slice(0, 30)) {

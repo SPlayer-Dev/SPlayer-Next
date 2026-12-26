@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
       smartPreferOnline: false,
       preferPluginLyric: false,
     },
-    preset: { skipKeywordsSongs: false, skipTrackKeywords: [] },
+    preset: { skipKeywordsSongs: false, skipTrackKeywords: ["DJ"] },
   },
   status: {
     currentTrack: { id: "current" },
@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
     shuffleMode: "off",
   },
   candidate: { track: { id: "next", source: "netease" } },
+  queue: { value: [] as { id: string }[] },
   resolve: vi.fn(),
   prepare: vi.fn(),
   cancel: vi.fn(),
@@ -48,8 +49,7 @@ vi.mock("@/stores/status", () => ({ useStatusStore: () => mocks.status }));
 vi.mock("@/stores/media", () => ({ useMediaStore: () => ({ track: { id: "current" } }) }));
 vi.mock("@/stores/streaming", () => ({ useStreamingStore: () => ({ activeServerId: "server" }) }));
 vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
-vi.mock("@/stores/queue", () => ({ queue: { value: [] } }));
-vi.mock("@/core/player/candidate", () => ({ getNextTrackCandidate: () => mocks.candidate }));
+vi.mock("@/stores/queue", () => ({ queue: mocks.queue }));
 vi.mock("@/services/audioSource", () => ({ resolveTrackSource: mocks.resolve }));
 vi.mock("@/services/lyric/preload", () => ({
   preloadLyricForTrack: mocks.lyric,
@@ -61,13 +61,21 @@ describe("下一曲真实预载", () => {
     vi.resetModules();
     vi.clearAllMocks();
     mocks.resolve.mockReset();
-    mocks.status = reactive({ ...mocks.status, state: "playing", trackLoading: false });
+    mocks.status = reactive({
+      ...mocks.status,
+      state: "playing",
+      trackLoading: false,
+      playIndex: 0,
+      shuffleMode: "off",
+    });
     mocks.settings = reactive(mocks.settings);
+    mocks.settings.preset.skipKeywordsSongs = false;
     mocks.settings.player.preloadNextTrack = true;
     mocks.settings.player.transitionMode = "crossfade";
     mocks.settings.player.transitionPreference = "standard";
     mocks.settings.system.cache.songCache = { enabled: true, cacheStreaming: true };
     mocks.candidate.track = { id: "next", source: "netease" };
+    mocks.queue.value = [mocks.status.currentTrack, mocks.candidate.track, { id: "last" }];
     mocks.prepare.mockResolvedValue({ ready: true, autoMixStartMs: 20_000 });
     mocks.cancel.mockResolvedValue(undefined);
     mocks.componentStatus.mockResolvedValue({ state: "missing", models: [] });
@@ -86,6 +94,43 @@ describe("下一曲真实预载", () => {
   afterEach(async () => {
     const preloader = await import("./nextTrackPreloader");
     preloader.disposeNextTrackPreload();
+  });
+
+  it("进入和退出一起听时按房间曲序和本地过滤规则重选预载歌曲", async () => {
+    mocks.settings.preset.skipKeywordsSongs = true;
+    Object.assign(mocks.candidate.track, { title: "DJ" });
+    mocks.resolve.mockResolvedValue({ source: "track.flac", provider: "cache", fromCache: true });
+    const together = reactive({ isSyncLocked: false });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.installNextTrackPreloadWatchers(together);
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    together.isSyncLocked = true;
+    await flushPromises();
+    together.isSyncLocked = false;
+    await flushPromises();
+    expect(mocks.resolve.mock.calls.map(([track]) => track.id)).toEqual(["last", "next", "last"]);
+    expect(mocks.lyric.mock.calls.map(([track]) => track.id)).toEqual(["last", "next", "last"]);
+  });
+
+  it("随机队尾只在一起听中预载共享队列首曲，退房时撤销预载", async () => {
+    mocks.status.shuffleMode = "on";
+    mocks.status.playIndex = 1;
+    mocks.queue.value = [mocks.candidate.track, mocks.status.currentTrack];
+    mocks.resolve.mockResolvedValue({ source: "first.flac", provider: "cache", fromCache: true });
+    const together = reactive({ isSyncLocked: false });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.installNextTrackPreloadWatchers(together);
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.resolve).not.toHaveBeenCalled();
+    together.isSyncLocked = true;
+    await flushPromises();
+    expect(mocks.resolve).toHaveBeenCalledExactlyOnceWith(mocks.candidate.track, { silent: true });
+    expect(mocks.prepare).toHaveBeenCalledOnce();
+    together.isSyncLocked = false;
+    await flushPromises();
+    expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith(mocks.prepare.mock.calls[0][0]);
   });
 
   it("已下载歌曲直接准备原生预载槽位", async () => {

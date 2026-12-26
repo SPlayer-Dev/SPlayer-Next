@@ -1,9 +1,77 @@
 import { describe, expect, it } from "vitest";
+import { buildTogetherShareLink, parseTogetherInvite } from "@shared/types/together";
 import {
   extractTogetherInviteFromPayload,
   parsePrivateMessageBody,
 } from "@shared/types/privateMessage";
 import { parseConversationPage, parseHistoryPage } from "./netease";
+
+describe("双人邀请在分享文案、协议唤起和私信中的识别一致", () => {
+  const invite = { roomId: "room_123", inviterId: "20002" };
+  const native = "orpheus://nm/play/listenTogether?roomId=room_123&inviterUid=20002";
+  const web = buildTogetherShareLink(invite.roomId, invite.inviterId, "10");
+  const wrapped = "orpheus://open?url1=" + encodeURIComponent(native);
+  const shortLink = buildTogetherShareLink(invite.roomId, invite.inviterId);
+
+  it.each([
+    `来一起听歌吧～ ${web}。`,
+    `来一起听歌吧～ ${shortLink}（来自NCM）`,
+    `${shortLink}～`,
+    `'${shortLink}'`,
+    `https://example.org，${shortLink}`,
+    `${shortLink}，https://example.org/?a=1&b=2`,
+    `${shortLink}(来自NCM)`,
+    "https://st.music.163.com/listen-together/share/?songId=10&roomId=room_123&inviterId=20002",
+    native,
+    "orpheus://nm/play/listenTogether?inviterName=同学&roomId=room_123&inviterId=20002",
+    wrapped,
+    encodeURIComponent(wrapped),
+    `orpheus://open?url2=${encodeURIComponent(web)}`,
+    `orpheus://open?url=${encodeURIComponent(wrapped)}`,
+    web.replaceAll("&", "&amp;"),
+  ])("识别官方邀请 %s", (text) => {
+    expect(parseTogetherInvite(text)).toEqual(invite);
+    expect(extractTogetherInviteFromPayload({ generalMsg: { nativeUrl: text } })).toEqual(invite);
+  });
+
+  it.each(["O'Neil", "Tom(1)", "黄（老师）", "小明，早", "Anna Lee"])(
+    "昵称 %s 中的标点不能截断邀请参数或后续跟听标志",
+    (name) => {
+      const pair = native.replace("?", `?inviterName=${name}&`);
+      const follow = `${native}&inviterName=${name}&isFLT=true`;
+      for (const url of [pair, "orpheus://open?url1=" + encodeURIComponent(pair)]) {
+        expect(parseTogetherInvite(url)).toEqual(invite);
+        expect(
+          parsePrivateMessageBody({ type: 23, generalMsg: { nativeUrl: url } }).card,
+        ).toMatchObject({
+          kind: "together_invite",
+          ...invite,
+        });
+      }
+      for (const url of [follow, "orpheus://open?url1=" + encodeURIComponent(follow)]) {
+        expect(parseTogetherInvite(url)).toBeNull();
+        expect(
+          parsePrivateMessageBody({ type: 23, generalMsg: { nativeUrl: url } }).card,
+        ).toBeNull();
+      }
+    },
+  );
+
+  it.each([
+    web.replace("st.music.163.com", "example.org"),
+    web.replace("/listen-together/share/index.html", "/song"),
+    native.replace("/play/listenTogether", "/play/song"),
+    native.replace("/play/listenTogether", "/multiListenTogether/joinRoom"),
+    web.replace("/share/", "/multishare/"),
+    `${web}&isFLT=1`,
+    `${wrapped}&isFLT=true`,
+    `orpheus://open?url1=${encodeURIComponent(native + "&isFLT=true")}`,
+    `https://example.org/?url=${encodeURIComponent(native)}`,
+  ])("不把无关链接、多人房或跟听识别成双人邀请 %s", (text) => {
+    expect(parseTogetherInvite(text)).toBeNull();
+    expect(extractTogetherInviteFromPayload({ generalMsg: { nativeUrl: text } })).toBeNull();
+  });
+});
 
 describe("NCM 私信与一起听邀请卡片解析", () => {
   it("从真实 type=23 原生 generalMsg.nativeUrl 嵌套 url1 中提取双人一起听邀请", () => {

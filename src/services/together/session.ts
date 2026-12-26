@@ -32,7 +32,12 @@ import {
   type TogetherTrigger,
   type TogetherVersion,
 } from "@shared/types/together";
-import type { TogetherApi, TogetherCallResult, TogetherPlayPayload } from "@/apis/together/netease";
+import type {
+  TogetherApi,
+  TogetherCallResult,
+  TogetherInviteRefer,
+  TogetherPlayPayload,
+} from "@/apis/together/netease";
 
 /** 播放器实时快照（毫秒精度） */
 export interface TogetherLocalSnapshot {
@@ -82,6 +87,8 @@ export interface TogetherPlayerAdapter {
     repeatMode: RepeatMode,
     keepActiveIfSame: boolean,
     autoPlay: boolean,
+    /** 随机模式下，原序中各项在实际播放队列中的下标 */
+    originalOrder?: readonly number[],
   ) => Promise<{ ok: boolean; keptActive: boolean }>;
   applyTrack: (index: number, autoPlay: boolean, startPositionMs?: number) => Promise<boolean>;
   play: () => Promise<void>;
@@ -105,7 +112,7 @@ export interface TogetherTiming {
 export const DEFAULT_TOGETHER_TIMING: TogetherTiming = {
   pollMs: 2000,
   statusMs: 10_000,
-  heartbeatMs: 30_000,
+  heartbeatMs: 20_000,
   lostMs: 60_000,
   settleMs: 5000,
   reportMs: 200,
@@ -160,6 +167,9 @@ interface PendingSeek {
 const SONG_DETAIL_CHUNK_SIZE = 200;
 const TRACK_CACHE_LIMIT = 2000;
 const PLAY_RETRY_LIMIT = 2;
+/** 版本 0 为未发送过队列，本账号第一次提交从 1 开始 */
+const FIRST_LIST_VERSION = 1;
+const RECENT_PLAY_LIMIT = 32;
 
 const clampProgress = (ms: number): number =>
   Math.max(0, Math.min(TOGETHER_PROGRESS_MAX, Math.round(Number.isFinite(ms) ? ms : 0)));
@@ -191,6 +201,28 @@ const effectiveOrder = (
   random: readonly string[],
   mode: TogetherPlayMode,
 ): string[] => (mode === "RANDOM" && random.length > 0 ? [...random] : [...display]);
+
+/** 按展示顺序排列当前播放窗口的下标，重复曲目逐次匹配，未备份的新歌追加到末尾 */
+const displayIndices = (order: readonly string[], display: readonly string[]): number[] => {
+  const positions = new Map<string, number[]>();
+  for (let i = order.length - 1; i >= 0; i--) {
+    const id = order[i];
+    const indices = positions.get(id);
+    if (indices) indices.push(i);
+    else positions.set(id, [i]);
+  }
+  const result: number[] = [];
+  for (const id of display) {
+    const index = positions.get(id)?.pop();
+    if (index !== undefined) result.push(index);
+    if (result.length === order.length) return result;
+  }
+  const used = new Set(result);
+  for (let i = 0; i < order.length; i++) {
+    if (!used.has(i)) result.push(i);
+  }
+  return result;
+};
 
 const placeholderTrack = (id: string): Track => ({
   id,
@@ -240,12 +272,16 @@ export class TogetherSessionController {
   private versions: TogetherVersion[] = [];
   private serverSeq = -1;
   private clientSeq = 0;
+  /** 轮询可能跨过多个本地操作，保留本房间最近发出的指令以识别延迟回显 */
+  private readonly recentPlays: TogetherPlayPayload[] = [];
   private serverClockOffset: number | null = null;
 
   private polling = false;
   private statusing = false;
   private beating = false;
   private replacing: PendingReplace | null = null;
+  /** 远端新列表尚未写入播放器时，只暂缓同一版旧队列上的播放上报 */
+  private rebuildingRevision: number | null = null;
   private rebuilding = false;
 
   private expect: ExpectState | null = null;
@@ -396,7 +432,7 @@ export class TogetherSessionController {
     this.display = [...list.display];
     this.random = [...list.random];
     this.mode = list.mode;
-    this.versions = [{ userId: this.me, version: 0 }];
+    this.versions = [{ userId: this.me, version: FIRST_LIST_VERSION }];
 
     const replaced = await this.api.reportReplaceQueue({
       roomId: this.roomId,
@@ -435,7 +471,9 @@ export class TogetherSessionController {
 
       this.rebuilding = true;
       try {
-        await this.player.applyQueue(tracks, startIdx, repeatMode, keepActive, on);
+        const originalOrder =
+          list.mode === "RANDOM" ? displayIndices(order, list.display) : undefined;
+        await this.player.applyQueue(tracks, startIdx, repeatMode, keepActive, on, originalOrder);
       } finally {
         if (gen === this.generation) this.rebuilding = false;
       }
@@ -459,7 +497,7 @@ export class TogetherSessionController {
       clientSeq: this.clientSeq++,
       trigger: "MANUAL",
     };
-    const result = await this.api.reportPlay(initial);
+    const result = await this.reportPlay(initial);
     if (!(await this.confirmInitialWrite(result, gen, initial)) || !this.isCurrent(gen, "starting"))
       return false;
     this.activate(gen);
@@ -497,7 +535,9 @@ export class TogetherSessionController {
       } else {
         // NCM 可能按当前歌曲旋转队列，按本端版本和锚点确认
         const anchor = this.ownList().anchor;
-        const sameVersion = list.versions.some((v) => v.userId === this.me && v.version === 0);
+        const sameVersion = list.versions.some(
+          (v) => v.userId === this.me && v.version === FIRST_LIST_VERSION,
+        );
         const unchanged = !list.displayChanged && list.display.length === 0;
         if (sameVersion && (unchanged || list.display.includes(anchor))) return true;
       }
@@ -507,8 +547,11 @@ export class TogetherSessionController {
     return false;
   }
 
-  /** 加入好友的一起听房间 */
-  public async join(invite: TogetherInvite): Promise<boolean> {
+  /** 加入好友的一起听房间，按实际入口上报邀请来源 */
+  public async join(
+    invite: TogetherInvite,
+    refer: TogetherInviteRefer = "inbox_invite",
+  ): Promise<boolean> {
     const uid = this.player.getAccountId();
     if (
       this.state !== "idle" ||
@@ -538,7 +581,7 @@ export class TogetherSessionController {
       return false;
     }
 
-    const accepted = await this.api.acceptInvitation(this.roomId, this.inviterId);
+    const accepted = await this.api.acceptInvitation(this.roomId, this.inviterId, refer);
     if (!this.isCurrent(gen, "starting")) return false;
     if (accepted.outcome !== "acknowledged" || !accepted.room) {
       this.hint = accepted.hint ?? "";
@@ -733,12 +776,22 @@ export class TogetherSessionController {
       return;
     }
 
+    // 防抖期间暂停、续播或拖动不能覆盖尚未送出的切歌意图。
+    const switching =
+      this.pendingOut?.action === "GOTO" || this.pendingOut?.action === "NEXT"
+        ? this.pendingOut
+        : null;
+    if (
+      switching &&
+      switching.target === snapshot.songId &&
+      action !== "GOTO" &&
+      action !== "NEXT"
+    ) {
+      action = switching.action;
+      trigger = switching.trigger;
+    }
     const former =
-      this.pendingOut && (this.pendingOut.action === "GOTO" || this.pendingOut.action === "NEXT")
-        ? this.pendingOut.former
-        : isValidTogetherSongId(old.songId)
-          ? old.songId
-          : snapshot.songId;
+      switching?.former ?? (isValidTogetherSongId(old.songId) ? old.songId : snapshot.songId);
 
     this.unconfirmedPlay = null;
     this.pendingOut = {
@@ -780,41 +833,57 @@ export class TogetherSessionController {
     const gen = this.generation;
     const revision = this.queueRevision;
     const seq = this.clientSeq;
+    const stillCurrent = () =>
+      this.isCurrent(gen, "active") &&
+      revision === this.queueRevision &&
+      seq === this.clientSeq &&
+      this.reportTimer === null;
     this.polling = true;
     try {
       const r = await this.api.getPlaylist(this.roomId, this.ownList());
-      if (
-        !this.isCurrent(gen, "active") ||
-        revision !== this.queueRevision ||
-        seq !== this.clientSeq ||
-        this.reportTimer !== null
-      )
-        return;
+      if (!stillCurrent()) return;
       if (r.outcome !== "acknowledged" || !r.playlist) {
         this.handleReadFailure(r);
         return;
       }
+      let list = r.playlist;
+      let reported = r.reportedPlay;
+      let remotePlay = this.remoteCommand(reported, list);
+      // 两次轮询间可能先切歌再暂停或拖动。跨曲的非导航指令必须用完整快照核实。
+      if (remotePlay && this.needsFullSnapshot(remotePlay, list)) {
+        const full = await this.api.getPlaylist(this.roomId);
+        if (!stillCurrent()) return;
+        if (full.outcome !== "acknowledged" || !full.playlist) {
+          this.handleReadFailure(full);
+          return;
+        }
+        if (
+          full.reportedPlay &&
+          full.reportedPlay.serverSeq >= remotePlay.serverSeq &&
+          full.playlist.display.length > 0
+        ) {
+          list = full.playlist;
+          reported = full.reportedPlay;
+          remotePlay = this.remoteCommand(reported, list);
+        } else {
+          // 补读可能来自滞后的副本，不能提前消费这条尚未确认的序号
+          reported = undefined;
+          remotePlay = null;
+        }
+      }
       this.lastOk = this.clock();
       if (!this.unconfirmedPlay) this.setConnected(true);
-      const remotePlay =
-        r.reportedPlay &&
-        r.reportedPlay.serverSeq > this.serverSeq &&
-        r.reportedPlay.userId !== this.me
-          ? r.reportedPlay
-          : null;
-      const accepted = await this.applyList(r.playlist, remotePlay, gen);
-      if (
-        !accepted ||
-        !this.isCurrent(gen, "active") ||
-        revision !== this.queueRevision ||
-        seq !== this.clientSeq ||
-        this.reportTimer !== null
-      )
-        return;
-      if (this.unconfirmedPlay) {
-        await this.reconcilePlay(r.reportedPlay, gen);
-      } else if (r.reportedPlay) {
-        await this.applyPlay(r.reportedPlay, false, gen);
+      const accepted = await this.applyList(list, remotePlay, gen);
+      if (!accepted || !stillCurrent()) return;
+      const confirmed =
+        this.unconfirmedPlay && this.matchesPlay(reported, this.unconfirmedPlay.command);
+      if (reported) this.serverSeq = Math.max(this.serverSeq, reported.serverSeq);
+      if (remotePlay || confirmed) {
+        this.unconfirmedPlay = null;
+        this.setConnected(true);
+        if (remotePlay) await this.applyPlay(remotePlay, false, gen);
+      } else if (this.unconfirmedPlay) {
+        await this.reconcilePlay(gen);
       }
     } finally {
       if (gen === this.generation) this.polling = false;
@@ -904,6 +973,7 @@ export class TogetherSessionController {
     this.versions = [];
     this.serverSeq = -1;
     this.clientSeq = 0;
+    this.recentPlays.length = 0;
     this.serverClockOffset = null;
     this.resetPendingWork();
     this.local = this.player.getPlaybackSnapshot();
@@ -916,6 +986,7 @@ export class TogetherSessionController {
     this.statusing = false;
     this.beating = false;
     this.replacing = null;
+    this.rebuildingRevision = null;
     this.rebuilding = false;
     this.expect = null;
     this.pendingSeek = null;
@@ -950,7 +1021,7 @@ export class TogetherSessionController {
 
   /** 加入或恢复时读取房间快照，读失败只处理本地状态 */
   private async readRoom(gen: number, retries = 0): Promise<boolean> {
-    const r = await this.api.getPlaylist(this.roomId, this.localList());
+    const r = await this.api.getPlaylist(this.roomId);
     if (!this.isCurrent(gen, "starting")) return false;
     if (r.outcome !== "acknowledged" || !r.playlist) {
       this.handleStartFailure(r, gen, retries);
@@ -962,6 +1033,10 @@ export class TogetherSessionController {
       r.playlist.mode ?? "ORDER_LOOP",
     );
     if (order.length === 0) {
+      if (!r.playlist.displayChanged && !r.playlist.replace) {
+        this.handleStartFailure({ outcome: "unknown", error: "invalid_response" }, gen, retries);
+        return false;
+      }
       this.end("empty_room", false);
       return false;
     }
@@ -1083,14 +1158,16 @@ export class TogetherSessionController {
     return effectiveOrder(this.display, this.random, this.mode);
   }
 
-  private localRepeatMode(): RepeatMode {
-    return this.player.getQueueSnapshot().repeatMode;
-  }
-
-  private inStep(): boolean {
-    const expected = this.roomOrder().slice(0, TOGETHER_SONGS_MAX);
-    const wantRepeat: RepeatMode = this.mode === "SINGLE_LOOP" ? "one" : "list";
-    return arraysEqual(this.localOrder(), expected) && this.localRepeatMode() === wantRepeat;
+  /** 即使实际播放顺序未变，随机模式及关闭随机后恢复的原序也需要同步 */
+  private inStep(
+    local = this.localList(),
+    expected = this.roomOrder().slice(0, TOGETHER_SONGS_MAX),
+  ): boolean {
+    if (local.mode !== this.mode) return false;
+    if (this.mode !== "RANDOM") return arraysEqual(local.display, expected);
+    if (!arraysEqual(local.random, expected)) return false;
+    const display = displayIndices(expected, this.display).map((i) => expected[i]);
+    return arraysEqual(local.display, display);
   }
 
   private syncRemoteAcceptedIds(): void {
@@ -1132,25 +1209,33 @@ export class TogetherSessionController {
       }
     }
 
-    const wantRepeat: RepeatMode = this.mode === "SINGLE_LOOP" ? "one" : "list";
+    const revision = this.queueRevision;
     const queue = this.player.getQueueSnapshot();
     // 入房时清除异源曲目，播放中的长队列仍允许只同步当前窗口
-    const matches =
-      this.state === "starting"
-        ? queue.tracks.length === order.length &&
-          queue.tracks.every(
-            (track, i) => this.isTrackAllowedInSession(track) && track.id === order[i],
-          )
-        : arraysEqual(order, this.localOrder());
-    if (order.length > 0 && (queue.fmMode || !matches || queue.repeatMode !== wantRepeat)) {
-      await this.rebuild(order, this.mode, validPlay, gen);
-    }
+    const needsCleanup =
+      this.state === "starting" &&
+      (queue.tracks.length !== order.length ||
+        (this.mode === "RANDOM" && queue.originalTracks?.length !== order.length));
     if (
-      pending &&
-      this.pendingOut &&
-      pending.revision === this.queueRevision &&
-      this.isCurrent(gen, "active")
+      order.length > 0 &&
+      (queue.fmMode || needsCleanup || !this.inStep(this.localList(queue), order))
     ) {
+      this.rebuildingRevision = revision;
+      try {
+        await this.rebuild(order, this.mode, validPlay, gen);
+      } finally {
+        if (gen === this.generation) this.rebuildingRevision = null;
+      }
+    } else if (this.state === "starting" && this.resuming && !validPlay?.target) {
+      // 冷启动时队列可能已恢复，但音频尚未加载。没有播放指令时保留暂停态。
+      const local = this.player.getPlaybackSnapshot();
+      if (local.state === "idle" && !local.loading && !local.songId) {
+        const index = queue.tracks[queue.playIndex] ? queue.playIndex : 0;
+        await this.player.applyTrack(index, validPlay?.status === "PLAY", validPlay?.progressMs);
+      }
+    }
+    // 重建期间发生的播放操作可能已过防抖窗口，待新列表就绪后仅上报最新一次。
+    if (this.pendingOut && revision === this.queueRevision && this.isCurrent(gen, "active")) {
       if (!this.reportTimer) await this.flushLocalPlay();
       return false;
     }
@@ -1170,6 +1255,10 @@ export class TogetherSessionController {
     if (this.state !== "active" && this.state !== "starting") return;
 
     this.local = this.player.getPlaybackSnapshot();
+    // 取详情期间用户已在新列表内切歌、暂停或拖动，旧快照只更新列表。
+    if (this.pendingOut?.target === this.local.songId && order.includes(this.local.songId)) {
+      play = null;
+    }
     let start = 0;
     if (play && order.includes(play.target)) {
       start = order.indexOf(play.target);
@@ -1197,7 +1286,15 @@ export class TogetherSessionController {
 
     this.rebuilding = true;
     try {
-      const res = await this.player.applyQueue(tracks, start, repeatMode, keepActive, on);
+      const originalOrder = mode === "RANDOM" ? displayIndices(order, this.display) : undefined;
+      const res = await this.player.applyQueue(
+        tracks,
+        start,
+        repeatMode,
+        keepActive,
+        on,
+        originalOrder,
+      );
       if (gen !== this.generation) return;
       if (res.keptActive) {
         this.local = this.player.getPlaybackSnapshot();
@@ -1213,16 +1310,61 @@ export class TogetherSessionController {
     }
   }
 
-  /** 仅在房间和播放器原始队列都含目标歌曲时执行远端指令 */
+  /** 在重建队列前过滤旧指令和本端回显，避免过期目标借队列重建切歌 */
+  private remoteCommand(
+    play: TogetherReportedPlay | undefined,
+    list: TogetherPlaylist,
+  ): TogetherReportedPlay | null {
+    if (!play || play.serverSeq <= 0 || play.serverSeq <= this.serverSeq) return null;
+    if (this.recentPlays.some((sent) => this.matchesPlay(play, sent))) return null;
+    const order = this.orderAfterUpdate(list);
+    const current = this.player.getPlaybackSnapshot().songId;
+    if (!order.includes(play.target || current)) return null;
+    // 服务端旋转列表时可能把刚发出的同曲 GOTO 归一化到零进度。
+    const last = this.recentPlays.at(-1);
+    if (
+      play.userId === this.me &&
+      play.action === "GOTO" &&
+      play.progressMs === 0 &&
+      last?.action === "GOTO" &&
+      last.target === current &&
+      play.target === current &&
+      play.status === last.status &&
+      !arraysEqual(order, this.roomOrder())
+    )
+      return null;
+    return play;
+  }
+
+  /** 预览差量合并后的播放顺序，不提前修改已确认的队列 */
+  private orderAfterUpdate(list: TogetherPlaylist): string[] {
+    return effectiveOrder(
+      list.displayChanged || list.display.length ? list.display : this.display,
+      list.randomChanged || list.random.length ? list.random : this.random,
+      list.mode ?? this.mode,
+    ).slice(0, TOGETHER_SONGS_MAX);
+  }
+
+  /** 当前曲已移除或收到明确切歌时，已有足够信息确定目标曲 */
+  private needsFullSnapshot(play: TogetherReportedPlay, list: TogetherPlaylist): boolean {
+    const current = this.player.getPlaybackSnapshot().songId;
+    return Boolean(
+      play.target &&
+      play.target !== current &&
+      play.action !== "GOTO" &&
+      play.action !== "NEXT" &&
+      play.action !== "PREVIOUS" &&
+      this.orderAfterUpdate(list).includes(current),
+    );
+  }
+
+  /** 在房间与播放器队列都包含目标时应用已过滤的播放指令或初始快照 */
   private async applyPlay(c: TogetherReportedPlay, force: boolean, gen: number): Promise<void> {
-    if (!force && c.serverSeq <= this.serverSeq) return;
-    this.serverSeq = Math.max(this.serverSeq, c.serverSeq);
+    if (force) this.serverSeq = Math.max(this.serverSeq, c.serverSeq);
     if (force && c.userId === this.me) {
       // 重启恢复时从服务端最后收到的本端指令继续编号
       this.clientSeq = Math.max(this.clientSeq, c.clientSeq + 1);
     }
-    if (!force && (c.userId === this.me || c.serverSeq <= 0)) return;
-
     this.local = this.player.getPlaybackSnapshot();
     const target = c.target || this.local.songId;
     if (!isValidTogetherSongId(target) || !this.roomOrder().includes(target)) return;
@@ -1247,7 +1389,12 @@ export class TogetherSessionController {
       this.local = this.player.getPlaybackSnapshot();
     } else {
       const drift = Math.abs(this.local.positionMs - position);
-      if (c.action === "PROGRESS" || drift > this.timing.correctMs) {
+      // 同曲绝对定位也属于明确的拖动，不受普通播放状态的漂移阈值限制
+      if (
+        c.action === "PROGRESS" ||
+        (c.action === "GOTO" && c.former === target) ||
+        drift > this.timing.correctMs
+      ) {
         this.pendingSeek = { songId: target, positionMs: position, at: this.clock(), playing: on };
       }
       if (on && !this.local.playing) {
@@ -1337,6 +1484,7 @@ export class TogetherSessionController {
   /** 等待队列确认后，按实际发送时的曲目和进度上报最新指令 */
   private async flushLocalPlay(retriesLeft = PLAY_RETRY_LIMIT): Promise<void> {
     if (!this.pendingOut || this.state !== "active" || this.sendingPlay) return;
+    if (this.rebuildingRevision === this.queueRevision) return;
     if (this.replacing || this.replaceTimer !== null || this.unconfirmedReplace !== null) return;
     if (!this.inStep()) {
       this.scheduleReplace();
@@ -1347,15 +1495,18 @@ export class TogetherSessionController {
     const current = this.player.getPlaybackSnapshot();
     if (current.songId !== payload.target || !this.roomOrder().includes(payload.target)) return;
     const gen = this.generation;
-    const command = {
+    const progressMs = clampProgress(current.positionMs);
+    const command: TogetherPlayPayload = {
       ...payload,
-      progressMs: clampProgress(current.positionMs),
+      // 桌面端把拖回开头编码为当前曲的绝对定位。
+      action: payload.action === "PROGRESS" && payload.progressMs === 0 ? "GOTO" : payload.action,
+      progressMs,
       clientSeq: this.clientSeq++,
     };
     this.sendingPlay = true;
     this.unconfirmedPlay = { command, retriesLeft };
     try {
-      const result = await this.api.reportPlay(command);
+      const result = await this.reportPlay(command);
       if (!this.isCurrent(gen, "active")) return;
       if (this.isRoomOver(result) || result.error === "auth_required") {
         this.handleReadFailure(result);
@@ -1377,6 +1528,13 @@ export class TogetherSessionController {
     if (this.pendingOut && !this.reportTimer) await this.flushLocalPlay();
   }
 
+  /** 同账号可以从其他设备控制房间，只排除本端实际发送过的指令 */
+  private reportPlay(command: TogetherPlayPayload): Promise<TogetherCallResult> {
+    this.recentPlays.push(command);
+    if (this.recentPlays.length > RECENT_PLAY_LIMIT) this.recentPlays.shift();
+    return this.api.reportPlay(command);
+  }
+
   /** 回显须来自比操作前更新的服务端快照，避免重启后旧指令误确认 */
   private matchesPlay(
     play: TogetherReportedPlay | undefined,
@@ -1387,23 +1545,18 @@ export class TogetherSessionController {
       play.serverSeq > this.serverSeq &&
       play.clientSeq === command.clientSeq &&
       play.target === command.target &&
+      play.progressMs === command.progressMs &&
       play.status === command.status &&
       play.action === command.action
     );
   }
 
-  /** 读回确认后只补发当前意图，优先接受好友的新操作 */
-  private async reconcilePlay(play: TogetherReportedPlay | undefined, gen: number): Promise<void> {
+  /** 读回未确认且没有新的可执行指令时，仅补发仍然有效的本地意图 */
+  private async reconcilePlay(gen: number): Promise<void> {
     const pending = this.unconfirmedPlay;
     if (!pending) return;
     this.unconfirmedPlay = null;
     const { command, retriesLeft } = pending;
-    const peerChanged = play && play.userId !== this.me && play.serverSeq > this.serverSeq;
-    if (this.matchesPlay(play, command) || peerChanged) {
-      this.setConnected(true);
-      if (play) await this.applyPlay(play, false, gen);
-      return;
-    }
     const current = this.player.getPlaybackSnapshot();
     if (
       current.songId !== command.target ||
@@ -1433,14 +1586,15 @@ export class TogetherSessionController {
       this.pendingOut = null;
       return;
     }
-    if (this.inStep()) {
+    if (this.inStep(list)) {
       if (!this.reportTimer) await this.flushLocalPlay();
       return;
     }
 
     const gen = this.generation;
     const revision = this.queueRevision;
-    const version = (this.versions.find((v) => v.userId === this.me)?.version ?? -1) + 1;
+    const previous = this.versions.find((v) => v.userId === this.me);
+    const version = previous ? previous.version + 1 : FIRST_LIST_VERSION;
     const nextVersions = this.versions.filter((v) => v.userId !== this.me);
     nextVersions.push({ userId: this.me, version });
 
@@ -1449,6 +1603,10 @@ export class TogetherSessionController {
       const result = await this.api.reportReplaceQueue({
         roomId: this.roomId,
         list,
+        commandType:
+          list.mode !== this.mode && arraysEqual(list.display, this.display)
+            ? "PLAYMODE_CHANGE"
+            : "REPLACE",
         versions: nextVersions,
         clientSeq: this.clientSeq++,
       });
@@ -1486,8 +1644,8 @@ export class TogetherSessionController {
     }
   }
 
-  private localOrder(): string[] {
-    const q = this.player.getQueueSnapshot();
+  /** 提取当前实际播放顺序中可参与一起听的窗口 */
+  private localOrder(q = this.player.getQueueSnapshot()): string[] {
     const allIds: string[] = [];
     let activePos = -1;
     for (let i = 0; i < q.tracks.length; i++) {
@@ -1500,16 +1658,16 @@ export class TogetherSessionController {
     return windowAroundActive(allIds, activePos);
   }
 
-  private localList(): TogetherList {
-    const q = this.player.getQueueSnapshot();
+  /** 按同一批曲目生成展示列表和随机列表，避免长队列分别截取后歌曲不一致 */
+  private localList(q = this.player.getQueueSnapshot()): TogetherList {
     const mode: TogetherPlayMode =
       q.repeatMode === "one" ? "SINGLE_LOOP" : q.shuffleMode === "on" ? "RANDOM" : "ORDER_LOOP";
 
     const active = q.tracks[q.playIndex];
     const activeId = active && this.isTrackAllowedInSession(active) ? active.id : "";
-    const currentIds = this.localOrder();
+    const currentIds = this.localOrder(q);
     let display = currentIds;
-    let random: string[] = [];
+    const random = mode === "RANDOM" ? currentIds : [];
 
     if (mode === "RANDOM" && q.originalTracks && q.originalTracks.length > 0) {
       const origIds: string[] = [];
@@ -1519,15 +1677,7 @@ export class TogetherSessionController {
           this.rememberTrack(track);
         }
       }
-      const origWindow = windowAroundActive(origIds, activeId ? origIds.indexOf(activeId) : -1);
-      if (origWindow.length > 0) {
-        display = origWindow;
-        random =
-          origWindow.length === currentIds.length &&
-          currentIds.every((id) => origWindow.includes(id))
-            ? currentIds
-            : [];
-      }
+      display = displayIndices(currentIds, origIds).map((i) => currentIds[i]);
     }
 
     const anchor = activeId && display.includes(activeId) ? activeId : (display[0] ?? "");

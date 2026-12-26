@@ -27,6 +27,8 @@ import { isExplicitNeteaseAuthFailure } from "@/apis/neteaseAuth";
 
 export type TogetherOutcome = "acknowledged" | "rejected" | "unknown";
 
+export type TogetherInviteRefer = "inbox_invite" | "third_party_invite";
+
 export type TogetherErrorKind =
   "none" | "auth_required" | "invalid_response" | "provider_rejected" | "network";
 
@@ -60,6 +62,7 @@ export interface TogetherPlayPayload {
 export interface TogetherReplaceQueuePayload {
   roomId: string;
   list: TogetherList;
+  commandType?: "REPLACE" | "PLAYMODE_CHANGE";
   versions: TogetherVersion[];
   clientSeq: number;
 }
@@ -75,13 +78,17 @@ export interface TogetherHeartbeatPayload {
 export interface TogetherApi {
   createRoom: () => Promise<TogetherCallResult>;
   checkRoom: (roomId: string) => Promise<TogetherCallResult>;
-  acceptInvitation: (roomId: string, inviterId: string) => Promise<TogetherCallResult>;
+  acceptInvitation: (
+    roomId: string,
+    inviterId: string,
+    refer?: TogetherInviteRefer,
+  ) => Promise<TogetherCallResult>;
   getStatus: () => Promise<TogetherCallResult>;
   checkEnd: (roomId: string) => Promise<TogetherCallResult>;
   endRoom: (roomId: string) => Promise<TogetherCallResult>;
   sendHeartbeat: (payload: TogetherHeartbeatPayload) => Promise<TogetherCallResult>;
   reportPlay: (payload: TogetherPlayPayload) => Promise<TogetherCallResult>;
-  getPlaylist: (roomId: string, list: TogetherList) => Promise<TogetherCallResult>;
+  getPlaylist: (roomId: string, list?: TogetherList) => Promise<TogetherCallResult>;
   reportReplaceQueue: (payload: TogetherReplaceQueuePayload) => Promise<TogetherCallResult>;
   sendSyncNotice: (roomId: string) => Promise<TogetherCallResult>;
 }
@@ -284,10 +291,10 @@ const parsePlaylist = (v: unknown): TogetherPlaylist | null => {
   };
 };
 
-/** 序列化列表命令参数（sync/playlist/get 与 REPLACE 共用） */
+/** 序列化歌单查询、替换及播放模式变更参数 */
 export const serializeTogetherList = (
   list: TogetherList,
-  replace?: { versions: TogetherVersion[]; clientSeq: number },
+  replace?: Pick<TogetherReplaceQueuePayload, "versions" | "clientSeq" | "commandType">,
 ): Record<string, unknown> => {
   const obj: Record<string, unknown> = {
     anchorPosition: list.anchorPosition,
@@ -298,7 +305,12 @@ export const serializeTogetherList = (
   if (list.anchor) obj.anchorSongId = list.anchor;
   if (list.random.length > 0) obj.randomList = list.random;
   if (replace) {
-    obj.commandType = "REPLACE";
+    obj.commandType = replace.commandType ?? "REPLACE";
+    if (replace.commandType === "PLAYMODE_CHANGE") {
+      obj.anchorSongId = "";
+      obj.anchorPosition = -1;
+      obj.randomList = list.random;
+    }
     obj.version = replace.versions.map((v) => ({
       userId: Number(v.userId),
       version: v.version,
@@ -424,20 +436,17 @@ export const neteaseTogetherApi: TogetherApi = {
       return true;
     }),
 
-  acceptInvitation: (roomId, inviterId) =>
-    invoke(
-      "together_invitation_accept",
-      { roomId, inviterId, refer: "inbox_invite" },
-      (data, out) => {
-        if (!isRecord(data)) return false;
-        out.resultType = readOptionalText(data.type, 128);
-        out.hint = readOptionalText(data.hintText, 512);
-        const room = parseRoom(data.roomInfo);
-        if (!room || room.id !== roomId) return false;
-        out.room = room;
-        return true;
-      },
-    ),
+  /** 接受邀请，未指定入口时按私信卡片处理 */
+  acceptInvitation: (roomId, inviterId, refer = "inbox_invite") =>
+    invoke("together_invitation_accept", { roomId, inviterId, refer }, (data, out) => {
+      if (!isRecord(data)) return false;
+      out.resultType = readOptionalText(data.type, 128);
+      out.hint = readOptionalText(data.hintText, 512);
+      const room = parseRoom(data.roomInfo);
+      if (!room || room.id !== roomId) return false;
+      out.room = room;
+      return true;
+    }),
 
   getStatus: () =>
     invoke("together_status", {}, (data, out) => {
@@ -506,12 +515,13 @@ export const neteaseTogetherApi: TogetherApi = {
       (data, out) => parseWriteResult(data, out, true),
     ),
 
+  /** 入房或恢复时省略列表，防止服务端只返回未变化标记 */
   getPlaylist: (roomId, list) =>
     invoke(
       "together_playlist_get",
       {
         roomId,
-        playlistParam: JSON.stringify(serializeTogetherList(list)),
+        ...(list ? { playlistParam: JSON.stringify(serializeTogetherList(list)) } : {}),
       },
       (data, out) => {
         if (!isRecord(data)) return false;
@@ -527,12 +537,14 @@ export const neteaseTogetherApi: TogetherApi = {
       },
     ),
 
-  reportReplaceQueue: ({ roomId, list, versions, clientSeq }) =>
+  reportReplaceQueue: ({ roomId, list, versions, clientSeq, commandType }) =>
     invoke(
       "together_list_report",
       {
         roomId,
-        playlistParam: JSON.stringify(serializeTogetherList(list, { versions, clientSeq })),
+        playlistParam: JSON.stringify(
+          serializeTogetherList(list, { versions, clientSeq, commandType }),
+        ),
         clientSeq: String(clientSeq),
       },
       (data, out) => parseWriteResult(data, out, true),

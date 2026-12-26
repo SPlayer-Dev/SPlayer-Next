@@ -422,10 +422,11 @@ const loadTrack = async (
   options: LoadRuntimeOptions & { restart?: boolean } = {},
 ): Promise<void> => {
   if (!track) return;
-  // 跳过指定关键词歌曲
+  // 一起听按房间曲序播放，避免本地过滤引起双方跳曲或单曲递归
   const settings = useSettingsStore();
   if (
     settings.preset.skipKeywordsSongs &&
+    !getActiveTogetherStore()?.isSyncLocked &&
     shouldSkipKeywordTrack(track, settings.preset.skipTrackKeywords)
   ) {
     await nextTrack(autoPlay);
@@ -935,11 +936,7 @@ export interface PlayFromOptions {
   context?: PlaybackContext;
 }
 
-/**
- * 设置队列并开始播放，未指定起点时遵循随机模式
- * @param items - 歌曲列表
- * @param options - 起始位置和播放来源选项
- */
+/** 在播放器初始化完成前允许一起听状态暂时不可用 */
 const getActiveTogetherStore = (): ReturnType<typeof useTogetherStore> | null => {
   if (!getActivePinia()) return null;
   try {
@@ -949,6 +946,11 @@ const getActiveTogetherStore = (): ReturnType<typeof useTogetherStore> | null =>
   }
 };
 
+/**
+ * 设置队列并开始播放，未指定起点时遵循随机模式
+ * @param items - 歌曲列表
+ * @param options - 起始位置和播放来源选项
+ */
 export const playFrom = async (
   items: readonly Track[],
   { startIndex, context }: PlayFromOptions = {},
@@ -1133,7 +1135,12 @@ export const nextTrack = async (autoPlay = true): Promise<void> => {
   if (queue.queueLength.value === 0) return;
   // 到末尾了
   if (status.playIndex >= queue.queueLength.value - 1) {
-    if (status.shuffleMode === "on" && queue.queueLength.value > 1) {
+    // 一起听已按共享随机队列排序，队尾从房间首曲继续
+    if (
+      status.shuffleMode === "on" &&
+      queue.queueLength.value > 1 &&
+      !getActiveTogetherStore()?.isSyncLocked
+    ) {
       // 重新洗牌产生新顺序，当前歌在 index 0，从 1 开始避免重复
       queue.shuffleQueue(status.playIndex);
       status.playIndex = 1;
@@ -1197,6 +1204,7 @@ export const trySmartTransition = async (
     playIndex: status.playIndex,
     queue: queue.queue.value,
     fmMode: status.fmMode,
+    togetherLocked: getActiveTogetherStore()?.isSyncLocked,
     skipKeywordsSongs: settings.preset.skipKeywordsSongs,
     skipTrackKeywords: settings.preset.skipTrackKeywords,
     shuffleMode: status.shuffleMode,
@@ -1264,6 +1272,7 @@ export const trySmartTransition = async (
       return;
     }
     onTrackEnded(false);
+    markAutoTrackEnd();
     status.playIndex = candidate.index;
     const loading = loadTrack(candidate.track, status.currentPlaybackContext, true, {
       transitionResult: result,
@@ -1299,6 +1308,7 @@ export const trySmartTransition = async (
  * @param repeatMode - 房间循环模式
  * @param keepActiveIfSame - 若目标曲与当前已加载曲目一致，是否保留播放不重载
  * @param autoPlay - 需要重新加载时是否自动播放
+ * @param originalOrder - 房间原序在已洗牌队列中的下标，无随机模式时省略
  */
 export const applyTogetherQueue = async (
   items: readonly Track[],
@@ -1306,6 +1316,7 @@ export const applyTogetherQueue = async (
   repeatMode: RepeatMode,
   keepActiveIfSame: boolean,
   autoPlay: boolean,
+  originalOrder?: readonly number[],
 ): Promise<{ ok: boolean; keptActive: boolean }> => {
   if (items.length === 0) return { ok: false, keptActive: false };
   const status = useStatusStore();
@@ -1313,7 +1324,8 @@ export const applyTogetherQueue = async (
   const idx = Math.max(0, Math.min(startIndex, items.length - 1));
   status.heartMode = false;
   status.fmMode = false;
-  status.shuffleMode = "off";
+  // 房间已指定实际播放顺序，避免再洗牌
+  status.shuffleMode = originalOrder ? "on" : "off";
   status.repeatMode = repeatMode;
   if (repeatMode === "one") cancelPendingTransition();
   syncPlayMode();
@@ -1327,14 +1339,21 @@ export const applyTogetherQueue = async (
     status.state !== "stopped";
   if (
     canKeep &&
-    queue.replaceQueueKeepingActive(items, idx, media.track!.id, undefined, "netease")
+    queue.replaceQueueKeepingActive(
+      items,
+      idx,
+      media.track!.id,
+      undefined,
+      "netease",
+      originalOrder,
+    )
   ) {
     status.playIndex = idx;
     scheduleNextTrackPreload();
     return { ok: true, keptActive: true };
   }
 
-  queue.setQueue(items);
+  queue.setQueue(items, undefined, originalOrder);
   status.playIndex = idx;
   await loadTrack(status.currentTrack, status.currentPlaybackContext, autoPlay);
   return { ok: true, keptActive: false };
@@ -1751,7 +1770,9 @@ export const initPlayer = async (): Promise<void> => {
   // 安装播放统计累加器
   installPlayStats();
   // 安装 NCM 双人一起听同步服务
-  useTogetherStore().install();
+  const together = useTogetherStore();
+  together.install();
+  installNextTrackPreloadWatchers(together);
   // 订阅主进程下发的歌词偏移变化
   const media = useMediaStore();
   // 当前歌曲喜欢状态变化时同步到托盘菜单
@@ -1772,13 +1793,19 @@ export const initPlayer = async (): Promise<void> => {
   } catch (error) {
     console.error("[player] requestSnapshot failed", error);
   }
-  // 下一首预载的监听器
-  installNextTrackPreloadWatchers();
   scheduleNextTrackPreload();
 };
 
-/** 恢复上次播放状态 */
+/** 一起听优先恢复，房间失效且期间无新播放操作时才回退到本地进度 */
 export const restoreLastTrack = async (): Promise<void> => {
+  const together = getActiveTogetherStore();
+  if (together?.state === "starting" && together.resuming) {
+    const pendingToken = trackToken;
+    const revision = intentRevision;
+    await until(() => together.state).not.toBe("starting");
+    if (pendingToken !== trackToken || revision !== intentRevision) return;
+  }
+  if (together && together.state !== "idle") return;
   const status = useStatusStore();
   const settings = useSettingsStore();
   const media = useMediaStore();

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerEvent, Track } from "@shared/types/player";
 
 const mocks = vi.hoisted(() => ({
+  preset: { skipKeywordsSongs: false, skipTrackKeywords: ["next"] },
   request: vi.fn(),
   load: vi.fn(),
   play: vi.fn(),
@@ -19,9 +20,12 @@ vi.mock("@/stores/user", () => ({
 }));
 vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({
-    preset: { skipKeywordsSongs: false, skipTrackKeywords: [] },
+    preset: mocks.preset,
     player: { songLevel: "hq", allowTrialPlay: false },
-    system: { cache: { songCache: { enabled: false } }, player: { rememberLastTrack: true } },
+    system: {
+      cache: { songCache: { enabled: false } },
+      player: { rememberLastTrack: true, autoPlay: false },
+    },
     lyric: { cjkTransform: "none" },
   }),
 }));
@@ -81,6 +85,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.resetAllMocks();
   vi.useFakeTimers();
+  mocks.preset.skipKeywordsSongs = false;
   const { createPinia, setActivePinia } = await import("pinia");
   setActivePinia(createPinia());
   Object.assign(window, {
@@ -91,6 +96,7 @@ beforeEach(async () => {
         pause: mocks.pause,
         seek: mocks.seek,
         stop: mocks.stop,
+        syncPlayMode: vi.fn(),
       },
       download: { lookup: async () => null },
       nowPlaying: { update: vi.fn() },
@@ -126,6 +132,108 @@ beforeEach(async () => {
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
+});
+
+describe("一起听与本地播放恢复", () => {
+  it.each(["starting", "active"] as const)("房间已处于 %s 时不覆盖房间播放", async (state) => {
+    const together = (await import("@/stores/together")).useTogetherStore();
+    together.state = state;
+    await player.restoreLastTrack();
+    expect(mocks.request).not.toHaveBeenCalled();
+    expect(mocks.load).not.toHaveBeenCalled();
+  });
+
+  it("等待自动恢复完成，成功进入房间后仅加载房间歌曲", async () => {
+    const together = (await import("@/stores/together")).useTogetherStore();
+    together.state = "starting";
+    together.resuming = true;
+    const restoring = player.restoreLastTrack();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.request).not.toHaveBeenCalled();
+    await player.applyTogetherTrack(1, true, 15000);
+    together.state = "active";
+    await restoring;
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: true, startPosition: 15000 }),
+    );
+    expect(media.track?.id).toBe("next");
+  });
+
+  it("自动恢复确认房间失效后按原进度和本地设置恢复", async () => {
+    const together = (await import("@/stores/together")).useTogetherStore();
+    together.state = "starting";
+    together.resuming = true;
+    const restoring = player.restoreLastTrack();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.load).not.toHaveBeenCalled();
+    together.state = "idle";
+    together.resuming = false;
+    await restoring;
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: false, startPosition: resumePosition }),
+    );
+  });
+
+  it.each([
+    ["切歌", "next", 1],
+    ["暂停", "current", 0],
+  ] as const)("等待房间恢复期间已经%s，房间失效也不重复加载", async (action, id, loads) => {
+    const together = (await import("@/stores/together")).useTogetherStore();
+    together.state = "starting";
+    together.resuming = true;
+    const restoring = player.restoreLastTrack();
+    if (action === "切歌") await player.nextTrack();
+    else await player.pause();
+    together.state = "idle";
+    together.resuming = false;
+    await restoring;
+    expect(media.track?.id).toBe(id);
+    expect(mocks.load).toHaveBeenCalledTimes(loads);
+  });
+
+  it("进房建队列、远端切歌和顺序切歌均遵守房间曲序，退房后恢复本地关键词过滤", async () => {
+    const together = (await import("@/stores/together")).useTogetherStore();
+    mocks.preset.skipKeywordsSongs = true;
+    together.state = "starting";
+    await player.applyTogetherQueue(tracks, 1, "list", false, false);
+    expect(media.track?.id).toBe("next");
+    together.state = "active";
+    await player.applyTogetherTrack(0, true);
+    await player.applyTogetherTrack(1, false, 12000);
+    expect(media.track?.id).toBe("next");
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      newUrl,
+      expect.objectContaining({ autoPlay: false, startPosition: 12000 }),
+    );
+    await player.applyTogetherTrack(0, true);
+    await player.nextTrack();
+    expect(media.track?.id).toBe("next");
+    together.state = "idle";
+    await player.playAtIndex(0);
+    await player.nextTrack();
+    expect(media.track?.id).toBe("last");
+  });
+
+  it("一起听随机队尾沿房间曲序回到首曲，退房后才重新洗牌", async () => {
+    const together = (await import("@/stores/together")).useTogetherStore();
+    const { queue, originalQueue } = await import("@/stores/queue");
+    together.state = "active";
+    await player.applyTogetherQueue(tracks, 2, "list", false, true, [1, 2, 0]);
+    await player.nextTrack();
+    expect(status.shuffleMode).toBe("on");
+    expect(status.playIndex).toBe(0);
+    expect(media.track?.id).toBe("current");
+    expect(queue.value.map((track) => track.id)).toEqual(["current", "next", "last"]);
+    expect(originalQueue.value?.map(({ track }) => track.id)).toEqual(["next", "last", "current"]);
+
+    together.state = "idle";
+    await player.playAtIndex(2);
+    await player.nextTrack();
+    expect(status.playIndex).toBe(1);
+    expect(queue.value[0]?.id).toBe("last");
+  });
 });
 
 describe("在线歌曲暂停后地址失效恢复", () => {

@@ -41,7 +41,7 @@ export const parseOrpheus = (url: string): OrpheusPayload | null => {
 };
 
 /**
- * 处理一次 orpheus 唤起：单曲立即播放，专辑/歌单跳应用内详情页
+ * 处理 orpheus 唤起的外部一起听邀请、单曲播放与专辑或歌单跳转
  * @param url - orpheus:// 链接
  */
 export const handleOrpheus = async (url: string): Promise<void> => {
@@ -49,7 +49,7 @@ export const handleOrpheus = async (url: string): Promise<void> => {
   if (invite) {
     const together = useTogetherStore();
     together.dialogOpen = true;
-    await together.joinInvite(invite);
+    await together.joinInvite(invite, "third_party_invite");
     return;
   }
   const data = parseOrpheus(url);

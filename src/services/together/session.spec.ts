@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RepeatMode, ShuffleMode, Track } from "@shared/types/player";
+import type { RepeatMode, Track } from "@shared/types/player";
 import {
   getTogetherTrackIneligibleReason,
   isTogetherEligibleTrack,
@@ -100,7 +100,7 @@ function createHarness() {
   let tracks: Track[] = [makeTrack("1"), makeTrack("2"), makeTrack("3")];
   let playIndex = 1;
   let repeatMode: RepeatMode = "list";
-  let shuffleMode: ShuffleMode = "off";
+  let originalTracks: Track[] | null = null;
   let state: TogetherLocalSnapshot["state"] = "playing";
   let playing = true;
   let positionMs = 1500;
@@ -127,7 +127,7 @@ function createHarness() {
       playReports.push(p);
       return ok();
     }),
-    getPlaylist: vi.fn(async () => makeList(["1", "2", "3"], [{ userId: ME, version: 0 }])),
+    getPlaylist: vi.fn(async () => makeList(["1", "2", "3"], [{ userId: ME, version: 1 }])),
     reportReplaceQueue: vi.fn(async (p) => {
       replaceReports.push(p);
       return ok();
@@ -161,15 +161,15 @@ function createHarness() {
     getPlaybackSnapshot,
     getQueueSnapshot: () => ({
       tracks,
-      originalTracks: null,
+      originalTracks,
       playIndex,
       repeatMode,
-      shuffleMode,
+      shuffleMode: originalTracks ? "on" : "off",
     }),
     resolveTracksByIds: vi.fn(async (ids) => ids.map((id) => makeTrack(id))),
-    applyQueue: vi.fn(async (items, startIndex, nextRepeat, keepActive, autoPlay) => {
+    applyQueue: vi.fn(async (items, startIndex, nextRepeat, keepActive, autoPlay, order) => {
       repeatMode = nextRepeat;
-      shuffleMode = "off";
+      originalTracks = order?.map((i) => items[i]) ?? null;
       if (
         keepActive &&
         tracks[playIndex]?.id === items[startIndex]?.id &&
@@ -233,6 +233,9 @@ function createHarness() {
     endedReasons,
     skippedSummaries,
     ineligibleEvents,
+    setOriginalTracks: (original: Track[] | null) => {
+      originalTracks = original;
+    },
     setTracks: (nextTracks: Track[], idx: number, pos = 0) => {
       tracks = [...nextTracks];
       playIndex = idx;
@@ -280,6 +283,222 @@ describe("TogetherSessionController", () => {
     vi.useRealTimers();
   });
 
+  it("同歌单恢复先取完整快照，正常轮询再带本地版本", async () => {
+    const h = createHarness();
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room: makeRoom() }));
+    vi.mocked(h.api.getPlaylist).mockImplementation(async (_, list) => {
+      const data = makeList(list ? [] : ["1", "2", "3"], []);
+      data.playlist!.displayChanged = !list;
+      return data;
+    });
+    expect(await h.controller.resume({ accountId: ME, roomId: ROOM, joining: true })).toBe(true);
+    expect(h.api.getPlaylist).toHaveBeenCalledWith(ROOM);
+    await h.controller.pollOnce();
+    expect(h.api.getPlaylist).toHaveBeenLastCalledWith(
+      ROOM,
+      expect.objectContaining({ display: ["1", "2", "3"] }),
+    );
+    expect(h.getQueueIds()).toEqual(["1", "2", "3"]);
+    expect(h.getPlayLoadCount()).toBe(0);
+    expect(h.endedReasons).toEqual([]);
+  });
+
+  it.each([
+    { command: undefined, playing: false, positionMs: 0 },
+    {
+      command: makePlay("PLAY", "", "PLAY", 42_000, 1_700_000_000_000, FRIEND),
+      playing: true,
+      positionMs: 42_000,
+    },
+  ])(
+    "冷启动无目标时加载已保存曲目，播放状态 $playing",
+    async ({ command, playing, positionMs }) => {
+      const h = createHarness();
+      const snapshot = h.adapter.getPlaybackSnapshot;
+      vi.spyOn(h.adapter, "getPlaybackSnapshot").mockImplementation(() =>
+        h.getPlayLoadCount()
+          ? snapshot()
+          : { ...snapshot(), songId: "", state: "idle", playing: false },
+      );
+      vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room: makeRoom() }));
+      vi.mocked(h.api.getPlaylist).mockResolvedValue(makeList(["1", "2", "3"], [], command));
+      expect(await h.controller.resume({ accountId: ME, roomId: ROOM, joining: true })).toBe(true);
+      expect(h.getPlayLoadCount()).toBe(1);
+      expect(h.adapter.getPlaybackSnapshot()).toMatchObject({ songId: "2", playing, positionMs });
+      expect(h.api.sendHeartbeat).toHaveBeenCalledWith(
+        expect.objectContaining({ songId: "2", status: playing ? "PLAY" : "PAUSE" }),
+      );
+      expect(h.playReports).toHaveLength(0);
+    },
+  );
+
+  it("恢复时缺少列表不等于房间清空，重新核实后可继续", async () => {
+    const h = createHarness();
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room: makeRoom() }));
+    const delta = makeList([], []);
+    delta.playlist!.displayChanged = false;
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(delta);
+    await h.controller.resume({ accountId: ME, roomId: ROOM, joining: false });
+    expect(h.controller.getView().state).toBe("starting");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(h.controller.getView().state).toBe("active");
+    expect(h.endedReasons).toEqual([]);
+  });
+
+  it.each(["PROGRESS", "PLAY", "PAUSE"] as const)(
+    "旧曲 %s 不能借队列刷新把当前曲切回去",
+    async (action) => {
+      const h = createHarness();
+      expect(await h.controller.create()).toBe(true);
+      vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+        makeList(
+          ["3", "1", "2"],
+          [],
+          makePlay(action, "1", action === "PLAY" ? "PLAY" : "PAUSE", 40_000, 100, FRIEND),
+        ),
+      );
+      await h.controller.pollOnce();
+      expect(h.adapter.getPlaybackSnapshot()).toMatchObject({
+        songId: "2",
+        playing: true,
+        positionMs: 1500,
+      });
+      expect(h.getPlayLoadCount()).toBe(0);
+      expect(h.getQueueIds()).toEqual(["3", "1", "2"]);
+    },
+  );
+
+  it("核对跨曲暂停时若本地操作已发生，补读结果不能覆盖更新的意图", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const read = Promise.withResolvers<TogetherCallResult>();
+    const paused = makeList(
+      ["1", "2", "3"],
+      [],
+      makePlay("PAUSE", "1", "PAUSE", 4000, 100, FRIEND),
+    );
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(paused).mockReturnValueOnce(read.promise);
+    const poll = h.controller.pollOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.api.getPlaylist).toHaveBeenLastCalledWith(ROOM);
+    h.localSwitchPlaylist(["1", "2", "3"], 2);
+    read.resolve(paused);
+    await poll;
+    expect(h.getPlayIndex()).toBe(2);
+    expect(h.isPlaying()).toBe(true);
+  });
+
+  it.each([50, 750])("远端曲目详情延迟 %i ms 时，保留本地切歌且不反推旧列表", async (delay) => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const details = Promise.withResolvers<Track[]>();
+    vi.mocked(h.adapter.resolveTracksByIds).mockReturnValueOnce(details.promise);
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(["4", "1", "2", "3"], [], makePlay("GOTO", "4", "PLAY", 0, 100, FRIEND)),
+    );
+    const poll = h.controller.pollOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.adapter.resolveTracksByIds).toHaveBeenCalledWith(["4"]);
+    h.setTracks([makeTrack("1"), makeTrack("2"), makeTrack("3")], 2, 5000);
+    h.controller.onPlaybackChanged(h.adapter.getPlaybackSnapshot());
+    await vi.advanceTimersByTimeAsync(delay);
+    expect(h.replaceReports).toHaveLength(1);
+    expect(h.playReports).toHaveLength(1);
+    details.resolve([makeTrack("4")]);
+    await poll;
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.getQueueIds()).toEqual(["4", "1", "2", "3"]);
+    expect(h.getPlayIndex()).toBe(3);
+    expect(h.getPlayLoadCount()).toBe(0);
+    expect(h.replaceReports).toHaveLength(1);
+    expect(h.playReports).toHaveLength(2);
+    expect(h.playReports[1]).toMatchObject({ action: "GOTO", target: "3", progressMs: 5000 });
+  });
+
+  it("补读尚未追上轮询时保留确认机会，下一轮仍能接受该条暂停", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const paused = makeList(
+      ["1", "2", "3"],
+      [],
+      makePlay("PAUSE", "1", "PAUSE", 4000, 100, FRIEND),
+    );
+    vi.mocked(h.api.getPlaylist)
+      .mockResolvedValueOnce(paused)
+      .mockResolvedValueOnce(makeList(["1", "2", "3"], []))
+      .mockResolvedValue(paused);
+    await h.controller.pollOnce();
+    expect(h.getPlayIndex()).toBe(1);
+    await h.controller.pollOnce();
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.isPlaying()).toBe(false);
+  });
+
+  it("队列已移除当前歌曲时按快照恢复新的暂停目标", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
+      makeList(["7", "8"], [], makePlay("PAUSE", "8", "PAUSE", 4000, 100, FRIEND)),
+    );
+    await h.controller.pollOnce();
+    expect(h.adapter.getPlaybackSnapshot()).toMatchObject({
+      songId: "8",
+      playing: false,
+      positionMs: 4000,
+    });
+  });
+
+  it("同账号其他设备的操作与本端实际发过的回显分别处理", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const local = h.playReports[0];
+    vi.mocked(h.api.getPlaylist)
+      .mockResolvedValueOnce(
+        makeList(["1", "2", "3"], [], {
+          ...local,
+          serverSeq: 1_700_000_000_050,
+          userId: ME,
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeList(["1", "2", "3"], [], {
+          ...local,
+          serverSeq: 1_700_000_000_051,
+          userId: ME,
+          progressMs: 45_000,
+        }),
+      );
+    h.setTracks([makeTrack("1"), makeTrack("2"), makeTrack("3")], 1, 8000);
+    await h.controller.pollOnce();
+    expect(h.getSeekCalls()).toEqual([]);
+    await h.controller.pollOnce();
+    expect(h.getSeekCalls()).toEqual([45_000]);
+  });
+
+  it("连续切歌和暂停合并后仍发送可换曲的指令", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    h.localSwitchPlaylist(["1", "2", "3"], 2, 0);
+    h.localPause();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(h.playReports.at(-1)).toMatchObject({
+      action: "GOTO",
+      target: "3",
+      former: "2",
+      status: "PAUSE",
+    });
+  });
+
+  it("活动期间首次定时心跳在 20 秒送出", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    vi.mocked(h.api.getStatus).mockResolvedValue(ok({ inRoom: true, room: makeRoom() }));
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(h.api.sendHeartbeat).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.api.sendHeartbeat).toHaveBeenCalledTimes(2);
+  });
+
   it("创建房间发送初始 REPLACE 和 PLAY 并进入 active", async () => {
     const h = createHarness();
     expect(await h.controller.create()).toBe(true);
@@ -288,6 +507,7 @@ describe("TogetherSessionController", () => {
     expect(h.controller.getView().roomId).toBe(ROOM);
     expect(h.replaceReports).toHaveLength(1);
     expect(h.replaceReports[0].list.display).toEqual(["1", "2", "3"]);
+    expect(h.replaceReports[0].versions).toEqual([{ userId: ME, version: 1 }]);
     expect(h.playReports).toHaveLength(1);
     expect(h.playReports[0].action).toBe("PLAY");
     expect(h.playReports[0].target).toBe("2");
@@ -314,7 +534,7 @@ describe("TogetherSessionController", () => {
     vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
       makeList(
         ["7", "8", "9"],
-        [{ userId: ME, version: 1 }],
+        [{ userId: ME, version: 2 }],
         makePlay("GOTO", "7", "PLAY", 0, 1_700_000_002_000, ME),
       ),
     );
@@ -341,7 +561,7 @@ describe("TogetherSessionController", () => {
     vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
       makeList(
         ["1", "2", "3"],
-        [{ userId: ME, version: 0 }],
+        [{ userId: ME, version: 1 }],
         makePlay("PLAY", "2", "PLAY", 5000, 1_700_000_001_000, FRIEND),
       ),
     );
@@ -356,7 +576,7 @@ describe("TogetherSessionController", () => {
     vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
       makeList(
         ["7", "8", "2"],
-        [{ userId: ME, version: 1 }],
+        [{ userId: ME, version: 2 }],
         makePlay("PLAY", "2", "PLAY", 5000, 1_700_000_001_000, FRIEND),
       ),
     );
@@ -376,7 +596,7 @@ describe("TogetherSessionController", () => {
       makeList(
         ["2", "9"],
         [
-          { userId: ME, version: 0 },
+          { userId: ME, version: 1 },
           { userId: FRIEND, version: 1 },
         ],
         makePlay("PAUSE", "2", "PAUSE", 5000, 1_700_000_005_000, FRIEND),
@@ -485,7 +705,7 @@ describe("TogetherSessionController", () => {
 
     // 服务端归一化旋转列表（song 2 移至 index 0 并截去末尾）
     vi.mocked(h.api.getPlaylist).mockResolvedValueOnce(
-      makeList(["2", "99", "3"], [{ userId: ME, version: 1 }]),
+      makeList(["2", "99", "3"], [{ userId: ME, version: 2 }]),
     );
     await h.controller.pollOnce();
 
@@ -629,7 +849,7 @@ describe("TogetherSessionController", () => {
       makeList(
         ["186016", "2"],
         [
-          { userId: ME, version: 0 },
+          { userId: ME, version: 1 },
           { userId: FRIEND, version: 1 },
         ],
       ),
@@ -651,7 +871,7 @@ describe("TogetherSessionController", () => {
       makeList(
         ["186016", "2"],
         [
-          { userId: ME, version: 0 },
+          { userId: ME, version: 1 },
           { userId: FRIEND, version: 1 },
         ],
       ),
@@ -684,8 +904,8 @@ describe("歌单版本和切歌目标校验", () => {
   });
 
   it.each([
-    { version: 0, target: "7" },
-    { version: 1, target: "2" },
+    { version: 1, target: "7" },
+    { version: 2, target: "2" },
   ])("忽略过期版本或无效目标的播放指令 $version/$target", async ({ version, target }) => {
     const h = createHarness();
     expect(await h.controller.create()).toBe(true);
@@ -714,7 +934,7 @@ describe("歌单版本和切歌目标校验", () => {
     await vi.advanceTimersByTimeAsync(350);
     await h.controller.heartbeatOnce();
     expect(vi.mocked(h.api.sendHeartbeat).mock.calls.at(-1)?.[0].versions).toEqual([
-      { userId: ME, version: 0 },
+      { userId: ME, version: 1 },
     ]);
     await h.controller.pollOnce();
     expect(h.getQueueIds()).toEqual(["1", "2", "3"]);
@@ -764,11 +984,11 @@ describe("审查复现 · 切换歌单", () => {
       const inFlight = h.controller.pollOnce();
       h.localSwitchPlaylist(["7", "8"], 0, 1800);
       await vi.advanceTimersByTimeAsync(350);
-      expect(h.replaceReports.at(-1)?.versions).toEqual([{ userId: ME, version: 1 }]);
+      expect(h.replaceReports.at(-1)?.versions).toEqual([{ userId: ME, version: 2 }]);
       response.resolve(
         makeList(
           ["1", "2", "3"],
-          [{ userId: ME, version: 0 }],
+          [{ userId: ME, version: 1 }],
           makePlay("PROGRESS", "2", "PLAY", oldProgress, 1_700_000_000_050, FRIEND),
         ),
       );
@@ -777,4 +997,140 @@ describe("审查复现 · 切换歌单", () => {
       expect(h.adapter.getPlaybackSnapshot().positionMs).toBe(1800);
     },
   );
+});
+
+describe("一起听随机模式", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const randomList = (display: string[], random: string[], version = 1): TogetherCallResult => {
+    const result = makeList(display, [{ userId: FRIEND, version }], undefined, "RANDOM");
+    return ok({ playlist: { ...result.playlist!, random, randomChanged: true } });
+  };
+
+  it("加入后沿用房间随机顺序，插歌时保留原序和播放中的歌曲", async () => {
+    const h = createHarness();
+    const display = ["1", "2", "3"];
+    const random = ["2", "1", "3"];
+    vi.mocked(h.api.getPlaylist).mockResolvedValue(randomList(display, random));
+    expect(await h.controller.join({ roomId: ROOM, inviterId: FRIEND })).toBe(true);
+    expect(h.getQueueIds()).toEqual(random);
+    expect(h.adapter.getQueueSnapshot().shuffleMode).toBe("on");
+    expect(h.adapter.getQueueSnapshot().originalTracks?.map((t) => t.id)).toEqual(display);
+    expect(h.getPlayIndex()).toBe(0);
+    expect(h.getPlayLoadCount()).toBe(0);
+
+    await h.controller.pollOnce();
+    expect(h.adapter.applyQueue).toHaveBeenCalledTimes(1);
+    expect(h.replaceReports).toHaveLength(0);
+    h.setTracks(
+      ["2", "4", "1", "3"].map((id) => makeTrack(id)),
+      0,
+    );
+    h.setOriginalTracks([...h.adapter.getQueueSnapshot().originalTracks!, makeTrack("4")]);
+    h.controller.onQueueChanged();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports).toHaveLength(1);
+    expect(h.replaceReports[0].commandType).toBe("REPLACE");
+    expect(h.replaceReports[0].versions).toContainEqual({ userId: ME, version: 1 });
+    expect(h.replaceReports[0].list).toEqual({
+      mode: "RANDOM",
+      display: ["1", "2", "3", "4"],
+      random: ["2", "4", "1", "3"],
+      anchor: "2",
+      anchorPosition: 1,
+    });
+  });
+
+  it("原地开关随机即使歌曲顺序相同也各同步一次", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const ids = h.getQueueIds();
+    h.setOriginalTracks(ids.map((id) => makeTrack(id)));
+    h.controller.onQueueChanged();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports[1].list).toMatchObject({ mode: "RANDOM", display: ids, random: ids });
+    h.controller.onQueueChanged();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports).toHaveLength(2);
+    h.setOriginalTracks(null);
+    h.controller.onQueueChanged();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports).toHaveLength(3);
+    expect(h.replaceReports.slice(1).map((report) => report.commandType)).toEqual([
+      "PLAYMODE_CHANGE",
+      "PLAYMODE_CHANGE",
+    ]);
+    expect(h.replaceReports[2].list).toMatchObject({
+      mode: "ORDER_LOOP",
+      display: ids,
+      random: [],
+    });
+  });
+
+  it("洗牌不改变展示列表时只改模式，同时换歌单才发送替换命令", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    h.setOriginalTracks(h.getQueueIds().map((id) => makeTrack(id)));
+    h.setTracks([makeTrack("2"), makeTrack("3"), makeTrack("1")], 0);
+    h.controller.onQueueChanged();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports[1].commandType).toBe("PLAYMODE_CHANGE");
+    h.setOriginalTracks(null);
+    h.localSwitchPlaylist(["7", "8"], 0);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports[2].commandType).toBe("REPLACE");
+    expect(h.replaceReports[2].list).toMatchObject({ mode: "ORDER_LOOP", display: ["7", "8"] });
+  });
+
+  it("对端只改模式或原序也同步，不重播或反向上报", async () => {
+    const h = createHarness();
+    expect(await h.controller.create()).toBe(true);
+    const ids = h.getQueueIds();
+    vi.mocked(h.api.getPlaylist)
+      .mockResolvedValueOnce(randomList(ids, ids))
+      .mockResolvedValueOnce(randomList(["3", "2", "1"], ids, 2))
+      .mockResolvedValueOnce(makeList(ids, [{ userId: FRIEND, version: 3 }]));
+    await h.controller.pollOnce();
+    expect(h.adapter.getQueueSnapshot().shuffleMode).toBe("on");
+    await h.controller.pollOnce();
+    expect(h.adapter.getQueueSnapshot().originalTracks?.map((t) => t.id)).toEqual(["3", "2", "1"]);
+    await h.controller.pollOnce();
+    expect(h.adapter.getQueueSnapshot().shuffleMode).toBe("off");
+    expect(h.adapter.getQueueSnapshot().originalTracks).toBeNull();
+    expect(h.getPlayLoadCount()).toBe(0);
+    expect(h.replaceReports).toHaveLength(1);
+  });
+
+  it("长队列用同一批曲目生成原序和随机列表，当前歌不会被另一窗口截掉", async () => {
+    const h = createHarness();
+    const original = Array.from({ length: 1200 }, (_, i) => makeTrack(String(i + 1)));
+    const shuffled = [...original].reverse();
+    h.setTracks(shuffled, 500);
+    h.setOriginalTracks(original);
+    expect(await h.controller.create()).toBe(true);
+    const list = h.replaceReports[0].list;
+    expect(list.display).toEqual(original.slice(200).map((t) => t.id));
+    expect(list.random).toEqual(shuffled.slice(0, 1000).map((t) => t.id));
+    expect(list.display[list.anchorPosition]).toBe("700");
+    h.controller.onQueueChanged();
+    await vi.advanceTimersByTimeAsync(350);
+    expect(h.replaceReports).toHaveLength(1);
+  });
+
+  it("创建时剔除异源歌曲仍可保留随机顺序及原序", async () => {
+    const h = createHarness();
+    const external = makeTrack("8", "local");
+    h.setTracks([makeTrack("2"), external, makeTrack("1")], 0);
+    h.setOriginalTracks([makeTrack("1"), makeTrack("2"), external]);
+    expect(await h.controller.create()).toBe(true);
+    expect(h.getQueueIds()).toEqual(["2", "1"]);
+    expect(h.adapter.getQueueSnapshot().shuffleMode).toBe("on");
+    expect(h.adapter.getQueueSnapshot().originalTracks?.map((t) => t.id)).toEqual(["1", "2"]);
+    expect(h.getPlayLoadCount()).toBe(0);
+  });
 });

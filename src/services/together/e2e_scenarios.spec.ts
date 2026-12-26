@@ -623,6 +623,63 @@ describe("审查复现 · 双端同步", () => {
     expect(mate.getCurrentSongId()).toBe("10");
   });
 
+  it.each(["pause", "seek"])("轮询间隔内切歌后再 %s，补读快照后能跟上目标曲", async (action) => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("1"), makeTrack("2"), makeTrack("3")]);
+    const mate = createClient(server, CLASSMATE, []);
+    expect(await me.ctrl.create()).toBe(true);
+    expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+    me.userSelectIndex(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(server.lastPlay?.action).toBe("GOTO");
+    if (action === "pause") me.userPause();
+    else me.userSeek(40_000);
+    await vi.advanceTimersByTimeAsync(300);
+    await mate.ctrl.pollOnce();
+    expect(mate.getCurrentSongId()).toBe("2");
+    expect(mate.isPlaying()).toBe(action === "seek");
+    if (action === "seek") expect(mate.getPositionMs()).toBe(40_000);
+    expect(mate.api.getPlaylist).toHaveBeenLastCalledWith(ROOM);
+    await mate.ctrl.pollOnce();
+    expect(mate.api.reportPlay).not.toHaveBeenCalled();
+  });
+
+  it("防抖期间播放进度已变化，仍按拖回开头的动作发送绝对定位", async () => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    expect(await me.ctrl.create()).toBe(true);
+    me.setPositionMs(28_000);
+    me.userSeek(0);
+    await vi.advanceTimersByTimeAsync(180);
+    me.setPositionMs(180);
+    await vi.advanceTimersByTimeAsync(70);
+    expect(server.lastPlay).toMatchObject({ action: "GOTO", progressMs: 180, status: "PLAY" });
+  });
+
+  it.each([1000, 28_000])("从 %i ms 拖回开头按绝对定位同步，两端均保持暂停", async (start) => {
+    const server = new MockTogetherServer();
+    const me = createClient(server, ME, [makeTrack("10")]);
+    const mate = createClient(server, CLASSMATE, []);
+    expect(await me.ctrl.create()).toBe(true);
+    expect(await mate.ctrl.join({ roomId: ROOM, inviterId: ME })).toBe(true);
+    me.userPause();
+    await vi.advanceTimersByTimeAsync(250);
+    me.setPositionMs(start);
+    mate.setPositionMs(start);
+    me.userSeek(0);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(server.lastPlay).toMatchObject({
+      action: "GOTO",
+      target: "10",
+      progressMs: 0,
+      status: "PAUSE",
+    });
+    await mate.ctrl.pollOnce();
+    expect(mate.isPlaying()).toBe(false);
+    expect(mate.getPositionMs()).toBe(0);
+    expect(mate.api.reportPlay).not.toHaveBeenCalled();
+  });
+
   it("连续播放 30 秒没有操作时，心跳应携带实时进度", async () => {
     const server = new MockTogetherServer();
     const me = createClient(server, ME, [makeTrack("10"), makeTrack("20")]);
@@ -947,7 +1004,7 @@ describe("队列提交与断线恢复", () => {
     permit.resolve();
     await vi.advanceTimersByTimeAsync(1);
     expect(server.display).toEqual(["3"]);
-    expect(server.versions).toEqual([{ userId: ME, version: 2 }]);
+    expect(server.versions).toEqual([{ userId: ME, version: 3 }]);
     expect(vi.mocked(me.api.reportPlay).mock.calls.map(([payload]) => payload.target)).toEqual([
       "1",
       "3",

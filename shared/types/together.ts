@@ -201,42 +201,70 @@ export const summarizeTogetherTracks = (
   };
 };
 
-/**
- * 从分享链接或官方 App 复制的整段分享文案中解析双人一起听邀请参数
- * 支持 `https://st.music.163.com/listen-together/share/index.html?roomId=...&inviterId=...`
- * 及 `orpheus://` / 任意含 roomId 与 inviterId（或 inviterUid）查询参数的链接
- */
-export const parseTogetherInvite = (text: string): TogetherInvite | null => {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.length > 4096) return null;
+/** 识别官方双人分享页和原生卡片，逐层解析受支持的跳转链接 */
+const parseInviteUrl = (candidate: string, depth = 0): TogetherInvite | null => {
+  if (!candidate || depth > 6) return null;
+  let url: URL;
+  try {
+    const raw = /^(?:https?|orpheus)%3a/i.test(candidate)
+      ? decodeURIComponent(candidate)
+      : candidate;
+    url = new URL(raw.replace(/\\&/g, "&").replace(/&amp;|&#0*38;|&#x0*26;/gi, "&"));
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.port) return null;
+  const params = url.searchParams;
+  if (params.getAll("isFLT").some((flag) => /^(?:true|1)$/i.test(flag.trim()))) return null;
 
-  const matches = trimmed.match(/(?:https?|orpheus):\/\/[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+/gi) ?? [];
-  for (let raw of matches) {
-    while (raw.length > 0 && ".,;:!?".includes(raw[raw.length - 1])) {
-      raw = raw.slice(0, -1);
+  const web =
+    (url.protocol === "https:" || url.protocol === "http:") &&
+    (url.hostname === "st.music.163.com" || url.hostname === "music.163.com");
+  const native = url.protocol === "orpheus:";
+  const pair =
+    (web && /^\/listen-together\/share(?:\/index\.html|\/)?$/i.test(url.pathname)) ||
+    (native && url.hostname === "nm" && url.pathname === "/play/listenTogether");
+  if (pair) {
+    const roomId = params.get("roomId")?.trim() ?? "";
+    const inviterId = (params.get("inviterId") ?? params.get("inviterUid") ?? "").trim();
+    if (isValidTogetherRoomId(roomId) && isValidTogetherUserId(inviterId)) {
+      return { roomId, inviterId };
     }
-    try {
-      const url = new URL(raw);
-      // 拒绝多人一起听和跟听链接，避免混用协议
-      if (
-        url.pathname.includes("multishare") ||
-        url.pathname.includes("multiListenTogether") ||
-        url.searchParams.get("isFLT") === "true"
-      ) {
-        continue;
-      }
-      const roomId = url.searchParams.get("roomId")?.trim() ?? "";
-      const inviterId = (
-        url.searchParams.get("inviterId") ??
-        url.searchParams.get("inviterUid") ??
-        ""
-      ).trim();
-      if (isValidTogetherRoomId(roomId) && isValidTogetherUserId(inviterId)) {
-        return { roomId, inviterId };
-      }
-    } catch {
-      // 忽略无效 URL，继续尝试下一个匹配
+  }
+
+  // 仅展开官方跳转容器，不能从普通网页或多人房的查询参数中拼出双人邀请
+  const wrapper =
+    (native && url.hostname === "open" && (!url.pathname || url.pathname === "/")) ||
+    (web && url.pathname === "/app-upgrade/index/index.html");
+  if (!wrapper && !pair) return null;
+  for (const key of ["url1", "url2", "url"]) {
+    for (const nested of params.getAll(key).slice(0, 3)) {
+      const invite = parseInviteUrl(nested, depth + 1);
+      if (invite) return invite;
     }
+  }
+  return null;
+};
+
+/**
+ * 从分享文案、协议唤起或私信字段中提取 NCM 双人一起听邀请
+ * @param text - 待解析的链接或文本
+ * @param maxLength - 文本长度上限，私信原生卡片允许更长的编码字段
+ */
+export const parseTogetherInvite = (text: string, maxLength = 4096): TogetherInvite | null => {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > maxLength) return null;
+  // 原生昵称可能含未编码的空格，不能让昵称提前结束链接
+  const content = trimmed
+    .replace(/([?&]inviterName=)[^?&\r\n]*(?=&)/gi, "$1")
+    .replace(/[，。；！？、](?=(?:https?|orpheus)(?::\/\/|%3a%2f%2f))/gi, " ");
+  const matches = content.match(/(?:https?|orpheus)(?::\/\/|%3a%2f%2f)[^\s<>"]+/gi) ?? [];
+  for (const raw of matches.slice(0, 12)) {
+    // 昵称中的引号、括号可能未经编码，不能截掉后续 &isFLT 或嵌套链接中的 %26isFLT
+    const tailStart = Math.max(raw.lastIndexOf("&"), raw.lastIndexOf("%")) + 1;
+    const tail = raw.slice(tailStart).split(/[(“”‘’【】（）：《》。，、；！？～｜…]/, 1)[0];
+    const invite = parseInviteUrl(raw.slice(0, tailStart) + tail.replace(/[.,;:!?'\])]+$/, ""));
+    if (invite) return invite;
   }
   return null;
 };

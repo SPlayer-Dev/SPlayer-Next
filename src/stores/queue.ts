@@ -58,13 +58,19 @@ export const restoreQueue = async (): Promise<void> => {
 };
 
 /**
- * 替换整个队列，清除洗牌备份
+ * 替换整个队列，同时保存已有随机顺序对应的原序
  * @param items - 新的歌曲列表
  * @param context - 队列中曲目共用的播放来源上下文
+ * @param originalOrder - 原序中各项在新队列中的下标，未传则清除洗牌备份
  */
-export const setQueue = (items: readonly Track[], context?: PlaybackContext): void => {
-  queueEntries.value = items.map((track) => createQueueItem(track, context));
-  originalQueue.value = null;
+export const setQueue = (
+  items: readonly Track[],
+  context?: PlaybackContext,
+  originalOrder?: readonly number[],
+): void => {
+  const entries = items.map((track) => createQueueItem(track, context));
+  queueEntries.value = entries;
+  originalQueue.value = originalOrder?.map((i) => entries[i]) ?? null;
   save();
 };
 
@@ -74,6 +80,8 @@ export const setQueue = (items: readonly Track[], context?: PlaybackContext): vo
  * @param activeIndex - 当前播放曲目在新列表中的索引
  * @param expectedActiveTrackId - 期望保留的当前歌曲 ID
  * @param context - 新增项共用的播放来源上下文
+ * @param expectedSource - 期望保留的当前歌曲来源
+ * @param originalOrder - 原序中各项在新队列中的下标，未传则清除洗牌备份
  * @returns 是否成功替换
  */
 export const replaceQueueKeepingActive = (
@@ -82,6 +90,7 @@ export const replaceQueueKeepingActive = (
   expectedActiveTrackId: string,
   context?: PlaybackContext,
   expectedSource?: TrackSource,
+  originalOrder?: readonly number[],
 ): boolean => {
   if (items.length === 0 || activeIndex < 0 || activeIndex >= items.length) return false;
   const target = items[activeIndex];
@@ -90,10 +99,11 @@ export const replaceQueueKeepingActive = (
   const existing = queueEntries.value.find(
     (entry) => entry.track.id === expectedActiveTrackId && entry.track.source === source,
   );
-  queueEntries.value = items.map((track, idx) =>
+  const entries = items.map((track, idx) =>
     idx === activeIndex && existing ? existing : createQueueItem(track, context),
   );
-  originalQueue.value = null;
+  queueEntries.value = entries;
+  originalQueue.value = originalOrder?.map((i) => entries[i]) ?? null;
   save();
   return true;
 };

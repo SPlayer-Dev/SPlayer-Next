@@ -211,4 +211,26 @@ describe("queue", () => {
     expect(queue.value[0].source).toBe("netease");
     expect(queueEntries.value[0].context).toBeUndefined();
   });
+
+  it("房间随机队列保留活动项上下文，插歌后关闭随机按展示顺序还原", () => {
+    setQueue([track("2"), track("1")], context, [1, 0]);
+    expect(originalQueue.value?.map((item) => item.track.id)).toEqual(["1", "2"]);
+    const active = queueEntries.value[0];
+    expect(
+      replaceQueueKeepingActive(
+        [track("3"), track("2"), track("1")],
+        1,
+        "2",
+        undefined,
+        "local",
+        [2, 1, 0],
+      ),
+    ).toBe(true);
+    expect(originalQueue.value?.[1]).toBe(active);
+    insertToQueue(track("4"), 2);
+    expect(queue.value.map((t) => t.id)).toEqual(["3", "2", "4", "1"]);
+    expect(unshuffleQueue("2")).toBe(1);
+    expect(queue.value.map((t) => t.id)).toEqual(["1", "2", "3", "4"]);
+    expect(queueEntries.value[1].context).toEqual(context);
+  });
 });

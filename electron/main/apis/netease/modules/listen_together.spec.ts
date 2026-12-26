@@ -133,6 +133,13 @@ describe("listen_together NCM eapi modules", () => {
       expect.objectContaining({ retry: false }),
     );
 
+    await together_playlist_get({ roomId: "room-1" }, request);
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/listen/together/sync/playlist/get",
+      { roomId: "room-1" },
+      expect.not.objectContaining({ retry: false }),
+    );
+
     await together_playlist_get(
       { roomId: "room-1", playlistParam: { displayList: ["1", "2"] } },
       request,

@@ -81,6 +81,8 @@ vi.mock("@/apis/song/netease", () => ({
   songsByIds: vi.fn(async () => []),
 }));
 
+vi.mock("@/utils/navigate", () => ({ navigateToAlbum: vi.fn(), navigateToPlaylist: vi.fn() }));
+
 vi.mock("@/composables/useDialog", () => ({ dialog: { confirm: mocks.confirm } }));
 
 vi.mock("@/composables/useToast", () => ({
@@ -335,6 +337,32 @@ describe("房间入口", () => {
       for (const key of Object.keys(api)) if (!(key in original)) Reflect.deleteProperty(api, key);
       Object.assign(api, original);
     };
+  });
+
+  it("私信卡片默认以 inbox_invite 接受邀请", async () => {
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    const accept = vi.spyOn(api, "acceptInvitation");
+    expect(await useTogetherStore().joinInvite(invite)).toBe(true);
+    expect(accept).toHaveBeenCalledExactlyOnceWith(invite.roomId, invite.inviterId, "inbox_invite");
+  });
+
+  it.each(["粘贴", "协议唤起"])("%s 始终以 third_party_invite 接受外部邀请", async (entry) => {
+    const { neteaseTogetherApi: api } = await import("@/apis/together/netease");
+    const accept = vi.spyOn(api, "acceptInvitation");
+    const url =
+      "https://st.music.163.com/listen-together/share/?songId=10&roomId=existing&inviterId=20002&refer=inbox_invite";
+    if (entry === "粘贴") {
+      expect(await useTogetherStore().joinFromText(url)).toBe(true);
+    } else {
+      const { handleOrpheus } = await import("@/services/orpheus");
+      await handleOrpheus("orpheus://open?url1=" + encodeURIComponent(url));
+      expect(useTogetherStore().isActive).toBe(true);
+    }
+    expect(accept).toHaveBeenCalledExactlyOnceWith(
+      invite.roomId,
+      invite.inviterId,
+      "third_party_invite",
+    );
   });
 
   it("审查复现 · 已经在同一房间时再次打开邀请卡片，不应请求结束当前房间", async () => {

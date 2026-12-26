@@ -23,7 +23,7 @@ import {
   parseTogetherInvite,
   summarizeTogetherTracks,
 } from "@shared/types/together";
-import { neteaseTogetherApi } from "@/apis/together/netease";
+import { neteaseTogetherApi, type TogetherInviteRefer } from "@/apis/together/netease";
 import { songsByIds } from "@/apis/song/netease";
 import {
   TogetherSessionController,
@@ -314,8 +314,7 @@ export const useTogetherStore = defineStore(
             shuffleMode: status.shuffleMode,
           }),
           resolveTracksByIds: (ids) => songsByIds(ids),
-          applyQueue: (items, startIndex, repeatMode, keepActiveIfSame, autoPlay) =>
-            player.applyTogetherQueue(items, startIndex, repeatMode, keepActiveIfSame, autoPlay),
+          applyQueue: (...args) => player.applyTogetherQueue(...args),
           applyTrack: (index, autoPlay, startPositionMs) =>
             player.applyTogetherTrack(index, autoPlay, startPositionMs),
           play: () => player.play(),
@@ -411,8 +410,11 @@ export const useTogetherStore = defineStore(
       return left;
     };
 
-    /** 通过已解析的邀请参数加入房间 */
-    const joinInvite = async (invite: TogetherInvite): Promise<boolean> => {
+    /** 通过已解析的邀请加入房间，来源由入口指定，不读取链接中的 refer */
+    const joinInvite = async (
+      invite: TogetherInvite,
+      refer?: TogetherInviteRefer,
+    ): Promise<boolean> => {
       const user = useUserStore();
       if (!user.isLoggedIn) {
         toast.warning(i18n.global.t("together.loginRequired"));
@@ -463,7 +465,7 @@ export const useTogetherStore = defineStore(
           switchingRoom = false;
         }
       }
-      const ok = await ctrl.join(invite);
+      const ok = await ctrl.join(invite, refer);
       if (ok) {
         toast.success(i18n.global.t("together.joined"));
       }
@@ -477,7 +479,7 @@ export const useTogetherStore = defineStore(
         toast.warning(i18n.global.t("together.invalidLink"));
         return false;
       }
-      return joinInvite(invite);
+      return joinInvite(invite, "third_party_invite");
     };
 
     /** 退出当前一起听房间 */
