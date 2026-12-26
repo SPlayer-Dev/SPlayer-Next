@@ -7,6 +7,7 @@ import { getActiveDeviceId } from "@/core/player";
 import { setDeviceVolume } from "@/services/deviceVolume";
 import { useStatusStore } from "@/stores/status";
 import AutoMixComponents from "@/components/settings/custom/AutoMixComponents.vue";
+import VocalSeparationModel from "@/components/settings/custom/VocalSeparationModel.vue";
 
 const playerCategory: SettingCategory = {
   id: "player",
@@ -151,7 +152,7 @@ const playerCategory: SettingCategory = {
             type: "warning",
           },
           action: async (mode) => {
-            if (mode !== "crossfade" && mode !== "automix") return;
+            if (mode === "none") return;
             const settings = useSettingsStore();
             settings.player.preloadNextTrack = true;
             if (!settings.system.cache.songCache.enabled) {
@@ -192,30 +193,35 @@ const playerCategory: SettingCategory = {
       ],
     },
     {
-      id: "scrobble",
+      id: "vocalBalance",
       tag: { text: "Beta" },
       items: [
         {
-          key: "neteaseScrobbleEnabled",
+          key: "vocalSeparationEnabled",
           type: "switch",
-          binding: { store: "settings", path: "system.system.neteaseScrobbleEnabled" },
+          binding: { store: "settings", path: "system.system.vocalSeparationEnabled" },
           defaultValue: false,
+          keywords: ["vocalBalance.vocals", "vocalBalance.backing"],
           confirm: {
             when: (next) => next === true,
-            titleKey: "settings.confirm.enableTitle",
-            contentKey: "settings.confirm.scrobbleRiskContent",
+            titleKey: "settings.confirm.highResourceTitle",
+            contentKey: "settings.confirm.highResourceContent",
             type: "warning",
           },
+          hideChildren: true,
           children: [
             {
-              key: "neteaseScrobbleMode",
-              type: "select",
-              binding: { store: "settings", path: "system.system.neteaseScrobbleMode" },
-              options: [
-                { value: "legacy", labelKey: "settings.neteaseScrobbleMode.legacy" },
-                { value: "ncbl", labelKey: "settings.neteaseScrobbleMode.ncbl" },
-              ],
-              defaultValue: "legacy",
+              key: "vocalSeparationModel",
+              type: "custom",
+              component: VocalSeparationModel,
+              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
+            },
+            {
+              key: "keepVocalBalanceOnTrackChange",
+              type: "switch",
+              binding: { store: "settings", path: "system.system.keepVocalBalanceOnTrackChange" },
+              defaultValue: true,
+              visible: () => useSettingsStore().system.system.vocalSeparationEnabled,
             },
           ],
         },

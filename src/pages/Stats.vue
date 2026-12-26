@@ -44,7 +44,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto [scrollbar-gutter:stable]">
+  <div class="min-h-full">
     <div
       class="mx-auto flex max-w-[1400px] flex-col gap-5 px-5 pt-2"
       :class="isFloatingBar ? 'pb-28' : 'pb-10'"

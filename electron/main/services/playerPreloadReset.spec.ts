@@ -30,17 +30,29 @@ vi.mock("@main/utils/logger", () => ({
 vi.mock("@main/store", () => ({ store: { get: () => true } }));
 vi.mock("./automix/analysisHost", () => ({ analyzeAutoMixTracks: vi.fn() }));
 vi.mock("./automix/enhancement", () => ({ enhanceAutoMixPlan: vi.fn() }));
+vi.mock("./vocalBalance/playback", () => ({ getVocalTarget: () => 0 }));
 vi.mock("@main/services/songCache", () => ({
   cancelPreload: mocks.release,
   pinPreload: mocks.pin,
   invalidate: mocks.invalidate,
 }));
 
-describe("播放器重置时清理预载", () => {
+describe("原生播放器初始化与重置", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
     mocks.instances.length = 0;
+  });
+
+  it("原生引擎使用代理解析 SOCKS5 目标域名，关闭代理后恢复直连", async () => {
+    const proxy = vi.spyOn(await import("@main/utils/proxy"), "getNetworkProxyUrl");
+    proxy.mockReturnValue("socks5://127.0.0.1:7890");
+    const { getEngine, syncEngineProxy } = await import("./engine");
+    const engine = getEngine();
+    expect(engine.setHttpProxy).toHaveBeenLastCalledWith("socks5h://127.0.0.1:7890");
+    proxy.mockReturnValue(null);
+    syncEngineProxy();
+    expect(engine.setHttpProxy).toHaveBeenLastCalledWith(null);
   });
 
   it("重置释放已就绪槽位的租约，并不再保留旧实例记录", async () => {

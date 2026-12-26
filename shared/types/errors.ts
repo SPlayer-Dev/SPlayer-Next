@@ -31,6 +31,10 @@ export enum ErrorCode {
   // 在线源相关
   /** 无法获取播放地址（API + 插件都失败） */
   URL_RESOLVE_FAILED = "URL_RESOLVE_FAILED",
+  /** 已解析的临时地址需要更新 */
+  MEDIA_URL_EXPIRED = "MEDIA_URL_EXPIRED",
+  /** 当前播放已无法继续 */
+  PLAYBACK_FAILED = "PLAYBACK_FAILED",
   /** 未找到支持该平台的插件 */
   NO_PLUGIN_AVAILABLE = "NO_PLUGIN_AVAILABLE",
   /** 在线平台登录态已失效 */

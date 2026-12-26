@@ -52,6 +52,8 @@ export interface TrackMenuOptions {
   onDownload?: (track: Track, quality?: QualityLevel) => void;
   /** 从云盘删除回调 */
   onRemoveFromCloud?: (track: Track) => void;
+  /** 云盘歌曲纠错回调 */
+  onCloudMatch?: (track: Track) => void;
 }
 
 /**
@@ -150,10 +152,17 @@ export const useTrackMenu = (
         show: isLocal && !isCue,
       },
       {
+        key: "cloudMatch",
+        label: t("cloud.match.action"),
+        icon: markRaw(IconSquarePen),
+        separator: true,
+        show: showCloudRemove && !!options.onCloudMatch,
+      },
+      {
         key: "removeFromCloud",
         label: t("cloud.removeAction"),
         icon: markRaw(IconCloudOff),
-        separator: true,
+        separator: !options.onCloudMatch,
         show: showCloudRemove,
       },
       {
@@ -289,6 +298,9 @@ export const useTrackMenu = (
         break;
       case "removeFromCloud":
         options.onRemoveFromCloud?.(current);
+        break;
+      case "cloudMatch":
+        options.onCloudMatch?.(current);
         break;
       case "searchSame":
         router.push({

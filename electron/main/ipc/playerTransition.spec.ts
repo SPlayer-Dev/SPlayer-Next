@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -6,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   transition: vi.fn(),
   load: vi.fn(),
   stop: vi.fn(),
+  pauseImmediately: vi.fn(),
   seek: vi.fn(),
   metadata: vi.fn(),
   prepareTransition: vi.fn(),
@@ -16,6 +18,10 @@ const mocks = vi.hoisted(() => ({
   mediaEvent: (_event: { type: string; positionMs?: number }) => {},
   scrobbleRestart: vi.fn(),
   lastfmRestart: vi.fn(),
+  vocalEnabled: false,
+  separate: vi.fn(),
+  close: vi.fn(),
+  pushVocalSegment: vi.fn(),
 }));
 vi.mock("electron", () => ({
   ipcMain: {
@@ -24,23 +30,35 @@ vi.mock("electron", () => ({
     on: vi.fn(),
   },
   powerMonitor: { on: vi.fn() },
-  app: { on: vi.fn() },
+  app: { on: vi.fn(), once: vi.fn() },
 }));
 vi.mock("@main/services/engine", () => {
   const player = {
     transitionToPrepared: mocks.transition,
     load: mocks.load,
     stop: mocks.stop,
+    pauseImmediately: mocks.pauseImmediately,
+    setOutputDevice: vi.fn(),
     seek: mocks.seek,
     getDuration: () => 10,
     getPosition: () => 5,
     getSpeed: () => 1,
     getVolume: () => 1,
+    getPlaybackGeneration: () => 1,
+    getVocalBalancePosition: () => ({ source: "current.wav", generation: 1, position: 0 }),
+    setVocalBalance: vi.fn(),
+    pushVocalSegment: mocks.pushVocalSegment,
     getCoverRaw: () => null,
     getStatus: () => ({ state: "playing" }),
   };
   return {
     getPlayer: () => player,
+    getEngine: () => ({
+      VocalAnalysisReader: class {
+        read = async () => new Float32Array(2);
+        cancel = vi.fn();
+      },
+    }),
     onPlayerCreated: vi.fn(),
     onPlayerReset: (callback: () => void) => mocks.reset.push(callback),
     resetPlayer: () => mocks.reset.forEach((callback) => callback()),
@@ -49,7 +67,17 @@ vi.mock("@main/services/engine", () => {
 vi.mock("@main/services/playerControl", () => ({
   playerControl: { syncQueueIndex: vi.fn() },
 }));
+vi.mock("@main/utils/paths", () => ({ vocalModelDir: "model" }));
+vi.mock("@main/services/vocalBalance/assets", () => ({
+  hasVocalModels: async () => true,
+  VOCAL_MODEL_BYTES: 30,
+}));
+vi.mock("@main/services/vocalBalance/model", () => ({
+  createVocalSeparator: () => ({ separate: mocks.separate, close: mocks.close }),
+}));
 vi.mock("@main/services/playerPreload", () => ({
+  resumePreparedVocals: vi.fn(),
+  setPreparedVocalBalance: vi.fn(),
   prepareNextTrack: vi.fn(),
   cancelPreparedTrack: mocks.cancel,
   takeTransitionReady: vi.fn(),
@@ -68,11 +96,6 @@ vi.mock("@main/services/media", () => ({
   },
 }));
 vi.mock("@main/services/nowPlaying", () => ({ prepareTransition: mocks.prepareTransition }));
-vi.mock("@main/services/device", () => ({
-  cancelPendingReinit: vi.fn(),
-  startDeviceMonitoring: vi.fn(),
-  stopDeviceMonitoring: vi.fn(),
-}));
 vi.mock("@main/utils/broadcast", () => ({ sendToMain: vi.fn() }));
 vi.mock("@main/server/broadcast", () => ({ wsBroadcast: vi.fn() }));
 vi.mock("@main/utils/encoding", () => ({}));
@@ -104,7 +127,9 @@ vi.mock("@main/services/thumbar", () => ({ getThumbar: () => null }));
 vi.mock("@main/services/tray", () => ({ setTraySongName: vi.fn(), setTrayPlayState: vi.fn() }));
 vi.mock("@main/services/thumbnail", () => ({ setTaskbarThumbnailCover: vi.fn() }));
 vi.mock("@main/window", () => ({ getMainWindow: () => null }));
-vi.mock("@main/store", () => ({ store: { get: () => false } }));
+vi.mock("@main/store", () => ({
+  store: { get: (key: string) => key === "system.vocalSeparationEnabled" && mocks.vocalEnabled },
+}));
 
 const meta = { title: "Next", duration: 10, artist: "", album: "" };
 const options = { meta: { id: "next", title: "Next", source: "local", artists: [] } };
@@ -140,6 +165,36 @@ describe("交接响应的主进程竞态保护", () => {
     mocks.streamingStop.mockResolvedValue(undefined);
     const { registerPlayerIpc } = await import("./player");
     registerPlayerIpc();
+  });
+
+  it("关闭人声分离时停止推理，迟到的调节和分片不能重新生效", async () => {
+    const { registerVocalBalanceIpc, syncVocalSettings } = await import("./vocalBalance");
+    registerVocalBalanceIpc();
+    const pending = Promise.withResolvers<Float32Array>();
+    mocks.separate.mockReturnValueOnce(pending.promise);
+    mocks.vocalEnabled = true;
+    await invoke("vocalBalance:setBalance", 1);
+    await setImmediate();
+    expect(mocks.separate).toHaveBeenCalledOnce();
+
+    const late = invoke("vocalBalance:setBalance", -1);
+    mocks.vocalEnabled = false;
+    syncVocalSettings();
+    await expect(late).rejects.toThrow("人声分离已关闭");
+    pending.resolve(new Float32Array(2));
+    await setImmediate();
+    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(mocks.pushVocalSegment).not.toHaveBeenCalled();
+    expect(await invoke("vocalBalance:getState")).toMatchObject({ balance: 0, status: "idle" });
+  });
+
+  it("按设置切换设备时立即暂停并通知正在换源的播放器", async () => {
+    const { sendToMain } = await import("@main/utils/broadcast");
+    expect(await invoke("player:setOutputDevice", "speakers", false)).toEqual({ success: true });
+    expect(sendToMain).not.toHaveBeenCalled();
+    expect(await invoke("player:setOutputDevice", "headphones", true)).toEqual({ success: true });
+    expect(mocks.pauseImmediately).toHaveBeenCalledOnce();
+    expect(sendToMain).toHaveBeenCalledWith("player:event", { type: "pause" });
   });
 
   it.each(["停止", "跳转", "重置", "加载新曲", "系统停止", "系统跳转"])(
@@ -204,6 +259,62 @@ describe("交接响应的主进程竞态保护", () => {
     expect(mocks.prepareTransition).toHaveBeenCalledOnce();
   });
 
+  it("Gapless 普通音频不把元数据时长写成解码终点", async () => {
+    mocks.transition.mockResolvedValueOnce(meta);
+    await invoke(
+      "player:transitionPrepared",
+      "slot",
+      "next.wav",
+      5000,
+      "standard",
+      options,
+      "gapless",
+    );
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "slot",
+      "next.wav",
+      5,
+      "standard",
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  });
+
+  it("Gapless CUE 分轨保留显式解码终点", async () => {
+    await invoke("player:load", "current.wav", {
+      meta: {
+        id: "current",
+        title: "Current",
+        source: "local",
+        artists: [],
+        cueStartMs: 0,
+        cueEndMs: 8000,
+      },
+    });
+    mocks.transition.mockResolvedValueOnce(meta);
+    await invoke(
+      "player:transitionPrepared",
+      "slot",
+      "next.wav",
+      3000,
+      "standard",
+      options,
+      "gapless",
+    );
+    expect(mocks.transition).toHaveBeenCalledWith(
+      "slot",
+      "next.wav",
+      3,
+      "standard",
+      undefined,
+      8,
+      undefined,
+      true,
+    );
+  });
+
   it("流媒体加载由主进程解析地址，解码成功后才绑定播放会话", async () => {
     mocks.streamingPrepare.mockResolvedValueOnce({
       url: "https://server/audio",
@@ -221,7 +332,7 @@ describe("交接响应的主进程竞态保护", () => {
     expect(await invoke("player:load", "streaming://server/song", { meta: track })).toMatchObject({
       success: true,
     });
-    expect(mocks.load).toHaveBeenCalledWith("https://server/audio", true, undefined);
+    expect(mocks.load).toHaveBeenCalledWith("https://server/audio", true, undefined, undefined);
     expect(mocks.streamingStart).toHaveBeenCalledWith(
       track,
       { url: "https://server/audio", sessionId: "new-play" },
@@ -261,12 +372,25 @@ describe("交接响应的主进程竞态保护", () => {
     ["[NetworkUnreachable] connection refused", "NETWORK_ERROR"],
     ["[Device] output unavailable", "DEVICE_NOT_FOUND"],
     ["[Cancelled] superseded", "LOAD_SUPERSEDED"],
-    ["unclassified remote error", "NETWORK_ERROR"],
+    ["[HttpStatus:403] rejected by CDN", "PLAYBACK_FAILED"],
+    ["[NetworkTimeout] reconnect exhausted", "NETWORK_TIMEOUT"],
+    ["unclassified remote error", "UNKNOWN"],
   ])("远程音源保留原生错误分类 %s", async (message, error) => {
     mocks.load.mockRejectedValueOnce(new Error(message));
-    expect(await invoke("player:load", "https://music/song.flac", {})).toEqual({
+    expect(await invoke("player:load", "https://music/song.flac", {})).toMatchObject({
       success: false,
       error,
     });
+  });
+
+  it("已知地址过期时定位直接要求换址，不调用旧音源", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    await invoke("player:load", "https://music/song.flac", { refreshAt: 2000 });
+    clock.mockReturnValue(2000);
+    expect(await invoke("player:seek", 0, true)).toMatchObject({
+      success: false,
+      error: "MEDIA_URL_EXPIRED",
+    });
+    expect(mocks.seek).not.toHaveBeenCalled();
   });
 });

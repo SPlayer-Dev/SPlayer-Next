@@ -138,7 +138,8 @@ export const consumePreloadedTrack = (track: Track): NextTrackPreloadResult | nu
     invalidateNextTrackPreload();
     return null;
   }
-  if (cachedResult.contextKey !== currentKey) {
+  const refreshAt = cachedResult.source?.refreshAt;
+  if (cachedResult.contextKey !== currentKey || (refreshAt != null && refreshAt <= Date.now())) {
     // 上下文已改变（如切换了音质），当前缓存作废
     invalidateNextTrackPreload();
     return null;
@@ -295,16 +296,15 @@ export const scheduleNextTrackPreload = (): void => {
       let preparedId: string | undefined;
       let autoMixStartMs: number | undefined;
       if (source.provider === "local" || source.provider === "download" || source.fromCache) {
+        const mode =
+          settings.player.transitionMode === "none" ? "gapless" : settings.player.transitionMode;
+        const { cueStartMs, cueEndMs } = candidateTrack;
         const result = await window.api.player.prepareNext(
           id,
           source.source,
-          candidateTrack.cueStartMs,
-          settings.player.transitionMode !== "none"
-            ? settings.player.transitionPreference
-            : undefined,
-          settings.player.transitionMode === "automix"
-            ? { mode: "automix", endMs: candidateTrack.cueEndMs }
-            : undefined,
+          cueStartMs,
+          mode === "gapless" ? undefined : settings.player.transitionPreference,
+          mode === "crossfade" && cueEndMs == null ? undefined : { mode, endMs: cueEndMs },
         );
         if (token !== currentToken) return;
         if (result.ready) preparedId = id;
@@ -369,8 +369,8 @@ export const installNextTrackPreloadWatchers = (): void => {
       settings.lyric.smartPreferOnline,
       settings.lyric.preferPluginLyric,
       settings.system.lyric.enableOnlineTTMLLyric,
-      settings.system.localLyric.enableLocalTTMLOverride,
-      settings.system.localLyric.repoDir,
+      settings.system.localLyric.enableLocalLyricOverride,
+      settings.system.localLyric.repoDirs.join(","),
       plugins.list
         .map((plugin) =>
           JSON.stringify([

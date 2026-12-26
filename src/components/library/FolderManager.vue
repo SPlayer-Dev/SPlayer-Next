@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useLibraryStore } from "@/stores/library";
+import { useSettingsStore } from "@/stores/settings";
 import { ErrorCode } from "@shared/types/errors";
 import { toast } from "@/composables/useToast";
-import IconLucideFolder from "~icons/lucide/folder";
 import IconLucideFolderPlus from "~icons/lucide/folder-plus";
 import IconLucideTrash2 from "~icons/lucide/trash-2";
 
 const { t } = useI18n();
 const libraryStore = useLibraryStore();
+const settings = useSettingsStore();
 const { scanDirs } = storeToRefs(libraryStore);
 
 const emit = defineEmits<{
@@ -67,7 +68,11 @@ onMounted(() => {
       :key="dir"
       class="flex items-center gap-3 px-3 py-2 rounded-lg bg-on-surface/4"
     >
-      <IconLucideFolder class="size-4 text-on-surface-variant shrink-0" />
+      <IconLucideEyeOff
+        v-if="settings.system.library.hiddenFolders.includes(dir)"
+        class="size-4 text-on-surface-variant shrink-0"
+      />
+      <IconLucideFolder v-else class="size-4 text-on-surface-variant shrink-0" />
       <div class="flex-1 min-w-0">
         <div class="text-sm truncate text-on-surface">{{ folderName(dir) }}</div>
         <div class="text-xs truncate text-on-surface-variant/60">{{ dir }}</div>

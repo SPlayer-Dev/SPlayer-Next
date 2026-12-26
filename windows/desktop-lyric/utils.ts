@@ -2,13 +2,19 @@ import type { LyricLine } from "lyric-kit";
 
 import type { DesktopLyricAlign } from "@shared/types/settings";
 
+/** 超长文本的滚动方式 */
+export type LyricScrollMode = "lyric" | "marquee";
+
+/** 沿文字排版方向的对齐方式 */
+export type LyricTextAlign = "start" | "center" | "end";
+
 /** 待渲染行的数据载体 */
 export interface DisplayItem {
   key: string;
   index: number;
   line: LyricLine;
-  align: DesktopLyricAlign;
-  scrollEnabled?: boolean;
+  align: LyricTextAlign;
+  scrollMode?: LyricScrollMode;
   isPlaceholder?: boolean;
   isNext?: boolean;
   /** 决定滚动进度的歌词行，翻译行指向对应的原文行 */
@@ -30,13 +36,15 @@ export const makePlaceholderLine = (text: string): LyricLine => ({
 });
 
 /**
- * 行索引对应的 absolute top
- * @param index 行索引
- * @param fontSize 主字号 px
+ * 计算横排行偏移，或将竖排双列分布在中心线两侧
+ * @param index - 显示行索引
+ * @param fontSize - 主字号
+ * @param centeredPair - 是否为竖排双列
+ * @returns 行在排列轴上的偏移
  */
-export const getLineTop = (index: number, fontSize: number): string => {
-  if (index === 0) return "0px";
-  return `${Math.round(fontSize * 1.6)}px`;
+export const getLineOffset = (index: number, fontSize: number, centeredPair: boolean): string => {
+  const gap = Math.round(fontSize * 1.6);
+  return `${(centeredPair ? index - 0.5 : index) * gap}px`;
 };
 
 /** 字号下限（与设置 schema 一致） */
@@ -60,11 +68,19 @@ export const computeWindowHeight = (fontSize: number): number => {
 };
 
 /**
- * 解析行对齐方式，justify 时按 index 奇偶切左右
- * @param index 行索引
- * @param baseAlign 配置的基础对齐
+ * 沿文字排版方向对齐，两端对齐时按歌词行交替
+ * @param index - 歌词行索引，歌曲信息和占位文本传 null
+ * @param baseAlign - 已保存的对齐设置
+ * @returns 该行的文字对齐方式
  */
-export const resolveAlign = (index: number, baseAlign: DesktopLyricAlign): DesktopLyricAlign => {
-  if (baseAlign !== "justify") return baseAlign;
-  return index % 2 === 0 ? "left" : "right";
+export const resolveAlign = (
+  index: number | null,
+  baseAlign: DesktopLyricAlign,
+): LyricTextAlign => {
+  if (baseAlign === "justify") {
+    if (index === null) return "center";
+    return index % 2 === 0 ? "start" : "end";
+  }
+  if (baseAlign === "center") return "center";
+  return baseAlign === "left" ? "start" : "end";
 };

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     system: {
       cache: { songCache: { enabled: true, cacheStreaming: true } },
       lyric: { enableOnlineTTMLLyric: false },
-      localLyric: { enableLocalTTMLOverride: false, repoDir: "" },
+      localLyric: { enableLocalLyricOverride: false, repoDirs: [] },
     },
     lyric: {
       lyricSourcePreference: "auto",
@@ -106,6 +106,25 @@ describe("下一曲真实预载", () => {
     );
     expect(preloader.consumePreloadedTrack(mocks.candidate.track as Track)?.preparedId).toEqual(
       expect.any(String),
+    );
+  });
+
+  it("无过渡模式要求原生预载保留曲尾，不裁剪交接点", async () => {
+    mocks.settings.player.transitionMode = "none";
+    mocks.resolve.mockResolvedValueOnce({
+      source: "C:/cache/next.bin",
+      provider: "cache",
+      fromCache: true,
+    });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.prepare).toHaveBeenCalledWith(
+      expect.any(String),
+      "C:/cache/next.bin",
+      undefined,
+      undefined,
+      { mode: "gapless" },
     );
   });
 
@@ -408,7 +427,7 @@ describe("下一曲真实预载", () => {
       "C:/music/album.flac",
       120000,
       "standard",
-      undefined,
+      { mode: "crossfade", endMs: 240000 },
     );
     expect(preloader.peekPreparedTrack(mocks.candidate.track as Track)?.preparedId).toBeDefined();
   });
@@ -495,6 +514,57 @@ describe("下一曲真实预载", () => {
     finish(true);
     await flushPromises();
     expect(preloader.consumePreloadedTrack(mocks.candidate.track as Track)).toBeNull();
+  });
+
+  it("无过渡模式尊重关闭预载的选择", async () => {
+    mocks.settings.player.transitionMode = "none";
+    mocks.settings.player.preloadNextTrack = false;
+    const preloader = await import("./nextTrackPreloader");
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.resolve).not.toHaveBeenCalled();
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.settings.player.preloadNextTrack).toBe(false);
+  });
+
+  it.each([
+    { enabled: false, cacheStreaming: false },
+    { enabled: true, cacheStreaming: false },
+    { enabled: false, cacheStreaming: true },
+  ])("无过渡模式保留网络缓存开关：%j", async (cache) => {
+    mocks.settings.player.transitionMode = "none";
+    mocks.settings.system.cache.songCache = { ...cache };
+    const preloader = await import("./nextTrackPreloader");
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.resolve).not.toHaveBeenCalled();
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.settings.system.cache.songCache).toEqual(cache);
+  });
+
+  it("无过渡模式的本地预载与网络缓存开关独立", async () => {
+    mocks.settings.player.transitionMode = "none";
+    mocks.settings.system.cache.songCache = { enabled: false, cacheStreaming: false };
+    mocks.candidate.track.source = "local";
+    mocks.resolve.mockResolvedValue({
+      source: "C:/music/next.flac",
+      provider: "local",
+      fromCache: false,
+    });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.prepare).toHaveBeenCalledWith(
+      expect.any(String),
+      "C:/music/next.flac",
+      undefined,
+      undefined,
+      { mode: "gapless" },
+    );
+    expect(mocks.settings.system.cache.songCache).toEqual({
+      enabled: false,
+      cacheStreaming: false,
+    });
   });
 
   it("关闭缓存后不再启动预载", async () => {

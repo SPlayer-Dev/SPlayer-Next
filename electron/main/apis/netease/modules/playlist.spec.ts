@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@main/utils/proxy", () => ({ fetchWithProxy: vi.fn() }));
-vi.mock("../core/checktoken", () => ({ getAntiCheatTokenV3: vi.fn() }));
 vi.mock("../core/device", () => ({ getAnonymousToken: () => "", getDeviceId: () => "device" }));
 
 import { NeteaseRequestError } from "../core/response";
@@ -36,25 +35,30 @@ describe("收藏模块使用公共网页请求配置", () => {
       expect.objectContaining({ client: "web", crypto: "weapi" }),
     ]);
   });
-  it.each([1, "1", 2, "2"])("歌单订阅参数 %s 选择正确路径，SDK 是否启用交给公共层", async (t) => {
-    await playlistSubscribe({ id: 1, t }, request);
+  it.each([1, "1", 2, "2"])("歌单订阅参数 %s 选择正确路径，写入走客户端通道", async (t) => {
+    await playlistSubscribe({ id: 1, t, client: "web", cookie: { MUSIC_U: "test" } }, request);
     expect(request.mock.calls[0][0]).toBe(
       Number(t) === 2 ? "/api/playlist/unsubscribe" : "/api/playlist/subscribe",
     );
     expect(request.mock.calls[0][1]).toEqual({ id: 1 });
-    expect(request.mock.calls[0][2]).toMatchObject({ client: "web", crypto: "weapi" });
+    expect(request.mock.calls[0][2]).toMatchObject({ crypto: "eapi", retry: false });
+    expect(request.mock.calls[0][2].client).toBeUndefined();
   });
-  it.each([1, "1", 2, "2"])("歌手和专辑参数 %s 都通过公共路径匹配", async (t) => {
+  it("游客不能提交歌单订阅写入", async () => {
+    await expect(playlistSubscribe({ id: 1, t: 1 }, request)).rejects.toMatchObject({
+      response: { status: 301 },
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+  it.each([1, "1", 2, "2"])("歌手走网页风控通道，专辑直接走标准 weapi 且不重试 (%s)", async (t) => {
     await artistSub({ id: 1, t }, request);
     await albumSub({ id: 2, t }, request);
     const action = Number(t) === 2 ? "unsub" : "sub";
     expect(request.mock.calls[0][0]).toBe("/api/artist/" + action);
+    expect(request.mock.calls[0][2]).toMatchObject({ client: "web", crypto: "weapi" });
     expect(request.mock.calls[1][0]).toBe("/api/album/" + action);
-    expect(
-      request.mock.calls.every(
-        ([, , options]) => options.client === "web" && options.crypto === "weapi",
-      ),
-    ).toBe(true);
+    expect(request.mock.calls[1][2]).toMatchObject({ crypto: "weapi", retry: false });
+    expect(request.mock.calls[1][2].client).toBeUndefined();
   });
   it.each([true, false, "false"])(
     "歌曲红心 %s 只提交业务字段，不判断额外确认字段",

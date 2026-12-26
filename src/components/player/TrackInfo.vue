@@ -76,7 +76,7 @@ const isArtistLinkable = (artist: Artist): boolean => {
             :class="compact ? 'text-xs leading-tight mt-0.5' : 'text-sm mt-1'"
           >
             <template v-if="artists.length">
-              <template v-for="(artist, i) in artists" :key="artist.id ?? i">
+              <template v-for="(artist, i) in artists" :key="`${artist.id ?? ''}-${i}`">
                 <span
                   :class="
                     isArtistLinkable(artist)

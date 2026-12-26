@@ -20,7 +20,13 @@ interface SubsonicSong {
   artistId?: string;
   album?: string;
   albumId?: string;
+  albumArtist?: string;
+  displayAlbumArtist?: string;
+  track?: number;
   discNumber?: number;
+  year?: number;
+  genre?: string;
+  genres?: { name?: string }[];
   duration?: number;
   bitRate?: number;
   samplingRate?: number;
@@ -169,6 +175,15 @@ const toTrack = (config: StreamingRuntimeConfig, song: SubsonicSong): Track => {
           },
         ]
       : [];
+  const year = song.year && song.year > 0 ? song.year : undefined;
+  const genre =
+    song.genre?.trim() ||
+    song.genres
+      ?.map((item) => item.name?.trim())
+      .filter(Boolean)
+      .join(" / ") ||
+    undefined;
+  const albumArtist = (song.displayAlbumArtist ?? song.albumArtist)?.trim() || undefined;
   return {
     id: `${config.id}:${song.id}`,
     source: "streaming",
@@ -178,8 +193,13 @@ const toTrack = (config: StreamingRuntimeConfig, song: SubsonicSong): Track => {
     favorite: Boolean(song.starred),
     title: song.title || "",
     artists,
-    album: song.album ? { id: song.albumId, name: song.album, serverId: config.id } : undefined,
-    disc: song.discNumber || undefined,
+    album: song.album
+      ? { id: song.albumId, name: song.album, serverId: config.id, artist: albumArtist, year }
+      : undefined,
+    disc: song.discNumber && song.discNumber > 0 ? song.discNumber : undefined,
+    track: song.track && song.track > 0 ? song.track : undefined,
+    year,
+    genre,
     duration: Math.round((song.duration ?? 0) * 1000),
     cover: coverUrl(config, song.coverArt, 300),
     coverOriginal: coverUrl(config, song.coverArt, 1500),

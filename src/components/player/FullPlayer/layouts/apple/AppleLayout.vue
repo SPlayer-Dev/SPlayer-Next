@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
+import { useSettingsStore } from "@/stores/settings";
 import { setPlayerExpanded } from "@/services/playerTransition";
 import { useFullPlayer } from "../../context";
 
 const { t } = useI18n();
 const status = useStatusStore();
 const media = useMediaStore();
+const settings = useSettingsStore();
 const { showLyric } = storeToRefs(status);
 const { onBarEnter, onBarLeave } = useFullPlayer();
 
@@ -33,7 +35,11 @@ const toggleLyric = (): void => {
 <template>
   <PlayerTopBar />
   <!-- 收起把手 -->
-  <div class="app-no-drag absolute top-4 left-1/2 -translate-x-1/2 z-20">
+  <div
+    class="app-no-drag absolute top-4 left-1/2 -translate-x-1/2 z-20"
+    @mouseenter="onBarEnter"
+    @mouseleave="onBarLeave"
+  >
     <SButton
       type="cover"
       variant="ghost"
@@ -51,7 +57,11 @@ const toggleLyric = (): void => {
       class="absolute inset-y-0 left-0 w-[45%] flex items-center justify-center transition-transform duration-500 ease-[cubic-bezier(0.5,0,0.5,1)]"
       :style="{ transform: infoCentered ? 'translateX(calc(50vw - 50%))' : undefined }"
     >
-      <div class="w-[min(50vh,38vw)] flex flex-col gap-[4vh]">
+      <div
+        class="w-[min(50vh,38vw)] flex flex-col gap-[4vh]"
+        @mouseenter="onBarEnter"
+        @mouseleave="onBarLeave"
+      >
         <PlayerCover
           class="w-full aspect-square rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.3)] transition-shadow duration-500 ease-out"
         />
@@ -92,6 +102,19 @@ const toggleLyric = (): void => {
     @mouseleave="onBarLeave"
   >
     <SButton
+      v-if="settings.system.system.vocalSeparationEnabled"
+      type="cover"
+      variant="text"
+      circle
+      size="large"
+      class="opacity-45 hover:opacity-80"
+      :aria-label="t('settings.section.vocalBalance')"
+      :title="t('settings.section.vocalBalance')"
+      @click="status.vocalBalanceOpen = true"
+    >
+      <IconLucideMic class="size-6" />
+    </SButton>
+    <SButton
       type="cover"
       variant="text"
       size="auto"
@@ -102,7 +125,9 @@ const toggleLyric = (): void => {
       <IconSpAmLyricsActive v-if="lyricVisible" class="size-9" />
       <IconSpAmLyrics v-else class="size-9" />
     </SButton>
+    <!-- FM模式下无播放列表，应禁用此按钮 -->
     <SButton
+      v-if="!status.fmMode"
       type="cover"
       variant="text"
       size="auto"

@@ -1,5 +1,5 @@
 /**
- * Netease API 加解密层
+ * NCM API 加解密层
  *
  * - 加密方式：weapi（web 端）、linuxapi（Linux 客户端）、eapi（桌面/移动客户端）、xeapi（反爬）
  * - 各对应对称密钥 + RSA 公钥；全部用 Node 原生 node:crypto 实现，不引第三方加密库

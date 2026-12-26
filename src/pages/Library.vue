@@ -13,7 +13,7 @@ import * as player from "@/core/player";
 
 const { t } = useI18n();
 const libraryStore = useLibraryStore();
-const { tracks, scanDirs, scanning, scanProgress, initialized } = storeToRefs(libraryStore);
+const { tracks, scanDirs, scanning, scanProgress } = storeToRefs(libraryStore);
 
 const playbackContext = computed<PlaybackContext>(() => ({
   originId: "library",
@@ -32,11 +32,6 @@ const totalSize = computed(() => {
   const bytes = tracks.value.reduce((sum, track) => sum + (track.fileSize ?? 0), 0);
   return bytes > 0 ? formatFileSize(bytes) : "";
 });
-
-/** 新增目录后立即扫描 */
-const handleFolderAdded = (): void => {
-  libraryStore.startScan(false);
-};
 
 const handleQuickAddFolder = async (): Promise<void> => {
   const res = await libraryStore.addScanDir();
@@ -87,21 +82,7 @@ const handleMoreMenu = (key: string): void => {
   }
 };
 
-// 进入页面时初始化
-onMounted(async () => {
-  libraryStore.subscribeScanProgress();
-  if (!initialized.value) {
-    await libraryStore.load();
-  }
-  // 有目录即扫描：尚无曲目时全量，已有曲目时增量
-  if (scanDirs.value.length > 0) {
-    libraryStore.startScan(tracks.value.length > 0);
-  }
-});
-
-onUnmounted(() => {
-  libraryStore.unsubscribeScanProgress();
-});
+onActivated(libraryStore.loadAndScan);
 </script>
 
 <template>
@@ -219,13 +200,6 @@ onUnmounted(() => {
       </div>
     </div>
     <!-- 文件夹管理 -->
-    <SDialog
-      v-model:open="folderDialogOpen"
-      :title="t('library.folders')"
-      :description="t('library.foldersDescription')"
-      width="480px"
-    >
-      <FolderManager @added="handleFolderAdded" />
-    </SDialog>
+    <FolderManagerDialog v-model:open="folderDialogOpen" />
   </div>
 </template>

@@ -139,6 +139,7 @@ const { immersive, onPlayerMouseEnter, onPlayerMouseLeave, onMainMove, onBarEnte
 
 provide(fullPlayerContextKey, {
   immersive,
+  playerVisible,
   lyricMounted,
   contentActive,
   onLyricReady,

@@ -1,4 +1,6 @@
+import { fileURLToPath, URL } from "node:url";
 import { defineConfig, type DefaultTheme, type UserConfig } from "vitepress";
+import Icons from "unplugin-icons/vite";
 import llmstxt from "vitepress-plugin-llms";
 
 const socialLinks: DefaultTheme.SocialLink[] = [
@@ -213,9 +215,14 @@ const enTheme: DefaultTheme.Config = {
 };
 
 export default defineConfig({
-  // pnpm 为同版 Vite 建立了不同的 peer 依赖实例，运行时插件接口一致。
   vite: {
-    plugins: llmstxt({ workDir: "en" }) as unknown as NonNullable<UserConfig["vite"]>["plugins"],
+    resolve: {
+      alias: { "@shared": fileURLToPath(new URL("../../shared", import.meta.url)) },
+    },
+    // pnpm 为同版 Vite 建立了不同的 peer 依赖实例，运行时插件接口一致
+    plugins: [llmstxt({ workDir: "en" }), Icons({ compiler: "vue3" })] as unknown as NonNullable<
+      UserConfig["vite"]
+    >["plugins"],
   },
   title: "SPlayer-Next",
   markdown: { math: true },

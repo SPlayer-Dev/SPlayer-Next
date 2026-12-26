@@ -37,6 +37,18 @@ export const measureHorizontalScrollRange = (
 ): HorizontalScrollRange =>
   computeHorizontalScrollRange(container.clientWidth, content.scrollWidth, content.offsetLeft);
 
+/**
+ * 从元素布局尺寸读取纵向滚动范围（用于竖排歌词），避免祖先 transform 缩放测量结果
+ * @param container - 可见容器
+ * @param content - 完整内容元素
+ * @returns 滚动起点与距离
+ */
+export const measureVerticalScrollRange = (
+  container: Pick<HTMLElement, "clientHeight">,
+  content: Pick<HTMLElement, "scrollHeight" | "offsetTop">,
+): HorizontalScrollRange =>
+  computeHorizontalScrollRange(container.clientHeight, content.scrollHeight, content.offsetTop);
+
 /** 横向滚动开始前的停留比例 */
 const HORIZONTAL_SCROLL_START_RATIO = 0.3;
 /** 长歌词滚动结束后保留的最大停留时间 */

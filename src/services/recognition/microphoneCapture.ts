@@ -1,6 +1,6 @@
 /**
  * 渲染进程麦克风采集：getUserMedia + AudioWorklet，抽稀到 8 kHz 单声道后累计
- * 仅在原生模块不可用的平台（macOS/Linux）使用
+ * 供原生采集不可用的平台使用
  */
 
 import { MICROPHONE_WORKLET_SOURCE } from "./microphoneCapture.worklet";
@@ -43,11 +43,20 @@ export const captureMicrophone = async (
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
+  if (signal?.aborted) {
+    stream.getTracks().forEach((track) => track.stop());
+    signal.throwIfAborted();
+  }
   const ctx = new AudioContext();
   const blob = new Blob([MICROPHONE_WORKLET_SOURCE], { type: "application/javascript" });
   const workletUrl = URL.createObjectURL(blob);
   try {
     await ctx.audioWorklet.addModule(workletUrl);
+    signal?.throwIfAborted();
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    void ctx.close();
+    throw error;
   } finally {
     URL.revokeObjectURL(workletUrl);
   }
@@ -89,6 +98,8 @@ export const captureMicrophone = async (
   const release = (): void => {
     if (closed) return;
     closed = true;
+    signal?.removeEventListener("abort", release);
+    for (const resolve of flushWaiters.splice(0)) resolve();
     source.disconnect();
     node.disconnect();
     output.disconnect();
@@ -97,6 +108,7 @@ export const captureMicrophone = async (
       track.stop();
     }
   };
+  signal?.addEventListener("abort", release, { once: true });
 
   return {
     stop: async () => {

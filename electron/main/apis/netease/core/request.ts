@@ -1,6 +1,7 @@
 /** 按客户端协议装配请求并统一处理响应 */
 
 import { randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   API_DOMAIN,
   DOMAIN,
@@ -18,7 +19,6 @@ import { cookieObjToString, cookieToJson } from "./cookie";
 import * as encrypt from "./crypto";
 import { getAnonymousToken, getDeviceId } from "./device";
 import { ensureXeapiKey, getXeapiSession, updateXeapiSession } from "./xeapi";
-import { getAntiCheatTokenV3 } from "./checktoken";
 import { fetchWithProxy } from "@main/utils/proxy";
 import { NeteaseRequestError, type RequestResponse } from "./response";
 import { requestWithWebClient } from "./webClient";
@@ -40,8 +40,10 @@ export interface RequestOptions {
   ip?: string;
   /** 是否让服务端加密响应体（仅 weapi/eapi 有效） */
   e_r?: boolean;
-  /** 强制附加 anti-cheat token（如 "v3"） */
-  checkToken?: string | boolean;
+  /** 写入结果不明确时由调用方核对业务状态 */
+  retry?: false;
+  /** 主进程账号切换后取消旧会话的请求 */
+  signal?: AbortSignal;
 }
 
 interface NeteaseBody {
@@ -130,6 +132,19 @@ const chooseUserAgent = (
 };
 
 /**
+ * 按客户端 os 标识匹配对应 User-Agent，避免请求头与声明平台冲突
+ * @param os - 归一化后的客户端 os 字段
+ * @returns 匹配的客户端 User-Agent
+ */
+const chooseApiUserAgent = (os: string): string => {
+  if (os === "osx") return OSX_USER_AGENT;
+  if (os === "pc") return chooseUserAgent("api", "pc");
+  if (os === "android") return chooseUserAgent("api", "android");
+  if (os === "linux") return chooseUserAgent("linuxapi", "linux");
+  return chooseUserAgent("api", "iphone");
+};
+
+/**
  * 构造并发送请求
  * @param uri - 接口路径，例如 `/api/w/login`；weapi 会自动替换前缀为 `/weapi/`
  * @param data - 业务参数（不含 cookie/csrf，请求层会自动注入）
@@ -141,6 +156,7 @@ export const createRequest = async (
   data: Record<string, unknown>,
   options: RequestOptions,
 ): Promise<RequestResponse> => {
+  options.signal?.throwIfAborted();
   if (options.client === "web") return requestWithWebClient(uri, data, options);
   const headers: Record<string, string> = {};
   const ip = options.realIP || options.ip || "";
@@ -164,25 +180,21 @@ export const createRequest = async (
   );
   data.e_r = useER;
 
-  let antiCheatToken = "";
-  if (options.checkToken) {
-    antiCheatToken = await getAntiCheatTokenV3();
-  }
-
   let url = "";
   let xeapiGeneration: number | undefined;
   let encryptData: Record<string, string | number | boolean> | typeof data;
 
   switch (crypto) {
     case "weapi": {
-      headers["Referer"] = options.domain || DOMAIN;
+      const targetDomain = options.domain || DOMAIN;
+      headers["Origin"] = DOMAIN;
+      headers["Referer"] = targetDomain === DOMAIN ? `${DOMAIN}/st/webplayer` : `${DOMAIN}/`;
+      headers["x-music-web-os"] = "web3";
       headers["User-Agent"] = options.ua || chooseUserAgent("weapi");
       (data as Record<string, unknown>).csrf_token = csrfToken;
-      if (options.checkToken && antiCheatToken) {
-        headers["X-antiCheatToken"] = antiCheatToken;
-      }
       encryptData = encrypt.weapi(data);
-      url = (options.domain || DOMAIN) + "/weapi/" + uri.slice(5);
+      const queryStr = csrfToken ? `?csrf_token=${encodeURIComponent(csrfToken)}` : "";
+      url = `${targetDomain}/weapi/${uri.slice(5)}${queryStr}`;
       break;
     }
     case "linuxapi": {
@@ -213,9 +225,6 @@ export const createRequest = async (
       headers["x-sdeviceid"] = cookie.sDeviceId || cookie.deviceId;
       headers["x-buildver"] = xeapiBuildver;
       if (cookie.MUSIC_U) headers["x-music-u"] = cookie.MUSIC_U;
-      if (options.checkToken && antiCheatToken) {
-        headers["X-antiCheatToken"] = antiCheatToken;
-      }
       headers["Cookie"] = cookieObjToString({
         ...cookie,
         os: xeapiOs,
@@ -254,13 +263,8 @@ export const createRequest = async (
       if (cookie.MUSIC_U) header.MUSIC_U = cookie.MUSIC_U;
       if (cookie.MUSIC_A) header.MUSIC_A = cookie.MUSIC_A;
       if (crypto === "eapi" && cookie.NMTID) header.NMTID = cookie.NMTID;
-      if (options.checkToken && antiCheatToken) {
-        header["X-antiCheatToken"] = antiCheatToken;
-        headers["X-antiCheatToken"] = antiCheatToken;
-      }
       headers["Cookie"] = cookieObjToString(header);
-      headers["User-Agent"] =
-        options.ua || (cookie.os === "osx" ? OSX_USER_AGENT : chooseUserAgent("api", "iphone"));
+      headers["User-Agent"] = options.ua || chooseApiUserAgent(cookie.os);
 
       if (crypto === "eapi") {
         (data as Record<string, unknown>).header = header;
@@ -285,21 +289,24 @@ export const createRequest = async (
 
   let res: Response | null = null;
   let lastErr: unknown = null;
-  const maxAttempts = 3;
+  const maxAttempts = options.retry === false ? 1 : 3;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    options.signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(8000);
     try {
       res = await fetchWithProxy(url, {
         method: "POST",
         headers,
         body,
-        signal: AbortSignal.timeout(8000),
+        signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
       });
       break;
     } catch (err) {
+      options.signal?.throwIfAborted();
       lastErr = err;
       if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, attempt * 200));
+        await delay(attempt * 200, undefined, { signal: options.signal });
       }
     }
   }
@@ -313,6 +320,7 @@ export const createRequest = async (
     throw new NeteaseRequestError(answer);
   }
 
+  options.signal?.throwIfAborted();
   /** 收集 set-cookie 并提取服务端下发的 NMTID */
   const setCookie =
     (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ??
@@ -366,6 +374,7 @@ export const createRequest = async (
     answer.body = { code: answer.status, msg: "平台响应解析失败" };
   }
 
+  options.signal?.throwIfAborted();
   answer.status = answer.status > 100 && answer.status < 600 ? answer.status : 400;
 
   if (answer.status === 200) return answer;

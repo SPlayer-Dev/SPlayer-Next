@@ -1,8 +1,10 @@
 import { ipcMain, dialog } from "electron";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { store } from "@main/store";
 import {
-  getAllTracks,
+  getLibraryTracks,
+  getScannedFolders,
   searchTracks,
   quickSearchLibrary,
   getTrackCount,
@@ -50,16 +52,10 @@ export const registerLibraryIpc = (): void => {
     return { success: true };
   });
 
-  // 获取全部曲目（隐藏被 CUE 分轨引用的容器整轨；容器仍留在库中供扫描器读取时长）
+  // 获取当前曲库可见的曲目
   ipcMain.handle("library:getTracks", () => {
     try {
-      const all = getAllTracks();
-      const containerPaths = new Set<string>();
-      for (const track of all) {
-        if (track.cueAudioPath) containerPaths.add(track.cueAudioPath);
-      }
-      const data = all.filter((track) => !track.path || !containerPaths.has(track.path));
-      return { success: true, data };
+      return { success: true, data: getLibraryTracks() };
     } catch (_error) {
       return { success: false, error: ErrorCode.UNKNOWN };
     }
@@ -194,13 +190,19 @@ export const registerLibraryIpc = (): void => {
   // 移除扫描目录及其下所有曲目
   ipcMain.handle("library:removeScanDir", (_event, dir: string) => {
     try {
-      const dirs = store.get("library.scanDirs") as string[];
-      const idx = dirs.indexOf(dir);
-      if (idx === -1) {
+      const library = store.get("library");
+      if (!library.scanDirs.includes(dir)) {
         return { success: false, error: ErrorCode.SCAN_DIR_NOT_FOUND };
       }
-      dirs.splice(idx, 1);
-      store.set("library.scanDirs", dirs);
+      // 移除扫描根目录时一并清理其下的隐藏规则，避免以后单独添加子目录时仍被隐藏
+      const prefix = dir.endsWith(path.sep) ? dir : dir + path.sep;
+      store.set("library", {
+        ...library,
+        scanDirs: library.scanDirs.filter((item) => item !== dir),
+        hiddenFolders: library.hiddenFolders.filter(
+          (folder) => folder !== dir && !folder.startsWith(prefix),
+        ),
+      });
       // 正在扫描时必须先取消
       if (isScanning()) cancelScan();
       deleteTracksByDir(dir);
@@ -214,6 +216,15 @@ export const registerLibraryIpc = (): void => {
   // 获取已配置的扫描目录列表
   ipcMain.handle("library:getScanDirs", () => {
     return { success: true, data: store.get("library.scanDirs") };
+  });
+
+  ipcMain.handle("library:getScannedFolders", () => {
+    try {
+      return { success: true, data: getScannedFolders() };
+    } catch (error) {
+      libraryLog.error("读取已扫描文件夹失败", error);
+      return { success: false, error: ErrorCode.UNKNOWN };
+    }
   });
 
   // 获取歌手头像（MusicBrainz + TheAudioDB）

@@ -10,6 +10,13 @@ pub struct StemWindow {
 }
 
 impl StemWindow {
+    /// 返回 AutoMix 人声未受边缘淡化影响的有效区，供立体声交接复用
+    /// @returns 相对本次解码起点的 44100 Hz 帧范围
+    pub fn vocal_range(&self) -> std::ops::Range<f64> {
+        let start = self.start * 44_100.0;
+        start + 4410.0..start + self.frames as f64 - 1.0 - 4410.0
+    }
+
     /// 在控制线程核验并载入分离结果，不在音频回调访问磁盘
     /// @param path - 44100 Hz 六通道浮点窗口
     /// @param start - 相对本次解码起点的秒数

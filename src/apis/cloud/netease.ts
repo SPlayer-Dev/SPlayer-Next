@@ -62,3 +62,17 @@ export const deleteCloudSongs = async (ids: string[]): Promise<void> => {
   if (ids.length === 0) return;
   ensureOk(await neteaseApi.user_cloud_del({ id: ids.map(Number) }));
 };
+
+/**
+ * 纠正云盘歌曲匹配信息
+ * @param uid - 用户 ID
+ * @param sid - 原云盘歌曲 ID
+ * @param asid - 目标匹配的歌曲 ID（0 表示取消匹配）
+ */
+export const matchCloudSong = async (
+  uid: number,
+  sid: string | number,
+  asid: string | number,
+): Promise<void> => {
+  ensureOk(await neteaseApi.cloud_match({ uid, sid: Number(sid), asid: Number(asid) }));
+};

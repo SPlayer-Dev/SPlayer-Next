@@ -5,29 +5,15 @@ impl AudioPlayer {
     /// 恢复播放；如果已停止或播放结束，自动从头重新加载
     #[napi]
     pub async fn play(&self) -> Result<()> {
-        let (revival_source, position) = {
+        let (revival_source, position, generation) = {
             let mut player = self.inner.lock();
             let pos = player.position();
             let src = player.play().into_napi()?;
-            (src, pos)
+            (src, pos, player.playback_generation())
         };
         if let Some(source) = revival_source {
-            let is_remote = source.starts_with("http://") || source.starts_with("https://");
-            if let Err(e) = self.load(source, Some(true), None).await {
-                // 复活加载被更新的 load/stop 取代不是错误：已有更新的操作接管播放
-                if is_cancelled_napi_error(&e) {
-                    return Ok(());
-                }
-                // 远端源复活失败（多半 URL 过期）：发 sourceError 交 JS 重解析（命中本地缓存 / 拿新 URL）
-                if is_remote {
-                    self.inner.lock().emit_source_error();
-                    return Ok(());
-                }
-                return Err(e);
-            }
-            if position > 0.0 {
-                let _ = self.seek(position).await;
-            }
+            self.load_at(source, true, None, Some(position), Some(generation))
+                .await?;
         }
         Ok(())
     }

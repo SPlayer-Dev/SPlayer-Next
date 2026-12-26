@@ -5,18 +5,21 @@ import { useSettingsStore } from "@/stores/settings";
 
 const mockRequestPlatformLyric = vi.fn();
 const mockRequestStreamingLyric = vi.fn();
+const mockRequestTTMLOverlay = vi.fn();
+const mockRequestTTMLSearch = vi.fn();
 const mockForgetMatch = vi.fn();
 const mockConvertBatch = vi.fn();
 
 vi.mock("./request", () => ({
   requestPlatformLyric: (...args: unknown[]) => mockRequestPlatformLyric(...args),
   requestStreamingLyric: (...args: unknown[]) => mockRequestStreamingLyric(...args),
-  requestTTMLOverlay: vi.fn(),
+  requestTTMLOverlay: (...args: unknown[]) => mockRequestTTMLOverlay(...args),
+  requestTTMLSearch: (...args: unknown[]) => mockRequestTTMLSearch(...args),
 }));
 
 const mockGetManualMatch = vi.fn();
 const mockMatchById = vi.fn();
-const mockMatchLocalTTML = vi.fn();
+const mockMatchLocalLyric = vi.fn();
 const mockFetchTTMLById = vi.fn();
 const mockSearchCandidates = vi.fn();
 const mockRememberMatch = vi.fn();
@@ -27,7 +30,7 @@ const mockWindowApi = {
     forgetMatch: (...args: unknown[]) => mockForgetMatch(...args),
     getManualMatch: (...args: unknown[]) => mockGetManualMatch(...args),
     matchById: (...args: unknown[]) => mockMatchById(...args),
-    matchLocalTTML: (...args: unknown[]) => mockMatchLocalTTML(...args),
+    matchLocalLyric: (...args: unknown[]) => mockMatchLocalLyric(...args),
     rememberMatch: (...args: unknown[]) => mockRememberMatch(...args),
     searchCandidates: (...args: unknown[]) => mockSearchCandidates(...args),
   },
@@ -51,6 +54,7 @@ window.api = mockWindowApi;
 import {
   resolveOnlineByPreference,
   resolveStreamingByPreference,
+  resolveTTMLOverlay,
   resolveUserLyric,
 } from "./resolve";
 
@@ -85,9 +89,9 @@ describe("resolveUserLyric 手动选择优先", () => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
     const settings = useSettingsStore();
-    settings.system.localLyric.enableLocalTTMLOverride = true;
-    settings.system.localLyric.repoDir = "D:/lyrics";
-    mockMatchLocalTTML.mockResolvedValue({ ok: true, data: "<tt></tt>" });
+    settings.system.localLyric.enableLocalLyricOverride = true;
+    settings.system.localLyric.repoDirs = ["D:/lyrics"];
+    mockMatchLocalLyric.mockResolvedValue({ ok: true, data: "<tt></tt>" });
   });
 
   it("命中手动选择时优先于本地歌词库，并用候选的歌名和时长取词", async () => {
@@ -115,7 +119,7 @@ describe("resolveUserLyric 手动选择优先", () => {
       expect.objectContaining({ title: "候选歌名", duration: 200_000 }),
       false,
     );
-    expect(mockMatchLocalTTML).not.toHaveBeenCalled();
+    expect(mockMatchLocalLyric).not.toHaveBeenCalled();
   });
 
   it("手动选择 TTML 时按 AMLL id 取词", async () => {
@@ -138,10 +142,13 @@ describe("resolveUserLyric 手动选择优先", () => {
     expect(mockMatchById).not.toHaveBeenCalled();
   });
 
-  it("没有手动选择时回退本地歌词库", async () => {
+  it("没有手动选择时按当前格式偏好匹配本地歌词库", async () => {
     mockGetManualMatch.mockResolvedValue(null);
-
-    const result = await resolveUserLyric(createTrack("song"));
+    const settings = useSettingsStore();
+    settings.lyric.lyricFormatOrder = ["lrc", "ttml"];
+    const track = createTrack("song");
+    const result = await resolveUserLyric(track);
+    expect(mockMatchLocalLyric).toHaveBeenCalledWith(track, ["lrc", "ttml"]);
 
     expect(result?.source).toEqual({ source: "external", format: "ttml" });
     expect(mockMatchById).not.toHaveBeenCalled();
@@ -513,6 +520,62 @@ describe("resolveOnlineByPreference 候选验证", () => {
 
     expect(result?.source.platform).toBe("qqmusic");
     expect(mockRequestPlatformLyric).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("resolveTTMLOverlay 版本校验", () => {
+  const lyricTexts = Array.from(
+    { length: 12 },
+    (_, index) => `line${index} alpha${index} bravo${index} charlie${index}`,
+  );
+  const baselineLRC = lyricTexts
+    .map((text, index) => `[00:${String(index * 4 + 1).padStart(2, "0")}.00]${text}`)
+    .join("\n");
+  const baseline = { format: "lrc" as const, content: baselineLRC };
+
+  /** 同名异版本：行数与时间相同，但歌词文本完全不同 */
+  const otherVersionTTML = (): string => {
+    const lines = Array.from({ length: 12 }, (_, index) => {
+      const begin = (1 + index * 4).toFixed(2);
+      const end = (4 + index * 4).toFixed(2);
+      return `<p begin="${begin}s" end="${end}s">夜空の向こう ${index} 歌詞 ${index}</p>`;
+    });
+    return `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${lines.join("")}</div></body></tt>`;
+  };
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+    useSettingsStore().system.lyric.enableOnlineTTMLLyric = true;
+    mockRequestTTMLOverlay.mockResolvedValue({ ok: true, data: null });
+    mockRequestTTMLSearch.mockResolvedValue({ ok: true, data: null });
+  });
+
+  it("搜索到的 TTML 与基准歌词版本不同时不放行", async () => {
+    mockRequestTTMLSearch.mockResolvedValue({ ok: true, data: otherVersionTTML() });
+
+    const result = await resolveTTMLOverlay(createTrack("song"), baseline);
+
+    expect(result).toBeNull();
+  });
+
+  it("平台 ID 命中的 TTML 直接采用，不与基准比对也不走搜索", async () => {
+    mockRequestTTMLOverlay.mockImplementation(async (_track: Track, platform: string) =>
+      platform === "netease" ? { ok: true, data: otherVersionTTML() } : { ok: true, data: null },
+    );
+
+    const result = await resolveTTMLOverlay(createTrack("song"), baseline);
+
+    expect(result?.input.content).toBe(otherVersionTTML());
+    expect(mockRequestTTMLSearch).not.toHaveBeenCalled();
+  });
+
+  it("与基准同版本的 TTML 正常放行", async () => {
+    mockRequestTTMLSearch.mockResolvedValue({ ok: true, data: plainTTML() });
+
+    const result = await resolveTTMLOverlay(createTrack("song"), baseline);
+
+    expect(result?.source).toMatchObject({ source: "online", format: "ttml" });
   });
 });
 

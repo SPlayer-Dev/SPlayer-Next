@@ -1,5 +1,6 @@
 import { getPlayer, onPlayerReset } from "@main/services/engine";
 import * as songCache from "@main/services/songCache";
+import { store } from "@main/store";
 import { playerLog } from "@main/utils/logger";
 import type { TransitionPreference } from "@shared/types/player";
 import {
@@ -11,16 +12,30 @@ import type { AutoMixPlan, AutoMixPrepareOptions } from "@shared/types/automix";
 import { canAutoMix, planAutoMix, planAutoMixBridge } from "./automix/planner";
 import { analyzeAutoMixTracks } from "./automix/analysisHost";
 import { enhanceAutoMixPlan } from "./automix/enhancement";
+import {
+  getVocalTarget,
+  prepareVocalIntro,
+  updateVocalPlayback,
+  type VocalIntro,
+} from "./vocalBalance/playback";
 
-let prepared: {
+interface PreparedTrack {
   id: string;
   player: ReturnType<typeof getPlayer>;
+  source: string;
+  startMs: number;
+  endMs?: number;
   ready: boolean;
   preference?: TransitionPreference;
+  gapless: boolean;
   automix?: AutoMixPlan;
+  intro?: AbortController;
+  vocals?: VocalIntro;
   /** 槽位取消、曲目范围变化和播放器重建都会终止该信号 */
   analysis: AbortController;
-} | null = null;
+}
+
+let prepared: PreparedTrack | null = null;
 let notifiedId: string | null = null;
 let currentRange: {
   startMs: number;
@@ -81,12 +96,56 @@ export const installPreparedAutoMixStems = async (id: string): Promise<boolean> 
  * @returns 包含交接余量的源时间终点
  */
 export const getTransitionEndMs = (fallbackMs: number, positionMs = 0, speed = 1): number => {
-  if (currentRange?.tailEndMs == null) return fallbackMs;
+  if (prepared?.gapless || currentRange?.tailEndMs == null) return fallbackMs;
   // 分析完成时可能已经进入静音，仍留出短暂交接时间，避免错过提前切换
   return Math.min(
     Math.max(currentRange.tailEndMs, positionMs + 1500 * Math.max(1, speed)),
     fallbackMs,
   );
+};
+
+/**
+ * 同步备用和正在交接的下一曲偏向，关闭时仅撤销分离预读
+ * @param keep - 默认沿用切歌设置，定位或恢复原声时传 false
+ */
+export const setPreparedVocalBalance = (keep?: boolean): void => {
+  if (!prepared?.ready || (keep !== false && !getVocalTarget())) return;
+  keep ??= store.get("system.keepVocalBalanceOnTrackChange");
+  if (!keep) {
+    prepared.intro?.abort();
+    prepared.intro = undefined;
+    prepared.vocals = undefined;
+  }
+  prepared.player.setPreparedVocalBalance(prepared.id, keep);
+};
+
+/**
+ * 仅在原生播放器实际复用槽位时接续实时分离
+ * @param id - 已成功交接的槽位标识
+ */
+export const resumePreparedVocals = (id: string): void => {
+  if (prepared?.id === id && prepared.vocals)
+    updateVocalPlayback(prepared.player, undefined, prepared.endMs, prepared.vocals);
+};
+
+/**
+ * 临近交叉过渡或无缝接续时预读下一曲开头的人声，不阻塞交接
+ * @param task - 已就绪的本地预载槽位
+ * @param untilArmMs - 按当前倍速距离安排交接的时间
+ */
+const prepareTransitionVocals = (task: PreparedTrack, untilArmMs: number): void => {
+  if (untilArmMs > 4000) {
+    if (task.intro) setPreparedVocalBalance(false);
+    return;
+  }
+  // 成功和失败均只尝试一次，明确取消后才重新准备
+  if (task.intro || !store.get("system.keepVocalBalanceOnTrackChange")) return;
+  task.intro = new AbortController();
+  const signal = AbortSignal.any([task.analysis.signal, task.intro.signal]);
+  task.player.setPreparedVocalBalance(task.id, true);
+  void prepareVocalIntro(task, signal).catch(() => {
+    if (!signal.aborted) playerLog.warn("下一曲人声预读失败，继续正常交接");
+  });
 };
 
 /**
@@ -97,16 +156,27 @@ export const getTransitionEndMs = (fallbackMs: number, positionMs = 0, speed = 1
  * @returns 尚未通知的就绪槽位标识
  */
 export const takeTransitionReady = (remainingMs: number, speed = 1, pitch = 0): string | null => {
-  if (prepared?.automix && !canAutoMix(speed, pitch)) return null;
+  if (!prepared?.ready || prepared.analysis.signal.aborted) return null;
+  if (prepared.automix && !canAutoMix(speed, pitch)) return null;
   const remainingWallMs = remainingMs / speed;
-  const lookahead = prepared?.automix
+  const lookahead = prepared.automix
     ? Math.min(
         AUTOMIX_LOOKAHEAD_MS,
         (currentRange?.endMs ?? 0) - prepared.automix.outStartMs + AUTOMIX_ARM_LEAD_MS,
       )
-    : TRANSITION_LOOKAHEAD_MS[prepared?.preference ?? "standard"];
-  if (remainingWallMs > lookahead) notifiedId = null;
-  if (remainingWallMs < 1000 || remainingWallMs > lookahead || !prepared?.ready) return null;
+    : TRANSITION_LOOKAHEAD_MS[prepared.preference ?? "standard"];
+  if (
+    !Number.isFinite(remainingWallMs) ||
+    remainingWallMs <= 0 ||
+    (!prepared.gapless && remainingWallMs < 1000)
+  )
+    return null;
+  if (getVocalTarget() && !prepared.automix && (prepared.gapless || prepared.preference))
+    prepareTransitionVocals(prepared, remainingWallMs - lookahead);
+  if (remainingWallMs > lookahead) {
+    notifiedId = null;
+    return null;
+  }
   if (notifiedId === prepared.id) return null;
   notifiedId = prepared.id;
   return prepared.id;
@@ -148,13 +218,16 @@ export const prepareNextTrack = async (
 ): Promise<boolean> => {
   cancelPreparedTrack();
   const player = getPlayer();
-  const task = {
+  const task: PreparedTrack = {
     id,
     player,
+    source,
+    startMs,
+    endMs: options?.endMs,
     ready: false,
     preference,
+    gapless: options?.mode === "gapless",
     analysis: new AbortController(),
-    automix: undefined as AutoMixPlan | undefined,
   };
   prepared = task;
   songCache.pinPreload(id, source);
@@ -216,12 +289,11 @@ export const prepareNextTrack = async (
         })
       : await player.prepareNext(id, source, startMs / 1000);
     if (!ready || task.analysis.signal.aborted) {
-      player.cancelPrepared(id);
-      cancelPreparedTrack(id);
+      if (prepared === task) cancelPreparedTrack(id);
       return false;
     }
     task.ready = true;
-    if (!task.automix && preference && range && !range.analyzed) {
+    if (!task.automix && options?.mode !== "gapless" && preference && range && !range.analyzed) {
       range.analyzed = true;
       const began = performance.now();
       void player

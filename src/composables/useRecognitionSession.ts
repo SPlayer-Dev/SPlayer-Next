@@ -54,8 +54,6 @@ export const useRecognitionSession = () => {
 
   let unsubscribe: (() => void) | null = null;
   let abort = new AbortController();
-  let captureHandle: MicrophoneCaptureHandle | null = null;
-  let resetAfterAbort = true;
   /** 渲染进程麦克风会话暂停后是否仍需恢复播放 */
   let shouldResume = false;
 
@@ -88,39 +86,31 @@ export const useRecognitionSession = () => {
     }
   };
 
-  /** 渲染进程麦克风路径（macOS/Linux） */
+  /** 原生采集不可用时，通过渲染进程麦克风识曲 */
   const captureInRenderer = async (): Promise<void> => {
     abort = new AbortController();
     const signal = abort.signal;
+    let handle: MicrophoneCaptureHandle | undefined;
     shouldResume = false;
     if (useStatusStore().isPlaying) {
       void player.pause();
       shouldResume = true;
     }
     try {
-      const handle = await captureMicrophone((lvl) => {
+      handle = await captureMicrophone((lvl) => {
         level.value = lvl;
       }, signal);
-      captureHandle = handle;
+      if (signal.aborted) return;
       await waitCapture(DEFAULT_DURATION_MS, signal);
       const pcm = await handle.stop();
-      handle.close();
-      captureHandle = null;
-      if (signal.aborted) {
-        resumePlayback();
-        return;
-      }
-      await window.api.recognition.submitPcm(pcm);
+      if (!signal.aborted) await window.api.recognition.submitPcm(pcm);
     } catch (err) {
-      captureHandle = null;
-      if (signal.aborted) {
-        if (resetAfterAbort) reset();
-        resumePlayback();
-        return;
-      }
+      if (signal.aborted) return;
       error.value = { code: mapMicError(err), message: String(err) };
       phase.value = "error";
       resumePlayback();
+    } finally {
+      handle?.close();
     }
   };
 
@@ -131,7 +121,6 @@ export const useRecognitionSession = () => {
   const start = async (input: RecognitionSource): Promise<void> => {
     if (supported.value === null) return;
     reset();
-    resetAfterAbort = true;
     source.value = input;
     phase.value = "capturing";
     if (supported.value) {
@@ -149,14 +138,8 @@ export const useRecognitionSession = () => {
    * @param resetState - 是否同时恢复初始界面
    */
   const stop = (resetState = true): void => {
-    resetAfterAbort = resetState;
     void window.api.recognition.cancel();
     abort.abort();
-    if (captureHandle) {
-      void captureHandle.stop();
-      captureHandle.close();
-      captureHandle = null;
-    }
     resumePlayback();
     if (resetState) reset();
   };

@@ -13,6 +13,8 @@ interface MainMessages {
   repeatOne: string;
   openDesktopLyric: string;
   closeDesktopLyric: string;
+  lockDesktopLyric: string;
+  unlockDesktopLyric: string;
   openDynamicIsland: string;
   closeDynamicIsland: string;
   openTaskbarLyric: string;
@@ -35,6 +37,8 @@ const messages: Record<LocaleCode, MainMessages> = {
     repeatOne: "单曲循环",
     openDesktopLyric: "开启桌面歌词",
     closeDesktopLyric: "关闭桌面歌词",
+    lockDesktopLyric: "锁定桌面歌词",
+    unlockDesktopLyric: "解锁桌面歌词",
     openDynamicIsland: "开启灵动岛",
     closeDynamicIsland: "关闭灵动岛",
     openTaskbarLyric: "开启任务栏歌词",
@@ -55,6 +59,8 @@ const messages: Record<LocaleCode, MainMessages> = {
     repeatOne: "Repeat One",
     openDesktopLyric: "Open Desktop Lyric",
     closeDesktopLyric: "Close Desktop Lyric",
+    lockDesktopLyric: "Lock Desktop Lyric",
+    unlockDesktopLyric: "Unlock Desktop Lyric",
     openDynamicIsland: "Open Dynamic Island",
     closeDynamicIsland: "Close Dynamic Island",
     openTaskbarLyric: "Open Taskbar Lyric",

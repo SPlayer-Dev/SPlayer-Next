@@ -6,7 +6,7 @@ enum SeekOutcome {
     Committed(Result<bool>),
     /// seek 失败，需要 fallback 到完整 load
     Fallback,
-    OutputFailed {
+    Failed {
         error: anyhow::Error,
     },
 }
@@ -27,7 +27,7 @@ impl AudioPlayer {
         // 此时 seek 无意义，且绝不能走回退重载——current_source 仍指向旧曲，
         // 重载会顶掉在途的新歌加载、复活旧曲
         let Some(take) = take else {
-            return Ok(());
+            return Err(Error::from_reason(LOAD_SUPERSEDED_REASON));
         };
 
         let SeekTake {
@@ -52,13 +52,20 @@ impl AudioPlayer {
                 Some(d) => d,
                 None => return SeekOutcome::Fallback,
             };
-            if !decoder_data.seek(position) {
-                return SeekOutcome::Fallback;
+            if let Err(error) = decoder_data.seek(position) {
+                return if matches!(
+                    crate::error::AudioErrorKind::classify(&error),
+                    crate::error::AudioErrorKind::DecodeFailed
+                ) {
+                    SeekOutcome::Fallback
+                } else {
+                    SeekOutcome::Failed { error }
+                };
             }
             let previous_format = (output.sample_rate(), output.channels());
             let (output, shared, playback) = match PlaybackHandle::prepare(output, fft) {
                 Ok(prepared) => prepared,
-                Err(error) => return SeekOutcome::OutputFailed { error },
+                Err(error) => return SeekOutcome::Failed { error },
             };
             let output_sample_rate = output.sample_rate();
             let output_channels = output.channels();
@@ -102,36 +109,23 @@ impl AudioPlayer {
                 let committed = result?;
                 if !committed {
                     info!(position, "seek 已被更新的 load/seek/stop 取代，丢弃结果");
+                    return Err(Error::from_reason(LOAD_SUPERSEDED_REASON));
                 }
                 Ok(())
             }
-            SeekOutcome::OutputFailed { error } => {
+            SeekOutcome::Failed { error } => {
                 let mut player = self.inner.lock();
                 if !player.is_load_token_current(token) {
-                    return Ok(());
+                    return Err(Error::from_reason(LOAD_SUPERSEDED_REASON));
                 }
                 player.enter_paused_for_recovery();
                 Err(error).into_napi()
             }
             SeekOutcome::Fallback => {
-                // seek 期间已被新的 load/stop 取代时不再回退重载，避免复活旧源
-                if !self.inner.lock().is_load_token_current(token) {
-                    info!(position, "seek 失败且已被取代，跳过回退重载");
-                    return Ok(());
-                }
                 if let Some(src) = current_source {
-                    let is_remote = src.starts_with("http://") || src.starts_with("https://");
-                    if let Err(e) = self.load(src, Some(was_playing), None).await {
-                        if is_cancelled_napi_error(&e) {
-                            return Ok(());
-                        }
-                        // 远端源回退重开失败（多半 URL 过期）：发 sourceError 交 JS 重解析
-                        if is_remote {
-                            self.inner.lock().emit_source_error();
-                            return Ok(());
-                        }
-                        return Err(e);
-                    }
+                    let resume = was_playing && self.inner.lock().state() == PlayerState::Playing;
+                    self.load_at(src, resume, None, Some(position), Some(token))
+                        .await?;
                     Ok(())
                 } else {
                     Err(Error::from_reason("seek 失败且无 current_source"))

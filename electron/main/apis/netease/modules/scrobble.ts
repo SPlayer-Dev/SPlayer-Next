@@ -1,4 +1,4 @@
-import { createWebOption } from "../core/option";
+import { createOption } from "../core/option";
 import { WEB_LOG_DOMAIN } from "../core/config";
 import type { NeteaseModule } from "../core/types";
 
@@ -29,7 +29,12 @@ const scrobble: NeteaseModule = async (query, request) => {
   return request(
     "/api/feedback/weblog",
     { logs: JSON.stringify([{ action, json }]) },
-    { ...createWebOption(query), domain: WEB_LOG_DOMAIN },
+    {
+      ...createOption(query, "weapi"),
+      client: undefined,
+      crypto: "weapi",
+      domain: WEB_LOG_DOMAIN,
+    },
   );
 };
 export default scrobble;

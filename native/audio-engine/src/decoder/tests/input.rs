@@ -131,7 +131,7 @@ fn local_loading_and_library_probe_accept_mp4_with_mp3_extension() {
     let path = std::env::temp_dir().join(format!("splayer-id3-mp4-{}.mp3", std::process::id()));
     std::fs::write(&path, prefixed(&generated_mp4(), 3, false)).unwrap();
     let path = path.to_str().unwrap();
-    let (mut reader, cancel) =
+    let (mut reader, cancel, _) =
         crate::decoder::reader::open_source(path, ffmpeg_audio::HttpCancelHandle::new()).unwrap();
     assert!(cancel.is_none());
     assert!(reader.receive_frame().unwrap().is_some());
@@ -173,7 +173,7 @@ fn http_loading_accepts_prefixed_mp4_and_keeps_cancel_handle() {
                 .build()
         });
     });
-    let (mut reader, cancel) = crate::decoder::reader::open_source(
+    let (mut reader, cancel, _) = crate::decoder::reader::open_source(
         &server.url("/cloud.mp3"),
         ffmpeg_audio::HttpCancelHandle::new(),
     )

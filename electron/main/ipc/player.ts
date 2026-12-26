@@ -25,6 +25,7 @@ import { getPlayer, resetPlayer, onPlayerCreated, onPlayerReset } from "@main/se
 import { playerControl } from "@main/services/playerControl";
 import {
   cancelPendingReinit,
+  pauseForDeviceSwitch,
   setPauseOnDeviceSwitch,
   startDeviceMonitoring,
   stopDeviceMonitoring,
@@ -59,25 +60,30 @@ import type {
 import type { MediaEvent } from "@splayer/media-ctrl";
 import { JsPlayerEvent } from "@splayer/audio-engine";
 import type { JsMusicMetadata } from "@splayer/audio-engine";
-import type { AutoMixPrepareOptions, TransitionMode } from "@shared/types/automix";
+import type { AutoMixPrepareOptions, PlaybackTransitionMode } from "@shared/types/automix";
 import { canAutoMix } from "@main/services/automix/planner";
+import { activeVocals, commitVocalTrack } from "./vocalBalance";
 
 type AudioEngineModule = typeof import("@splayer/audio-engine");
+let eventPlayer: InstanceType<AudioEngineModule["AudioPlayer"]> | undefined;
 
 interface CueRange {
   startMs: number;
+  endMs: number;
   durationMs: number;
 }
 
 /** 当前加载的 CUE 分轨范围 */
 let activeCueRange: CueRange | null = null;
+/** 生效的网络地址刷新时间，交接到磁盘音源时清空 */
+let activeRefreshAt: number | undefined;
 
 /** 从 Track 元数据提取 CUE 分轨范围 */
 const cueRangeFromTrack = (track: LoadOptions["meta"] | null | undefined): CueRange | null => {
   const start = track?.cueStartMs;
   const end = track?.cueEndMs;
   if (start == null || end == null || end <= start) return null;
-  return { startMs: start, durationMs: end - start };
+  return { startMs: start, endMs: end, durationMs: end - start };
 };
 
 /** 引擎绝对时间转换为当前曲目展示时间 */
@@ -94,7 +100,7 @@ const toDisplayDurationMs = (durationMs: number): number =>
 const toEnginePositionMs = (positionMs: number): number =>
   activeCueRange ? activeCueRange.startMs + positionMs : positionMs;
 
-/** 返回失败响应，附带日志 */
+/** 返回失败响应，记录本次操作的原始错误 */
 const fail = (code: ErrorCode, error?: unknown) => {
   if (error) playerLog.error(`${code}:`, error);
   return { success: false as const, error: code };
@@ -108,8 +114,19 @@ const isNativeNetworkError = (error: unknown): boolean =>
   String(error).includes("[NetworkUnreachable]");
 const isNativeCancelledError = (error: unknown): boolean => String(error).includes("[Cancelled]");
 
-/** 根据原生错误特征和音源类型，将异常分类为标准 ErrorCode */
-const classifyLoadError = (error: unknown, source: string): ErrorCode => {
+/** 从原生错误边界保留媒体 HTTP 状态 */
+const httpStatusFromError = (error: unknown): number | undefined => {
+  const msg = error instanceof Error ? error.message : String(error);
+  const status = /^\[HttpStatus:(\d{3})\]/.exec(msg)?.[1];
+  return status ? Number(status) : undefined;
+};
+
+/**
+ * 将当前引擎传出的错误映射为界面和恢复流程可用的错误码
+ * @param error - 原生错误或运行期失败原因
+ * @returns 对应的播放错误码
+ */
+const classifyPlaybackError = (error: unknown): ErrorCode => {
   const msg = error instanceof Error ? error.message : String(error);
   if (isNativeCancelledError(error)) {
     return ErrorCode.LOAD_SUPERSEDED;
@@ -120,13 +137,25 @@ const classifyLoadError = (error: unknown, source: string): ErrorCode => {
   if (isNativeSourceNotFoundError(error)) {
     return ErrorCode.FILE_NOT_FOUND;
   }
-  if (msg.includes("[DecodeFailed]")) {
-    return ErrorCode.FILE_DECODE_ERROR;
+  const httpStatus = httpStatusFromError(error);
+  if (httpStatus === 401 || httpStatus === 403) {
+    return ErrorCode.PLAYBACK_FAILED;
   }
-  if (isNativeNetworkError(error) || /^https?:\/\//i.test(source)) {
+  if (httpStatus === 404 || httpStatus === 410) return ErrorCode.FILE_NOT_FOUND;
+  if (httpStatus === 416 || msg.startsWith("[RangeUnavailable]")) {
+    return ErrorCode.PLAYBACK_FAILED;
+  }
+  if (httpStatus === 429 || (httpStatus !== undefined && httpStatus >= 500)) {
     return ErrorCode.NETWORK_ERROR;
   }
-  return ErrorCode.FILE_DECODE_ERROR;
+  if (msg.startsWith("[NetworkTimeout]")) return ErrorCode.NETWORK_TIMEOUT;
+  if (msg.startsWith("[DecodeFailed]") || msg.startsWith("[SourceReadFailed]")) {
+    return ErrorCode.FILE_DECODE_ERROR;
+  }
+  if (isNativeNetworkError(error) || httpStatus !== undefined) {
+    return ErrorCode.NETWORK_ERROR;
+  }
+  return ErrorCode.UNKNOWN;
 };
 
 /**
@@ -134,10 +163,24 @@ const classifyLoadError = (error: unknown, source: string): ErrorCode => {
  * @param inst - 播放器实例
  */
 const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"]>): void => {
+  eventPlayer = inst;
   inst.onEvent((event: JsPlayerEvent) => {
+    if (
+      event.generation != null &&
+      (inst !== eventPlayer || event.generation !== inst.getPlaybackGeneration())
+    )
+      return;
     switch (event.type) {
-      case "stateChanged": {
-        const state = (event.state ?? "idle") as PlayerState;
+      case "stateChanged":
+      case "ended":
+      case "sourceError": {
+        const terminal = event.type !== "stateChanged";
+        const state = terminal ? "stopped" : ((event.state ?? "idle") as PlayerState);
+        if (event.type === "ended") {
+          lastfm.onEnded();
+          neteaseScrobble.onEnded();
+        }
+        activeVocals()?.update(inst, state, activeCueRange?.endMs);
         updatePowerBlocker(state);
         // 更新缩略图工具栏和托盘菜单
         getThumbar()?.updateThumbar(state === "playing");
@@ -161,6 +204,7 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         streamingPlayback.onStreamingState(state);
         const statusEvent = {
           type: "status",
+          terminal,
           data: {
             state,
             position: toDisplayPositionMs(toMs(inst.getPosition())),
@@ -172,35 +216,36 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         };
         sendToMain("player:event", statusEvent);
         wsBroadcast(statusEvent);
-        break;
-      }
-      case "ended": {
-        updatePowerBlocker("stopped");
-        sendToMain("player:event", { type: "ended" });
-        wsBroadcast({ type: "ended" });
-        mediaService.setPlayState({ status: "Paused" });
-        lastfm.onEnded();
-        neteaseScrobble.onEnded();
-        void streamingPlayback.stopStreamingPlayback();
-        setTaskbarProgress(-1);
-        break;
-      }
-      case "sourceError": {
-        updatePowerBlocker("stopped");
-        // 音源失效（网络中断 / URL 过期）
-        sendToMain("player:event", { type: "sourceError" });
-        mediaService.setPlayState({ status: "Paused" });
-        neteaseScrobble.onState(false);
-        void streamingPlayback.stopStreamingPlayback();
-        setTaskbarProgress(-1);
+        if (event.type === "sourceError") {
+          const httpStatus = httpStatusFromError(event.reason);
+          if (httpStatus === 401 && streamingServerId) {
+            invalidateStreamingSession(streamingServerId);
+          }
+          sendToMain("player:event", {
+            type: "sourceError",
+            data: {
+              error: classifyPlaybackError(event.reason),
+              position: toDisplayPositionMs(toMs(event.position ?? inst.getPosition())),
+              generation: event.generation,
+              httpStatus,
+            },
+          });
+        }
+        if (event.type === "ended") {
+          sendToMain("player:event", { type: "ended", generation: event.generation });
+          wsBroadcast({ type: "ended" });
+        }
         break;
       }
       case "position": {
+        // 暂停/停止后位置定时线程可能仍有滞后事件在回调队列中，忽略非播放态的过期位置
+        if (inst.getStatus().state !== "playing") break;
+        activeVocals()?.update(inst, "playing", activeCueRange?.endMs);
         const posMs = toDisplayPositionMs(toMs(event.position ?? 0));
         const durMs = toDisplayDurationMs(toMs(event.duration ?? 0));
         const endPosition = toDisplayPositionMs(
           getTransitionEndMs(
-            activeCueRange ? activeCueRange.startMs + durMs : durMs,
+            activeCueRange?.endMs ?? durMs,
             toMs(event.position ?? 0),
             inst.getSpeed(),
           ),
@@ -235,7 +280,9 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
                 ? "持续低能量"
                 : event.transitionReason === "planned"
                   ? "AutoMix 计划落点"
-                  : "最迟交接边界",
+                  : event.transitionReason === "eof"
+                    ? "当前曲播放结束"
+                    : "最迟交接边界",
             plannedFadeSeconds: event.transitionFadeSeconds,
           });
         }
@@ -243,7 +290,12 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
           type: "transition",
           data: {
             active: event.transitionActive ?? false,
-            mode: event.transitionMode === "automix" ? "automix" : "crossfade",
+            mode:
+              event.transitionMode === "automix"
+                ? "automix"
+                : event.transitionMode === "gapless"
+                  ? "gapless"
+                  : "crossfade",
           },
         } as const;
         sendToMain("player:event", transitionEvent);
@@ -284,6 +336,8 @@ let loadSeq = 0;
 let streamingServerId: string | undefined;
 onPlayerReset(() => {
   loadSeq++;
+  eventPlayer = undefined;
+  activeRefreshAt = undefined;
   void streamingPlayback.stopStreamingPlayback();
 });
 
@@ -319,6 +373,7 @@ const completeTrackLoad = (
   const authoritative = options.meta ?? null;
   const autoPlay = options.autoPlay ?? true;
   const isRemote = authoritative != null && authoritative.source !== "local";
+  commitVocalTrack(source, options);
   const remoteCover = isRemote ? (authoritative.coverOriginal ?? authoritative.cover) : undefined;
   const coverFetchUrl =
     remoteCover && /^(https?|streaming-cover):\/\//i.test(remoteCover) ? remoteCover : undefined;
@@ -328,9 +383,10 @@ const completeTrackLoad = (
   setCurrentTransitionRange(startMs, startMs + durationMs, source);
   const displayTitle =
     authoritative?.title ?? (meta.title || source.split(/[/\\]/).pop() || source);
-  const displayArtists = authoritative
-    ? (authoritative.artists ?? [])
-    : parseArtists(meta.artist ?? "");
+  const artists = authoritative?.artists?.length
+    ? authoritative.artists
+    : parseArtists(meta.artist ?? "", isRemote ? undefined : store.get("library.artistSeparators"));
+  const displayArtists = authoritative ? (authoritative.artists ?? []) : artists;
   const displayAlbum = authoritative?.album?.name ?? parseAlbum(meta.album ?? "")?.name ?? "";
   const localCover = isRemote ? null : (getPlayer().getCoverRaw() ?? null);
   const artistText = formatArtists(displayArtists);
@@ -348,14 +404,16 @@ const completeTrackLoad = (
   setTraySongName(header);
   setTrayPlayState(autoPlay ? "playing" : "paused");
   if (!isRemote) setTaskbarThumbnailCover(meta.cover);
-  lastfm.onTrackLoaded({
-    title: displayTitle,
-    artist: displayArtists[0]?.name ?? "",
-    album: displayAlbum,
-    durationMs,
-    autoPlay,
-  });
-  neteaseScrobble.onTrackLoaded(authoritative, options.context, durationMs, autoPlay);
+  if (!options.preservePlayback) {
+    lastfm.onTrackLoaded({
+      title: displayTitle,
+      artist: displayArtists[0]?.name ?? "",
+      album: displayAlbum,
+      durationMs,
+      autoPlay,
+    });
+    neteaseScrobble.onTrackLoaded(authoritative, options.context, durationMs, autoPlay);
+  }
   if (coverFetchUrl) {
     void fetchBytes(coverFetchUrl).then((buf) => {
       if (!buf || seq !== loadSeq) return;
@@ -380,6 +438,7 @@ const completeTrackLoad = (
   return {
     success: true as const,
     data: {
+      generation: getPlayer().getPlaybackGeneration(),
       detail: {
         quality,
         embeddedLyric: meta.embeddedLyric,
@@ -387,9 +446,7 @@ const completeTrackLoad = (
       },
       mediaInfo: {
         title: meta.title || displayTitle,
-        artists: authoritative?.artists?.length
-          ? authoritative.artists
-          : parseArtists(meta.artist ?? ""),
+        artists,
         album: authoritative?.album ?? parseAlbum(meta.album ?? ""),
         duration: durationMs,
         cover: isRemote ? undefined : toCacheUrl(meta.cover),
@@ -429,7 +486,7 @@ export const registerPlayerIpc = (): void => {
       remainingMs: number,
       preference: TransitionPreference,
       options: LoadOptions = {},
-      mode: TransitionMode = "crossfade",
+      mode: PlaybackTransitionMode = "crossfade",
     ) => {
       const seq = loadSeq;
       const current = getPlayer();
@@ -450,24 +507,25 @@ export const registerPlayerIpc = (): void => {
         playerLog.info("开始寻找曲尾交接点", {
           to: options.meta?.title,
           preference,
+          mode,
           remainingMs: Math.round(remainingMs),
         });
-        const endMs = getTransitionEndMs(
-          activeCueRange
-            ? activeCueRange.startMs + activeCueRange.durationMs
-            : toMs(current.getDuration()),
-          toMs(current.getPosition()),
-          current.getSpeed(),
-        );
+        const fallbackEndMs = activeCueRange?.endMs ?? toMs(current.getDuration());
+        const endMs =
+          mode === "gapless"
+            ? fallbackEndMs
+            : getTransitionEndMs(fallbackEndMs, toMs(current.getPosition()), current.getSpeed());
         const remainingSeconds =
           Math.max(0, endMs - toMs(current.getPosition())) / 1000 / current.getSpeed();
+        const currentEndSeconds = mode === "gapless" && !activeCueRange ? undefined : endMs / 1000;
+        activeVocals()?.prepare(id, source, options);
         const meta = await current.transitionToPrepared(
           id,
           source,
           remainingSeconds,
           preference,
           options.meta?.cueEndMs == null ? undefined : options.meta.cueEndMs / 1000,
-          endMs / 1000,
+          currentEndSeconds,
           automix
             ? {
                 outStartSeconds: automix.outStartMs / 1000,
@@ -481,17 +539,21 @@ export const registerPlayerIpc = (): void => {
                 })),
               }
             : undefined,
+          mode === "gapless" ? true : undefined,
         );
         if (seq !== loadSeq || current !== getPlayer()) return { success: false };
         if (!meta) {
           playerLog.info("交叉过渡未启动，等待正常切歌");
           return { success: false };
         }
+        playerLog.info("曲尾交接已接续", { to: options.meta?.title, mode });
         activeCueRange = cueRangeFromTrack(options.meta);
+        activeRefreshAt = undefined;
         streamingServerId =
           options.meta?.source === "streaming" ? options.meta.serverId : undefined;
         void streamingPlayback.stopStreamingPlayback();
         const completedSeq = ++loadSeq;
+        activeVocals()?.resume(id);
         cancelPreparedTrack(id);
         const inst = getPlayer();
         const state = inst.getStatus().state as PlayerState;
@@ -528,6 +590,11 @@ export const registerPlayerIpc = (): void => {
       } catch (error) {
         cancelPreparedTrack(id);
         if (seq !== loadSeq || current !== getPlayer()) return { success: false };
+        playerLog.warn("曲尾交接失败，转为正常切歌", {
+          mode,
+          source,
+          error: error instanceof Error ? error.message : String(error),
+        });
         return fail(ErrorCode.UNKNOWN, error);
       }
     },
@@ -535,8 +602,10 @@ export const registerPlayerIpc = (): void => {
   // 注册实例创建/重建时的回调
   onPlayerCreated(registerNativeEvents);
   onPlayerCreated(startDeviceMonitoring);
-  // 启动时同步独占模式开关到引擎（默认共享，无需处理）
+  // 创建或重建实例时同步由主进程维护的输出模式和渐变时长
   onPlayerCreated((inst) => {
+    const { fadeEnabled, fadeDuration } = store.get("player");
+    inst.setFadeDuration(fadeEnabled ? fadeDuration : 0);
     if (store.get("player.audioOutputMode") === "exclusive") {
       inst.setExclusiveMode(true).catch((error) => {
         playerLog.warn("应用独占模式配置失败:", error);
@@ -545,14 +614,19 @@ export const registerPlayerIpc = (): void => {
   });
   // 加载音频文件
   ipcMain.handle("player:load", async (_event, source: string, options: LoadOptions = {}) => {
+    if (options.refreshAt != null && Date.now() >= options.refreshAt) {
+      return fail(ErrorCode.MEDIA_URL_EXPIRED);
+    }
     cancelPendingReinit();
     const autoPlay = options.autoPlay ?? true;
+    playerLog.info("加载音频源", { title: options.meta?.title, preparedId: options.preparedId });
     const authoritative = options.meta ?? null;
     const cueRange = cueRangeFromTrack(authoritative);
     const preparedAutoMix = options.preparedId
       ? getPreparedAutoMixPlan(options.preparedId)
       : undefined;
     activeCueRange = cueRange;
+    activeRefreshAt = options.refreshAt;
     setCurrentTransitionRange();
     const seq = ++loadSeq;
     streamingServerId = authoritative?.source === "streaming" ? authoritative.serverId : undefined;
@@ -627,17 +701,22 @@ export const registerPlayerIpc = (): void => {
         applyDisplay(source.split(/[/\\]/).pop() || source, [], "", undefined, 0);
       }
       const meta = await (async () => {
+        const start =
+          cueRange || preparedAutoMix || options.startPosition != null
+            ? toEnginePositionMs(options.startPosition ?? 0) / 1000
+            : undefined;
+        activeVocals()?.beforeLoad(source, options);
         try {
-          return await inst.load(
-            source,
-            cueRange || preparedAutoMix ? false : autoPlay,
-            options.preparedId,
-          );
+          const loaded = await inst.load(source, autoPlay, options.preparedId, start);
+          if (seq === loadSeq && options.preparedId && loaded.preparedPosition != null)
+            activeVocals()?.resume(options.preparedId);
+          return loaded;
         } catch (error) {
           if (
             !streamingSource ||
             !authoritative?.serverId ||
-            !/401|Unauthorized/i.test(String(error)) ||
+            options.preservePlayback ||
+            httpStatusFromError(error) !== 401 ||
             seq !== loadSeq
           )
             throw error;
@@ -645,31 +724,42 @@ export const registerPlayerIpc = (): void => {
           streamingSource = await streamingPlayback.prepareStreamingPlayback(authoritative, source);
           if (seq !== loadSeq) throw new Error("[Cancelled]");
           source = streamingSource!.url;
-          return inst.load(source, cueRange ? false : autoPlay);
+          return inst.load(source, autoPlay, undefined, start);
         }
       })().finally(() => {
         if (options.preparedId) cancelPreparedTrack(options.preparedId);
       });
       if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
-      if (cueRange || preparedAutoMix) {
-        const expectedStart = (cueRange?.startMs ?? 0) / 1000;
-        if (meta.preparedPosition !== expectedStart) await inst.seek(expectedStart);
-        if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
-        if (autoPlay) await inst.play();
-      }
-      if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
       playerLog.debug(`加载成功: ${authoritative?.title ?? meta.title ?? source}`);
-      const result = completeTrackLoad(source, options, meta, seq);
+      const state = inst.getStatus().state as PlayerState;
+      const result = completeTrackLoad(
+        source,
+        { ...options, autoPlay: state === "playing" },
+        meta,
+        seq,
+      );
       streamingPlayback.startStreamingPlayback(
         options.meta,
         streamingSource,
         result.data.mediaInfo.duration,
-        inst.getStatus().state === "playing",
+        state === "playing",
       );
-      return result;
+      return {
+        ...result,
+        data: {
+          ...result.data,
+          playback: {
+            position: toDisplayPositionMs(toMs(inst.getPosition())),
+            state,
+            speed: inst.getSpeed(),
+            timestamp: Date.now(),
+          },
+        },
+      };
     } catch (error) {
-      if (seq === loadSeq) activeCueRange = null;
-      const code = classifyLoadError(error, source);
+      if (seq !== loadSeq) return fail(ErrorCode.LOAD_SUPERSEDED);
+      activeCueRange = null;
+      const code = classifyPlaybackError(error);
       // 解码失败的源指向歌曲缓存目录 → 文件已损坏，把这条缓存项作废
       if (
         [
@@ -681,7 +771,7 @@ export const registerPlayerIpc = (): void => {
       ) {
         await songCache.invalidate(source);
       }
-      return fail(code, error);
+      return { ...fail(code, error), httpStatus: httpStatusFromError(error) };
     }
   });
 
@@ -691,7 +781,9 @@ export const registerPlayerIpc = (): void => {
       await getPlayer().play();
       return { success: true };
     } catch (error) {
-      return fail(ErrorCode.DEVICE_NOT_FOUND, error);
+      const httpStatus = httpStatusFromError(error);
+      if (httpStatus === 401 && streamingServerId) invalidateStreamingSession(streamingServerId);
+      return { ...fail(classifyPlaybackError(error), error), httpStatus };
     }
   });
 
@@ -715,6 +807,7 @@ export const registerPlayerIpc = (): void => {
       cancelPreparedTrack();
       cancelPendingReinit();
       activeCueRange = null;
+      activeRefreshAt = undefined;
       setCurrentTransitionRange();
       getPlayer().stop();
       return { success: true };
@@ -725,6 +818,9 @@ export const registerPlayerIpc = (): void => {
 
   // 跳转到指定播放位置
   ipcMain.handle("player:seek", async (_event, positionMs: number, restartRound = false) => {
+    if (activeRefreshAt != null && Date.now() >= activeRefreshAt) {
+      return fail(ErrorCode.MEDIA_URL_EXPIRED);
+    }
     const seq = ++loadSeq;
     try {
       /** 重播时先装配轮次，原生 seek 的播放事件才能启动新的计时 */
@@ -734,8 +830,9 @@ export const registerPlayerIpc = (): void => {
       }
       const enginePositionMs = toEnginePositionMs(positionMs);
       const positionSecs = enginePositionMs / 1000;
+      activeVocals()?.seek();
       await getPlayer().seek(positionSecs);
-      if (seq !== loadSeq) return { success: false };
+      if (seq !== loadSeq) return fail(ErrorCode.LOAD_SUPERSEDED);
       streamingPlayback.onStreamingSeek(positionMs);
       mediaService.setTimeline({
         currentMs: positionMs,
@@ -748,7 +845,10 @@ export const registerPlayerIpc = (): void => {
         neteaseScrobble.onStopped();
         lastfm.onStopped();
       }
-      return fail(ErrorCode.UNKNOWN, error);
+      if (seq !== loadSeq) return fail(ErrorCode.LOAD_SUPERSEDED);
+      const httpStatus = httpStatusFromError(error);
+      if (httpStatus === 401 && streamingServerId) invalidateStreamingSession(streamingServerId);
+      return { ...fail(classifyPlaybackError(error), error), httpStatus };
     }
   });
 
@@ -978,7 +1078,7 @@ export const registerPlayerIpc = (): void => {
     async (_event, deviceId: string | null, pauseBeforeSwitch = false) => {
       try {
         cancelPendingReinit();
-        if (pauseBeforeSwitch) getPlayer().pauseImmediately();
+        if (pauseBeforeSwitch) pauseForDeviceSwitch(getPlayer());
         await getPlayer().setOutputDevice(deviceId ?? undefined);
         return { success: true };
       } catch (error) {
@@ -1015,10 +1115,11 @@ export const registerPlayerIpc = (): void => {
     });
   });
 
-  // 渲染进程同步当前歌曲喜欢状态到托盘与缩略图工具栏
+  // 渲染进程同步当前歌曲喜欢状态到托盘、缩略图工具栏与外部 API 快照
   ipcMain.on("player:syncLikeState", (_event, liked: boolean) => {
     setTrayLikeState(liked);
     getThumbar()?.updateLike(liked);
+    nowPlaying.onLikeStateChange(liked);
   });
 
   // 转发渲染端发起的播放控制
@@ -1032,32 +1133,19 @@ export const registerPlayerIpc = (): void => {
       const inst = getPlayer();
       switch (event.type) {
         case "Play":
-          void inst.play().catch(() => {});
+          playerControl.play();
           break;
         case "Pause":
-          inst.pause();
+          playerControl.pause();
           break;
         case "Stop":
           loadSeq++;
-          void streamingPlayback.stopStreamingPlayback();
-          cancelPreparedTrack();
-          setCurrentTransitionRange();
-          inst.stop();
+          playerControl.stop();
           break;
         case "Seek":
           if (event.positionMs != null) {
-            const seq = ++loadSeq;
-            const targetMs = event.positionMs;
-            sendToMain("player:event", { type: "seek", data: { position: targetMs } });
-            void inst.seek(toEnginePositionMs(targetMs) / 1000).then(() => {
-              if (seq !== loadSeq || inst !== getPlayer()) return;
-              streamingPlayback.onStreamingSeek(targetMs);
-              mediaService.setTimeline({
-                currentMs: targetMs,
-                totalMs: toMs(inst.getDuration()),
-                seeked: true,
-              });
-            });
+            loadSeq++;
+            sendToMain("player:event", { type: "seekTo", data: { position: event.positionMs } });
           }
           break;
         case "SetVolume":
@@ -1126,6 +1214,7 @@ export const registerPlayerIpc = (): void => {
   powerMonitor.on("suspend", () => {
     try {
       getPlayer().pause();
+      playerControl.pause();
       playerLog.info("系统进入睡眠，已暂停播放");
     } catch (error) {
       playerLog.warn("睡眠时暂停播放失败:", error);

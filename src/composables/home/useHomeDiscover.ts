@@ -79,8 +79,18 @@ export const useHomeDiscover = () => {
       safe("artists", fetchArtists()),
       safe("new albums", fetchNewAlbums()),
     ]);
-    cache = { at: Date.now(), loggedIn, recommend, radar, artists: artistList, albums };
-    apply(cache);
+    const next: DiscoverCache = {
+      at: Date.now(),
+      loggedIn,
+      recommend,
+      radar,
+      artists: artistList,
+      albums,
+    };
+    if (recommend.length || radar.length || artistList.length || albums.length) {
+      cache = next;
+    }
+    apply(next);
   };
 
   // 登录态变化
