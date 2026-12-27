@@ -234,10 +234,12 @@ const vMeasureItem = {
 let rafId: number | null = null;
 let pendingScrollTarget: HTMLElement | null = null;
 
+/** 只处理当前容器的滚动，忽略空态切换前排队的事件 */
 const processScroll = (): void => {
   rafId = null;
   const target = pendingScrollTarget;
-  if (!target) return;
+  pendingScrollTarget = null;
+  if (!target || target !== scrollRef.value) return;
   const { scrollTop: st, scrollHeight, clientHeight } = target;
   scrollTop.value = st;
   calculateVisibleRange(st);
@@ -355,6 +357,12 @@ watch(
     calculateVisibleRange(scrollTop.value);
   },
 );
+
+watch(scrollRef, (scroll) => {
+  // 空态会卸载滚动容器，重建后不能沿用旧容器的偏移
+  scrollTop.value = scroll?.scrollTop ?? 0;
+  calculateVisibleRange(scrollTop.value);
+});
 
 watch(viewportHeight, () => {
   calculateVisibleRange(scrollTop.value);
