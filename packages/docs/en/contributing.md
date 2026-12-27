@@ -73,40 +73,6 @@ native/             Rust workspace members
 scripts/            Native builds and release tools
 ```
 
-## Releasing the SDK, scaffolder and skill {#sdk-release}
-
-`packages/sdk/package.json` defines the version of `@splayer/sdk`.
-
-The SDK writes the integer `PLUGIN_API_VERSION` from `packages/sdk/src/definition.ts` to the manifest as `apiVersion`. The player requires an exact match. Increment it only for breaking changes and update the player and plugins together. Keep the [plugin API reference](/en/plugins/api) and skill instructions in sync with API changes. Plugin authors can follow the [skill setup guide](/en/plugins/development#skill).
-
-### Skill updates
-
-Changes to `skills/splayer-plugin/` are available as soon as they land on `dev`. **Plugin skill** checks installation for Codex and Claude Code. No SDK tag is required.
-
-### SDK and scaffolder releases
-
-Run **SDK and create-plugin** manually to build both npm packages. The workflow installs the packed scaffolder, generates all four templates and checks their types, manifests and `.spkg` archives against the packed SDK. Download both tarballs from `plugin-tools`. Manual runs do not publish.
-
-| Package                  | Version source                        | Git tag                    |
-| ------------------------ | ------------------------------------- | -------------------------- |
-| `@splayer/sdk`           | `packages/sdk/package.json`           | `sdk-v<version>`           |
-| `@splayer/create-plugin` | `packages/create-plugin/package.json` | `create-plugin-v<version>` |
-
-Each tag publishes one package. The scaffolder pins the SDK version from the build, so publish that SDK first. Template-only changes only require a new scaffolder release.
-
-::: details Configure npm publishing
-Create a GitHub environment named `npm` and restrict deployments to tags matching `sdk-v*` and `create-plugin-v*`. For each package, in the npm [trusted publisher settings](https://docs.npmjs.com/trusted-publishers/), choose GitHub Actions, enter `SPlayer-Dev/SPlayer-Next`, workflow `sdk.yml` and environment `npm`, and allow direct publishing. The workflow uses short-lived OIDC credentials.
-
-If the package does not exist yet, a maintainer with publish access to `@splayer` must download and extract the dry-run artifact, then publish the generated tarball. For example, to publish `0.1.0`, run this from the extracted directory.
-
-```bash
-npm publish ./splayer-sdk-0.1.0.tgz --access public --registry https://registry.npmjs.org
-npm publish ./splayer-create-plugin-0.1.0.tgz --access public --registry https://registry.npmjs.org
-```
-
-Configure the trusted publisher after the first publish. Start pushing release tags with the next version because npm versions are immutable.
-:::
-
 ## Conventions
 
 - Write code comments in Chinese. Use standard JSDoc for methods and comment only when the reason is not obvious.

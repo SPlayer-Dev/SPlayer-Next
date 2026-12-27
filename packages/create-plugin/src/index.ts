@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { confirm, input, select } from "@inquirer/prompts";
 import { isPluginId } from "@splayer/sdk";
-import sdk from "../../sdk/package.json" with { type: "json" };
 
 const templates = [
   { value: "platform", name: "在线音源" },
@@ -58,7 +57,7 @@ async function create(): Promise<void> {
     type: "module",
     scripts: { check: "tsc --noEmit", build: "splayer-plugin build" },
     devDependencies: {
-      "@splayer/sdk": sdk.version,
+      "@splayer/sdk": "latest",
       "@types/node": "^24.0.0",
       typescript: "^6.0.0",
       vite: "^8.0.0",

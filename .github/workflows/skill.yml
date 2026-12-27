@@ -1,4 +1,4 @@
-name: Plugin skill
+name: Plugin Skill Check
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Verify project installation
+      - name: 验证 Skill 安装结果
         working-directory: ${{ runner.temp }}
         run: |
           npx --yes skills@1.12.2 add "$GITHUB_WORKSPACE" --agent codex claude-code --yes
