@@ -10,6 +10,7 @@ import type {
   RecognitionErrorCode,
   RecognitionPhase,
   RecognitionSource,
+  RecognitionTarget,
 } from "@shared/types/recognition";
 import {
   captureMicrophone,
@@ -38,7 +39,12 @@ const mapMicError = (error: unknown): RecognitionErrorCode => {
   return "capture-failed";
 };
 
-export const useRecognitionSession = () => {
+/**
+ * 管理音频采集和识别请求的生命周期
+ * @param target - 接收指纹的识别服务
+ * @returns 识别状态、结果和会话控制方法
+ */
+export const useRecognitionSession = (target: RecognitionTarget) => {
   /** 原生采集能力；null 表示仍在检测 */
   const supported = ref<boolean | null>(null);
   /** 当前识别阶段 */
@@ -103,7 +109,7 @@ export const useRecognitionSession = () => {
       if (signal.aborted) return;
       await waitCapture(DEFAULT_DURATION_MS, signal);
       const pcm = await handle.stop();
-      if (!signal.aborted) await window.api.recognition.submitPcm(pcm);
+      if (!signal.aborted) await window.api.recognition.submitPcm(pcm, target);
     } catch (err) {
       if (signal.aborted) return;
       error.value = { code: mapMicError(err), message: String(err) };
@@ -124,7 +130,11 @@ export const useRecognitionSession = () => {
     source.value = input;
     phase.value = "capturing";
     if (supported.value) {
-      await window.api.recognition.start({ source: input, durationMs: DEFAULT_DURATION_MS });
+      await window.api.recognition.start({
+        ...target,
+        source: input,
+        durationMs: DEFAULT_DURATION_MS,
+      });
     } else if (input === "microphone") {
       await captureInRenderer();
     } else {

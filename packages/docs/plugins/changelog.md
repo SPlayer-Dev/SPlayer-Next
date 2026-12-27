@@ -1,19 +1,28 @@
-# 插件 API 级别
+# 版本与兼容性
 
-## 选择级别 {#choosing}
+桌面应用、SDK 和插件独立发布。选择 SDK 时，以插件实际使用的接口和播放器支持的版本为准
 
-当前宿主 API 级别为 **5**，`splayer.apiLevel` 返回运行中的宿主级别
+| 字段                 | 当前值或来源                 | 用途                                            |
+| -------------------- | ---------------------------- | ----------------------------------------------- |
+| `formatVersion`      | `2`                          | 安装包结构，使用静态清单和原生 ESM 入口         |
+| `sdk`                | 默认 `^0.1.0-alpha.1`        | 播放器内置的 `SDK_VERSION` 必须满足这个版本范围 |
+| `version`            | 插件 `package.json` 中的版本 | 比较同一插件的发行版本                          |
+| `context.appVersion` | 运行中的播放器版本           | 诊断用户所用的应用版本                          |
 
-`@apiLevel` 声明插件所需的最低级别，声明值高于宿主级别时，宿主会拒绝加载并返回 `PLUGIN_API_LEVEL_MISMATCH`
+从 `0.1.0-alpha.1` 开始，主平台和补充能力统一在 `platforms` 中声明。使用当前 SDK 重新构建发布包，旧音源声明和映射不受支持
 
-`@version` 和 `@changelog` 属于插件自身的版本信息，见[插件更新](/plugins/update)。
+## 调整所需 SDK 版本
 
-## 能力变更 {#history}
+构建工具默认按当前 SDK 版本生成兼容范围。需要收紧范围时，在插件项目的 `package.json` 中增加以下配置，重新执行 `pnpm check` 并在目标播放器验证
 
-| 级别 | 新增能力                                                                                                                                                                                              |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | 音源注册；`musicUrl`、`musicSearch`、`musicLyric`、`musicPic` 处理器；`request`、`storage`、`log`、`getSetting`、`utils`                                                                              |
-| 2    | 播放控制；播放事件订阅；`play`、`pause`、`next`、`prev`、`seek`、`setVolume`、`getPosition`；设置项声明与 `onSettingChange`；歌曲菜单与 `menuClick`                                                   |
-| 3    | 曾支持通过 `musicComment` 分页获取评论，当前版本已移除此脚本动作                                                                                                                                      |
-| 4    | `music.searchOnline`、`music.searchLibrary`；`player.playTrack`、`addToQueue`、`stop`、`setPlayMode`、`getStatus`、`getNowPlaying`；`api.call`、`notify`；`library` 与 `api` 权限、用户管理权限       |
-| 5    | `player.getQueue`；`player.getStatus` 返回 `currentIndex`；独立来源的搜索、播放和队列恢复；搜索候选支持 `cover`，结果支持 `total` / `hasMore`；`Track` 保存插件来源信息，歌词与封面直接向所属插件获取 |
+```json
+{
+  "splayer": { "sdk": "0.1.0-alpha.1" }
+}
+```
+
+清单校验会检查所需范围与当前 SDK 是否兼容。声明更宽的范围之前，先在对应版本上验证用到的能力
+
+## 包格式 2
+
+插件使用 [`definePlugin`](/plugins/development) 声明扩展，运行时通过方法参数获取宿主服务。旧版脚本的头部注释、全局变量和 API 级别不能用来注册新版能力，安装入口只处理 `.spkg` 包和开发模式下的构建目录

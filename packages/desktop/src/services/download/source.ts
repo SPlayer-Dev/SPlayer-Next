@@ -1,12 +1,25 @@
 import type { DownloadSource, QualityLevel, Track } from "@splayer/sdk";
-import { isPlatform } from "@shared/types/platform";
+import { getPlatformAdapter } from "@/services/platform";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
-import { resolveByPlugin, resolveOfficial } from "@/services/audioSource";
-import { getPlatformAdapter } from "@/services/platform/registry";
+import { isPrivateTrack } from "@shared/utils/track";
 
 /**
- * 按下载音质解析歌曲下载地址，跳过仅供在线播放的 KG 云盘文件
+ * 只列出允许下载的实现，专用下载接口自行决定能否使用播放地址
+ * @param track - 目标曲目
+ * @param usePlayback - 是否允许没有下载接口的实现提供播放地址
+ * @returns 按主平台优先排列的候选
+ */
+export const downloadProviders = (track: Track, usePlayback: boolean) =>
+  getPlatformAdapter(track.source)
+    ?.providers(track)
+    .filter(
+      ({ capabilities }) =>
+        capabilities.includes("playback.download") ||
+        (usePlayback && capabilities.includes("playback.resolve")),
+    ) ?? [];
+
+/**
+ * 按下载音质解析歌曲下载地址，跳过仅供在线播放的私有云盘文件
  * @param track - 要下载的歌曲
  * @param level - 下载音质档位
  * @param usePlaybackForDownload - 是否允许使用播放源下载
@@ -17,7 +30,7 @@ export const resolveDownloadSource = async (
   level: QualityLevel,
   usePlaybackForDownload: boolean,
 ): Promise<DownloadSource | null> => {
-  if (isKGCloudTrack(track)) return null;
+  if (isPrivateTrack(track)) return null;
   // 流媒体
   if (track.source === "streaming") {
     try {
@@ -26,19 +39,28 @@ export const resolveDownloadSource = async (
       return null;
     }
   }
-  if (!isPlatform(track.source)) return null;
-  const { download } = getPlatformAdapter(track.source);
-  try {
-    if (download) {
-      const resolved = await download(track, level, usePlaybackForDownload);
-      if (resolved) return resolved;
-    } else {
-      const resolved = await resolveOfficial(track.source, track, level);
-      if (resolved.available && !resolved.isTrial) return { url: resolved.url };
+  const platform = getPlatformAdapter(track.source);
+  if (!platform) return null;
+  for (const { instance, capabilities } of downloadProviders(track, usePlaybackForDownload)) {
+    try {
+      if (capabilities.includes("playback.download")) {
+        const result = await platform.invoke(
+          "playback.download",
+          { track, level, usePlayback: usePlaybackForDownload },
+          { provider: instance },
+        );
+        if (result) return result;
+      } else {
+        const result = await platform.invoke(
+          "playback.resolve",
+          { track, level, purpose: "download" },
+          { provider: instance },
+        );
+        if ("url" in result && !result.isTrial) return { url: result.url, level: result.level };
+      }
+    } catch {
+      // 单个提供方不可用时继续尝试同一平台的其他实现
     }
-  } catch {
-    // 官方接口失败时继续尝试插件
   }
-  const res = await resolveByPlugin(track, level);
-  return res.ok && !res.isTrial ? { url: res.url } : null;
+  return null;
 };

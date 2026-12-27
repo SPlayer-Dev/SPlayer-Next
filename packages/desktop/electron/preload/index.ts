@@ -1,6 +1,7 @@
 import os from "os";
-import type { SessionNotice, PlatformRequestContext } from "@shared/types/apis";
-import type { LyricFormat } from "lyric-kit";
+import type { ApisApi } from "@shared/types/apis";
+import type { LyricsApi } from "@shared/types/lyrics";
+import type { CloudUploadApi } from "@shared/types/cloudUpload";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
 import type {
@@ -11,14 +12,7 @@ import type {
   McpStatus,
   TaskbarLyricSettings,
 } from "@shared/types/settings";
-import type {
-  PluginInfo,
-  PluginResolveUrlArgs,
-  PluginSearchArgs,
-  PluginInvokeMenuArgs,
-  PluginMatchLyricArgs,
-  PluginMatchCoverArgs,
-} from "@shared/types/plugin";
+import type { PluginsApi } from "@shared/types/plugin";
 import type { HotkeyActionId, HotkeyBinding, HotkeyConflict } from "@shared/types/hotkey";
 import type { LoadOptions, TransitionPreference, PreparedTrackResult } from "@shared/types/player";
 import type {
@@ -26,18 +20,16 @@ import type {
   StreamingFavoriteChange,
   StreamingSyncState,
 } from "@shared/types/streaming";
-import type { RecognitionConfig, RecognitionEvent } from "@shared/types/recognition";
+import type {
+  RecognitionTarget,
+  RecognitionConfig,
+  RecognitionEvent,
+} from "@shared/types/recognition";
 import type { VocalBalanceState } from "@shared/types/vocalBalance";
 import type { PlayEventInput, FavoriteEventInput } from "@shared/types/stats";
 import type { TagEditRequest } from "@shared/types/tagEditor";
 import type { UpdateEvent } from "@shared/types/update";
-import type {
-  CloudUploadProgress,
-  PlaybackQueueSnapshot,
-  PluginGrant,
-  Track,
-  TrackSource,
-} from "@splayer/sdk";
+import type { PlaybackQueueSnapshot, Track, TrackSource } from "@splayer/sdk";
 import type { AiModelSaveInput } from "@shared/types/ai";
 import type { DesktopLyricUnlockButtonBounds, TaskbarLyricLayoutEvent } from "@shared/types/window";
 import type {
@@ -320,10 +312,23 @@ const api = {
     relaunch: () => ipcRenderer.invoke("system:relaunch"),
     // 测试当前网络代理
     testNetworkProxy: () => ipcRenderer.invoke("system:testNetworkProxy"),
-    // 订阅主进程下发的 orpheus 唤起 URL
+    /**
+     * 查询当前协议关联，只有用户主动切换时才提供新状态
+     * @param id - 声明该协议的在线平台
+     * @param scheme - 已声明的协议名
+     * @param enabled - 是否用播放器打开此协议
+     * @returns 当前是否由播放器处理
+     */
+    platformProtocol: (id: string, scheme: string, enabled?: boolean): Promise<boolean> =>
+      ipcRenderer.invoke("system:platformProtocol", id, scheme, enabled),
+    /**
+     * 监听操作系统转交的协议链接
+     * @param callback - 链接处理方法
+     * @returns 当前监听的取消方法
+     */
     onProtocolUrl: (callback: (url: string) => void) =>
-      subscribe<string>("protocol:orpheus", callback),
-    // 拉取冷启动暂存的 orpheus 唤起 URL
+      subscribe<string>("protocol:open", callback),
+    /** 一次性读取冷启动时接收到的协议链接 */
     consumePendingProtocolUrl: (): Promise<string | null> =>
       ipcRenderer.invoke("system:consumePendingProtocolUrl"),
     // 订阅主进程下发的外部音频文件打开列表
@@ -514,126 +519,179 @@ const api = {
      * @param enabled - 是否允许
      * @returns 权限保存结果
      */
-    setPermission: (id: string, grant: PluginGrant, enabled: boolean) =>
+    setPermission: (id, grant, enabled) =>
       ipcRenderer.invoke("plugin:setPermission", id, grant, enabled),
     /**
-     * 读取插件列表并按需等待指定插件初始化
-     * @param waitForPluginId - 需要等待首次加载的插件标识
-     * @returns 插件状态列表
+     * 读取安装清单，无需等待插件激活
+     * @returns 可在管理页展示的插件列表
      */
-    list: (waitForPluginId) => ipcRenderer.invoke("plugin:list", waitForPluginId),
-    // 从指定路径导入插件
-    install: (filePath: string) => ipcRenderer.invoke("plugin:install", filePath),
-    // 弹出原生文件选择框导入插件
-    pickAndInstall: () => ipcRenderer.invoke("plugin:pickAndInstall"),
-    // 从远端 URL 下载并导入
-    installFromUrl: (url: string) => ipcRenderer.invoke("plugin:installFromUrl", url),
-    installFromMarket: (id: string, version: string) =>
-      ipcRenderer.invoke("plugin:installFromMarket", id, version),
-    // 卸载
-    uninstall: (id: string) => ipcRenderer.invoke("plugin:uninstall", id),
-    // 启用/禁用
-    setEnabled: (id: string, enabled: boolean) =>
-      ipcRenderer.invoke("plugin:setEnabled", id, enabled),
-    // 写入插件配置项
-    setSetting: (id: string, key: string, value: unknown) =>
-      ipcRenderer.invoke("plugin:setSetting", id, key, value),
-    // 手动检查更新
-    checkUpdate: (id: string) => ipcRenderer.invoke("plugin:checkUpdate", id),
-    // 一键更新
-    applyUpdate: (id: string) => ipcRenderer.invoke("plugin:applyUpdate", id),
+    list: () => ipcRenderer.invoke("plugin:list"),
     /**
-     * 请求主进程搜索插件独立来源
-     * @param args - 插件、来源、关键词与分页参数
-     * @returns 可播放曲目及分页信息
+     * 打开原生文件选择器并确认安装
+     * @param directory - 开发模式是否选择构建目录
+     * @returns 选择取消或安装结果
      */
-    search: (args: PluginSearchArgs) => ipcRenderer.invoke("plugin:search", args),
-    // 解析播放 URL
-    resolveUrl: (args: PluginResolveUrlArgs) => ipcRenderer.invoke("plugin:resolveUrl", args),
-    // 触发插件自定义菜单项
-    invokeMenu: (args: PluginInvokeMenuArgs) => ipcRenderer.invoke("plugin:invokeMenu", args),
-    // 经插件兜底匹配歌词
-    matchLyric: (args: PluginMatchLyricArgs) => ipcRenderer.invoke("plugin:matchLyric", args),
-    // 经插件兜底匹配封面
-    matchCover: (args: PluginMatchCoverArgs) => ipcRenderer.invoke("plugin:matchCover", args),
-    // 拉取插件市场列表
+    pickAndInstall: (directory) => ipcRenderer.invoke("plugin:pickAndInstall", directory),
+    /**
+     * 重新读取开发构建
+     * @param id - 已安装的开发插件标识
+     */
+    reload: (id) => ipcRenderer.invoke("plugin:reload", id),
+    /**
+     * 读取已启用的平台目录
+     * @returns 带版本号的当前快照
+     */
+    platforms: () => ipcRenderer.invoke("plugin:platforms"),
+    /**
+     * 监听按版本替换的平台目录
+     * @param callback - 接收整份平台目录的回调
+     * @returns 解除本次平台订阅的函数
+     */
+    onPlatforms: (callback) => subscribe("plugin:platformsChanged", callback),
+    /**
+     * 保存平台声明的设置
+     * @param platform - 平台标识
+     * @param instance - 设置项所属插件实例
+     * @param key - 控件声明的键
+     * @param value - 覆盖值，空值表示删除覆盖
+     */
+    setPlatformSetting: (platform, instance, key, value) =>
+      ipcRenderer.invoke("plugin:platformSetting", platform, instance, key, value),
+    /**
+     * 下载并确认安装插件
+     * @param url - 插件包地址
+     * @returns 安装结果
+     */
+    installFromUrl: (url) => ipcRenderer.invoke("plugin:installFromUrl", url),
+    /**
+     * 从市场安装选定版本
+     * @param id - 市场插件标识
+     * @param version - 用户确认的版本
+     * @returns 安装结果
+     */
+    installFromMarket: (id, version) => ipcRenderer.invoke("plugin:installFromMarket", id, version),
+    /**
+     * 卸载插件并清理其会话
+     * @param id - 待卸载的插件标识
+     * @param keepData - 是否保留插件数据和设置
+     * @returns 卸载结果
+     */
+    uninstall: (id, keepData) => ipcRenderer.invoke("plugin:uninstall", id, keepData),
+    /**
+     * 修改插件的可用状态
+     * @param id - 插件标识
+     * @param enabled - 是否启用
+     */
+    setEnabled: (id, enabled) => ipcRenderer.invoke("plugin:setEnabled", id, enabled),
+    /**
+     * 更新插件级偏好
+     * @param id - 插件标识
+     * @param key - 设置项标识
+     * @param value - 新的控件值
+     */
+    setSetting: (id, key, value) => ipcRenderer.invoke("plugin:setSetting", id, key, value),
+    /**
+     * 读取更新候选信息
+     * @param id - 插件标识
+     * @returns 更新检查结果
+     */
+    checkUpdate: (id) => ipcRenderer.invoke("plugin:checkUpdate", id),
+    /**
+     * 安装已校验的候选版本
+     * @param id - 需要更新的插件标识
+     * @returns 版本切换结果
+     */
+    applyUpdate: (id) => ipcRenderer.invoke("plugin:applyUpdate", id),
+    /**
+     * 执行所属插件提供的菜单操作
+     * @param args - 菜单标识和选中歌曲
+     * @returns 需要界面执行的动作
+     */
+    invokeMenu: (args) => ipcRenderer.invoke("plugin:invokeMenu", args),
+    /**
+     * 查询插件市场
+     * @returns 可安装的发行包索引
+     */
     market: () => ipcRenderer.invoke("plugin:market"),
-    // 订阅插件状态变化
-    onStatus: (callback: (info: PluginInfo) => void) =>
-      subscribe<PluginInfo>("plugin:status", callback),
-  },
+    /**
+     * 接收已安装插件的状态变化
+     * @param callback - 管理页监听函数
+     * @returns 解除本次监听的函数
+     */
+    onStatus: (callback) => subscribe("plugin:status", callback),
+  } satisfies PluginsApi,
   apis: {
-    /** 应用内置请求上下文 */
-    setRequestContext: (context: PlatformRequestContext) =>
-      ipcRenderer.invoke("apis:setRequestContext", context),
-    /** 获取启动时的会话恢复结果 */
+    /**
+     * 获取启动时的账号存储提示
+     * @returns 需要显示的会话问题
+     */
     getSessionNotices: () => ipcRenderer.invoke("apis:getSessionNotices"),
-    /** 订阅主进程的会话事件 */
-    onSessionNotice: (callback: (notice: SessionNotice) => void) =>
-      subscribe<SessionNotice>("apis:sessionNotice", callback),
-    // 调用任意平台的任意接口
-    call: (platform: string, name: string, params?: Record<string, unknown>) =>
-      ipcRenderer.invoke("apis:call", platform, name, params ?? {}),
-    // 清空指定平台的登录态
-    clearSession: (platform: string, explicit?: boolean) =>
-      ipcRenderer.invoke("apis:clearSession", platform, explicit),
-    // 打开官方网页登录窗口
-    openLoginWeb: (platform: string) => ipcRenderer.invoke("apis:openLoginWeb", platform),
-    // 手动写入 cookie 登录
-    setCookie: (platform: string, cookie: string) =>
-      ipcRenderer.invoke("apis:setCookie", platform, cookie),
-  },
+    /**
+     * 监听账号会话
+     * @param callback - 接收账号变化的监听函数
+     * @returns 解除本次监听的函数
+     */
+    onSessionNotice: (callback) => subscribe("apis:sessionNotice", callback),
+    /**
+     * 按平台和能力调用
+     * @param request - 由平台、实例与方法限定的请求
+     * @returns 对应能力的结果或公开错误
+     */
+    invoke: (request) => ipcRenderer.invoke("platform:invoke", request),
+    /**
+     * 中止在途调用
+     * @param requestId - 由当前页面分配的请求标识
+     */
+    cancel: (requestId) => ipcRenderer.send("platform:cancel", requestId),
+    /**
+     * 订阅当前页面的增量结果
+     * @param callback - 接收当前页面增量数据的回调
+     * @returns 解除本次监听的函数
+     */
+    onProgress: (callback) => subscribe("platform:progress", callback),
+  } satisfies ApisApi,
   cloud: {
-    // 弹出文件选择器选择待上传歌曲
-    pickSongs: () => ipcRenderer.invoke("cloud:pickSongs"),
-    // 上传单首(path + 队列项 id)
-    uploadSong: (path: string, uploadId: string) =>
-      ipcRenderer.invoke("cloud:uploadSong", path, uploadId),
-    // 订阅上传进度
-    onUploadProgress: (callback: (progress: CloudUploadProgress) => void) =>
-      subscribe<CloudUploadProgress>("cloud:upload-progress", callback),
-  },
+    /**
+     * 选择本次会话允许上传到指定平台的歌曲
+     * @param platform - 接收文件的平台标识
+     * @returns 用户选择的歌曲列表
+     */
+    pickSongs: (platform) => ipcRenderer.invoke("cloud:pickSongs", platform),
+  } satisfies CloudUploadApi,
   lyrics: {
-    // 按 id 直取某平台歌词
-    matchById: (platform: string, id: string, track?: unknown, prefetch?: boolean) =>
-      ipcRenderer.invoke("lyrics:matchById", platform, id, track, prefetch),
-    // 按 Track 元数据在某平台模糊搜索歌词
-    matchByQuery: (platform: string, track: unknown) =>
-      ipcRenderer.invoke("lyrics:matchByQuery", platform, track),
-    // 清除验证不通过的模糊匹配映射
-    forgetMatch: (track: unknown, platform: string) =>
-      ipcRenderer.invoke("lyrics:forgetMatch", track, platform),
-    // 记住验证通过的替代候选
-    rememberMatch: (track: unknown, platform: string, id: string) =>
-      ipcRenderer.invoke("lyrics:rememberMatch", track, platform, id),
-    // 按关键词搜索某平台的歌词候选
-    searchCandidates: (platform: string, keyword: string, track: unknown) =>
-      ipcRenderer.invoke("lyrics:searchCandidates", platform, keyword, track),
-    // 按 AMLL 条目 id 取 TTML
-    fetchTTMLById: (id: string) => ipcRenderer.invoke("lyrics:fetchTTMLById", id),
-    // 读取歌曲的手动选择
-    getManualMatch: (track: unknown) => ipcRenderer.invoke("lyrics:getManualMatch", track),
-    // 保存歌曲的手动选择
-    setManualMatch: (track: unknown, match: unknown) =>
-      ipcRenderer.invoke("lyrics:setManualMatch", track, match),
-    // 清除歌曲的手动选择
-    clearManualMatch: (track: unknown) => ipcRenderer.invoke("lyrics:clearManualMatch", track),
-    // 获取 AMLL TTML DB 的 TTML
-    fetchTTMLOverlay: (track: unknown, platform: string) =>
+    /** 按提供方和候选标识读取歌词 */
+    matchById: (...args) => ipcRenderer.invoke("lyrics:matchById", ...args),
+    /** 按元数据匹配指定提供方的歌词 */
+    matchByQuery: (...args) => ipcRenderer.invoke("lyrics:matchByQuery", ...args),
+    /** 仅清除验证未通过的提供方记录 */
+    forgetMatch: (...args) => ipcRenderer.invoke("lyrics:forgetMatch", ...args),
+    /** 保存验证通过的候选及附加标识 */
+    rememberMatch: (...args) => ipcRenderer.invoke("lyrics:rememberMatch", ...args),
+    /** 在同一提供方内搜索词条 */
+    searchCandidates: (...args) => ipcRenderer.invoke("lyrics:searchCandidates", ...args),
+    /** 按 AMLL 条目 id 取 TTML */
+    fetchTTMLById: (id) => ipcRenderer.invoke("lyrics:fetchTTMLById", id),
+    /** 读取歌曲的手动选择 */
+    getManualMatch: (track) => ipcRenderer.invoke("lyrics:getManualMatch", track),
+    /** 保存歌曲的手动选择 */
+    setManualMatch: (track, match) => ipcRenderer.invoke("lyrics:setManualMatch", track, match),
+    /** 清除歌曲的手动选择 */
+    clearManualMatch: (track) => ipcRenderer.invoke("lyrics:clearManualMatch", track),
+    /** 获取 AMLL TTML DB 的 TTML */
+    fetchTTMLOverlay: (track, platform) =>
       ipcRenderer.invoke("lyrics:fetchTTMLOverlay", track, platform),
-    // 按元数据搜索 AMLL TTML DB
-    searchTTML: (track: unknown) => ipcRenderer.invoke("lyrics:searchTTML", track),
+    /** 按元数据搜索 AMLL TTML DB */
+    searchTTML: (track) => ipcRenderer.invoke("lyrics:searchTTML", track),
     /**
      * 在本地歌词库中选择符合格式偏好的歌词
      * @param track - 当前歌曲
      * @param order - 格式优先级
      * @returns 歌词原文读取结果
      */
-    matchLocalLyric: (track: Track, order: readonly LyricFormat[]) =>
-      ipcRenderer.invoke("lyrics:matchLocalLyric", track, order),
-    // 选择本地歌词库目录
+    matchLocalLyric: (track, order) => ipcRenderer.invoke("lyrics:matchLocalLyric", track, order),
+    /** 选择本地歌词库目录 */
     pickLyricRepoDir: () => ipcRenderer.invoke("lyrics:pickLyricRepoDir"),
-  },
+  } satisfies LyricsApi,
   opencc: {
     // 转换单个文本
     convert: (text: string, config: CjkTransformMode): Promise<string> =>
@@ -881,15 +939,16 @@ const api = {
     /**
      * 提交渲染进程采集的麦克风 PCM（macOS/Linux 路径）
      * @param pcm - 8 kHz 单声道样本
+     * @param target - 本次选中的指纹匹配平台
      */
-    submitPcm: (pcm: Float32Array) => ipcRenderer.invoke("recognition:submitPcm", pcm),
+    submitPcm: (pcm: Float32Array, target: RecognitionTarget) =>
+      ipcRenderer.invoke("recognition:submitPcm", pcm, target),
     /**
      * 订阅识别进度事件
      * @param callback - 进度 / 结果 / 错误
      * @returns 取消订阅函数
      */
     onEvent: (callback: (event: RecognitionEvent) => void) => {
-      ipcRenderer.removeAllListeners("recognition:event");
       return subscribe<RecognitionEvent>("recognition:event", callback);
     },
   },

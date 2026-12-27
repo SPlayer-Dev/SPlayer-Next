@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: "History" });
 
-import type { PlaybackContext } from "@shared/types/player";
+import type { PlaybackContext } from "@splayer/sdk";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useHistoryStore } from "@/stores/history";
 import SongList from "@/components/list/SongList.vue";

@@ -1,227 +1,118 @@
 import type {
-  MusicLyricRes,
-  MusicPicRes,
-  MusicSearchReq,
-  MusicUrlRes,
-  PlaybackEventKind,
-  PluginAction,
+  PackageManifest,
+  PlatformDescriptor,
+  PlatformOptions,
   PluginGrant,
-  PluginMenuItem,
-  PluginSettingItem,
-  QualityLevel,
-  SourceCapability,
-  Track,
+  PlatformCapability,
+  MenuClickReq,
 } from "@splayer/sdk";
 
 /** 播放器保存的插件权限 */
 export type PluginPermissions = Partial<Record<PluginGrant, boolean>>;
 
 /** 播放器保存的插件元数据和安装信息 */
-export interface PluginManifest {
-  /** 插件唯一 ID：作者声明的 @id 优先，否则按 `平台.名称` 兜底；跨版本/改源码均不变 */
-  id: string;
-  /** 展示名 */
-  name: string;
-  /** 版本号 */
-  version: string;
-  /** 简介 */
-  description?: string;
-  /** 作者 */
-  author?: string;
-  /** 主页 */
-  homepage?: string;
-  /** 声明的权限 */
-  grant: PluginGrant[];
-  /** 声明兼容的 Host API 级别 */
-  apiLevel: number;
-  /** 源码 SHA1（内容指纹，用于校验下载完整性） */
+export interface PluginManifest extends PackageManifest {
+  /** 发行内容的 SHA-256 摘要 */
   hash: string;
-  /** 由宿主记录的安装来源；旧版安装缺省，不视为手动导入 */
-  installSource?: "market" | "manual";
-  /** 更新检查地址（来自 @updateUrl，指向 raw .js）；宿主拉取后读其 @version 与本地比对 */
-  updateUrl?: string;
-  /** 更新说明（来自 @changelog）；检查到新版时取远端这一份展示在卡片上 */
-  changelog?: string;
-  /** 安装时间戳（ms） */
+  /** 用户确认的安装途径 */
+  installSource: "market" | "manual" | "development";
+  /** 首次安装时间戳 */
   installedAt: number;
-  /** 末次原地更新时间戳（ms），未更新过则缺省 */
+  /** 上一次升级时间戳 */
   updatedAt?: number;
-  /** 脚本相对 `{userData}/app-data/plugins/scripts/` 的文件名 */
-  fileName: string;
 }
 
-/** 插件能力注册上报的载荷（worker → 主进程的 registered 消息与注册表回调共用） */
-export interface PluginRegistration {
-  events: PlaybackEventKind[];
-  controls: boolean;
-  settings: PluginSettingItem[];
-  menus: PluginMenuItem[];
+/** 当前可调用的媒体提供方，以实例号拒绝重新启用前的旧请求 */
+export interface MediaProvider {
+  /** 安装包标识，缓存按包与平台隔离 */
+  pluginId: string;
+  /** 当前启用实例 */
+  instance: number;
+  /** 区分同一平台的多个歌词提供方 */
+  name: string;
+  /** 该实例实际支持的方法 */
+  capabilities: PlatformCapability[];
+  /** 可用的音质 */
+  qualities?: PlatformDescriptor["qualities"];
+  /** 可用的歌词格式 */
+  lyricFormats?: PlatformDescriptor["lyricFormats"];
+}
+
+/** 启用且归属唯一的平台及其当前配置 */
+export interface RegisteredPlatform extends PlatformDescriptor {
+  /** 仅主平台存在时可用的补充提供方，按注册顺序排列 */
+  extensions: MediaProvider[];
+  /** 提供此能力的安装包 */
+  pluginId: string;
+  /** 平台切换、恢复或插件重启后变化，拒绝旧页面的调用 */
+  instance: number;
+  /** 已合并声明默认值的生效设置 */
+  options: PlatformOptions;
+  /** 存在需要恢复的会话 */
+  hasSession: boolean;
+}
+
+/** 按注册顺序替换的平台目录 */
+export interface PlatformSnapshot {
+  /** 单次运行内单调递增 */
+  revision: number;
+  /** 可用平台，不含会话材料 */
+  platforms: RegisteredPlatform[];
 }
 
 /** 插件运行状态 */
 export type PluginStatus =
-  | { state: "unloaded" }
-  | { state: "loading" }
-  | {
-      state: "ready";
-      sources: Record<string, SourceCapability>;
-      /** 注册的附加能力 */
-      events?: PlaybackEventKind[];
-      controls?: boolean;
-      settings?: PluginSettingItem[];
-      /** UI 类贡献的菜单项 */
-      menus?: PluginMenuItem[];
-    }
+  | { state: "ready" }
   | { state: "error"; error: { code: string; message: string } }
   | { state: "disabled" };
 
-/** 插件脚本自己上报的更新信息 */
+/** 插件状态增量，卸载后只传递已移除的标识 */
+export type PluginChange = PluginInfo | { removed: string };
+
+/** 统一的安装结果，用户取消时无需提示错误 */
+export interface PluginInstallResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+  cancelled?: boolean;
+}
+
+/** 经过校验的候选更新 */
 export interface PluginUpdateInfo {
-  /** 新版本号（若脚本提供） */
-  version?: string;
-  /** 人类可读的更新说明 */
+  /** 新版本号（从候选包中读取） */
+  version: string;
+  /** 面向用户的更新说明 */
   log?: string;
-  /** 新版本下载/介绍页链接 */
-  updateUrl?: string;
+  /** 已检查的发行包地址 */
+  updateUrl: string;
   /** 收到更新提示的时间戳（ms） */
   updatedAt: number;
 }
 
 /** 渲染端看到的插件条目（manifest + 状态） */
 export interface PluginInfo {
-  /** 用户实际授权；脚本声明与授权分开存储 */
+  /** 仅在本次运行中用于区分替换前后的插件实例 */
+  instance: number;
+  /** 用户对各宿主权限的授权结果 */
   permissions?: PluginPermissions;
   manifest: PluginManifest;
   enabled: boolean;
   status: PluginStatus;
-  /** 脚本上报过"有新版本"时填充，用户更新/卸载后清空 */
-  updateInfo?: PluginUpdateInfo | null;
+  /** 已校验的候选更新，更新或卸载后清空 */
+  updateInfo?: PluginUpdateInfo;
   /** 插件的当前设置值 */
-  settingsValues?: Record<string, unknown>;
+  settingsValues: Record<string, unknown>;
 }
 
-/* ========== 沙箱 ↔ 主进程消息协议 ========== */
-
+/** 跨进程传递的精简错误信息 */
 export interface PluginErrorPayload {
   code: string;
   message: string;
 }
 
-/**
- * 主 ↔ 插件 host 的消息协议
- * 一个 host 进程托管多个插件 vm 上下文：按插件的消息带 pluginId 路由，
- * loadPlugin/unloadPlugin/ping 为 host 级控制消息。
- */
-export type SandboxIn =
-  | {
-      kind: "loadPlugin";
-      pluginId: string;
-      apiLevel: number;
-      locale: string;
-      appVersion: string;
-      userSettings: Record<string, unknown>;
-      source: string;
-      scriptInfo: {
-        name: string;
-        description: string;
-        version: string;
-        author: string;
-        homepage: string;
-      };
-    }
-  | { kind: "unloadPlugin"; pluginId: string }
-  | { kind: "call"; pluginId: string; requestId: string; action: PluginAction; params: unknown }
-  | { kind: "cancel"; pluginId: string; requestId: string }
-  | {
-      kind: "hostResult";
-      pluginId: string;
-      callId: string;
-      ok: boolean;
-      data?: unknown;
-      error?: PluginErrorPayload;
-    }
-  | { kind: "ping" }
-  | { kind: "event"; pluginId: string; event: PlaybackEventKind; data: unknown }
-  | { kind: "settingsUpdate"; pluginId: string; settings: Record<string, unknown> };
-
-/** 插件 host → 主 */
-export type SandboxOut =
-  /** host 进程 fork 后就绪一次（无 pluginId） */
-  | { kind: "hostReady" }
-  | { kind: "ready"; pluginId: string; sources: Record<string, SourceCapability> }
-  | {
-      kind: "result";
-      pluginId: string;
-      requestId: string;
-      ok: boolean;
-      data?: unknown;
-      error?: PluginErrorPayload;
-    }
-  | { kind: "hostCall"; pluginId: string; callId: string; method: HostCallMethod; args: unknown[] }
-  | { kind: "updateAvailable"; pluginId: string; info: PluginUpdateInfo }
-  | {
-      kind: "log";
-      /** 缺省表示 host 级日志（如无法归因的 unhandledRejection） */
-      pluginId?: string;
-      level: "debug" | "info" | "warn" | "error";
-      args: unknown[];
-    }
-  | { kind: "fatal"; pluginId: string; error: PluginErrorPayload }
-  | { kind: "pong" }
-  /** sources 增量上报 */
-  | { kind: "sourcesUpdate"; pluginId: string; sources: Record<string, SourceCapability> }
-  /** 控制/UI 类注册上报 */
-  | ({ kind: "registered"; pluginId: string } & PluginRegistration);
-
-/** worker 调用回宿主的方法名 */
-export type HostCallMethod =
-  | "request"
-  | "storage.get"
-  | "storage.set"
-  | "storage.remove"
-  | "storage.keys"
-  | "player.play"
-  | "player.pause"
-  | "player.next"
-  | "player.prev"
-  | "player.seek"
-  | "player.setVolume"
-  | "player.getPosition"
-  | "player.stop"
-  | "player.playTrack"
-  | "player.addToQueue"
-  | "player.setPlayMode"
-  | "player.getQueue"
-  | "player.getStatus"
-  | "player.getNowPlaying"
-  | "music.searchOnline"
-  | "music.searchLibrary"
-  | "api.call"
-  | "notify";
-
-/* ========== 渲染端 ↔ 主进程的 IPC 请求参数 ========== */
-
-export interface PluginSearchArgs extends MusicSearchReq {
+/** 执行指定插件的歌曲菜单 */
+export interface PluginInvokeMenuArgs extends MenuClickReq {
   pluginId: string;
-}
-
-export interface PluginSearchResult {
-  items: Track[];
-  total: number;
-  hasMore: boolean;
-}
-
-export interface PluginResolveUrlArgs {
-  pluginId: string;
-  source: string;
-  quality?: QualityLevel;
-  musicInfo: { songmid: string; [key: string]: unknown };
-}
-
-export interface PluginInvokeMenuArgs {
-  pluginId: string;
-  menuId: string;
-  track: Track;
 }
 export interface PluginInvokeMenuResult {
   ok: boolean;
@@ -234,42 +125,13 @@ export interface PluginInvokeMenuResult {
   error?: string;
 }
 
-export interface PluginMatchLyricArgs {
-  pluginId: string;
-  /** 插件内的源 key（如 kw/mg） */
-  source: string;
-  /** 当前曲目，host 据此 musicSearch + 时长门槛匹配 */
-  track: Track;
-}
-export interface PluginMatchLyricResult {
-  /** 是否取到歌词；无匹配 / 无歌词时为 false（非错误） */
-  ok: boolean;
-  data?: MusicLyricRes;
-  error?: string;
-}
-
-export interface PluginMatchCoverArgs {
-  pluginId: string;
-  /** 插件内的源 key（如 kw/mg） */
-  source: string;
-  /** 当前曲目，host 据此 musicSearch + 时长门槛匹配 */
-  track: Track;
-}
-export interface PluginMatchCoverResult {
-  /** 是否取到封面；无匹配 / 无封面时为 false（非错误） */
-  ok: boolean;
-  data?: MusicPicRes;
-  error?: string;
-}
-
 /** 插件市场条目 */
 export interface MarketPlugin {
   id: string;
   name: string;
-  author: string;
+  author?: string;
   version: string;
-  description: string;
-  homepage: string;
+  description?: string;
   updateUrl: string;
 }
 
@@ -277,34 +139,74 @@ export interface MarketPlugin {
 export interface PluginsApi {
   /** 修改单个声明权限，即时生效 */
   setPermission: (id: string, grant: PluginGrant, enabled: boolean) => Promise<void>;
-  /** 列出所有已安装插件 */
-  list: (waitForPluginId?: string) => Promise<PluginInfo[]>;
-  /** 从指定路径导入插件（进阶：一般由 pickAndInstall 触发） */
-  install: (filePath: string) => Promise<{ ok: boolean; id?: string; error?: string }>;
-  /** 弹出原生文件选择框导入插件 */
-  pickAndInstall: () => Promise<{
-    ok: boolean;
-    id?: string;
-    error?: string;
-    cancelled?: boolean;
-  }>;
-  /** 从远端 URL 下载并导入 */
-  installFromUrl: (url: string) => Promise<{ ok: boolean; id?: string; error?: string }>;
-  /** 按市场索引中的标识与所选版本安装 */
-  installFromMarket: (
-    id: string,
-    version: string,
-  ) => Promise<{ ok: boolean; id?: string; error?: string }>;
-  /** 卸载（同时删除 scripts/{id}.js） */
-  uninstall: (id: string) => Promise<{ ok: boolean; error?: string }>;
-  /** 启用/禁用 */
+  /**
+   * 列出所有已安装插件
+   * @returns 包含启用和停用状态的插件列表
+   */
+  list: () => Promise<PluginInfo[]>;
+  /**
+   * 选择本地发行包或开发构建目录
+   * @param directory - 开发模式下是否选择构建目录
+   * @returns 安装结果或用户取消状态
+   */
+  pickAndInstall: (directory?: boolean) => Promise<PluginInstallResult>;
+  /**
+   * 从链接下载安装包
+   * @param url - 用户选定的发行包地址
+   * @returns 检查和确认后的安装结果
+   */
+  installFromUrl: (url: string) => Promise<PluginInstallResult>;
+  /**
+   * 按市场索引中的标识与所选版本安装
+   * @param id - 对应的市场插件标识
+   * @param version - 用户选中的版本
+   * @returns 核对索引后的安装结果
+   */
+  installFromMarket: (id: string, version: string) => Promise<PluginInstallResult>;
+  /**
+   * 卸载，按选择保留普通设置和数据
+   * @param id - 待卸载的插件标识
+   * @param keepData - 是否保留普通设置和数据
+   * @returns 卸载是否成功及失败说明
+   */
+  uninstall: (id: string, keepData?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  /**
+   * 切换插件状态，同一平台已被占用时先提示用户
+   * @param id - 目标插件标识
+   * @param enabled - 是否启用
+   */
   setEnabled: (id: string, enabled: boolean) => Promise<void>;
   /**
-   * 写入插件的单个配置项
-   * @param id - 插件 ID
-   * @param key - 配置项 key（须在插件 settings schema 中声明）
-   * @param value - 新值，由主进程按 schema 类型校验后写入并推送到沙箱
+   * 从已选开发目录重新加载构建产物
+   * @param id - 开发包标识
+   * @returns 重载结果，取消切换时保留当前版本
    */
+  reload: (id: string) => Promise<PluginInstallResult>;
+  /**
+   * 读取可用平台
+   * @returns 当前可用平台及目录版本
+   */
+  platforms: () => Promise<PlatformSnapshot>;
+  /**
+   * 接收平台变更
+   * @param cb - 接收新目录快照的函数
+   * @returns 移除当前监听的函数
+   */
+  onPlatforms: (cb: (snapshot: PlatformSnapshot) => void) => () => void;
+  /**
+   * 保存当前平台的单项偏好
+   * @param platform - 目标平台标识
+   * @param instance - 当前启用的实例编号
+   * @param key - 声明的设置键
+   * @param value - 有效覆盖值，传空时使用声明的默认值
+   */
+  setPlatformSetting: (
+    platform: string,
+    instance: number,
+    key: string,
+    value: unknown,
+  ) => Promise<void>;
+  /** 设置插件通用偏好 */
   setSetting: (id: string, key: string, value: unknown) => Promise<void>;
   /**
    * 手动检查所属渠道的版本，有新版时返回更新信息
@@ -315,39 +217,39 @@ export interface PluginsApi {
     id: string,
   ) => Promise<{ ok: boolean; hasUpdate: boolean; plugin?: PluginInfo; error?: string }>;
   /**
-   * 一键更新：拉取 updateUrl(raw .js) 原地覆盖，保留启用态/设置/数据
-   * @param id - 插件 ID
-   * @returns ok 成功;失败时 fallbackUrl 为可手动打开的更新地址(若有)
+   * 安装已核对版本和摘要的更新包
+   * @param id - 需要更新的插件标识
+   * @returns 安装、取消或失败结果
    */
-  applyUpdate: (
-    id: string,
-  ) => Promise<{ ok: boolean; plugin?: PluginInfo; error?: string; fallbackUrl?: string }>;
-  /** 搜索独立插件来源，返回可直接播放的曲目 */
-  search: (args: PluginSearchArgs) => Promise<PluginSearchResult>;
-  /** 获取播放 URL */
-  resolveUrl: (args: PluginResolveUrlArgs) => Promise<MusicUrlRes>;
+  applyUpdate: (id: string) => Promise<PluginInstallResult>;
   /** 触发某插件的自定义菜单项 */
   invokeMenu: (args: PluginInvokeMenuArgs) => Promise<PluginInvokeMenuResult>;
-  /** 经插件兜底匹配歌词：host 先 musicSearch + 时长门槛匹配，再 musicLyric */
-  matchLyric: (args: PluginMatchLyricArgs) => Promise<PluginMatchLyricResult>;
-  /** 经插件兜底匹配封面：host 复用同一次匹配，再 musicPic */
-  matchCover: (args: PluginMatchCoverArgs) => Promise<PluginMatchCoverResult>;
   /** 拉取插件市场列表 */
   market: () => Promise<{ ok: boolean; plugins: MarketPlugin[]; error?: string }>;
-  /** 订阅插件状态变化 */
-  onStatus: (cb: (info: PluginInfo) => void) => () => void;
+  /**
+   * 订阅插件状态变化
+   * @param cb - 接收插件变更的函数
+   * @returns 移除当前监听的函数
+   */
+  onStatus: (cb: (change: PluginChange) => void) => () => void;
 }
 
-/* ========== 配置 ========== */
+/** 插件配置 */
 
 export interface PluginsConfig {
   permissions: Record<string, PluginPermissions>;
   /** 插件启用开关，key = pluginId */
   enabled: Record<string, boolean>;
-  /** 各动作的插件优先级列表 */
-  priority: {
-    musicUrl: string[];
-  };
+  /** 有冲突的平台按最近确认的提供方优先，停用时跳过 */
+  platformProviders: Record<string, string[]>;
   /** 每插件的用户设置 */
-  perPlugin: Record<string, Record<string, unknown>>;
+  perPlugin: Record<
+    string,
+    {
+      /** 插件通用设置 */
+      settings?: Record<string, unknown>;
+      /** 平台配置按完整 ID 分组 */
+      platforms?: Record<string, PlatformOptions>;
+    }
+  >;
 }

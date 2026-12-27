@@ -3,41 +3,13 @@ import type {
   Artist,
   AudioQuality,
   PlaybackQueueSnapshot,
+  PlaybackContext,
   PlayerState,
   RepeatMode,
   ShuffleMode,
   Track,
-  TrackSource,
 } from "@splayer/sdk";
 import type { LyricFormat } from "lyric-kit";
-
-/** 播放来源类型 */
-export type PlaybackOriginType = "track" | "playlist" | "album" | "artist" | "radio" | "page";
-
-/** 本次播放的来源上下文 */
-export interface PlaybackContext {
-  /** 心动模式下本次推荐的来源，仅随队列项保存 */
-  heartMode?: {
-    /** 喜欢歌单、智能推荐或队尾续推 */
-    source: "likeMusic" | "aiMode" | "moreRcmd";
-    /** 平台返回的推荐算法标识 */
-    algorithm?: string;
-  };
-  /** 平台资源所属来源 */
-  provider?: TrackSource;
-  /** 来源资源或页面标识 */
-  originId: string;
-  /** 来源资源类型 */
-  originType: PlaybackOriginType;
-  /** 来源资源名称 */
-  originName?: string;
-}
-
-/** 播放队列项，将曲目元数据与本次播放上下文分离 */
-export interface PlaybackQueueItem {
-  track: Track;
-  context?: PlaybackContext;
-}
 
 /** 歌曲详细信息 */
 export interface TrackDetail {

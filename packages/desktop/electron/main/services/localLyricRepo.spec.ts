@@ -21,11 +21,23 @@ vi.mock("@main/database/lyricMatchCache", () => ({
   getMatchedId: state.getMatchedId,
 }));
 
-import { matchLocalLyric, pruneLocalLyricRepos } from "./localLyricRepo";
+import { matchLocalLyric as findLocalLyric, pruneLocalLyricRepos } from "./localLyricRepo";
+import type { LyricFormat } from "lyric-kit";
+/**
+ * 用两个不同的歌词库前缀模拟已装平台
+ * @param track - 待匹配曲目
+ * @param order - 格式优先级
+ * @returns 第一个匹配结果
+ */
+const matchLocalLyric = (track: Track, order?: LyricFormat[]) =>
+  findLocalLyric(track, order, [
+    { id: "first", pluginId: "test.first", ttml: "alpha" },
+    { id: "second", pluginId: "test.second", ttml: "beta" },
+  ]);
 
 const song: Track = {
   id: "123",
-  source: "netease",
+  source: "first",
   title: "夜曲",
   artists: [{ name: "周杰伦" }],
   duration: 0,
@@ -50,7 +62,7 @@ it("同 ID 按格式偏好和目录顺序选择，空文件继续回退", async 
   for (const dir of [first, second]) await mkdir(dir);
   await writeFile(join(first, "123.lrc"), "第一目录");
   await writeFile(join(second, "收藏.123.lrc"), "第二目录");
-  await writeFile(join(second, "123.ttml"), '<tt><amll:meta key="ncmMusicId" value="123"/></tt>');
+  await writeFile(join(second, "123.ttml"), '<tt><amll:meta key="alphaMusicId" value="123"/></tt>');
   await writeFile(join(first, "123.ass"), " ");
   state.dirs = [first, second];
   expect(await matchLocalLyric(song)).toContain("<tt>");
@@ -64,25 +76,25 @@ it("同 ID 按格式偏好和目录顺序选择，空文件继续回退", async 
 it("TTML 解码标题并保留多个平台 ID，文件名不能把它分配给其他平台", async () => {
   const text =
     "<tt><head><amll:meta key='musicName' value='A &amp; B&#x21;'/>" +
-    "<amll:meta key='ncmMusicId' value='77'/><amll:meta key='ncmMusicId' value='78'/></head></tt>";
+    "<amll:meta key='alphaMusicId' value='77'/><amll:meta key='alphaMusicId' value='78'/></head></tt>";
   await writeFile(join(root, "77.ttml"), text);
   expect(await matchLocalLyric({ ...song, title: "A & B!" })).toBe(text);
   for (const id of ["77", "78"]) expect(await matchLocalLyric({ ...song, id })).toBe(text);
-  expect(await matchLocalLyric({ ...song, source: "qqmusic", extId: "77" })).toBeNull();
-  expect(await matchLocalLyric({ ...song, source: "kugou", extId: "77" })).toBeNull();
+  expect(await matchLocalLyric({ ...song, source: "second", lyricId: "77" })).toBeNull();
+  expect(await matchLocalLyric({ ...song, source: "third", lyricId: "77" })).toBeNull();
 });
 
-it("QM 的数字 songId 可匹配文件名，songmid 可匹配 TTML 或缓存记录", async () => {
-  const qq = { ...song, source: "qqmusic", id: "abcMID" } as const;
+it("数字歌词标识可匹配文件名，备用标识可匹配 TTML 或缓存记录", async () => {
+  const qq = { ...song, source: "second", id: "abcMID" } as const;
   await writeFile(join(root, "abcMID.lys"), "仅文件名");
   await writeFile(join(root, "收藏.987.srt"), "数字 ID");
   expect(await matchLocalLyric(qq)).toBeNull();
-  expect(await matchLocalLyric({ ...qq, extId: "987" })).toBe("数字 ID");
+  expect(await matchLocalLyric({ ...qq, lyricId: "987" })).toBe("数字 ID");
   state.getMatchedId.mockImplementation((_key, platform) =>
-    platform === "qqmusic" ? { platformId: "987", extra: { mid: qq.id } } : null,
+    platform === "test.second/second" ? { platformId: "987", extra: { ttmlId: qq.id } } : null,
   );
   expect(await matchLocalLyric({ ...song, source: "local" })).toBe("数字 ID");
-  const meta = '<tt><amll:meta key="qqMusicId" value="abcMID"/></tt>';
+  const meta = '<tt><amll:meta key="betaMusicId" value="abcMID"/></tt>';
   await writeFile(join(root, "收藏.ttml"), meta);
   await vi.waitFor(async () => expect(await matchLocalLyric(qq)).toBe(meta));
 });

@@ -9,11 +9,13 @@ import { broadcast } from "@main/utils/broadcast";
 import { getPlayer } from "@main/services/engine";
 import { recognitionLog } from "@main/utils/logger";
 import type { JsCaptureEvent } from "@splayer/audio-capture";
-import { matchAudio } from "./match";
+import { invokePlatform } from "@main/plugins/platforms";
+import { pluginRegistry } from "@main/plugins/registry";
 import { fingerprintPcm, isAfpAvailable } from "./fingerprint";
 import type { RecognitionCandidate } from "@splayer/sdk";
 import type {
   RecognitionConfig,
+  RecognitionTarget,
   RecognitionErrorCode,
   RecognitionEvent,
 } from "@shared/types/recognition";
@@ -42,6 +44,20 @@ let activeSession: CaptureSessionInstance | null = null;
 let wasPlaying = false;
 /** 会话令牌：start / submit / cancel 时递增，指纹与匹配步骤据此识别取消 */
 let sessionToken = 0;
+let matching = new AbortController();
+/**
+ * 采集前核实匹配能力，不能在采集期间改投其他平台
+ * @param target - 用户开启识别时选中的平台实例
+ * @returns 该实例是否仍可用
+ */
+const canMatch = (target: RecognitionTarget): boolean => {
+  const platform = pluginRegistry.platform(target?.platform);
+  return (
+    !!platform &&
+    platform.instance === target.instance &&
+    platform.capabilities.includes("recognition.match")
+  );
+};
 
 /** 推送识别事件；level 属于高频事件，仅在窗口可见时广播 */
 const emit = (event: RecognitionEvent): void => {
@@ -119,6 +135,10 @@ const emitError = (code: RecognitionErrorCode, message: string): void => {
  */
 export const startRecognition = async (config: RecognitionConfig): Promise<void> => {
   cancelRecognition();
+  if (!canMatch(config)) {
+    emitError("unsupported", "未启用识曲平台");
+    return;
+  }
   const token = sessionToken;
   const mod = getAudioCapture();
   if (!mod || !mod.AudioCaptureSession) {
@@ -151,7 +171,7 @@ export const startRecognition = async (config: RecognitionConfig): Promise<void>
     inst.start(
       { source: config.source, durationMs: config.durationMs },
       (event: JsCaptureEvent) => {
-        if (token === sessionToken) void handleCaptureEvent(event);
+        if (token === sessionToken) void handleCaptureEvent(event, config);
       },
     );
   } catch (error) {
@@ -161,8 +181,15 @@ export const startRecognition = async (config: RecognitionConfig): Promise<void>
   }
 };
 
-/** 处理原生采集事件 */
-const handleCaptureEvent = async (event: JsCaptureEvent): Promise<void> => {
+/**
+ * 处理原生采集事件
+ * @param event - 实时音量、采集结果或错误
+ * @param target - 采集开始时选中的平台
+ */
+const handleCaptureEvent = async (
+  event: JsCaptureEvent,
+  target: RecognitionTarget,
+): Promise<void> => {
   if (event.eventType === "level") {
     emit({ phase: "capturing", level: event.level ?? 0 });
     return;
@@ -178,15 +205,16 @@ const handleCaptureEvent = async (event: JsCaptureEvent): Promise<void> => {
     return;
   }
   const pcm = new Float32Array(event.data.buffer, event.data.byteOffset, event.data.length / 4);
-  void recognizePcm(pcm);
+  void recognizePcm(pcm, target);
 };
 
 /**
  * 识别一段 8 kHz 单声道 PCM：按 3 秒窗口 / 1 秒步长滑动，顺序匹配，首个有候选的窗口即停止
  * 供原生采集 done 事件与渲染进程麦克风提交共用
  * @param pcm - 8 kHz 单声道样本
+ * @param target - 仅接收指纹的匹配平台
  */
-const recognizePcm = async (pcm: Float32Array): Promise<void> => {
+const recognizePcm = async (pcm: Float32Array, target: RecognitionTarget): Promise<void> => {
   const token = sessionToken;
   const normalized = normalizeLevel(pcm);
   if (rms(normalized) < SILENCE_RMS_THRESHOLD) {
@@ -214,21 +242,23 @@ const recognizePcm = async (pcm: Float32Array): Promise<void> => {
       return;
     }
     emit({ phase: "matching" });
-    const match = await matchAudio(fingerprint.fingerprint, WINDOW_SAMPLES / 8000);
-    if (token !== sessionToken) return;
-    if (!match.ok) {
-      emitError("network", "音频匹配服务不可用");
+    try {
+      const results = await invokePlatform(
+        target.platform,
+        "recognition.match",
+        { fingerprint: fingerprint.fingerprint, durationMs: window.pcm.length / 8 },
+        { instance: target.instance, signal: matching.signal },
+      );
+      if (token !== sessionToken) return;
+      if (!results.length) continue;
+      candidates = results.map((item) => ({
+        ...item,
+        startTime: (item.startTime ?? 0) + window.start / 8000,
+      }));
+    } catch {
+      if (token === sessionToken) emitError("network", "音频匹配服务不可用");
       return;
     }
-    if (match.songs.length === 0) continue;
-    candidates = match.songs.map((item) => ({
-      songId: String(item.song.id),
-      title: item.song.name,
-      artists: (item.song.artists ?? []).map((artist) => artist.name),
-      album: item.song.album?.name,
-      cover: item.song.album?.picUrl,
-      startTime: (item.startTime ?? 0) + window.start / 8000,
-    }));
     break;
   }
   recognitionLog.info(`识别完成，候选 ${candidates.length} 个`);
@@ -239,8 +269,14 @@ const recognizePcm = async (pcm: Float32Array): Promise<void> => {
 /**
  * 渲染进程麦克风路径：接收 AudioWorklet 采集的 8 kHz PCM 后执行识别
  * @param pcm - 8 kHz 单声道样本
+ * @param target - 采集开始时选中的平台
  */
-export const submitPcm = (pcm: Float32Array): void => {
+export const submitPcm = (pcm: Float32Array, target: RecognitionTarget): void => {
+  cancelRecognition();
+  if (!canMatch(target)) {
+    emitError("unsupported", "未启用识曲平台");
+    return;
+  }
   if (!(pcm instanceof Float32Array) || pcm.length === 0) {
     emitError("capture-failed", "渲染进程提交了无效的 PCM");
     return;
@@ -249,9 +285,8 @@ export const submitPcm = (pcm: Float32Array): void => {
     emitError("afp-unavailable", "音频指纹库不可用");
     return;
   }
-  sessionToken++;
   emit({ phase: "capturing" });
-  void recognizePcm(pcm);
+  void recognizePcm(pcm, target);
 };
 
 /**
@@ -259,6 +294,8 @@ export const submitPcm = (pcm: Float32Array): void => {
  */
 export const cancelRecognition = (): void => {
   sessionToken++;
+  matching.abort();
+  matching = new AbortController();
   activeSession?.cancel();
   finishSession();
 };

@@ -1,5 +1,5 @@
-import type { Track } from "@splayer/sdk";
-import type { MediaInfo, PlaybackContext, TrackDetail } from "@shared/types/player";
+import type { PlaybackContext, Track } from "@splayer/sdk";
+import type { MediaInfo, TrackDetail } from "@shared/types/player";
 import type { LyricFormat, LyricInput, LyricLine } from "lyric-kit";
 import type { LyricData } from "@shared/types/lyrics";
 

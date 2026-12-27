@@ -1,56 +1,48 @@
-/**
- * 封面兜底加载服务
- *
- * 当前曲目无封面时，向声明 musicPic 的插件源逐个兜底，命中即 patch 到 media store。
- * 主要用于本地文件无内嵌封面、在线封面失效等场景，使全屏播放器大图与背景能补上。
- */
-
 import type { Track } from "@splayer/sdk";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { isPrivateTrack, sameTrack } from "@shared/utils/track";
 import { useMediaStore } from "@/stores/media";
-import { usePluginsStore } from "@/stores/plugins";
+import { platformAdapters } from "@/services/platform";
 import { extractColorFromUrl } from "@/utils/color";
+
+/**
+ * 遍历可匹配封面的实现，云盘文件只向所属平台查询
+ * @param track - 待匹配的曲目
+ * @param action - 普通封面或动态封面
+ * @returns 第一个可用的封面地址
+ */
+export const resolveOnlineCover = async (
+  track: Track,
+  action: "cover.get" | "cover.motion",
+): Promise<string | null> => {
+  if (isPrivateTrack(track)) return null;
+  for (const platform of platformAdapters.value) {
+    if (!platform.has(action) || (track.cloud && track.source !== platform.id)) continue;
+    for (const provider of platform.providers(track)) {
+      if (!provider.capabilities.includes(action)) continue;
+      const url = await platform
+        .invoke(action, { track }, { provider: provider.instance })
+        .catch(() => null);
+      if (url) return url;
+    }
+  }
+  return null;
+};
 
 /** 竞态 token */
 let currentToken = 0;
 
 /**
  * 为当前 track 兜底封面
- * 已有封面或 KG 私人文件跳过插件检索，命中后若已切歌则丢弃
+ * 已有封面或私人文件跳过检索，切歌后丢弃旧结果
  * @param track - 歌曲信息
  */
 export const loadCoverForTrack = async (track: Track): Promise<void> => {
   const token = ++currentToken;
-  if (track.cover || track.coverOriginal || isKGCloudTrack(track)) return;
-  const plugins = usePluginsStore();
-  for (const info of plugins.list) {
-    if (!info.enabled || info.status.state !== "ready") continue;
-    if (track.source === "plugin" && info.manifest.id !== track.plugin?.pluginId) continue;
-    for (const [source, cap] of Object.entries(info.status.sources)) {
-      if (track.source === "plugin" && source !== track.plugin?.source) continue;
-      if (!cap.actions.includes("musicPic")) continue;
-      const resp = await window.api.plugins.matchCover({
-        pluginId: info.manifest.id,
-        source,
-        track,
-      });
-      if (token !== currentToken) return;
-      const current = plugins.list.find((plugin) => plugin.manifest.id === info.manifest.id);
-      if (
-        !current?.enabled ||
-        current.status.state !== "ready" ||
-        !current.status.sources[source]?.actions.includes("musicPic")
-      ) {
-        continue;
-      }
-      if (!resp.ok || !resp.data?.url) continue;
-      const media = useMediaStore();
-      // 期间可能已切歌
-      if (media.track?.id !== track.id) return;
-      media.patchCover(resp.data.url);
-      // 封面晚到，按这张重新提色（加载时那次是空封面，未提到色）
-      extractColorFromUrl(resp.data.url);
-      return;
-    }
-  }
+  if (track.cover || track.coverOriginal || track.cloud || isPrivateTrack(track)) return;
+  const url = await resolveOnlineCover(track, "cover.get");
+  if (!url || token !== currentToken) return;
+  const media = useMediaStore();
+  if (!sameTrack(media.track, track)) return;
+  media.patchCover(url);
+  extractColorFromUrl(url);
 };

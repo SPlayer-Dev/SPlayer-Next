@@ -17,7 +17,7 @@ import { toMs } from "@main/utils/time";
 import * as mediaService from "@main/services/media";
 import * as nowPlaying from "@main/services/nowPlaying";
 import * as lastfm from "@main/services/lastfm";
-import * as neteaseScrobble from "@main/services/neteaseScrobble";
+import * as playbackRecords from "@main/services/playbackRecords";
 import * as streamingPlayback from "@main/services/streaming/playback";
 import { invalidateStreamingSession } from "@main/services/streaming/adapters/resolve";
 import { fetchBytes } from "@main/utils/fetchBytes";
@@ -174,7 +174,7 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         const state = terminal ? "stopped" : ((event.state ?? "idle") as PlayerState);
         if (event.type === "ended") {
           lastfm.onEnded();
-          neteaseScrobble.onEnded();
+          playbackRecords.onEnded();
         }
         activeVocals()?.update(inst, state, activeCueRange?.endMs);
         updatePowerBlocker(state);
@@ -196,7 +196,7 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         }
         nowPlaying.onPlayStateChange(state);
         lastfm.onState(state === "playing");
-        neteaseScrobble.onState(state === "playing");
+        playbackRecords.onState(state === "playing");
         streamingPlayback.onStreamingState(state);
         const statusEvent = {
           type: "status",
@@ -263,7 +263,6 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         mediaService.setTimeline({ currentMs: posMs, totalMs: durMs });
         nowPlaying.onPosition(posMs, true);
         lastfm.onPosition();
-        neteaseScrobble.onPosition(posMs);
         streamingPlayback.onStreamingPosition(posMs);
         if (store.get("system.taskbarProgress") && durMs > 0) setTaskbarProgress(posMs / durMs);
         break;
@@ -408,7 +407,7 @@ const completeTrackLoad = (
       durationMs,
       autoPlay,
     });
-    neteaseScrobble.onTrackLoaded(authoritative, options.context, durationMs, autoPlay);
+    playbackRecords.onTrackLoaded(authoritative, options.context, durationMs, autoPlay);
   }
   if (coverFetchUrl) {
     void fetchBytes(coverFetchUrl).then((buf) => {
@@ -571,7 +570,7 @@ export const registerPlayerIpc = (): void => {
           speed: inst.getSpeed(),
           timestamp: Date.now(),
         };
-        if (options.meta) nowPlaying.prepareTransition(options.meta.id, playback);
+        if (options.meta) nowPlaying.prepareTransition(options.meta, playback);
         mediaService.setTimeline({
           currentMs: playback.position,
           totalMs: result.data.mediaInfo.duration,
@@ -798,7 +797,7 @@ export const registerPlayerIpc = (): void => {
     loadSeq++;
     void streamingPlayback.stopStreamingPlayback();
     try {
-      neteaseScrobble.onStopped();
+      playbackRecords.onStopped();
       lastfm.onStopped();
       cancelPreparedTrack();
       cancelPendingReinit();
@@ -821,7 +820,7 @@ export const registerPlayerIpc = (): void => {
     try {
       /** 重播时先装配轮次，原生 seek 的播放事件才能启动新的计时 */
       if (restartRound) {
-        neteaseScrobble.onRepeatOneRestart();
+        playbackRecords.onRepeatOneRestart();
         lastfm.onRepeatOneRestart();
       }
       const enginePositionMs = toEnginePositionMs(positionMs);
@@ -838,7 +837,7 @@ export const registerPlayerIpc = (): void => {
       return { success: true };
     } catch (error) {
       if (restartRound && seq === loadSeq) {
-        neteaseScrobble.onStopped();
+        playbackRecords.onStopped();
         lastfm.onStopped();
       }
       if (seq !== loadSeq) return fail(ErrorCode.LOAD_SUPERSEDED);

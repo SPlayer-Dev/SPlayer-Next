@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Component } from "vue";
-import type { PluginGrant } from "@splayer/sdk";
+import type { PlatformDescriptor, PluginGrant } from "@splayer/sdk";
 import type { PluginInfo } from "@shared/types/plugin";
+import { getPlatformAdapter, getPlatformName } from "@/services/platform";
 import { usePluginsStore } from "@/stores/plugins";
 import { toast } from "@/composables/useToast";
 import { isExternalUrl, openExternal } from "@/utils/url";
@@ -18,7 +19,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const pluginsStore = usePluginsStore();
+const plugins = usePluginsStore();
 const savingGrant = ref<PluginGrant | null>(null);
 
 /**
@@ -30,12 +31,29 @@ const setPermission = async (grant: PluginGrant, enabled: boolean): Promise<void
   if (!props.info || savingGrant.value) return;
   savingGrant.value = grant;
   try {
-    await pluginsStore.setPermission(props.info.manifest.id, grant, enabled);
+    await window.api.plugins.setPermission(props.info.manifest.id, grant, enabled);
   } catch (error) {
     toast.error(error instanceof Error ? error.message : String(error));
   } finally {
     savingGrant.value = null;
   }
+};
+
+/**
+ * 在仍启用的聚合插件中标明已经切换给其他插件的平台
+ * @param platform - 当前插件声明的主平台
+ * @returns 平台能力数量或实际提供方
+ */
+const platformLabel = ({ id, name, capabilities }: PlatformDescriptor): string => {
+  const owner = getPlatformAdapter(id)?.pluginId;
+  if (props.info?.enabled && owner && owner !== props.info.manifest.id) {
+    const provider = plugins.list.find(({ manifest }) => manifest.id === owner);
+    return t("settings.plugins.detail.otherProvider", {
+      name,
+      owner: provider?.manifest.name ?? owner,
+    });
+  }
+  return t("settings.plugins.detail.platform", { name, count: capabilities.length });
 };
 
 /** 权限图标 */
@@ -44,22 +62,23 @@ const GRANT_ICONS: Record<PluginGrant, Component> = {
   control: IconGamepad,
   ui: IconMenu,
   library: IconMenu,
-  api: IconGlobe,
+  web: IconGlobe,
 };
-
-/** ready 时的状态对象（含 sources/events/controls/settings/ui） */
-const ready = computed(() => (props.info?.status.state === "ready" ? props.info.status : null));
 
 const grantRows = computed(() =>
   (props.info?.manifest.grant ?? []).map((key) => ({ key, icon: GRANT_ICONS[key] })),
 );
 
-const sourceNames = computed(() => (ready.value ? Object.keys(ready.value.sources) : []));
-const events = computed(() => ready.value?.events ?? []);
-const hasControls = computed(() => !!ready.value?.controls);
-const settingsCount = computed(() => ready.value?.settings?.length ?? 0);
-const menusCount = computed(() => ready.value?.menus?.length ?? 0);
+const events = computed(() => props.info?.manifest.events ?? []);
+const hasControls = computed(() => props.info?.manifest.grant.includes("control"));
+const settingsCount = computed(() => props.info?.manifest.settings?.length ?? 0);
+const menusCount = computed(() => props.info?.manifest.menus?.length ?? 0);
 
+/**
+ * 用当前语言的短日期展示安装时间
+ * @param ms - 安装或升级时间戳
+ * @returns 本地日期，未更新过时显示占位符
+ */
 const fmtDate = (ms?: number): string =>
   typeof ms === "number" ? new Date(ms).toLocaleDateString() : "—";
 
@@ -143,27 +162,36 @@ const setOpen = (value: boolean): void => emit("update:open", value);
       </section>
 
       <!-- 能力 -->
-      <section v-if="ready" class="flex flex-col gap-1.5">
+      <section class="flex flex-col gap-1.5">
         <h4 class="text-xs font-medium text-on-surface-variant/60">
           {{ t("settings.plugins.detail.contributes") }}
         </h4>
         <div class="flex flex-col gap-1 text-sm text-on-surface-variant">
-          <div v-if="sourceNames.length" class="flex items-center gap-2 flex-wrap">
-            <span class="text-on-surface-variant/60">
-              {{ t("settings.plugins.detail.sources") }}
-            </span>
-            <STag
-              v-for="src in sourceNames"
-              :key="src"
-              size="tiny"
-              variant="soft"
-              type="primary"
-              class="gap-1"
-            >
-              <IconLucideDatabase class="size-3" />
-              {{ src }}
-            </STag>
-          </div>
+          <details
+            v-for="provider in info.manifest.platforms"
+            :key="'target' in provider ? provider.target : provider.id"
+          >
+            <summary class="cursor-pointer">
+              {{
+                "target" in provider
+                  ? t("settings.plugins.detail.extension", {
+                      name: getPlatformName(provider.target),
+                      count: provider.capabilities.length,
+                    })
+                  : platformLabel(provider)
+              }}
+            </summary>
+            <div class="mt-1 flex flex-wrap gap-1">
+              <STag
+                v-for="action in provider.capabilities"
+                :key="action"
+                size="tiny"
+                variant="soft"
+              >
+                {{ action }}
+              </STag>
+            </div>
+          </details>
           <div v-if="events.length" class="flex gap-2">
             <span class="text-on-surface-variant/60">
               {{ t("settings.plugins.detail.events") }}
@@ -209,9 +237,9 @@ const setOpen = (value: boolean): void => emit("update:open", value);
           </div>
           <div class="flex gap-2">
             <span class="text-on-surface-variant/50">
-              {{ t("settings.plugins.detail.apiLevel") }}
+              {{ t("settings.plugins.detail.sdk") }}
             </span>
-            <span>{{ info.manifest.apiLevel ?? "—" }}</span>
+            <span>{{ info.manifest.sdk }}</span>
           </div>
           <div class="flex gap-2">
             <span class="text-on-surface-variant/50">

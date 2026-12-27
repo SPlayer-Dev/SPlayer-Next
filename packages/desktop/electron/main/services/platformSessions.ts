@@ -1,48 +1,50 @@
 import { safeStorage } from "electron";
-import { checkpointSessions, readSessionRows, writeSessionRow } from "@main/database/sessions";
+import { isPlatformId, isPluginId, type Credentials } from "@splayer/sdk";
+import { readSessionRows, writeSessionRow } from "@main/database/sessions";
 import { decryptSecret, encryptSecret, isSecureStorageAvailable } from "@main/utils/secureStorage";
-import { coreLog } from "@main/utils/logger";
-import type { Platform } from "@splayer/sdk";
-import { ALL_PLATFORMS, isPlatform } from "@shared/types/platform";
+import { pluginLog } from "@main/utils/logger";
 import type { SessionNotice } from "@shared/types/apis";
+import type { SessionChange } from "@main/plugins/protocol";
 
-type Cookies = Record<string, string>;
+interface SavedSession {
+  credentials: Credentials;
+  signedIn: boolean;
+  userId?: string;
+}
 
-/** 每个平台仅保留当前快照、登录版本和最后一次写入任务 */
-interface Session {
-  /** 同一登录的续期会替换快照 */
-  cookies: Cookies;
-  /** 切换身份、授权环境或退出时递增 */
+export interface PlatformSessionState extends SavedSession {
   version: number;
-  /** 解密失败时禁止覆盖磁盘上的原记录 */
+  lifetime: AbortController;
   locked: boolean;
-  /** 同一平台的写入按提交顺序执行 */
   pending?: Promise<void>;
 }
 
-const sessions = new Map<Platform, Session>();
-const notices = new Map<Platform, SessionNotice>();
+const sessions = new Map<string, PlatformSessionState>();
+const notices = new Map<string, SessionNotice>();
 let persistent = false;
 let closing = false;
 let notify: ((notice: SessionNotice) => void) | undefined;
 
 /**
- * 注册主窗口的会话通知出口
- * @param listener - 仅发送平台和状态，不传递凭据
+ * 会话变化只通知状态，不在 IPC 中携带凭据
+ * @param listener - 接收账号状态变化和持久化问题的回调
  */
 export const onSessionNotice = (listener: (notice: SessionNotice) => void): void => {
   notify = listener;
 };
 
-/** 返回启动时尚未送达或仍未恢复的存储问题 */
+/**
+ * 启动时尚未显示的会话存储问题
+ * @returns 需要提示给用户的通知
+ */
 export const getSessionNotices = (): SessionNotice[] => [...notices.values()];
 
 /**
- * 同一存储问题只通知一次，防止后台续期反复打扰用户
- * @param platform - 会话所属平台
- * @param reason - 存储问题或会话失效原因
+ * 合并同一平台重复的存储异常，账号变化即时发送
+ * @param platform - 平台标识
+ * @param reason - 需要通知的状态
  */
-const report = (platform: Platform, reason: SessionNotice["reason"]): void => {
+const report = (platform: string, reason: SessionNotice["reason"]): void => {
   if (notices.get(platform)?.reason === reason) return;
   const notice = { platform, reason };
   if (reason !== "expired" && reason !== "changed") notices.set(platform, notice);
@@ -50,178 +52,156 @@ const report = (platform: Platform, reason: SessionNotice["reason"]): void => {
 };
 
 /**
- * 校验旧库和解密得到的会话，损坏的记录不能作为游客状态覆盖
- * @param text - 凭据 JSON
- * @returns 只包含字符串字段的会话
+ * 仅允许有界的平面字符串字典作为凭据
+ * @param data - 插件提交或本地解密得到的会话信息
+ * @returns 通过大小和结构校验的只读副本
  */
-const parseCookies = (text: string): Cookies => {
-  const value: unknown = JSON.parse(text);
+const validate = (data: Credentials): Credentials => {
   if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    Object.values(value).some((entry) => typeof entry !== "string")
-  ) {
-    throw new Error("无效的会话记录");
-  }
-  return value as Cookies;
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    Object.values(data).some((value) => typeof value !== "string") ||
+    Buffer.byteLength(JSON.stringify(data)) > 256 * 1024
+  )
+    throw new Error("平台会话数据无效");
+  return Object.freeze({ ...data });
 };
 
-/** 在开放平台请求前恢复内存快照，逐行校验旧库迁移及系统密钥轮换 */
+/**
+ * 按包和平台共同定位会话，历史单独平台键不会被新提供方接管
+ * @param pluginId - 持有此平台的插件标识
+ * @param platform - 账号所属的平台标识
+ * @returns 该插件与平台独享的会话状态
+ */
+export const platformSession = (pluginId: string, platform: string): PlatformSessionState => {
+  if (closing || !isPluginId(pluginId) || !isPlatformId(platform))
+    throw new Error("平台会话不可用");
+  const key = pluginId + "/" + platform;
+  let current = sessions.get(key);
+  if (!current) {
+    current = {
+      credentials: {},
+      signedIn: false,
+      version: 0,
+      lifetime: new AbortController(),
+      locked: false,
+    };
+    sessions.set(key, current);
+  }
+  return current;
+};
+
+/** 只还原有明确插件归属的密文，系统密钥不可用时保留原记录 */
 export const initPlatformSessions = async (): Promise<void> => {
   persistent = await isSecureStorageAvailable().catch(() => false);
-  if (persistent && process.platform === "linux") {
+  if (persistent && process.platform === "linux")
     persistent = safeStorage.getSelectedStorageBackend() !== "basic_text";
-  }
-  for (const platform of ALL_PLATFORMS) {
-    sessions.set(platform, { cookies: {}, version: 0, locked: false });
-  }
-  let migrated = false;
   for (const row of readSessionRows()) {
-    const { platform, encrypted_cookies: encrypted } = row;
-    if (!isPlatform(platform)) continue;
-    const session = sessions.get(platform)!;
+    const [owner, id, ...other] = row.platform.split("/");
+    if (!isPluginId(owner) || !isPlatformId(id) || other.length || !row.encrypted_cookies) continue;
+    const current = platformSession(owner, id);
     try {
-      if (encrypted !== null && !persistent) throw new Error("系统密钥不可用");
-      const decoded = encrypted !== null ? await decryptSecret(encrypted) : null;
-      const text = decoded?.plainText ?? row.cookies;
-      const cookies = parseCookies(text);
-      if (!Object.keys(cookies).length) {
-        writeSessionRow(platform, null);
-        migrated = true;
-        continue;
-      }
-      if (!persistent) {
-        report(platform, "temporary");
-      } else if (!decoded || decoded.needsReEncrypt || row.cookies !== "{}") {
-        const next = await encryptSecret(text);
-        if ((await decryptSecret(next)).plainText !== text) throw new Error("迁移校验失败");
-        writeSessionRow(platform, next);
-        migrated = true;
-      }
-      session.cookies = Object.freeze(cookies);
+      if (!persistent) throw new Error("系统密钥不可用");
+      const { plainText } = await decryptSecret(row.encrypted_cookies);
+      const data: SavedSession = JSON.parse(plainText);
+      current.credentials = validate(data.credentials);
+      current.signedIn = data.signedIn === true;
+      if (typeof data.userId === "string") current.userId = data.userId;
     } catch {
-      session.locked = true;
-      coreLog.warn("[sessions] 无法恢复平台会话，保留原始记录", platform);
-      report(platform, "locked");
-    }
-  }
-  if (migrated) {
-    try {
-      checkpointSessions();
-    } catch {
-      coreLog.warn("[sessions] 会话已迁移，等待数据库下次自动检查点");
+      current.locked = true;
+      report(id, "locked");
     }
   }
 };
 
 /**
- * 读取内存会话，密钥不可用时仅使用本次运行的游客凭据
- * @param platform - 会话所属平台
- * @returns 已初始化且可用的会话
+ * 先终止旧账号的请求，再向后续请求开放新代次
+ * @param current - 切换或清除前的会话状态
  */
-const getSession = (platform: Platform): Session => {
-  const session = sessions.get(platform);
-  if (!session || closing) throw new Error("平台会话暂不可用");
-  return session;
+export const invalidateSession = (current: PlatformSessionState): void => {
+  current.lifetime.abort();
+  current.lifetime = new AbortController();
+  current.version++;
 };
-
-/** 附加播放服务在会话未恢复时跳过账号相关操作 */
-export const isSessionAvailable = (platform: Platform): boolean => {
-  const session = sessions.get(platform);
-  return Boolean(session && !session.locked && !closing);
-};
-
-/** 同步读取当前凭据快照，调用方通过提交新对象更新会话 */
-export const getSessionCookies = (platform: Platform): Cookies => getSession(platform).cookies;
-
-/** 平台切换授权环境时，丢弃旧版本请求并通知应用层重新校验 */
-export const invalidateSessionVersion = (platform: Platform): void => {
-  const session = getSession(platform);
-  session.version++;
-  notify?.({ platform, reason: "changed" });
-};
-
-/** 返回平台当前的登录版本，用于隔离同账号重新登录前后的请求 */
-export const getSessionVersion = (platform: Platform): number => getSession(platform).version;
 
 /**
- * 同步切换内存快照，按平台串行加密和写入，失败不阻断后续提交
- * @param platform - 会话所属平台
- * @param cookies - 完整会话或退出后保留的设备信息
- * @param change - 新登录、退出或失效，同一身份的续期不传
+ * 登录环境由平台设置决定，变更后重新验证原有凭据
+ * @param owner - 平台所属插件
+ * @param platform - 需要重新校验的平台
  */
-export const saveSessionCookies = (
-  platform: Platform,
-  cookies: Cookies,
-  change?: "login" | "logout" | "expired",
-): void => {
-  const session = getSession(platform);
-  // 密钥故障时允许游客请求，只有主动登录或退出可以替换旧记录
-  if (session.locked) {
-    if (change !== "login" && change !== "logout") {
-      if (!change) session.cookies = Object.freeze({ ...cookies });
-      return;
-    }
-    session.locked = false;
-  }
-  const snapshot = Object.freeze({ ...cookies });
-  session.cookies = snapshot;
-  if (change) session.version++;
-  if (change === "expired") report(platform, "expired");
-  if (!persistent && !change) return;
-  const temporary = !persistent && change === "login";
-  if (temporary) report(platform, "temporary");
+export const refreshSessionScope = (owner: string, platform: string): void => {
+  const current = platformSession(owner, platform);
+  invalidateSession(current);
+  current.userId = undefined;
+  if (current.signedIn) report(platform, "changed");
+};
 
-  const pending = (session.pending ?? Promise.resolve())
-    .catch(() => {})
+/**
+ * 只有请求完成且版本一致时才提交，串行持久化防止旧写入晚到
+ * @param owner - 拥有此会话的插件
+ * @param platform - 会话所属平台
+ * @param version - 请求开始时的会话版本
+ * @param change - 通过调用校验的凭据更新
+ * @param userId - 已确认的账号标识
+ */
+export const commitSession = async (
+  owner: string,
+  platform: string,
+  version: number,
+  change: SessionChange,
+  userId?: string,
+): Promise<void> => {
+  const current = platformSession(owner, platform);
+  const { reason } = change;
+  if (current.version !== version) throw new Error("平台账号已切换");
+  if (current.locked && reason !== "login" && reason !== "logout") return;
+  const credentials = validate(change.credentials);
+  if (reason === "login" && !Object.keys(credentials).length) throw new Error("登录凭据不能为空");
+  if (reason || (userId && current.userId && userId !== current.userId)) invalidateSession(current);
+  current.locked = false;
+  current.credentials = credentials;
+  if (reason) current.signedIn = reason === "login";
+  if (reason || userId) current.userId = userId;
+  if (reason === "expired") report(platform, "expired");
+  if (!persistent && current.signedIn) report(platform, "temporary");
+  const data: SavedSession = { credentials, signedIn: current.signedIn, userId: current.userId };
+  const pending = (current.pending ?? Promise.resolve())
     .then(async () => {
       const encrypted =
-        persistent && Object.keys(snapshot).length
-          ? await encryptSecret(JSON.stringify(snapshot))
+        persistent && Object.keys(credentials).length
+          ? await encryptSecret(JSON.stringify(data))
           : null;
-      writeSessionRow(platform, encrypted);
-      if (!temporary) notices.delete(platform);
+      writeSessionRow(owner + "/" + platform, encrypted);
+      if (persistent || !data.signedIn) notices.delete(platform);
+    })
+    .catch(() => {
+      pluginLog.warn("平台会话持久化失败", platform);
+      report(platform, "writeFailed");
     });
-  session.pending = pending;
-  void pending.catch(() => {
-    if (session.pending !== pending) return;
-    if (!change) session.pending = undefined;
-    coreLog.warn("[sessions] 会话写入失败", platform);
-    report(platform, "writeFailed");
-  });
+  current.pending = pending;
+  await pending;
+  if (current.pending === pending) current.pending = undefined;
 };
 
 /**
- * 清除登录凭据，按平台保留必要的匿名设备状态
- * @param platform - 会话所属平台
- * @param device - 允许跨登录保留的匿名设备字段
- * @param reason - 用户主动退出或凭据已明确失效
+ * 卸载和发布身份变化时清除该包的所有平台凭据
+ * @param owner - 已被撤销访问的插件标识
  */
-export const clearSessionCookies = (
-  platform: Platform,
-  device: Cookies = {},
-  reason: "logout" | "expired" = "logout",
-): void => saveSessionCookies(platform, device, reason);
-
-/** 等待当前登录操作落盘，防止较早的登录在换号后仍报告成功 */
-export const flushSession = async (platform: Platform): Promise<void> => {
-  const session = getSession(platform);
-  const version = session.version;
-  const pending = session.pending;
-  try {
-    await pending;
-  } catch {
-    throw new Error("平台会话保存失败");
-  } finally {
-    if (session.pending === pending) session.pending = undefined;
+export const dropPluginSessions = async (owner: string): Promise<void> => {
+  for (const [key, current] of sessions) {
+    if (!key.startsWith(owner + "/")) continue;
+    invalidateSession(current);
+    await current.pending;
+    writeSessionRow(key, null);
+    notices.delete(key.slice(owner.length + 1));
+    sessions.delete(key);
   }
-  if (version !== session.version) throw new Error("平台会话已变更");
 };
 
-/** 关闭数据库前停止接收新写入并等待各平台已提交的任务 */
+/** 退出前保存最后一次已提交的凭据 */
 export const closePlatformSessions = async (): Promise<void> => {
   closing = true;
-  await Promise.allSettled([...sessions.values()].map((session) => session.pending));
+  await Promise.allSettled([...sessions.values()].map((current) => current.pending));
   sessions.clear();
 };

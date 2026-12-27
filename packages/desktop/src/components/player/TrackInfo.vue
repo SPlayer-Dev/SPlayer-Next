@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { Artist } from "@splayer/sdk";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
-import { navigateToArtist } from "@/utils/navigate";
+import { artistTarget, canNavigateToResource, navigateToResource } from "@/utils/navigate";
 import { getValidArtists } from "@shared/utils/track";
 import { setPlayerExpanded } from "@/services/playerTransition";
 
@@ -19,14 +18,6 @@ const settings = useSettingsStore();
 
 /** 当前歌曲中可展示的歌手 */
 const artists = computed(() => getValidArtists(media.track?.artists));
-
-/** 歌手是否可跳转：非本地需有真实 id */
-const isArtistLinkable = (artist: Artist): boolean => {
-  if (!artist.name) return false;
-  const source = media.track?.source;
-  if (source && source !== "local") return !!artist.id;
-  return true;
-};
 </script>
 
 <template>
@@ -79,18 +70,11 @@ const isArtistLinkable = (artist: Artist): boolean => {
               <template v-for="(artist, i) in artists" :key="`${artist.id ?? ''}-${i}`">
                 <span
                   :class="
-                    isArtistLinkable(artist)
+                    canNavigateToResource(artistTarget(media.track, artist))
                       ? 'cursor-pointer transition-opacity hover:opacity-70'
                       : ''
                   "
-                  @click.stop="
-                    isArtistLinkable(artist) &&
-                    navigateToArtist(artist.name, {
-                      source: media.track?.source,
-                      artistId: artist.id,
-                      serverId: media.track?.serverId,
-                    })
-                  "
+                  @click.stop="navigateToResource(artistTarget(media.track, artist))"
                 >
                   {{ artist.name }}
                 </span>

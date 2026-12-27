@@ -1,3 +1,4 @@
+import { mediaProviderKey } from "@shared/utils/track";
 import { watch, type FSWatcher } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -29,8 +30,7 @@ const repositories = new Map<string, { watcher: FSWatcher; index: Promise<RepoIn
 interface TTMLMeta {
   name?: string;
   artist?: string;
-  ncmIds: string[];
-  qqIds: string[];
+  ids: string[];
 }
 
 /** XML 预定义命名实体映射 */
@@ -79,15 +79,15 @@ const readAttr = (tag: string, name: string): string | undefined => {
 const extractTtmlMeta = (text: string): TTMLMeta => {
   const bodyAt = text.indexOf("<body");
   const head = bodyAt > 0 ? text.slice(0, bodyAt) : text.slice(0, 8000);
-  const meta: TTMLMeta = { ncmIds: [], qqIds: [] };
+  const meta: TTMLMeta = { ids: [] };
   for (const tag of head.matchAll(/<amll:meta\b[^>]*>/gi)) {
     const key = readAttr(tag[0], "key");
     const value = readAttr(tag[0], "value");
     if (!key || !value) continue;
     if (key === "musicName" && !meta.name) meta.name = value;
     else if (key === "artists" && !meta.artist) meta.artist = value;
-    else if (key === "ncmMusicId") meta.ncmIds.push(value);
-    else if (key === "qqMusicId") meta.qqIds.push(value);
+    else if (key.endsWith("MusicId") && key.length > 7)
+      meta.ids.push(key.slice(0, -7) + ":" + value);
   }
   return meta;
 };
@@ -122,10 +122,7 @@ const buildIndex = async (root: string): Promise<RepoIndex> => {
         const text = await readFileAutoEncoding(file).catch(() => "");
         if (format === "ttml") {
           const meta = extractTtmlMeta(text);
-          keys.push(
-            ...meta.ncmIds.map((id) => "netease:" + id),
-            ...meta.qqIds.map((id) => "qqmusic:" + id),
-          );
+          keys.push(...meta.ids);
           title = meta.name;
           artist = meta.artist;
         } else {
@@ -202,11 +199,13 @@ const getIndex = (dir: string): Promise<RepoIndex> => {
  * 按平台 ID、标题和已匹配的平台记录依次查找可读歌词
  * @param track - 当前歌曲
  * @param order - 用户设置的歌词格式优先级
+ * @param platforms - 当前提供歌词库标识的在线平台
  * @returns 首份可用的歌词原文，未命中返回 null
  */
 export const matchLocalLyric = async (
   track: Track,
   order: readonly LyricFormat[] = DEFAULT_LYRIC_FORMAT_ORDER,
+  platforms: readonly { id: string; pluginId: string; ttml?: string }[] = [],
 ): Promise<string | null> => {
   const dirs = store.get("localLyric.repoDirs");
   if (!store.get("localLyric.enableLocalLyricOverride") || !dirs.length) return null;
@@ -256,25 +255,21 @@ export const matchLocalLyric = async (
   };
 
   /**
-   * 在对应平台查 ID，纯数字歌曲 ID 同时兼容文件名匹配
-   * @param platform - ID 所属平台
-   * @param id - 歌曲主 ID
-   * @param extraId - QM 的备用歌曲 ID
-   * @returns 匹配到的歌词原文
+   * 按声明的歌词库索引定位歌曲，数字 ID 也可匹配同名文件
+   * @param prefix - 来源声明的 AMLL 索引前缀
+   * @param id - 歌词查询标识
+   * @param alternate - 来源的备用标识
+   * @returns 首个可读的候选文本
    */
-  const readById = (platform: "netease" | "qqmusic", id: string, extraId?: string) => {
-    const keys = [platform + ":" + id];
-    if (extraId) keys.push(platform + ":" + extraId);
-    const numericId = platform === "qqmusic" && extraId && /^\d+$/.test(extraId) ? extraId : id;
-    if (/^\d+$/.test(numericId)) keys.push("file:" + numericId);
+  const readById = (prefix: string, id: string, alternate?: string) => {
+    const keys = [prefix + ":" + id];
+    if (alternate && alternate !== id) keys.push(prefix + ":" + alternate);
+    if (/^\d+$/.test(id)) keys.push("file:" + id);
     return readMatch(keys);
   };
-  if (track.source === "netease" || track.source === "qqmusic") {
-    const hit = await readById(
-      track.source,
-      track.id,
-      track.source === "qqmusic" ? track.extId : undefined,
-    );
+  const primary = platforms.find((p) => p.id === track.source)?.ttml;
+  if (primary && !track.ownerId) {
+    const hit = await readById(primary, track.lyricId ?? track.id, track.id);
     if (hit) return hit;
   }
   const titleHit = await readMatch(
@@ -284,10 +279,11 @@ export const matchLocalLyric = async (
   if (titleHit) return titleHit;
 
   const fingerprint = buildFingerprint(track);
-  for (const platform of ["netease", "qqmusic"] as const) {
-    const match = getMatchedId(fingerprint, platform);
+  for (const { id: platform, pluginId, ttml } of platforms) {
+    if (!ttml || track.ownerId) continue;
+    const match = getMatchedId(fingerprint, mediaProviderKey(pluginId, platform));
     if (!match) continue;
-    const hit = await readById(platform, match.platformId, match.extra?.mid);
+    const hit = await readById(ttml, match.platformId, match.extra?.ttmlId);
     if (hit) return hit;
   }
   return null;

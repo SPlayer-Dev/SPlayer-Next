@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { toast } from "@/composables/useToast";
 import { useAccountStore } from "@/stores/account";
-import { PLATFORM_SHORT_NAME, getPlatformAdapter } from "@/services/platform";
+import { getPlatformName, getPlatformAdapter } from "@/services/platform";
 import type { Platform } from "@splayer/sdk";
-import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 
 defineOptions({ inheritAttrs: false });
 
 const accounts = useAccountStore();
 const { t } = useI18n();
 const props = defineProps<{ platform: Platform }>();
-const adapter = computed(() => getPlatformAdapter(props.platform).auth);
-const platformName = computed(() => PLATFORM_SHORT_NAME[props.platform]);
+const adapter = computed(() => getPlatformAdapter(props.platform));
+const platformName = computed(() => getPlatformName(props.platform));
 
 const profile = computed(() => accounts.getProfile(props.platform));
 const confirmOpen = ref(false);
@@ -24,34 +23,17 @@ watch(
   { flush: "sync" },
 );
 const cookieModalOpen = ref(false);
-const qrModalOpen = ref(false);
-const selectedQrKey = ref<string>("");
+const loginOpen = ref(false);
+const selectedQrKey = ref<string>();
+const qrMethods = computed(() => adapter.value?.auth?.qrMethods ?? []);
 
-const qrDropdownItems = computed<DropdownMenuItem[]>(() => {
-  if (!adapter.value.qrLoginOptions) return [];
-  return adapter.value.qrLoginOptions.map((opt) => ({
-    key: opt.key,
-    label: opt.label,
-  }));
-});
-
-/** 打开所选的扫码授权方式 */
-const handleQrOptionSelect = (key: string): void => {
+/**
+ * 打开登录弹窗，单一扫码方式由弹窗选取默认项
+ * @param key - 通过菜单选择的扫码方式
+ */
+const openLogin = (key?: string): void => {
   selectedQrKey.value = key;
-  qrModalOpen.value = true;
-};
-
-/** 打开当前平台的扫码登录弹窗 */
-const openSingleQrModal = (): void => {
-  if (adapter.value.qrLoginOptions?.length) {
-    selectedQrKey.value = adapter.value.qrLoginOptions[0].key;
-  }
-  qrModalOpen.value = true;
-};
-
-/** 打开当前平台的 Cookie 登录弹窗 */
-const openCookieModal = (): void => {
-  cookieModalOpen.value = true;
+  loginOpen.value = true;
 };
 
 /** 退出当前平台账号并同步共享登录状态 */
@@ -102,7 +84,9 @@ const handleDisconnect = async (): Promise<void> => {
         </div>
         <div class="text-sm text-on-surface-variant/70 mt-0.5 truncate">
           {{
-            profile ? `${adapter.userIdLabel}: ${profile.userId}` : t("settings.platformLogin.desc")
+            profile
+              ? `${adapter?.auth?.userIdLabel}: ${profile.userId}`
+              : t("settings.platformLogin.desc")
           }}
         </div>
       </div>
@@ -123,7 +107,12 @@ const handleDisconnect = async (): Promise<void> => {
         {{ t("settings.platformLogin.logout") }}
       </SButton>
       <template v-else>
-        <SButton v-if="adapter.setCookie" variant="secondary" size="small" @click="openCookieModal">
+        <SButton
+          v-if="adapter?.has('auth.login')"
+          variant="secondary"
+          size="small"
+          @click="cookieModalOpen = true"
+        >
           <template #icon>
             <IconLucideKey class="size-3.5" />
           </template>
@@ -131,11 +120,7 @@ const handleDisconnect = async (): Promise<void> => {
         </SButton>
 
         <!-- 多扫码方式下拉菜单 -->
-        <SDropdownMenu
-          v-if="qrDropdownItems.length > 1"
-          :items="qrDropdownItems"
-          @select="handleQrOptionSelect"
-        >
+        <SDropdownMenu v-if="qrMethods.length > 1" :items="qrMethods" @select="openLogin">
           <template #trigger>
             <SButton variant="secondary" size="small" type="primary">
               <template #icon><IconLucideQrCode class="size-4" /></template>
@@ -149,14 +134,23 @@ const handleDisconnect = async (): Promise<void> => {
 
         <!-- 单扫码方式按钮 -->
         <SButton
-          v-else-if="adapter.qrLogin"
+          v-else-if="adapter?.has('auth.qrCreate')"
           variant="secondary"
           size="small"
           type="primary"
-          @click="openSingleQrModal"
+          @click="openLogin()"
         >
           <template #icon><IconLucideQrCode class="size-4" /></template>
           {{ t("settings.platformLogin.loginQr") }}
+        </SButton>
+        <SButton
+          v-else-if="adapter?.has('auth.web')"
+          variant="secondary"
+          size="small"
+          type="primary"
+          @click="openLogin()"
+        >
+          {{ t("login.autoFetch") }}
         </SButton>
       </template>
     </div>
@@ -186,7 +180,7 @@ const handleDisconnect = async (): Promise<void> => {
 
   <LoginDialog
     :key="selectedQrKey"
-    v-model:open="qrModalOpen"
+    v-model:open="loginOpen"
     v-model:cookie-open="cookieModalOpen"
     :platform="platform"
     :qr-key="selectedQrKey"

@@ -125,7 +125,7 @@ export const extensionFromDisposition = (
 /**
  * 推断下载文件扩展名（含点）
  * 优先级：已声明格式 → Content-Type → URL 路径后缀 → 兜底 .mp3
- * @param declaredFormat - 已知格式（如 netease 的 flac/mp3）
+ * @param declaredFormat - 已知音频格式
  * @param contentType - 响应 Content-Type
  * @param url - 音频 URL
  */

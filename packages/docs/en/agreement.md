@@ -17,7 +17,7 @@ SPlayer Next is a free and open-source cross-platform desktop music player. Read
 - **Local content:** Audio stored on your devices or storage you are authorized to access.
 - **Online platform:** A public online music service operated independently by a third party.
 - **Self-hosted media server:** A Subsonic-compatible, Jellyfin, Emby, or similar server you operate or are authorized to access.
-- **Third-party plugin / source:** A community script imported locally or from the network, including compatible LX Music scripts.
+- **Third-party plugin / source:** A community plugin package imported locally or from the network.
 
 ## 2. Nature of the software
 

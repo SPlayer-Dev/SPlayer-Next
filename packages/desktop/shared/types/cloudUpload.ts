@@ -1,5 +1,3 @@
-import type { CloudUploadProgress, CloudUploadResult } from "@splayer/sdk";
-
 /** 允许上传的音频扩展名 */
 export const AUDIO_EXTENSIONS: string[] = [
   "mp3",
@@ -24,12 +22,12 @@ export interface PickedSong {
   size: number;
 }
 
-/** 渲染层 api */
+/** 主窗口可调用的文件选择接口 */
 export interface CloudUploadApi {
-  /** 弹出文件选择器,返回选中歌曲的路径/名称/大小 */
-  pickSongs: () => Promise<PickedSong[]>;
-  /** 上传单首,过程中推送进度事件,返回最终结果 */
-  uploadSong: (path: string, uploadId: string) => Promise<CloudUploadResult>;
-  /** 订阅上传进度,返回取消订阅函数 */
-  onUploadProgress: (callback: (progress: CloudUploadProgress) => void) => () => void;
+  /**
+   * 选择允许上传到当前平台账号的本地音频
+   * @param platform - 目标平台标识
+   * @returns 已选择的音频列表
+   */
+  pickSongs: (platform: string) => Promise<PickedSong[]>;
 }

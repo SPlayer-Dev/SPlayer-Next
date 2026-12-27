@@ -1,793 +1,530 @@
-/**
- * 插件 host 子进程入口（utilityProcess fork 的唯一目标）
- *
- * 一个 host 进程托管所有已启用插件：每个插件一个 node:vm 上下文（按 pluginId 索引），
- * 共享一条 parentPort 与主进程通信。
- *
- * - 收到 loadPlugin：建 vm 上下文、注入 splayer、跑脚本、回 ready
- * - 收到 unloadPlugin：dispose 该上下文（清定时器/在途调用），不影响其它插件
- * - call/event/settingsUpdate/hostResult/cancel 按 pluginId 路由到对应上下文
- * - 单插件出错只 dispose 自己并回 fatal，不退进程
- *
- * 注意：本文件在 utilityProcess 里跑，没有 DOM / Electron，只有 Node。
- */
-
-import vm from "node:vm";
-import crypto from "node:crypto";
-import zlib from "node:zlib";
-import type {
-  AddToQueueResult,
-  ApiCallResponse,
-  HostApi,
-  HostRequestOptions,
-  HostRequestResult,
-  LibrarySearchResult,
-  NowPlayingInfo,
-  OnlineSearchResult,
-  PlaybackQueueSnapshot,
-  PlaybackStatusSnapshot,
-  PlayTrackResult,
-  PluginAction,
-  PluginActionHandler,
-  RegisterArgs,
-  SourceCapability,
+import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import {
+  describePlugin,
+  PlatformError,
+  type PlatformContext,
+  type PlatformDefinition,
+  type PlatformExtension,
+  type ExtensionCapability,
+  type PlatformCapability,
+  type PlaybackEventKind,
+  type PluginContext,
+  type PluginDefinition,
 } from "@splayer/sdk";
-import type {
-  HostCallMethod,
-  SandboxIn,
-  SandboxOut,
-  PluginRegistration,
-} from "@shared/types/plugin";
-import { installLxShim } from "./lx-shim";
+import {
+  publicError,
+  type HostCallMethod,
+  type InvokeOperation,
+  type PluginLoadSpec,
+  type WorkerRequest,
+  type WorkerResponse,
+  type SessionChange,
+} from "./protocol";
 
-const parentPort: {
-  on: (evt: "message", cb: (event: { data: SandboxIn }) => void) => void;
-  postMessage: (msg: SandboxOut) => void;
-} = (process as any).parentPort;
-
-if (!parentPort) {
-  process.exit(1);
-}
+const port = process.parentPort;
+const instances = new Map<number, Instance>();
+let sequence = 0;
 
 /**
- * 剥离日志等辅助消息中不可克隆的字段
- * 保留 string/number/bool/null/Uint8Array/纯字典/数组；丢函数/symbol；
- * Buffer 转 Uint8Array、普通对象用 Object.create(null) 重建以脱掉 vm.Context 原型链
- * @param value - 任意值
- * @param depth - 递归深度上限
+ * 只通过父进程端口返回可序列化的业务数据
+ * @param message - 要返回给主进程的状态、进度或结果
  */
-const sanitizeForIpc = (value: unknown, depth = 0): unknown => {
-  if (depth > 6) return null;
-  if (value == null) return value;
-  const t = typeof value;
-  if (t === "string" || t === "number" || t === "boolean" || t === "bigint") return value;
-  if (t === "function" || t === "symbol") return undefined;
-  if (Buffer.isBuffer(value)) return new Uint8Array(value);
-  if (value instanceof Uint8Array || value instanceof ArrayBuffer) return value;
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => sanitizeForIpc(item, depth + 1))
-      .filter((item) => item !== undefined);
-  }
-  if (t === "object") {
-    const out: Record<string, unknown> = Object.create(null);
-    try {
-      for (const key of Object.keys(value as object)) {
-        const cleaned = sanitizeForIpc((value as Record<string, unknown>)[key], depth + 1);
-        if (cleaned !== undefined) out[key] = cleaned;
-      }
-    } catch {
-      // Proxy 的 ownKeys 可能抛，直接返回空字典
-    }
-    return out;
-  }
-  return undefined;
-};
+const send = (message: WorkerResponse): void => port.postMessage(message);
 
-/**
- * 发送宿主消息，业务数据无法克隆时向调用方报错
- * @param msg - 待发送的沙箱消息
- */
-const send = (msg: SandboxOut): void => {
-  try {
-    parentPort.postMessage(msg);
-    return;
-  } catch (err) {
-    if (msg.kind === "hostCall" || msg.kind === "result") throw err;
-    try {
-      parentPort.postMessage(sanitizeForIpc(msg) as SandboxOut);
-      return;
-    } catch (err2) {
-      throw new Error(`[host] postMessage failed for kind=${msg.kind}: ${(err2 as Error).message}`);
-    }
-  }
-};
+type EventListener = (data: never) => void;
 
-/** 单个插件在 host 内的运行记录 */
-interface PluginContextRecord {
-  pluginId: string;
-  /** action → handler */
-  handlers: Map<PluginAction, (req: unknown) => Promise<unknown>>;
-  /** 高层播放事件回调表，key = PlaybackEventKind */
-  playerEventHandlers: Map<string, ((data: unknown) => void)[]>;
-  /** 设置变化回调表，key = setting key */
-  settingChangeHandlers: Map<string, ((value: unknown) => void)[]>;
-  /** 已注册 sources */
-  registeredSources: Record<string, SourceCapability>;
-  registration: PluginRegistration;
-  /** 在途 action 的 AbortController，key = requestId */
-  inflight: Map<string, AbortController>;
-  /** hostCall 回调登记，key = callId */
-  hostCallWaiters: Map<string, { resolve: (v: unknown) => void; reject: (err: Error) => void }>;
-  /** 用户设置缓存（getSetting 同步读） */
-  userSettingsCache: Record<string, unknown>;
-  /** 注入沙箱的定时器句柄，卸载时统一清除，避免泄露/继续运行 */
-  timers: Set<NodeJS.Timeout>;
-  immediates: Set<NodeJS.Immediate>;
-  disposed: boolean;
-}
-
-const plugins = new Map<string, PluginContextRecord>();
-
-/**
- * 调用主进程并等待宿主结果
- * @param record - 当前插件上下文
- * @param method - 宿主方法名
- * @param args - 方法参数
- * @returns 宿主返回的数据
- */
-const hostCall = (
-  record: PluginContextRecord,
-  method: HostCallMethod,
-  args: unknown[],
-): Promise<unknown> => {
-  if (record.disposed) return Promise.reject(new Error("Plugin unloaded"));
-  if (record.hostCallWaiters.size >= 64)
-    return Promise.reject(new Error("Too many pending host calls"));
-  const callId = crypto.randomUUID();
-  return new Promise<unknown>((resolve, reject) => {
-    record.hostCallWaiters.set(callId, { resolve, reject });
-    try {
-      send({
-        kind: "hostCall",
-        pluginId: record.pluginId,
-        callId,
-        method,
-        args,
-      });
-    } catch (err) {
-      record.hostCallWaiters.delete(callId);
-      reject(
-        Object.assign(new Error((err as Error).message), { code: "PLUGIN_ARGS_NOT_CLONEABLE" }),
-      );
-    }
-  });
-};
-
-/** 为某记录生成会登记句柄的定时器 API（卸载时统一清） */
-const makeTimers = (record: PluginContextRecord): Record<string, unknown> => ({
-  setTimeout: (cb: (...a: unknown[]) => void, ms?: number, ...args: unknown[]): NodeJS.Timeout => {
-    const handle = setTimeout(() => {
-      record.timers.delete(handle);
-      cb(...args);
-    }, ms);
-    record.timers.add(handle);
-    return handle;
-  },
-  setInterval: (cb: (...a: unknown[]) => void, ms?: number, ...args: unknown[]): NodeJS.Timeout => {
-    const handle = setInterval(cb, ms, ...args);
-    record.timers.add(handle);
-    return handle;
-  },
-  clearTimeout: (handle?: NodeJS.Timeout): void => {
-    if (handle) record.timers.delete(handle);
-    clearTimeout(handle);
-  },
-  clearInterval: (handle?: NodeJS.Timeout): void => {
-    if (handle) record.timers.delete(handle);
-    clearInterval(handle);
-  },
-  setImmediate: (cb: (...a: unknown[]) => void, ...args: unknown[]): NodeJS.Immediate => {
-    const handle = setImmediate(() => {
-      record.immediates.delete(handle);
-      cb(...args);
-    });
-    record.immediates.add(handle);
-    return handle;
-  },
-  clearImmediate: (handle?: NodeJS.Immediate): void => {
-    if (handle) record.immediates.delete(handle);
-    clearImmediate(handle);
-  },
-});
-
-type LoadSpec = Extract<SandboxIn, { kind: "loadPlugin" }>;
-
-/**
- * 构造注入插件沙箱的宿主 API
- * @param record - 插件上下文
- * @param spec - 沙箱初始化参数
- * @returns 插件可调用的宿主对象
- */
-const buildSplayer = (record: PluginContextRecord, spec: LoadSpec): HostApi => ({
-  pluginId: spec.pluginId,
-  apiLevel: spec.apiLevel,
-  locale: spec.locale,
-  appVersion: spec.appVersion,
-
-  request: (url: string, opts?: HostRequestOptions): Promise<HostRequestResult> =>
-    hostCall(record, "request", [url, opts ?? {}]) as Promise<HostRequestResult>,
+/** 每个插件只保留一组宿主服务、事件和未完成的调用 */
+class Instance {
+  readonly lifetime = new AbortController();
+  readonly tasks = new Map<number, AbortController>();
+  readonly calls = new Map<number, (error?: Error, value?: unknown) => void>();
+  readonly events = new Map<PlaybackEventKind, Set<EventListener>>();
+  readonly changes = new Map<string, Set<(value: unknown) => void>>();
+  readonly platforms = new Map<string, PlatformDefinition | PlatformExtension>();
+  definition?: PluginDefinition;
+  private settings: Record<string, unknown>;
 
   /**
-   * 合并插件分次声明的能力并通知主进程
-   * @param args - 本次声明的音源、事件、设置与菜单
+   * 保存已经过主进程校验的安装数据
+   * @param id - 主进程分配的实例编号
+   * @param spec - 激活时使用的文件位置和静态信息
    */
-  register: (args: RegisterArgs) => {
-    if (args.sources) {
-      record.registeredSources = { ...record.registeredSources, ...args.sources };
-      send({ kind: "sourcesUpdate", pluginId: record.pluginId, sources: record.registeredSources });
-    }
-    if (args.events || args.controls !== undefined || args.settings || args.menus) {
-      if (Array.isArray(args.settings)) {
-        for (const item of args.settings) {
-          if (!(item.key in record.userSettingsCache)) {
-            record.userSettingsCache[item.key] = item.default;
-          }
-        }
-      }
-      const previous = record.registration;
-      record.registration = {
-        events: Array.isArray(args.events) ? args.events : previous.events,
-        controls: args.controls === undefined ? previous.controls : Boolean(args.controls),
-        settings: Array.isArray(args.settings) ? args.settings : previous.settings,
-        menus: Array.isArray(args.menus) ? args.menus : previous.menus,
+  constructor(
+    readonly id: number,
+    readonly spec: PluginLoadSpec,
+  ) {
+    this.settings = spec.settings;
+  }
+
+  /**
+   * 以请求自身的生命期发起反向调用，取消时立即移除等待项
+   * @param requestId - 发起反向调用的业务请求号
+   * @param signal - 调用方或插件实例的取消信号
+   * @param method - 宿主服务标识
+   * @param args - 传给服务的参数
+   * @returns 宿主服务的执行结果
+   */
+  private remote<T>(
+    requestId: number,
+    signal: AbortSignal,
+    method: HostCallMethod,
+    args: unknown[],
+  ): Promise<T> {
+    return new Promise((resolve, reject) => {
+      signal.throwIfAborted();
+      const callId = ++sequence;
+      /** 终止已经失去调用方的宿主请求 */
+      const abort = () => finish(new PlatformError("cancelled", "宿主调用已取消"));
+      /**
+       * 释放反向调用的信号监听与等待项
+       * @param error - 宿主错误或取消原因
+       * @param value - 宿主返回的结果
+       */
+      const finish = (error?: Error, value?: unknown) => {
+        this.calls.delete(callId);
+        signal.removeEventListener("abort", abort);
+        if (error) reject(error);
+        else resolve(value as T);
       };
-      send({ kind: "registered", pluginId: record.pluginId, ...record.registration });
-    }
-  },
+      this.calls.set(callId, finish);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        send({ kind: "host", instance: this.id, requestId, callId, method, args });
+      } catch {
+        finish(new TypeError("宿主请求无法序列化"));
+      }
+    });
+  }
 
-  on: <A extends PluginAction>(action: A, handler: PluginActionHandler<A>) => {
-    record.handlers.set(action, handler as (req: unknown) => Promise<unknown>);
-  },
-
-  log: {
-    debug: (...args) =>
-      send({
-        kind: "log",
-        pluginId: record.pluginId,
-        level: "debug",
-        args: sanitizeForIpc(args) as unknown[],
-      }),
-    info: (...args) =>
-      send({
-        kind: "log",
-        pluginId: record.pluginId,
-        level: "info",
-        args: sanitizeForIpc(args) as unknown[],
-      }),
-    warn: (...args) =>
-      send({
-        kind: "log",
-        pluginId: record.pluginId,
-        level: "warn",
-        args: sanitizeForIpc(args) as unknown[],
-      }),
-    error: (...args) =>
-      send({
-        kind: "log",
-        pluginId: record.pluginId,
-        level: "error",
-        args: sanitizeForIpc(args) as unknown[],
-      }),
-  },
-
-  storage: {
-    get: <T = unknown>(key: string): Promise<T | null> =>
-      hostCall(record, "storage.get", [key]) as Promise<T | null>,
-    set: (key, value) => hostCall(record, "storage.set", [key, value]) as Promise<void>,
-    remove: (key) => hostCall(record, "storage.remove", [key]) as Promise<void>,
-    keys: () => hostCall(record, "storage.keys", []) as Promise<string[]>,
-  },
-
-  getSetting: <T = unknown>(key: string): T | undefined =>
-    record.userSettingsCache[key] as T | undefined,
-
-  player: {
-    on: (kind, handler) => {
-      const list = record.playerEventHandlers.get(kind) ?? [];
-      list.push(handler as (data: unknown) => void);
-      record.playerEventHandlers.set(kind, list);
-    },
-    play: () => void hostCall(record, "player.play", []).catch(() => {}),
-    pause: () => void hostCall(record, "player.pause", []).catch(() => {}),
-    next: () => void hostCall(record, "player.next", []).catch(() => {}),
-    prev: () => void hostCall(record, "player.prev", []).catch(() => {}),
-    seek: (positionMs: number) =>
-      void hostCall(record, "player.seek", [positionMs]).catch(() => {}),
-    setVolume: (volume: number) =>
-      void hostCall(record, "player.setVolume", [volume]).catch(() => {}),
-    getPosition: () => hostCall(record, "player.getPosition", []) as Promise<number>,
-    /**
-     * 请求宿主停止播放
-     */
-    stop: () => hostCall(record, "player.stop", []) as Promise<void>,
-    /**
-     * 请求宿主播放完整曲目
-     * @param track - 要播放的曲目
-     * @returns 已发送播放请求的曲目标识
-     */
-    playTrack: (track) => hostCall(record, "player.playTrack", [track]) as Promise<PlayTrackResult>,
-    /**
-     * 请求宿主将曲目加入播放队列
-     * @param tracks - 要加入的完整曲目
-     * @param position - 插入当前曲目之后或队列末尾
-     * @returns 本次提交的曲目数
-     */
-    addToQueue: (tracks, position = "next") =>
-      hostCall(record, "player.addToQueue", [tracks, position]) as Promise<AddToQueueResult>,
-    /**
-     * 请求宿主修改播放模式
-     * @param mode - 循环或随机播放模式
-     */
-    setPlayMode: (mode) => hostCall(record, "player.setPlayMode", [mode]) as Promise<void>,
-    /**
-     * 请求宿主读取当前播放队列
-     * @param options - 队列偏移与返回条数
-     * @returns 队列分页及当前播放索引
-     */
-    getQueue: (options) =>
-      hostCall(record, "player.getQueue", [options]) as Promise<PlaybackQueueSnapshot>,
-    /**
-     * 读取宿主播放状态
-     * @returns 播放状态、毫秒进度与播放模式
-     */
-    getStatus: () => hostCall(record, "player.getStatus", []) as Promise<PlaybackStatusSnapshot>,
-    /**
-     * 读取当前曲目的轻量快照
-     * @returns 当前曲目和播放进度，不包含歌词正文
-     */
-    getNowPlaying: () => hostCall(record, "player.getNowPlaying", []) as Promise<NowPlayingInfo>,
-  },
-
-  music: {
-    /**
-     * 通过宿主搜索在线曲目
-     * @param options - 平台、关键词与分页参数
-     * @returns 统一的曲目搜索结果
-     */
-    searchOnline: (options) =>
-      hostCall(record, "music.searchOnline", [options]) as Promise<OnlineSearchResult>,
-    /**
-     * 搜索宿主本地曲库
-     * @param query - 搜索关键词
-     * @param limit - 返回曲目数上限
-     * @returns 搜索总数和完整曲目
-     */
-    searchLibrary: (query, limit) =>
-      hostCall(record, "music.searchLibrary", [query, limit]) as Promise<LibrarySearchResult>,
-  },
-  api: {
-    /**
-     * 复用宿主登录状态调用平台接口
-     * @param platform - 平台标识
-     * @param name - 接口名称或路径
-     * @param params - 业务参数
-     * @returns 移除认证凭据后的业务响应
-     */
-    call: (platform, name, params) =>
-      hostCall(record, "api.call", [platform, name, params]) as Promise<ApiCallResponse>,
-  },
   /**
-   * 通过宿主显示插件通知
-   * @param message - 通知内容
+   * 绑定当前调用的取消信号，不向插件暴露其他实例
+   * @param requestId - 平台调用编号，激活上下文使用零
+   * @param signal - 本次调用的有效期限
+   * @param proxy - 本次请求可用的代理地址
+   * @returns 不包含其他插件信息的宿主服务
    */
-  notify: (message) => hostCall(record, "notify", [message]) as Promise<void>,
+  context(requestId: number, signal: AbortSignal, proxy?: string): PluginContext {
+    /**
+     * 用当前调用的身份访问宿主
+     * @param method - 宿主方法
+     * @param args - 发给宿主的参数
+     * @returns 方法的执行结果
+     */
+    const call = <T>(method: HostCallMethod, ...args: unknown[]) =>
+      this.remote<T>(requestId, signal, method, args);
+    /**
+     * 发送无需返回值的播放控制操作
+     * @param method - 播放控制方法
+     * @param args - 控制操作需要的参数
+     */
+    const control = (method: HostCallMethod, ...args: unknown[]) => {
+      void call(method, ...args).catch(() => {});
+    };
+    /**
+     * 为当前实例生成指定级别的日志方法
+     * @param level - 日志级别
+     * @returns 只接收脱敏诊断信息的记录函数
+     */
+    const log =
+      (level: "debug" | "info" | "warn" | "error") =>
+      (...args: unknown[]) => {
+        if (signal.aborted) return;
+        const lines = args
+          .slice(0, 8)
+          .map((arg) =>
+            typeof arg === "string"
+              ? arg.slice(0, 256)
+              : typeof arg === "number"
+                ? String(arg)
+                : "[data]",
+          );
+        send({ kind: "log", level, instance: this.id, args: lines });
+      };
+    return {
+      pluginId: this.spec.manifest.id,
+      locale: this.spec.locale,
+      appVersion: this.spec.appVersion,
+      signal,
+      proxy,
+      /**
+       * 委托宿主发送受授权的请求
+       * @param url - 请求地址
+       * @param opts - 方法、超时及响应选项
+       * @returns 不含宿主凭据的响应
+       */
+      request: (url, opts) => call("request", url, opts),
+      /**
+       * 通过播放器显示系统通知
+       * @param message - 通知正文
+       */
+      notify: (message) => call("notify", message),
+      storage: {
+        /**
+         * 读取当前插件存储的数据
+         * @param key - 插件命名空间内的键
+         * @returns 保存的数据或空值
+         */
+        get: (key) => call("storage.get", key),
+        /**
+         * 写入此插件的持久化命名空间
+         * @param key - 存储键
+         * @param value - 待保存的数据
+         */
+        set: (key, value) => call("storage.set", key, value),
+        /**
+         * 移除已保存的数据
+         * @param key - 存储键
+         */
+        remove: (key) => call("storage.remove", key),
+        /**
+         * 枚举当前插件保存的条目
+         * @returns 已使用的键
+         */
+        keys: () => call("storage.keys"),
+      },
+      music: {
+        /**
+         * 查询其他已启用平台
+         * @param options - 来源、关键词和分页条件
+         * @returns 目标平台返回的曲目页
+         */
+        searchOnline: (options) => call("music.searchOnline", options),
+        /**
+         * 搜索本地曲库
+         * @param query - 搜索关键词
+         * @param limit - 结果数量上限
+         * @returns 匹配项及其总数
+         */
+        searchLibrary: (query, limit) => call("music.searchLibrary", query, limit),
+      },
+      player: {
+        /** 继续播放当前曲目 */
+        play: () => control("player.play"),
+        /** 暂停当前播放 */
+        pause: () => control("player.pause"),
+        /** 播放队列下一项 */
+        next: () => control("player.next"),
+        /** 返回队列上一项 */
+        prev: () => control("player.prev"),
+        /**
+         * 跳转至目标播放位置
+         * @param ms - 播放位置，单位为毫秒
+         */
+        seek: (ms) => control("player.seek", ms),
+        /**
+         * 更新播放器音量
+         * @param v - 范围为零到一的音量值
+         */
+        setVolume: (v) => control("player.setVolume", v),
+        /**
+         * 读取实时播放位置
+         * @returns 播放位置，单位为毫秒
+         */
+        getPosition: () => call("player.getPosition"),
+        /** 停止播放并释放当前音源 */
+        stop: () => call("player.stop"),
+        /**
+         * 立即播放指定歌曲
+         * @param track - 通过公共曲目模型描述的歌曲
+         * @returns 实际播放的曲目标识
+         */
+        playTrack: (track) => call("player.playTrack", track),
+        /**
+         * 将一组歌曲加入播放队列
+         * @param tracks - 按顺序排列的曲目
+         * @param pos - 插入队列的位置
+         * @returns 实际加入的条数
+         */
+        addToQueue: (tracks, pos) => call("player.addToQueue", tracks, pos),
+        /**
+         * 切换循环或随机模式
+         * @param mode - 要变更的模式选项
+         */
+        setPlayMode: (mode) => call("player.setPlayMode", mode),
+        /**
+         * 获取当前队列的一页
+         * @param opts - 请求的偏移和条数
+         * @returns 队列快照和当前位置
+         */
+        getQueue: (opts) => call("player.getQueue", opts),
+        /**
+         * 获取当前播放状态
+         * @returns 播放、时长与设备状态
+         */
+        getStatus: () => call("player.getStatus"),
+        /**
+         * 读取正在播放的曲目信息
+         * @returns 不含完整歌词的播放快照
+         */
+        getNowPlaying: () => call("player.getNowPlaying"),
+        /**
+         * 只允许激活阶段绑定清单声明的事件
+         * @param event - 事件名称
+         * @param fn - 接收相应快照的回调
+         */
+        on: (event, fn) => {
+          if (requestId !== 0 || !this.spec.manifest.events?.includes(event))
+            throw new Error("请在激活时订阅已声明的事件");
+          const listeners = this.events.get(event) ?? new Set<EventListener>();
+          listeners.add(fn);
+          this.events.set(event, listeners);
+        },
+      },
+      log: { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") },
+      /**
+       * 读取当前实例的有效偏好
+       * @param key - 声明的设置键
+       * @returns 当前值，未声明时为空
+       */
+      getSetting: <T>(key: string) => this.settings[key] as T | undefined,
+      /**
+       * 在实例激活期间监听通用设置
+       * @param key - 声明的设置键
+       * @param fn - 收到新值时调用的函数
+       */
+      onSettingChange: (key, fn) => {
+        if (requestId !== 0 || !this.spec.manifest.settings?.some((field) => field.key === key))
+          throw new Error("请在激活时监听已声明的设置");
+        const listeners = this.changes.get(key) ?? new Set();
+        listeners.add(fn);
+        this.changes.set(key, listeners);
+      },
+    };
+  }
 
-  onSettingChange: (key: string, handler: (value: unknown) => void) => {
-    const list = record.settingChangeHandlers.get(key) ?? [];
-    list.push(handler);
-    record.settingChangeHandlers.set(key, list);
-  },
-});
+  /** 加载一次真实 ESM 入口，并核对作者包的能力与静态清单 */
+  async activate(): Promise<void> {
+    const url = pathToFileURL(this.spec.entry).href;
+    const { default: plugin } = (await import(/* @vite-ignore */ url)) as {
+      default: PluginDefinition;
+    };
+    this.lifetime.signal.throwIfAborted();
+    const { manifest } = this.spec;
+    // 主进程已验证清单和包摘要，这里仅核对导出，避免在插件进程重复装载校验库
+    const actual = describePlugin(plugin, manifest.version, manifest.sdk, manifest.entry);
+    if (!isDeepStrictEqual(actual, manifest))
+      throw new PlatformError("invalid", "插件导出与安装清单不一致");
+    this.definition = plugin;
+    for (const p of plugin.platforms ?? []) this.platforms.set(p.target ?? p.id, p);
+    await plugin.activate?.(this.context(0, this.lifetime.signal, this.spec.proxy));
+  }
 
-/** 把 utils 暴露给沙箱（原生 Node 模块包装，无状态可共享） */
-const buildUtils = (): object => ({
-  crypto: {
-    md5: (data: string | Uint8Array) =>
-      crypto
-        .createHash("md5")
-        .update(data as crypto.BinaryLike)
-        .digest("hex"),
-    sha1: (data: string | Uint8Array) =>
-      crypto
-        .createHash("sha1")
-        .update(data as crypto.BinaryLike)
-        .digest("hex"),
-    sha256: (data: string | Uint8Array) =>
-      crypto
-        .createHash("sha256")
-        .update(data as crypto.BinaryLike)
-        .digest("hex"),
-    hmac: (algo: string, key: string | Uint8Array, data: string | Uint8Array) =>
-      crypto
-        .createHmac(algo, key as crypto.BinaryLike)
-        .update(data as crypto.BinaryLike)
-        .digest("hex"),
-    randomBytes: (size: number) => crypto.randomBytes(size),
-    aesEncrypt: (
-      data: string | Uint8Array,
-      key: Buffer | Uint8Array,
-      mode: string,
-      iv?: Buffer | Uint8Array,
-    ) => {
-      const cipher = crypto.createCipheriv(mode, key as crypto.CipherKey, iv ?? null);
-      const input = typeof data === "string" ? Buffer.from(data, "utf-8") : Buffer.from(data);
-      return Buffer.concat([cipher.update(input), cipher.final()]);
-    },
-    aesDecrypt: (
-      data: Buffer | Uint8Array,
-      key: Buffer | Uint8Array,
-      mode: string,
-      iv?: Buffer | Uint8Array,
-    ) => {
-      const decipher = crypto.createDecipheriv(mode, key as crypto.CipherKey, iv ?? null);
-      return Buffer.concat([decipher.update(Buffer.from(data)), decipher.final()]);
-    },
-    rsaEncrypt: (data: Buffer | Uint8Array, publicKey: string) =>
-      crypto.publicEncrypt(publicKey, Buffer.from(data)),
-  },
-  buffer: {
-    from: (
-      data: ArrayBuffer | SharedArrayBuffer | string | Uint8Array | number[],
-      enc?: BufferEncoding,
-    ) => (typeof data === "string" ? Buffer.from(data, enc) : Buffer.from(data as ArrayBuffer)),
-    bufToString: (buf: Buffer | Uint8Array, enc: BufferEncoding = "utf-8") =>
-      Buffer.from(buf).toString(enc),
-    concat: (list: Array<Buffer | Uint8Array>) => Buffer.concat(list),
-  },
-  base64: {
-    encode: (data: string | Uint8Array) => Buffer.from(data as Buffer).toString("base64"),
-    decode: (data: string) => Buffer.from(data, "base64").toString("utf-8"),
-  },
-  zlib: {
-    inflate: (data: Buffer | Uint8Array) => zlib.inflateSync(data),
-    deflate: (data: Buffer | Uint8Array) => zlib.deflateSync(data),
-    gunzip: (data: Buffer | Uint8Array) => zlib.gunzipSync(data),
-    gzip: (data: Buffer | Uint8Array) => zlib.gzipSync(data),
-  },
-});
+  /**
+   * 逐项通知发生变更的设置
+   * @param values - 最新的完整设置值
+   */
+  update(values: Record<string, unknown>): void {
+    const previous = this.settings;
+    this.settings = values;
+    for (const [key, listeners] of this.changes)
+      if (values[key] !== previous[key]) {
+        for (const listener of listeners) this.notify(listener, values[key]);
+      }
+  }
 
-/** dispose 一个插件记录：中止在途、拒绝等待、清定时器与回调 */
-const disposeRecord = (record: PluginContextRecord): void => {
-  if (record.disposed) return;
-  record.disposed = true;
-  for (const ctrl of record.inflight.values()) {
+  /**
+   * 单个订阅异常不影响其他插件
+   * @param listener - 当前插件注册的订阅回调
+   * @param value - 本次事件或偏好变更
+   */
+  notify(listener: EventListener, value: unknown): void {
+    void Promise.resolve()
+      .then(() => listener(value as never))
+      .catch(() => {
+        if (!this.lifetime.signal.aborted)
+          send({ kind: "log", instance: this.id, level: "warn", args: ["插件订阅处理失败"] });
+      });
+  }
+
+  /** 取消在途操作，销毁插件自行持有的资源 */
+  async dispose(): Promise<void> {
+    this.lifetime.abort();
+    for (const task of this.tasks.values()) task.abort();
+    this.events.clear();
+    this.changes.clear();
+    this.platforms.clear();
+    await this.definition?.deactivate?.();
+  }
+
+  /**
+   * 按请求创建会话副本，完成后由宿主决定是否接受其变更
+   * @param msg - 已经绑定实例与可选平台会话的操作
+   */
+  async invoke(msg: InvokeOperation & { requestId: number }): Promise<void> {
+    const { requestId, instance, scope } = msg;
+    const ctrl = new AbortController();
+    const { signal } = ctrl;
+    this.tasks.set(requestId, ctrl);
+    let session: SessionChange | undefined;
+    let lastUploadProgress = 0;
     try {
+      const base = this.context(requestId, signal, msg.proxy);
+      let data: unknown;
+      if (scope && !("credentials" in scope)) {
+        const entry = this.platforms.get(scope.id);
+        const fn = entry?.target && entry.handlers[msg.action as ExtensionCapability];
+        if (!fn) throw new PlatformError("unsupported", "补充插件未提供此能力");
+        data = await fn(msg.params as never, Object.assign(base, { platformId: scope.id }));
+      } else if (scope) {
+        const entry = this.platforms.get(scope.id);
+        const fn = entry?.id && entry.handlers[msg.action as PlatformCapability];
+        if (!fn) throw new PlatformError("unsupported", "平台未提供此能力");
+        const context: PlatformContext = {
+          ...base,
+          platformId: scope.id,
+          settings: {
+            /**
+             * 读取当前平台声明的有效设置
+             * @param key - 平台声明的键
+             * @returns 本次生效的覆盖值或默认值
+             */
+            get: (key) => scope.settings[key],
+          },
+          session: {
+            version: scope.version,
+            /**
+             * 同一次调用优先读取刚提交的凭据
+             * @returns 当前请求可见的凭据快照
+             */
+            get credentials() {
+              return session?.credentials ?? scope.credentials;
+            },
+            /**
+             * 暂存本次会话变更，完成时交由宿主提交
+             * @param credentials - 最新的凭据记录
+             * @param reason - 本次切换或清除账号的原因
+             */
+            replace: (credentials, reason) => {
+              signal.throwIfAborted();
+              session = { credentials: { ...credentials }, reason: reason ?? session?.reason };
+            },
+          },
+          web: {
+            /**
+             * 在当前平台的独立页面中等待用户登录
+             * @param opts - 允许的登录范围与完成条件
+             * @returns 通过网页登录得到的候选会话
+             */
+            login: (opts) => this.remote(requestId, signal, "web.login", [opts]),
+            /**
+             * 在当前请求持有的页面内执行网页任务
+             * @param code - 只依赖网页环境的脚本
+             * @returns 可序列化的执行结果
+             */
+            evaluate: <T>(code: string) =>
+              this.remote<T>(requestId, signal, "web.evaluate", [code]),
+          },
+          /**
+           * 传递尚在执行的任务进度
+           * @param event - 当前批次数据或上传进度
+           */
+          emit: (event) => {
+            signal.throwIfAborted();
+            // 上传流按块读写，仅周期性转交中间进度，起始和结束事件始终送达
+            if (event.kind === "upload") {
+              const { stage, loaded, total } = event.progress;
+              const now = Date.now();
+              if (
+                stage === "uploading" &&
+                loaded > 0 &&
+                loaded < total &&
+                now - lastUploadProgress < 200
+              )
+                return;
+              lastUploadProgress = now;
+            }
+            send({ kind: "progress", instance, requestId, event });
+          },
+        };
+        data = await fn(msg.params as never, context);
+      } else {
+        if (msg.action !== "menuClick" || !this.definition?.menuClick)
+          throw new PlatformError("unsupported", "未提供菜单操作");
+        data = await this.definition.menuClick(msg.params as never, base);
+      }
+      if (!signal.aborted) send({ kind: "result", instance, requestId, data, session });
+    } catch (error) {
+      if (!signal.aborted)
+        send({
+          kind: "result",
+          instance,
+          requestId,
+          error: publicError(error, "插件调用失败"),
+          session: session?.reason === "expired" ? session : undefined,
+        });
+    } finally {
+      this.tasks.delete(requestId);
       ctrl.abort();
-    } catch {
-      /* ignore */
     }
   }
-  record.inflight.clear();
-  for (const waiter of record.hostCallWaiters.values()) {
-    waiter.reject(Object.assign(new Error("plugin unloaded"), { code: "PLUGIN_NOT_READY" }));
-  }
-  record.hostCallWaiters.clear();
-  for (const handle of record.timers) clearTimeout(handle);
-  record.timers.clear();
-  for (const handle of record.immediates) clearImmediate(handle);
-  record.immediates.clear();
-  record.handlers.clear();
-  record.playerEventHandlers.clear();
-  record.settingChangeHandlers.clear();
-};
-
-/** 卸载插件：dispose 记录并从表中移除（vm 上下文随引用释放被 GC 回收） */
-const unloadPlugin = (pluginId: string): void => {
-  const record = plugins.get(pluginId);
-  if (!record) return;
-  disposeRecord(record);
-  plugins.delete(pluginId);
-};
+}
 
 /**
- * 创建沙箱并执行插件脚本
- * @param spec - 插件脚本与初始化参数
+ * 区分进程心跳、生命周期以及归属当前实例的调用
+ * @param msg - 从父进程收到的消息
  */
-const loadPluginIntoContext = (spec: LoadSpec): void => {
-  if (plugins.has(spec.pluginId)) return;
-
-  const record: PluginContextRecord = {
-    pluginId: spec.pluginId,
-    handlers: new Map(),
-    playerEventHandlers: new Map(),
-    settingChangeHandlers: new Map(),
-    registeredSources: {},
-    registration: { events: [], controls: false, settings: [], menus: [] },
-    inflight: new Map(),
-    hostCallWaiters: new Map(),
-    userSettingsCache: spec.userSettings ?? {},
-    timers: new Set(),
-    immediates: new Set(),
-    disposed: false,
-  };
-  plugins.set(spec.pluginId, record);
-
-  const splayer = buildSplayer(record, spec);
-  (splayer as any).utils = buildUtils();
-
-  const timerApi = makeTimers(record);
-  const sandboxGlobal: Record<string, unknown> = {
-    splayer,
-    Buffer,
-    ...timerApi,
-    queueMicrotask,
-    Promise,
-    URL,
-    URLSearchParams,
-    TextEncoder,
-    TextDecoder,
-    btoa: (str: string): string => Buffer.from(str, "binary").toString("base64"),
-    atob: (str: string): string => Buffer.from(str, "base64").toString("binary"),
-    console: {
-      log: splayer.log.info,
-      info: splayer.log.info,
-      debug: splayer.log.debug,
-      warn: splayer.log.warn,
-      error: splayer.log.error,
-      group: splayer.log.info,
-      groupCollapsed: splayer.log.info,
-      groupEnd: (): void => {},
-      table: splayer.log.info,
-      dir: splayer.log.info,
-      dirxml: splayer.log.info,
-      trace: splayer.log.debug,
-      clear: (): void => {},
-      time: (_label?: string): void => {},
-      timeEnd: (_label?: string): void => {},
-      timeLog: (_label?: string, ..._data: unknown[]): void => {},
-      count: (_label?: string): void => {},
-      countReset: (_label?: string): void => {},
-      assert: (condition?: boolean, ...args: unknown[]): void => {
-        if (!condition) splayer.log.error(...args);
-      },
-    },
-  };
-
-  sandboxGlobal.globalThis = sandboxGlobal;
-  sandboxGlobal.window = sandboxGlobal;
-  sandboxGlobal.self = sandboxGlobal;
-
-  installLxShim(
-    sandboxGlobal,
-    splayer,
-    record.handlers,
-    (sources) => {
-      record.registeredSources = { ...record.registeredSources, ...sources };
-      send({ kind: "sourcesUpdate", pluginId: record.pluginId, sources: record.registeredSources });
-    },
-    (info) => {
-      send({ kind: "updateAvailable", pluginId: record.pluginId, info });
-    },
-    {
-      name: spec.scriptInfo.name,
-      description: spec.scriptInfo.description,
-      version: spec.scriptInfo.version,
-      author: spec.scriptInfo.author,
-      homepage: spec.scriptInfo.homepage,
-      rawScript: spec.source,
-    },
-  );
-
-  const context = vm.createContext(sandboxGlobal, {
-    name: `plugin:${spec.pluginId}`,
-    codeGeneration: { strings: true, wasm: false },
-  });
-
-  try {
-    const script = new vm.Script(spec.source, { filename: `plugin-${spec.pluginId}.js` });
-    script.runInContext(context, { timeout: 10_000, breakOnSigint: false });
-  } catch (err) {
-    const hasSources = Object.keys(record.registeredSources).length > 0;
-    const hasHandlers = record.handlers.size > 0;
-    if (hasSources || hasHandlers) {
-      send({
-        kind: "log",
-        pluginId: spec.pluginId,
-        level: "warn",
-        args: [
-          "[host] 插件脚本顶层执行抛出异常（音源/处理器已就绪，降级忽略）:",
-          err instanceof Error ? err.message : String(err),
-        ],
-      });
-    } else {
-      disposeRecord(record);
-      plugins.delete(spec.pluginId);
-      send({
-        kind: "fatal",
-        pluginId: spec.pluginId,
-        error: {
-          code: "PLUGIN_SCRIPT_ERROR",
-          message: err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err),
-        },
-      });
-      return;
-    }
+const receive = async (msg: WorkerRequest): Promise<void> => {
+  if (msg.kind === "ping") {
+    send({ kind: "pong" });
+    return;
   }
-
-  // 脚本同步部分执行完，再 microtask 后上报 ready（兼容 lx 异步 inited）
-  queueMicrotask(() => {
-    if (record.disposed) return;
-    send({ kind: "ready", pluginId: spec.pluginId, sources: record.registeredSources });
-  });
+  const { instance } = msg;
+  if (msg.kind === "activate") {
+    const next = new Instance(instance, msg.spec);
+    instances.set(instance, next);
+    try {
+      await next.activate();
+      if (instances.get(instance) === next)
+        send({ kind: "result", instance, requestId: msg.requestId });
+    } catch (error) {
+      send({
+        kind: "result",
+        instance,
+        requestId: msg.requestId,
+        error: publicError(error, "插件激活失败"),
+      });
+    }
+    return;
+  }
+  const active = instances.get(instance);
+  if (!active) return;
+  switch (msg.kind) {
+    case "deactivate":
+      instances.delete(instance);
+      try {
+        await active.dispose();
+      } finally {
+        send({ kind: "result", instance, requestId: msg.requestId });
+      }
+      break;
+    case "cancel":
+      active.tasks.get(msg.requestId)?.abort();
+      break;
+    case "invoke":
+      await active.invoke(msg);
+      break;
+    case "event":
+      for (const listener of active.events.get(msg.event) ?? []) active.notify(listener, msg.data);
+      break;
+    case "settings":
+      active.update(msg.values);
+      break;
+    case "reply":
+      active.calls.get(msg.callId)?.(
+        msg.error
+          ? Object.assign(new Error(msg.error.message), { code: msg.error.code })
+          : undefined,
+        msg.data,
+      );
+      break;
+  }
 };
 
-parentPort.on("message", async (event) => {
-  const msg = event.data;
-  try {
-    switch (msg.kind) {
-      case "loadPlugin":
-        loadPluginIntoContext(msg);
-        return;
-      case "unloadPlugin":
-        unloadPlugin(msg.pluginId);
-        return;
-      case "ping":
-        send({ kind: "pong" });
-        return;
-      case "cancel": {
-        const record = plugins.get(msg.pluginId);
-        const ctrl = record?.inflight.get(msg.requestId);
-        if (record && ctrl) {
-          ctrl.abort();
-          record.inflight.delete(msg.requestId);
-        }
-        return;
-      }
-      case "event": {
-        const record = plugins.get(msg.pluginId);
-        if (!record) return;
-        const handlers = record.playerEventHandlers.get(msg.event);
-        if (handlers) {
-          for (const handler of handlers) {
-            try {
-              handler(msg.data);
-            } catch {
-              // 隔离插件回调异常
-            }
-          }
-        }
-        return;
-      }
-      case "settingsUpdate": {
-        const record = plugins.get(msg.pluginId);
-        if (!record) return;
-        for (const [key, value] of Object.entries(msg.settings)) {
-          record.userSettingsCache[key] = value;
-          const handlers = record.settingChangeHandlers.get(key);
-          if (handlers) {
-            for (const handler of handlers) {
-              try {
-                handler(value);
-              } catch {
-                // 隔离插件回调异常
-              }
-            }
-          }
-        }
-        return;
-      }
-      case "hostResult": {
-        const record = plugins.get(msg.pluginId);
-        const waiter = record?.hostCallWaiters.get(msg.callId);
-        if (!record || !waiter) return;
-        record.hostCallWaiters.delete(msg.callId);
-        if (msg.ok) waiter.resolve(msg.data);
-        else {
-          const err = new Error(msg.error?.message ?? "host call failed");
-
-          (err as any).code = msg.error?.code;
-          waiter.reject(err);
-        }
-        return;
-      }
-      case "call": {
-        const record = plugins.get(msg.pluginId);
-        if (!record) {
-          send({
-            kind: "result",
-            pluginId: msg.pluginId,
-            requestId: msg.requestId,
-            ok: false,
-            error: { code: "PLUGIN_NOT_READY", message: "plugin not loaded" },
-          });
-          return;
-        }
-        const handler = record.handlers.get(msg.action);
-        if (!handler) {
-          send({
-            kind: "result",
-            pluginId: msg.pluginId,
-            requestId: msg.requestId,
-            ok: false,
-            error: {
-              code: "PLUGIN_ACTION_UNSUPPORTED",
-              message: `action "${msg.action}" not registered`,
-            },
-          });
-          return;
-        }
-        const ctrl = new AbortController();
-        record.inflight.set(msg.requestId, ctrl);
-        try {
-          const data = await handler(msg.params);
-          record.inflight.delete(msg.requestId);
-          if (ctrl.signal.aborted) {
-            send({
-              kind: "result",
-              pluginId: msg.pluginId,
-              requestId: msg.requestId,
-              ok: false,
-              error: { code: "PLUGIN_CANCELLED", message: "cancelled" },
-            });
-          } else {
-            send({
-              kind: "result",
-              pluginId: msg.pluginId,
-              requestId: msg.requestId,
-              ok: true,
-              data,
-            });
-          }
-        } catch (err) {
-          record.inflight.delete(msg.requestId);
-          send({
-            kind: "result",
-            pluginId: msg.pluginId,
-            requestId: msg.requestId,
-            ok: false,
-            error: {
-              code:
-                typeof (err as any)?.code === "string" ? (err as any).code : "PLUGIN_HANDLER_ERROR",
-              message: err instanceof Error ? err.message : String(err),
-            },
-          });
-        }
-        return;
-      }
-    }
-  } catch (err) {
-    // 派发自身出错：能归因就 dispose 该插件并回 fatal，否则 host 级日志
-    const pluginId = (msg as { pluginId?: string }).pluginId;
-    const record = pluginId ? plugins.get(pluginId) : undefined;
-    if (pluginId && record) {
-      disposeRecord(record);
-      plugins.delete(pluginId);
-      send({
-        kind: "fatal",
-        pluginId,
-        error: {
-          code: "PLUGIN_UNKNOWN",
-          message: err instanceof Error ? err.message : String(err),
-        },
-      });
-    } else {
-      send({ kind: "log", level: "error", args: ["host message error:", String(err)] });
-    }
-  }
-});
-
-// 插件未捕获的异步异常：记 host 级日志但不退进程，保护其它插件存活
-process.on("unhandledRejection", (reason) => {
-  send({
-    kind: "log",
-    level: "error",
-    args: ["unhandledRejection:", reason instanceof Error ? reason.message : reason],
+port.on("message", ({ data }: { data: WorkerRequest }) => {
+  void receive(data).catch(() => {
+    if ("instance" in data)
+      send({ kind: "log", level: "error", instance: data.instance, args: ["插件消息处理失败"] });
   });
 });
-process.on("uncaughtException", (err) => {
-  send({ kind: "log", level: "error", args: ["uncaughtException:", err.message] });
-});
-
-// host 进程就绪
-send({ kind: "hostReady" });
+send({ kind: "ready" });

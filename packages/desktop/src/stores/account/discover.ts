@@ -1,4 +1,4 @@
-import type { PlatformDiscover } from "@/services/platform/types";
+import type { PlatformAdapter } from "@/services/platform";
 import type { Ref } from "vue";
 import type { CoverItem } from "@splayer/sdk";
 
@@ -23,11 +23,10 @@ const safe = (label: string, task: Promise<CoverItem[]>): Promise<CoverItem[] | 
  * @returns 推荐内容及加载和清理操作
  */
 export const createDiscover = (
-  adapter: PlatformDiscover,
+  adapter: PlatformAdapter,
   isLoggedIn: Ref<boolean>,
   session: Ref<AbortSignal>,
 ) => {
-  const { fetchRecommendPlaylists, fetchRadarPlaylists, fetchArtists, fetchNewAlbums } = adapter;
   let loadedAt = 0;
   let pending: Promise<void> | null = null;
   /** 推荐歌单 / 专属歌单 */
@@ -56,10 +55,21 @@ export const createDiscover = (
     const version = session.value;
     const loggedIn = isLoggedIn.value;
     pending = Promise.all([
-      safe("recommend playlists", fetchRecommendPlaylists(loggedIn)),
-      loggedIn && fetchRadarPlaylists ? safe("radar playlists", fetchRadarPlaylists()) : undefined,
-      safe("artists", fetchArtists()),
-      safe("new albums", fetchNewAlbums()),
+      adapter.has("discover.playlists")
+        ? safe(
+            "recommend playlists",
+            adapter.invoke("discover.playlists", { loggedIn }, { signal: version }),
+          )
+        : undefined,
+      loggedIn && adapter.has("discover.radar")
+        ? safe("radar playlists", adapter.invoke("discover.radar", undefined, { signal: version }))
+        : undefined,
+      adapter.has("discover.artists")
+        ? safe("artists", adapter.invoke("discover.artists", undefined, { signal: version }))
+        : undefined,
+      adapter.has("discover.albums")
+        ? safe("new albums", adapter.invoke("discover.albums", undefined, { signal: version }))
+        : undefined,
     ])
       .then(([recommend, radar, artistList, albums]) => {
         if (version.aborted || (!recommend && !radar && !artistList && !albums)) return;

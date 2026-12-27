@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME, platformAdapters } from "@/services/platform";
+import { getPlatformName } from "@/services/platform";
 import { audioPlatform } from "@/core/player";
-import { isPlatform } from "@shared/types/platform";
-import type { Artist } from "@splayer/sdk";
-import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
@@ -12,6 +9,8 @@ import {
   canNavigateToResource,
   navigateToResource,
   type ResourceNavigationTarget,
+  artistTarget,
+  albumTarget,
 } from "@/utils/navigate";
 import { getValidArtists } from "@shared/utils/track";
 import { setPlayerExpanded } from "@/services/playerTransition";
@@ -39,16 +38,6 @@ const settings = useSettingsStore();
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 const artists = computed(() => getValidArtists(displayTrack.value?.artists));
 
-/** 歌词来源偏好下拉选项 */
-const lyricSourceOptions = computed<SSelectOption[]>(() => [
-  { value: "auto", label: t("settings.lyricSourcePreference.auto") },
-  ...platformAdapters.map(({ id, name }) => ({
-    value: id,
-    label: t("settings.lyricSourcePreference.prefer", { name }),
-  })),
-  { value: "self", label: t("settings.lyricSourcePreference.self") },
-]);
-
 /** 当前歌曲是否手动选择过歌词，此时来源偏好不生效 */
 const manualPicked = ref(false);
 
@@ -64,44 +53,6 @@ watch(
 );
 
 /**
- * 生成歌手详情页跳转目标
- * @param artist - 当前歌曲的歌手
- * @returns 携带服务器身份的详情页目标
- */
-const artistTarget = (artist: Artist): ResourceNavigationTarget => ({
-  type: "artist",
-  source: displayTrack.value?.source,
-  serverId: displayTrack.value?.serverId,
-  id: artist.id,
-  name: artist.name,
-});
-
-/**
- * 判断歌手是否具有可跳转的详情页
- * @param artist - 当前歌曲的歌手
- * @returns 是否支持跳转
- */
-const isArtistLinkable = (artist: Artist): boolean => canNavigateToResource(artistTarget(artist));
-
-/** 当前专辑详情页跳转目标 */
-const albumTarget = computed<ResourceNavigationTarget | null>(() => {
-  const track = displayTrack.value;
-  if (!track?.album?.name) return null;
-  return {
-    type: "album",
-    source: track.source,
-    serverId: track.serverId,
-    id: track.album.id,
-    name: track.album.name,
-  };
-});
-
-/** 专辑是否可跳转 */
-const isAlbumLinkable = computed(() =>
-  albumTarget.value ? canNavigateToResource(albumTarget.value) : false,
-);
-
-/**
  * 跳转详情页并收起全屏播放器
  * @param target - 详情页目标
  */
@@ -113,11 +64,9 @@ const goToResource = (target: ResourceNavigationTarget | null): void => {
 const sourceLabel = computed(() => {
   if (displayTrack.value?.cloud) return "CLOUD";
   const source = audioPlatform.value ?? displayTrack.value?.source;
-  if (isPlatform(source)) return PLATFORM_SHORT_NAME[source];
-  if (!source) return "LOCAL";
-  if (source === "local") return "LOCAL";
+  if (!source || source === "local") return "LOCAL";
   if (source === "streaming") return "STREAMING";
-  return source.toUpperCase();
+  return getPlatformName(source);
 });
 
 /** 音质等级标签 */
@@ -218,8 +167,8 @@ const alignItems = computed(() => {
       </STooltip>
       <SPopselect
         v-else
-        v-model="settings.lyric.lyricSourcePreference"
-        :options="lyricSourceOptions"
+        v-model="settings.activeLyricSource"
+        :options="settings.lyricSourceOptions"
         side="top"
         :side-offset="8"
         cover
@@ -241,9 +190,11 @@ const alignItems = computed(() => {
           <template v-for="(artist, index) in artists" :key="`${artist.id ?? ''}-${index}`">
             <span
               :class="
-                isArtistLinkable(artist) ? 'cursor-pointer transition-colors hover:text-cover' : ''
+                canNavigateToResource(artistTarget(displayTrack, artist))
+                  ? 'cursor-pointer transition-colors hover:text-cover'
+                  : ''
               "
-              @click="goToResource(artistTarget(artist))"
+              @click="goToResource(artistTarget(displayTrack, artist))"
             >
               {{ artist.name }}
             </span>
@@ -258,8 +209,12 @@ const alignItems = computed(() => {
       <IconLucideDisc3 class="shrink-0 translate-y-px text-cover/40" />
       <span
         class="truncate"
-        :class="isAlbumLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
-        @click="goToResource(albumTarget)"
+        :class="
+          canNavigateToResource(albumTarget(displayTrack))
+            ? 'cursor-pointer transition-colors hover:text-cover'
+            : ''
+        "
+        @click="goToResource(albumTarget(displayTrack))"
       >
         {{ albumText }}
       </span>

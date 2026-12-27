@@ -1,9 +1,8 @@
 <script setup lang="ts">
 defineOptions({ name: "Artist" });
 
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
-import type { PlaybackContext } from "@shared/types/player";
-import type { ArtistProfile, CoverItem, TrackSource } from "@splayer/sdk";
+import { getPlatformAdapter, getPlatformName } from "@/services/platform";
+import type { ArtistProfile, CoverItem, PlaybackContext, TrackSource } from "@splayer/sdk";
 import { useLibraryStore } from "@/stores/library";
 import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
@@ -138,6 +137,16 @@ if (library || streaming) {
       needsReload = true;
     },
   );
+} else {
+  watch(
+    () => getPlatformAdapter(source)?.instance,
+    () => {
+      loadAbort?.abort();
+      artist.value = null;
+      if (isCurrentArtist.value) void loadArtist();
+      else needsReload = true;
+    },
+  );
 }
 
 /** 首次进入时加载详情，返回时重取失效或未加载成功的数据 */
@@ -170,10 +179,14 @@ const handlePlayAll = () => {
 
 /** 收藏目标始终绑定到当前歌手的来源 */
 const libraryForArtist = computed(() => accounts.getLibrary(artist.value?.source));
+const toggleArtist = computed(
+  () => libraryForArtist.value?.toggleArtistFollow ?? libraryForArtist.value?.toggleArtistSubscribe,
+);
 const canSubscribeArtist = computed(() => {
   const library = libraryForArtist.value;
   return (
-    !!library?.toggleArtistSubscribe &&
+    !!library &&
+    !!toggleArtist.value &&
     (!library.isLoggedIn || !library.favoritesState || library.favoritesState("artist") === "ready")
   );
 });
@@ -183,7 +196,7 @@ const isArtistSubscribed = computed(
 
 /** 歌手关注与资源收藏使用各自的操作文案 */
 const artistActionLabel = computed(() => {
-  if (libraryForArtist.value?.artistAction === "follow")
+  if (libraryForArtist.value?.toggleArtistFollow)
     return t(isArtistSubscribed.value ? "collection.unfollow" : "collection.follow");
   return t(isArtistSubscribed.value ? "collection.unsubscribe" : "collection.subscribe");
 });
@@ -195,15 +208,16 @@ const artistSubBusy = ref(false);
 const handleToggleSubscribe = async (): Promise<void> => {
   const current = artist.value;
   const library = libraryForArtist.value;
-  if (!current || !library?.toggleArtistSubscribe || artistSubBusy.value) return;
+  const toggle = toggleArtist.value;
+  if (!current || !library || !toggle || artistSubBusy.value) return;
   if (!library.isLoggedIn) {
-    toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[library.provider] }));
+    toast.warning(t("liked.toast.needLogin", { name: getPlatformName(library.provider) }));
     return;
   }
   const session = library.session;
   artistSubBusy.value = true;
   try {
-    await library.toggleArtistSubscribe(current.id, !isArtistSubscribed.value);
+    await toggle(current.id, !isArtistSubscribed.value);
   } catch (err) {
     if (session.aborted) return;
     toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));

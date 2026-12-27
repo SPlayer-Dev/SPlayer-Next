@@ -1,46 +1,46 @@
 # TypeScript SDK
 
-`@splayer/sdk` provides types and constants shared by SPlayer and its plugins. [JavaScript plugins](/en/plugins/development) can use the injected `splayer` object directly. TypeScript authors can use the SDK to check event names, request parameters and return values.
+The player and plugins share `@splayer/sdk`. It provides media types, enums, `definePlugin`, manifest validation and build commands. Import public members from the package root. See [Build your first plugin](/en/plugins/development) for setup.
 
-## Local installation
+## Find a type
 
-Run these commands from the SPlayer-Next repository root. The current version has not been published to npm.
+| Area                  | Common exports                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| Tracks and credits    | `Track`, `Artist`, `Album`, `Playlist`, `TrackFee`                                            |
+| Navigable resources   | `OnlineArtist`, `OnlineAlbum`, `OnlinePlaylist`, `OnlineTrack`                                |
+| Platform methods      | `PlatformDefinition`, `PlatformActions`, `PlatformInput`, `PlatformResult`, `PlatformContext` |
+| Accounts and settings | `AccountStatus`, `PlatformProfile`, `PlatformSetting`, `PluginSettingItem`                    |
+| Host services         | `PluginContext`, `PluginPlayerApi`, `PlaybackEventData`, `PlatformError`                      |
+| Platform extensions   | `PlatformExtension`, `ExtensionCapability`, `ExtensionContext`, `EXTENSION_CAPABILITIES`      |
+| Track menus           | `PluginMenuItem`, `MenuClickReq`, `MenuClickRes`                                              |
 
-```bash
-pnpm install
-pnpm --filter @splayer/sdk pack --pack-destination ./dist
-```
+## Implement a method in a separate file
 
-Copy the generated `.tgz` to your plugin project and run `pnpm add ./splayer-sdk-0.1.0-alpha.0.tgz` there, using the actual archive name. The desktop app uses `workspace:*` to read SDK sources directly, so changes in the workspace require no packaging step.
-
-## Type a script
+TypeScript infers arguments and results for methods inside `definePlugin`. Use the method’s own type when extracting it into a module.
 
 ```ts
-import type { HostApi, Track } from "@splayer/sdk";
+import type { PlatformActions, Track } from "@splayer/sdk";
 
-declare const splayer: HostApi;
-
-/** Log the current track when one is available */
-function logTrack(track: Track | null) {
-  if (track) splayer.log.info(track.title, track.duration);
-}
-
-splayer.register({ events: ["trackChange"] });
-splayer.player.on("trackChange", ({ track }) => logTrack(track));
+/** Convert seconds from the service to milliseconds */
+export const search: PlatformActions["search.tracks"] = ({ keyword, offset }, { platformId }) => {
+  const seconds = 90;
+  const track: Track = {
+    source: platformId,
+    id: "demo",
+    title: keyword,
+    artists: [],
+    duration: seconds * 1000,
+  };
+  return { items: offset ? [] : [track], total: 1, nextOffset: 1, hasMore: false };
+};
 ```
 
-`Track.duration` is measured in milliseconds. The script loader accepts a single JavaScript file. Compile or bundle your code into a plain script, preserve the [plugin header](/en/plugins/development), and check that the output contains no `import`, `export` or `require`. Bundle any runtime constants you use.
+Reference the function as `"search.tracks": search` in your platform’s `handlers`. Use `PlatformInput<"search.tracks">` and `PlatformResult<"search.tracks">` for separate input and result types.
 
-## Common exports
+## Normalize data
 
-| Purpose                                          | Exports                                                                          |
-| ------------------------------------------------ | -------------------------------------------------------------------------------- |
-| [Media data](/en/types)                          | `Track`, `Artist`, `Album`, `Playlist`, `QualityLevel`                           |
-| [Online resources](/en/types#online-resources)   | `OnlineArtist`, `OnlineAlbum`, `OnlinePlaylist`, `OnlineTrack`, `OnlineResource` |
-| [Common APIs](/en/plugins/api)                   | `HostApi`, `RegisterArgs`, `PluginSettingItem`                                   |
-| [Source resolution](/en/plugins/source)          | `ActionIO`, `MusicUrlReq`, `MusicUrlRes`                                         |
-| [Platform comments](/en/types#platform-comments) | `PlatformComments`, `MusicCommentQuery`, `MusicCommentPage`, `MusicCommentItem`  |
-| [Playback control](/en/plugins/control)          | `PluginPlayerApi`, `PlaybackEventData`, `PlaybackQueueSnapshot`                  |
-| Runtime constants                                | `QUALITY_LEVELS`, `PLUGIN_GRANTS`, `HOST_API_LEVEL`                              |
+Use milliseconds for track durations, playback positions and expiry timestamps. Keep each platform’s original resource ID and set `source`. An artist credit may have only a `name`. A navigable artist also needs `id`, `source` and `kind: "artist"`.
 
-The SDK also contains models shared by the built-in platform adapters. See [supported actions](/en/plugins/source#actions) for the source actions scripts can register. Lyric types reference `lyric-kit`. Include `DOM` if you set TypeScript's `lib` option explicitly.
+Supply a 300 px thumbnail in `cover` and a separate full-size image in `coverOriginal`. See the [type reference](/en/types).
+
+Keep provider-specific fields and request types inside the plugin. The player owns IPC, window management and application settings.

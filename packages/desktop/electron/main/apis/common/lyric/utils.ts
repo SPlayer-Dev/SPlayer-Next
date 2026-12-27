@@ -14,14 +14,6 @@ export {
 import type { LyricCandidateTag } from "@shared/types/lyrics";
 import type { Track } from "@splayer/sdk";
 
-/** 按歌曲标识直取歌词时的附加信息 */
-export interface LyricLookupOptions {
-  /** KG 用于辅助匹配的歌名和时长 */
-  track?: Track;
-  /** 手动匹配时关闭 TTML 预热 */
-  prefetch?: boolean;
-}
-
 /** 搜索关键词用全部歌手，减少平台返回同名异歌手候选 */
 export const buildLyricSearchKeyword = (track: Track): string =>
   [track.title, track.artists.map((artist) => artist.name).join(" ")]

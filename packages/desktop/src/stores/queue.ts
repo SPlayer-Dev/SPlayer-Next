@@ -1,7 +1,12 @@
-import { trackKey, sameTrack, type TrackIdentity } from "@/utils/track";
+import type {
+  PlaybackContext,
+  PlaybackQueueItem,
+  RepeatMode,
+  ShuffleMode,
+  Track,
+} from "@splayer/sdk";
+import { trackKey, sameTrack, type TrackIdentity } from "@shared/utils/track";
 import localforage from "localforage";
-import type { RepeatMode, ShuffleMode, Track } from "@splayer/sdk";
-import type { PlaybackContext, PlaybackQueueItem } from "@shared/types/player";
 
 /** 持久化存储实例 */
 const db = localforage.createInstance({ name: "splayer", storeName: "queue" });
@@ -469,6 +474,5 @@ export const getQueueItem = (index: number): PlaybackQueueItem | null => {
  * @returns 索引位置，未找到返回 -1
  */
 export const findTrackIndex = (track: TrackIdentity): number => {
-  const key = trackKey(track);
-  return queueEntries.value.findIndex((item) => trackKey(item.track) === key);
+  return queueEntries.value.findIndex((item) => sameTrack(item.track, track));
 };

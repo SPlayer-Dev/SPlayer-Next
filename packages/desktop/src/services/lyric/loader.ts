@@ -7,17 +7,17 @@ import type { TrackDetail } from "@shared/types/player";
 import type { LyricFormat, LyricInput } from "lyric-kit";
 import type { LyricData } from "@shared/types/lyrics";
 
-import { isPlatform } from "@shared/types/platform";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { isPlatform } from "@/services/platform";
+import { isPrivateTrack } from "@shared/utils/track";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { DEFAULT_LYRIC_FORMAT_ORDER } from "@/types/settings";
 import {
   embeddedLyricFromDetail,
   isBetterFormat,
-  isPluginLyricPreferred,
+  preferSupplementalLyric,
   resolveOnlineByPreference,
-  resolvePluginLyric,
+  resolveSupplementalLyric,
   resolveStreamingByPreference,
   resolveTTMLOverlay,
   resolveUserLyric,
@@ -248,6 +248,7 @@ const applyOnline = (
   const alreadyCommitted =
     current?.source === "online" &&
     current.platform === online.source.platform &&
+    current.pluginId === online.source.pluginId &&
     current.format === online.source.format;
   // 已经提交过在线歌词，检查是否需要回退本地或触发 TTML 覆盖
   if (alreadyCommitted) {
@@ -262,10 +263,10 @@ const applyOnline = (
     return;
   }
   // 尝试提交在线歌词
-  const preference = useSettingsStore().lyric.lyricSourcePreference;
+  const preference = useSettingsStore().activeLyricSource;
   // 仅自动模式是智能选择，其余（含跟随自身）均为用户显式指令，来源权威高于格式优劣
   const isExplicit = preference !== "auto";
-  // 自动模式下，若当前已展示更优歌词（如候选抢占或插件优选），不降级覆盖
+  // 自动模式下，若当前已展示更优歌词（如候选抢占或补充歌词优选），不降级覆盖
   const shownFormat = shownLyricFormat();
   if (!isExplicit && shownFormat && !isBetterFormat(online.source.format, shownFormat)) {
     return;
@@ -297,45 +298,44 @@ const tryUserLyric = async (token: number, track: Track): Promise<boolean> => {
 };
 
 /**
- * 插件兜底匹配歌词：内置平台都没歌词时，向声明 musicLyric 的插件源逐个兜底
+ * 常规来源没有歌词时，逐个查询同平台的补充实现
  * @param token - 竞态 token
  * @param track - 歌曲信息
  * @returns 是否已提交有效歌词
  */
-const tryPluginFallback = async (token: number, track: Track): Promise<boolean> => {
-  if (isPluginLyricPreferred()) return false;
-  const resolved = await resolvePluginLyric(track);
+const trySupplementalLyric = async (token: number, track: Track): Promise<boolean> => {
+  if (preferSupplementalLyric()) return false;
+  const resolved = await resolveSupplementalLyric(track);
   if (token !== currentToken) return false;
   return resolved ? commitResolvedAndHasParsed(token, resolved) : false;
 };
 
 /**
- * 插件优先加载
- * 插件请求与正常流程并发发出，任意一方就绪且更优时立即抢占展示
+ * 开启补充歌词优选后并行查询，仅在格式更优时替换当前显示
  * @param token - 竞态 token
  * @param track - 歌曲信息
  * @param run - 正常加载流程
  */
-const withPluginPrefer = async (
+const withSupplementalLyric = async (
   token: number,
   track: Track,
   run: () => Promise<void>,
 ): Promise<void> => {
-  if (!isPluginLyricPreferred()) {
+  if (!preferSupplementalLyric()) {
     await run();
     return;
   }
-  const pluginTask = resolvePluginLyric(track).then((plugin) => {
-    if (plugin && token === currentToken) {
-      commitIfBetter(token, plugin.source, plugin.input);
+  const pending = resolveSupplementalLyric(track).then((supplement) => {
+    if (supplement && token === currentToken) {
+      commitIfBetter(token, supplement.source, supplement.input);
     }
   });
   await run();
-  await pluginTask;
+  await pending;
 };
 
 /**
- * 流媒体歌词加载：按来源偏好解析，失败后使用插件和内嵌歌词兜底
+ * 流媒体歌词加载：按来源偏好解析，失败后使用补充歌词和内嵌歌词兜底
  * @param token - 竞态 token
  * @param track - 歌曲信息
  * @param detail - 歌曲详细信息
@@ -345,7 +345,7 @@ const loadStreamingLyric = (
   track: Track,
   detail: TrackDetail | null,
 ): Promise<void> =>
-  withPluginPrefer(token, track, async () => {
+  withSupplementalLyric(token, track, async () => {
     const resolved = await resolveStreamingByPreference(track, {
       onCandidate: (lyric) => commitCandidate(token, track, lyric),
       shouldContinue: () => token === currentToken,
@@ -354,7 +354,7 @@ const loadStreamingLyric = (
     const embeddedFallback = embeddedLyricFromDetail(detail);
     if (resolved) commitCandidate(token, track, resolved);
     if (token !== currentToken || useMediaStore().parsedLyric.length > 0) return;
-    if (await tryPluginFallback(token, track)) return;
+    if (await trySupplementalLyric(token, track)) return;
     if (embeddedFallback) {
       commitIfBetter(token, embeddedFallback.source, { content: embeddedFallback.content });
     } else if (useMediaStore().parsedLyric.length === 0) {
@@ -363,25 +363,28 @@ const loadStreamingLyric = (
   });
 
 /**
- * 加载平台歌词，KG 私人文件仅使用手动、本地和内嵌歌词
+ * 加载平台歌词，私人文件仅使用本地和内嵌歌词
  * @param token - 竞态 token
  * @param track - 歌曲信息
  */
 const loadPlatformLyric = async (token: number, track: Track): Promise<void> => {
-  if (isKGCloudTrack(track)) {
+  if (isPrivateTrack(track)) {
     const lyric = embeddedLyricFromDetail(useMediaStore().detail);
     if (lyric) commitLocal(token, lyric);
     else commit(token, null, null);
     return;
   }
-  await withPluginPrefer(token, track, async () => {
+  await withSupplementalLyric(token, track, async () => {
     const online = await resolveOnlineByPreference(track, {
       onCandidate: (lyric) => commitCandidate(token, track, lyric),
       shouldContinue: () => token === currentToken,
     });
     if (token !== currentToken) return;
     if (online) applyOnline(token, track, online, null);
-    else if (useMediaStore().parsedLyric.length === 0 && !(await tryPluginFallback(token, track))) {
+    else if (
+      useMediaStore().parsedLyric.length === 0 &&
+      !(await trySupplementalLyric(token, track))
+    ) {
       commit(token, null, null);
     }
   });
@@ -395,16 +398,8 @@ export const beginLoad = (): number => {
 };
 
 /**
- * 为当前 track 加载歌词
- *
- * 1. 无 track：commit null 收尾
- * 2. 在线歌曲：
- *    - 默认顺序下，track.platform 与候选平台一致时走 matchById
- *    - 不一致则走 matchByQuery
- * 3. 本地歌曲：本地有先立即 commit 显示；再按偏好查在线，命中热替换
- * 4. 本地 + 在线都无：commit null 收尾 loading
- *
- * @param detail - 歌曲详细信息
+ * 优先应用手动匹配和本地歌词库，再按歌曲来源加载并尝试格式升级
+ * @param detail - 当前曲目的文件信息和内嵌歌词
  */
 export const loadForTrack = async (detail: TrackDetail | null): Promise<void> => {
   const token = beginLoad();
@@ -421,15 +416,8 @@ export const loadForTrack = async (detail: TrackDetail | null): Promise<void> =>
     // 手动选择和本地歌词库最高优先
     if (await tryUserLyric(token, track)) return;
     if (token !== currentToken) return;
-    if (track.source === "plugin") {
-      const plugin = await resolvePluginLyric(track);
-      if (token !== currentToken) return;
-      if (plugin) commitIfBetter(token, plugin.source, plugin.input);
-      else if (media.parsedLyric.length === 0) commit(token, null, null);
-      return;
-    }
     // 在线歌曲（任一在线平台）
-    if (isPlatform(track.source)) {
+    if (isPrivateTrack(track) || isPlatform(track.source)) {
       await loadPlatformLyric(token, track);
       return;
     }
@@ -448,7 +436,7 @@ export const loadForTrack = async (detail: TrackDetail | null): Promise<void> =>
     // 在线匹配后拿到平台 ID 会再查一次
     applyLocalTTMLOverlay(token, track);
 
-    await withPluginPrefer(token, track, async () => {
+    await withSupplementalLyric(token, track, async () => {
       // 按偏好获取歌词
       const online = await resolveOnlineByPreference(track, {
         local: hasUsableLocal ? localToResolved(local) : null,
@@ -465,7 +453,7 @@ export const loadForTrack = async (detail: TrackDetail | null): Promise<void> =>
       } else if (
         !hasUsableLocal &&
         useMediaStore().parsedLyric.length === 0 &&
-        !(await tryPluginFallback(token, track))
+        !(await trySupplementalLyric(token, track))
       ) {
         commit(token, null, null);
       }
@@ -476,7 +464,7 @@ export const loadForTrack = async (detail: TrackDetail | null): Promise<void> =>
   }
 };
 
-/** 偏好变化时的刷新 */
+/** 偏好变化后重新选择歌词，私人曲目仍限本地来源 */
 const refreshPreference = async (): Promise<void> => {
   currentToken++;
   const token = currentToken;
@@ -487,19 +475,12 @@ const refreshPreference = async (): Promise<void> => {
   // 手动选择和本地歌词库最高优先
   if (await tryUserLyric(token, track)) return;
   if (token !== currentToken) return;
-  if (track.source === "plugin") {
-    const plugin = await resolvePluginLyric(track);
-    if (token !== currentToken) return;
-    if (plugin) commitIfBetter(token, plugin.source, plugin.input);
-    else commit(token, null, null);
-    return;
-  }
   if (track.source === "streaming") {
     await loadStreamingLyric(token, track, media.detail);
     return;
   }
   // 在线歌曲（任一在线平台）
-  if (isPlatform(track.source)) {
+  if (isPrivateTrack(track) || isPlatform(track.source)) {
     await loadPlatformLyric(token, track);
     return;
   }
@@ -509,7 +490,7 @@ const refreshPreference = async (): Promise<void> => {
   if (token !== currentToken) return;
   const showingOnline = media.activeLyric?.source === "online";
 
-  await withPluginPrefer(token, track, async () => {
+  await withSupplementalLyric(token, track, async () => {
     /** 按偏好获取歌词 */
     const online = await resolveOnlineByPreference(track, {
       local: local && localToResolved(local),
@@ -535,7 +516,7 @@ export const watchLyricPreference = (): void => {
   const settings = useSettingsStore();
   watch(
     [
-      () => settings.lyric.lyricSourcePreference,
+      () => settings.activeLyricSource,
       () => settings.lyric.lyricSourceOrder.join(","),
       () => settings.lyric.lyricFormatOrder.join(","),
       () => settings.lyric.smartPreferOnline,

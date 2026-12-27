@@ -170,7 +170,6 @@ export const defaultSystemConfig: SystemConfig = {
     },
     vocalSeparationEnabled: false,
     keepVocalBalanceOnTrackChange: true,
-    registerOrpheusProtocol: false,
   },
   windowStates: {
     main: {

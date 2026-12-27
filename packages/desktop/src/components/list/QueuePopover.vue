@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { trackKey } from "@shared/utils/track";
+import { hasTrackSource } from "@/core/player/candidate";
 import type { Track } from "@splayer/sdk";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
 import { useQueuePanel } from "@/composables/useQueuePanel";
@@ -96,7 +98,7 @@ const onClear = (): void => {
         item-fixed
         height="100%"
         :default-scroll-index="Math.max(0, statusStore.playIndex)"
-        :get-item-key="(item: Track) => item.id"
+        :get-item-key="trackKey"
       >
         <template #default="{ item, index }: { item: Track; index: number }">
           <div class="relative px-2 py-0.5">
@@ -128,6 +130,9 @@ const onClear = (): void => {
                     index === statusStore.playIndex ? 'text-primary/70' : 'text-on-surface-variant'
                   "
                 >
+                  <span v-if="!hasTrackSource(item)" class="mr-1.5">
+                    {{ t("playlist.sourceUnavailable") }} ·
+                  </span>
                   {{ formatArtists(item.artists) }}
                 </div>
               </div>

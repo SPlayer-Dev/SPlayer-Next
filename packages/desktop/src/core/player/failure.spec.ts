@@ -292,26 +292,27 @@ describe("单曲失败自动跳曲", () => {
     expect(mocks.play).not.toHaveBeenCalled();
     expect(mocks.status.state).toBe("idle");
   });
-  it.each([ErrorCode.NETEASE_UNAVAILABLE, ErrorCode.NO_PLUGIN_AVAILABLE, ErrorCode.FILE_NOT_FOUND])(
-    "%s 遇到迟到的停止通知仍自动播放下一首",
-    async (error) => {
-      mocks.resolve.mockImplementationOnce((_track, options) => {
-        options.onError(error);
-        return null;
-      });
-      const { nextTrack } = await import("./index");
-      await nextTrack();
-      await sendStatus("stopped");
-      await sendStatus("idle");
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(mocks.media.track?.id).toBe("third");
-      expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
-        mocks.tracks[2]!.path,
-        expect.objectContaining({ autoPlay: true }),
-      );
-      expect(mocks.status.state).toBe("playing");
-    },
-  );
+  it.each([
+    ErrorCode.PLATFORM_UNAVAILABLE,
+    ErrorCode.NO_PLUGIN_AVAILABLE,
+    ErrorCode.FILE_NOT_FOUND,
+  ])("%s 遇到迟到的停止通知仍自动播放下一首", async (error) => {
+    mocks.resolve.mockImplementationOnce((_track, options) => {
+      options.onError(error);
+      return null;
+    });
+    const { nextTrack } = await import("./index");
+    await nextTrack();
+    await sendStatus("stopped");
+    await sendStatus("idle");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mocks.media.track?.id).toBe("third");
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
+      mocks.tracks[2]!.path,
+      expect.objectContaining({ autoPlay: true }),
+    );
+    expect(mocks.status.state).toBe("playing");
+  });
 
   it.each(["list", "one"])("%s 模式解码失败后跳过坏歌", async (repeatMode) => {
     mocks.status.repeatMode = repeatMode;
@@ -344,16 +345,17 @@ describe("单曲失败自动跳曲", () => {
     expect(mocks.media.track?.id).toBe("third");
   });
 
-  it("官方音源解码失败时先尝试插件，成功则继续当前歌曲", async () => {
+  it("主平台解码失败时先尝试同平台补充地址，成功则继续当前歌曲", async () => {
     mocks.resolve.mockResolvedValueOnce({
       source: "https://official/song",
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
       fromCache: false,
     });
     mocks.resolve.mockResolvedValueOnce({
       source: "https://plugin/song",
-      provider: "plugin",
-      pluginId: "fallback",
+      provider: "platform",
+      providerKey: "fallback/alpha",
       fromCache: false,
     });
     mocks.load.mockResolvedValueOnce({ success: false, error: ErrorCode.FILE_DECODE_ERROR });

@@ -5,6 +5,7 @@ import {
   Hct,
   type Theme,
 } from "@material/material-color-utilities";
+import { loadCoverImage } from "./coverImage";
 import type { ThemePalette } from "@/types/theme";
 import { useSettingsStore } from "@/stores/settings";
 import { useThemeStore } from "@/stores/theme";
@@ -181,10 +182,8 @@ export const extractColorFromImage = (img: HTMLImageElement | null): void => {
 };
 
 /**
- * 从图片 URL 提取主色并应用（不依赖 DOM 渲染）
- * 适用于启动时组件还未挂载的场景
- * http(s) URL 走主进程取字节构造 blob URL，避免跨域 canvas tainted
- * @param url 封面图片 URL，传 null 清除颜色
+ * 应用当前封面的主色，切歌或关闭取色后忽略旧结果
+ * @param url - 当前封面地址，传空清除主题色
  */
 export const extractColorFromUrl = (url: string | null): void => {
   const themeStore = useThemeStore();
@@ -193,72 +192,20 @@ export const extractColorFromUrl = (url: string | null): void => {
     themeStore.coverColor = null;
     return;
   }
-  if (/^https?:\/\//i.test(url)) {
-    void loadColorFromRemote(url, token);
-    return;
-  }
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.onload = () => {
+  void loadCoverImage(url).then((image) => {
     if (token !== coverColorToken || !useSettingsStore().player.followCoverColor) return;
-    themeStore.coverColor = extractColorFromImageElement(img);
-  };
-  img.onerror = () => {
-    if (token !== coverColorToken) return;
-    themeStore.coverColor = null;
-  };
-  img.src = url;
-};
-
-/** 跨域封面：主进程拉字节 → blob URL → 同源 canvas 取色 */
-const loadColorFromRemote = async (url: string, token: number): Promise<void> => {
-  const settings = useSettingsStore();
-  const themeStore = useThemeStore();
-  try {
-    const result = await window.api.system.fetchRemoteBytes(url);
-    if (token !== coverColorToken || !settings.player.followCoverColor) return;
-    if (!result.success || !result.data) {
-      themeStore.coverColor = null;
-      return;
-    }
-    const blob = new Blob([new Uint8Array(result.data)]);
-    const blobUrl = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      if (token !== coverColorToken || !settings.player.followCoverColor) {
-        URL.revokeObjectURL(blobUrl);
-        return;
-      }
-      themeStore.coverColor = extractColorFromImageElement(img);
-      URL.revokeObjectURL(blobUrl);
-    };
-    img.onerror = () => {
-      if (token !== coverColorToken) {
-        URL.revokeObjectURL(blobUrl);
-        return;
-      }
-      themeStore.coverColor = null;
-      URL.revokeObjectURL(blobUrl);
-    };
-    img.src = blobUrl;
-  } catch {
-    if (token !== coverColorToken) return;
-    themeStore.coverColor = null;
-  }
+    themeStore.coverColor = image ? extractColorFromImageElement(image) : null;
+  });
 };
 
 /**
- * 从图片 URL 提取主色
- * @returns 主色 HEX 或 null（图片加载失败 / 单调 / 低彩度）
+ * 提取图片的主色，不修改主题
+ * @param url - 取色使用的缩略图
+ * @returns 主色 HEX 或空
  */
-export const extractColorFromImageUrl = (url: string): Promise<string | null> => {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(extractColorFromImageElement(img));
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
+export const extractColorFromImageUrl = async (url: string): Promise<string | null> => {
+  const image = await loadCoverImage(url);
+  return image ? extractColorFromImageElement(image) : null;
 };
 
 /**

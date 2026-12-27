@@ -1,3 +1,4 @@
+import { registerTestPlatforms } from "../../../tests/platforms";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@splayer/sdk";
 import type { PlayerEvent } from "@shared/types/player";
@@ -6,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   search: vi.fn(),
   multiSource: false,
   request: vi.fn(),
+  alternate: vi.fn(),
+  trial: vi.fn(),
   load: vi.fn(),
   play: vi.fn(),
   pause: vi.fn(),
@@ -14,16 +17,6 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("@/services/platform/adapters/netease/request", () => ({
-  onNeteaseAuthFailure: vi.fn(),
-  netease: {},
-  neteaseCall: mocks.request,
-}));
-vi.mock("@/services/platform/adapters/qqmusic/playback", () => ({
-  resolveQQMusicUrl: vi.fn(),
-  resolveQQMusicDownloadUrl: vi.fn(),
-}));
-vi.mock("@/services/platform/adapters/kugou/playback", () => ({ resolveKugouUrl: vi.fn() }));
 vi.mock("@/services/platform/search", () => ({ searchSongs: mocks.search }));
 vi.mock("@/stores/account", () => ({
   useAccountStore: () => ({
@@ -36,7 +29,7 @@ vi.mock("@/stores/settings", () => ({
     preset: { skipKeywordsSongs: false, skipTrackKeywords: [] },
     player: {
       multiSource: mocks.multiSource,
-      audioSourceOrder: ["kugou", "netease", "qqmusic"],
+      audioSourceOrder: ["gamma", "alpha", "beta"],
       songLevel: "hq",
       allowTrialPlay: false,
     },
@@ -78,7 +71,7 @@ vi.mock("@/i18n", () => ({
 const tracks: Track[] = ["current", "next", "last"].map((id) => ({
   id,
   title: id,
-  source: "netease",
+  source: "alpha",
   artists: [{ name: "测试歌手" }],
   duration: 180000,
 }));
@@ -105,6 +98,14 @@ beforeEach(async () => {
   setActivePinia(createPinia());
   Object.assign(window, {
     api: {
+      apis: {
+        invoke: async ({ id, input }: { id: string; input: unknown }) => {
+          const resolve =
+            id === "alpha" ? mocks.request : id === "beta" ? mocks.alternate : mocks.trial;
+          return { ok: true, data: await resolve(input) };
+        },
+        cancel: vi.fn(),
+      },
       player: {
         load: mocks.load,
         play: mocks.play,
@@ -116,6 +117,8 @@ beforeEach(async () => {
       nowPlaying: { update: vi.fn() },
     },
   });
+  await registerTestPlatforms();
+  mocks.trial.mockResolvedValue({ reason: "unavailable" });
   mocks.load.mockResolvedValue({
     success: true,
     data: { detail: {}, mediaInfo: { duration: 180000 } },
@@ -124,7 +127,7 @@ beforeEach(async () => {
   mocks.pause.mockResolvedValue({ success: true });
   mocks.seek.mockResolvedValue({ success: true });
   mocks.stop.mockResolvedValue({ success: true });
-  mocks.request.mockResolvedValue({ data: [{ url: newUrl, freeTrialInfo: null }] });
+  mocks.request.mockResolvedValue({ url: newUrl, isTrial: false });
   const queue = await import("@/stores/queue");
   queue.setQueue(tracks);
   status = (await import("@/stores/status")).useStatusStore();
@@ -146,6 +149,33 @@ beforeEach(async () => {
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
+});
+
+it("队列中连续缺失的平台不消耗失败重试次数，也不改写原曲目", async () => {
+  const queue = await import("@/stores/queue");
+  const unavailable = Array.from({ length: 6 }, (_, index) => ({
+    ...tracks[0]!,
+    source: "absent",
+    id: String(index),
+  }));
+  const items = [...unavailable, tracks[1]!];
+  queue.setQueue(items);
+  status.state = "idle";
+  await player.play();
+  expect(status.playIndex).toBe(unavailable.length);
+  expect(mocks.request).toHaveBeenCalledTimes(1);
+  expect(mocks.load).toHaveBeenCalledOnce();
+  expect(queue.queue.value).toEqual(items);
+});
+
+it("插件在启动过渡期间开始播放后，延迟的恢复任务不再重新加载或暂停歌曲", async () => {
+  await player.playNow(tracks[1]!);
+  await player.restoreLastTrack();
+
+  expect(mocks.request).toHaveBeenCalledOnce();
+  expect(mocks.load).toHaveBeenCalledOnce();
+  expect(status.state).toBe("playing");
+  expect(media.track?.id).toBe(tracks[1]!.id);
 });
 
 describe("在线歌曲暂停后地址失效恢复", () => {
@@ -176,14 +206,14 @@ describe("在线歌曲暂停后地址失效恢复", () => {
         isFinished: false,
       },
     });
-    finish({ data: [{ url: newUrl, freeTrialInfo: null }] });
+    finish({ url: newUrl, isTrial: false });
     await recovery;
 
-    expect(mocks.request).toHaveBeenCalledExactlyOnceWith(
-      "song_url",
-      { id: "current", level: "exhigh" },
-      { notifyAuthFailure: false },
-    );
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith({
+      track: expect.objectContaining({ id: "current" }),
+      level: "hq",
+      purpose: "play",
+    });
     expect(mocks.load).toHaveBeenCalledExactlyOnceWith(
       newUrl,
       expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
@@ -214,12 +244,12 @@ describe("在线歌曲暂停后地址失效恢复", () => {
 
   it.each([false, true])("重新取址仍无音源时保留当前歌曲，恢复播放=%s", async (resume) => {
     if (resume) await player.play();
-    mocks.request.mockResolvedValueOnce({ data: [{ url: null, fee: 0 }] });
+    mocks.request.mockResolvedValueOnce({ reason: "unavailable" });
     await events.handleEvent(sourceFailure);
     await vi.advanceTimersByTimeAsync(2000);
     expect(media.track?.id).toBe("current");
     expect(status.state).toBe("paused");
-    expect(mocks.request.mock.calls.map((call) => call[1].id)).toEqual(["current"]);
+    expect(mocks.request.mock.calls.map((call) => call[0].track.id)).toEqual(["current"]);
     expect(mocks.seek).not.toHaveBeenCalled();
   });
 
@@ -238,7 +268,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     else await player.nextTrack();
     mocks.load.mockClear();
     mocks.play.mockClear();
-    finish({ data: [{ url: newUrl, freeTrialInfo: null }] });
+    finish({ url: newUrl, isTrial: false });
     await recovery;
     expect(mocks.load).not.toHaveBeenCalled();
     expect(mocks.seek).not.toHaveBeenCalled();
@@ -282,7 +312,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     await vi.advanceTimersByTimeAsync(0);
     await player.pause();
     mocks.play.mockClear();
-    finish({ data: [{ url: available ? newUrl : null, freeTrialInfo: null }] });
+    finish(available ? { url: newUrl, isTrial: false } : { reason: "unavailable" });
     await recovery;
     expect(mocks.play).not.toHaveBeenCalled();
     expect(status.state).toBe("paused");
@@ -299,7 +329,11 @@ describe("在线歌曲暂停后地址失效恢复", () => {
 
   it("按接口有效期静默换址重播，直接从本曲开头加载", async () => {
     const start = Date.now();
-    mocks.request.mockResolvedValueOnce({ data: [{ url: oldUrl, expi: 2 }] });
+    mocks.request.mockResolvedValueOnce({
+      url: oldUrl,
+      refreshAt: Date.now() + 2000,
+      isTrial: false,
+    });
     expect(await player.reloadCurrentTrack(false)).toBe(true);
     expect(mocks.load).toHaveBeenCalledWith(
       oldUrl,
@@ -318,25 +352,19 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
-  it("连续切换 QM 音质时不重新命中原来的下载文件", async () => {
-    const qq = vi.mocked(
-      (await import("@/services/platform/adapters/qqmusic/playback")).resolveQQMusicUrl,
-    );
-    qq.mockResolvedValue({ available: true, url: newUrl, isTrial: false });
-    media.setTrack({ ...tracks[0]!, source: "qqmusic" });
+  it("连续切换 音质时不重新命中原来的下载文件", async () => {
+    mocks.alternate.mockResolvedValue({ url: newUrl, isTrial: false });
+    media.setTrack({ ...tracks[0]!, source: "beta" });
     window.api.download.lookup = vi.fn().mockResolvedValue("C:/downloads/old.mp3");
     await player.reloadCurrentTrack();
     await player.reloadCurrentTrack();
-    expect(qq).toHaveBeenCalledTimes(2);
+    expect(mocks.alternate).toHaveBeenCalledTimes(2);
     expect(window.api.download.lookup).not.toHaveBeenCalled();
   });
 
-  it("没有有效期的 QM 地址遭拒时只刷新一次", async () => {
-    const qq = vi.mocked(
-      (await import("@/services/platform/adapters/qqmusic/playback")).resolveQQMusicUrl,
-    );
-    qq.mockResolvedValue({ available: true, url: newUrl, isTrial: false });
-    media.setTrack({ ...tracks[0]!, source: "qqmusic" });
+  it("没有有效期的 地址遭拒时只刷新一次", async () => {
+    mocks.alternate.mockResolvedValue({ url: newUrl, isTrial: false });
+    media.setTrack({ ...tracks[0]!, source: "beta" });
     status.repeatMode = "one";
     await player.play();
     const failure = { ...sourceFailure.data, error: "PLAYBACK_FAILED" };
@@ -347,7 +375,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     );
     expect(mocks.toast).not.toHaveBeenCalled();
     await events.handleEvent({ type: "sourceError", data: { ...failure, generation: 2 } });
-    expect(qq).toHaveBeenCalledOnce();
+    expect(mocks.alternate).toHaveBeenCalledOnce();
     expect(mocks.toast).toHaveBeenCalledOnce();
   });
 
@@ -357,7 +385,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     const loading = player.nextTrack();
     await vi.advanceTimersByTimeAsync(0);
     await player.pause();
-    url.resolve({ data: [{ url: newUrl }] });
+    url.resolve({ url: newUrl, isTrial: false });
     await loading;
     expect(mocks.load).toHaveBeenCalledWith(newUrl, expect.objectContaining({ autoPlay: false }));
     expect(status.state).toBe("paused");
@@ -374,7 +402,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     await player.play();
     pending.resolve(
       stage === "取址"
-        ? { data: [{ url: newUrl }] }
+        ? { url: newUrl, isTrial: false }
         : {
             success: true,
             data: {
@@ -399,7 +427,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
   it("过期预检后未取得新地址，保留正在播放的旧流与实际位置", async () => {
     await player.play();
     mocks.seek.mockResolvedValueOnce({ success: false, error: "MEDIA_URL_EXPIRED" });
-    mocks.request.mockResolvedValueOnce({ data: [{ url: null, fee: 0 }] });
+    mocks.request.mockResolvedValueOnce({ reason: "unavailable" });
     await player.seek(65000);
     expect(mocks.load).not.toHaveBeenCalled();
     expect(mocks.pause).not.toHaveBeenCalled();
@@ -451,13 +479,7 @@ describe("跨平台播放", () => {
   });
   it("按顺序跳过其他版本及试听，保留原始歌曲", async () => {
     mocks.multiSource = true;
-    mocks.request.mockResolvedValue({ data: [{ url: oldUrl, freeTrialInfo: {} }] });
-    const kg = vi.mocked(
-      (await import("@/services/platform/adapters/kugou/playback")).resolveKugouUrl,
-    );
-    const qm = vi.mocked(
-      (await import("@/services/platform/adapters/qqmusic/playback")).resolveQQMusicUrl,
-    );
+    mocks.request.mockResolvedValue({ url: oldUrl, isTrial: true });
     mocks.search.mockImplementation(async (source) => ({
       items: [
         { ...tracks[0], source, title: "current (Live)" },
@@ -466,23 +488,27 @@ describe("跨平台播放", () => {
         { ...tracks[0], source, id: "alternate" },
       ],
     }));
-    kg.mockResolvedValue({ available: true, isTrial: true, url: oldUrl });
-    qm.mockResolvedValue({ available: true, isTrial: false, url: newUrl });
+    mocks.trial.mockResolvedValue({ isTrial: true, url: oldUrl });
+    mocks.alternate.mockResolvedValue({ isTrial: false, url: newUrl });
     expect(await player.reloadCurrentTrack(false, resumePosition)).toBe(true);
-    expect(mocks.search.mock.calls.map((call) => call[0])).toEqual(["kugou", "qqmusic"]);
-    expect(qm.mock.calls[0]?.[0].id).toBe("alternate");
-    expect(media.track?.source).toBe("netease");
-    expect(player.audioPlatform.value).toBe("qqmusic");
+    expect(mocks.search.mock.calls.map((call) => call[0])).toEqual(["gamma", "beta"]);
+    expect(mocks.alternate.mock.calls[0]?.[0].track.id).toBe("alternate");
+    expect(media.track?.source).toBe("alpha");
+    expect(player.audioPlatform.value).toBe("beta");
     expect(mocks.load).toHaveBeenCalledWith(
       newUrl,
       expect.objectContaining({ autoPlay: false, startPosition: resumePosition }),
     );
   });
-  it("自动匹配到 NCM 后续播时重新取址并保留原平台信息", async () => {
+  it("自动匹配后续播时重新取址并保留原平台信息", async () => {
     mocks.multiSource = true;
-    media.setTrack({ ...tracks[0]!, source: "kugou" });
+    media.setTrack({ ...tracks[0]!, source: "gamma" });
     mocks.search.mockResolvedValue({ items: [tracks[0]] });
-    mocks.request.mockResolvedValueOnce({ data: [{ url: oldUrl, expi: 2 }] });
+    mocks.request.mockResolvedValueOnce({
+      url: oldUrl,
+      refreshAt: Date.now() + 2000,
+      isTrial: false,
+    });
     await player.reloadCurrentTrack(false);
     expect(mocks.load).toHaveBeenCalledWith(
       oldUrl,
@@ -494,11 +520,11 @@ describe("跨平台播放", () => {
       newUrl,
       expect.objectContaining({ startPosition: resumePosition }),
     );
-    expect(media.track?.source).toBe("kugou");
+    expect(media.track?.source).toBe("gamma");
   });
   it("停止后不再使用迟到的匹配结果", async () => {
     mocks.multiSource = true;
-    mocks.request.mockResolvedValue({ data: [{ url: null, fee: 1 }] });
+    mocks.request.mockResolvedValue({ reason: "unavailable" });
     const started = Promise.withResolvers<void>();
     const delayed = Promise.withResolvers<unknown>();
     mocks.search.mockImplementationOnce(() => {
@@ -508,7 +534,7 @@ describe("跨平台播放", () => {
     const switching = player.reloadCurrentTrack(false);
     await started.promise;
     player.invalidatePlaybackOperation();
-    delayed.resolve({ items: [{ ...tracks[0], source: "kugou" }] });
+    delayed.resolve({ items: [{ ...tracks[0], source: "gamma" }] });
     await switching;
     expect(mocks.load).not.toHaveBeenCalled();
   });

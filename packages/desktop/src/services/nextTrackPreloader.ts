@@ -2,8 +2,10 @@
  * 下一首歌曲预载服务
  */
 
+import { audioMatchPlatforms, getPlatformAdapter } from "@/services/platform";
+import { canMatchSource } from "@/services/multiSource";
 import type { Track } from "@splayer/sdk";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { sameTrack, trackKey, isPrivateTrack } from "@shared/utils/track";
 import type { ResolvedTrackSource } from "@/services/audioSource";
 import { resolveTrackSource } from "@/services/audioSource";
 import { getNextTrackCandidate } from "@/core/player/candidate";
@@ -40,7 +42,7 @@ let stopContextWatch: (() => void) | null = null;
 let stopAutoMixComponents: (() => void) | null = null;
 
 /**
- * 拼装预载指纹，可能使用 QM 音源时也校验账号与会员状态
+ * 只将可能参与播放的来源及其账号权益纳入预载指纹
  * @param track - 下一曲候选及其本地文件或 CUE 信息
  * @returns 包含音源、音质和解析环境的上下文指纹
  */
@@ -49,19 +51,19 @@ const buildContextKey = (track: Track): string => {
   const streaming = useStreamingStore();
   const plugins = usePluginsStore();
   const status = useStatusStore();
-  const qm =
-    track.source === "qqmusic" || settings.player.multiSource
-      ? useAccountStore().getProfile("qqmusic")
-      : null;
-
+  const original = getPlatformAdapter(track.source);
+  const match = original && settings.player.multiSource && canMatchSource(track);
+  const providers = match ? audioMatchPlatforms.value.filter((p) => p.id !== track.source) : [];
+  if (original) providers.unshift(original);
+  const identities = providers.map(({ id }) => {
+    const profile = useAccountStore().getProfile(id);
+    return [id, plugins.mediaKeys.get(id), profile?.userId, profile?.isVip];
+  });
   const parts = [
-    track.id,
-    track.source,
+    trackKey(track),
     track.extId ?? "",
     track.mediaId ?? "",
-    qm?.userId ?? "",
-    qm?.isVip ?? false,
-    track.serverId ?? "",
+    identities,
     track.originalId ?? "",
     track.serverRevision ?? "",
     track.path ?? "",
@@ -75,21 +77,11 @@ const buildContextKey = (track: Track): string => {
       ? [isAutoMixReady(), status.speed, status.pitch, status.currentTrack?.id]
       : []),
     settings.player.allowTrialPlay,
-    settings.player.multiSource && settings.player.audioSourceOrder.join(","),
+    match && settings.player.audioSourceOrder,
     streaming.activeServerId ?? "",
-    plugins.list
-      .map((plugin) =>
-        JSON.stringify([
-          plugin.manifest.id,
-          plugin.enabled,
-          plugin.status.state,
-          plugin.status.state === "ready" ? plugin.status.sources : null,
-        ]),
-      )
-      .join(";"),
   ];
 
-  return parts.join("::");
+  return JSON.stringify(parts);
 };
 
 /**
@@ -219,7 +211,7 @@ export const finishPreparedTransition = (id: string, rejected?: NextTrackPreload
 };
 
 /**
- * 调度下一首预载任务，KG 私人文件需在实际播放时重新校验归属
+ * 调度下一首预载任务，私人文件需在实际播放时重新校验归属
  */
 export const scheduleNextTrackPreload = (): void => {
   if (transitionPreparedId) return;
@@ -236,7 +228,7 @@ export const scheduleNextTrackPreload = (): void => {
   }
   if (status.trackLoading || status.state === "loading") return;
   const currentTrack = status.currentTrack;
-  if (!currentTrack || useMediaStore().track?.id !== currentTrack.id) {
+  if (!currentTrack || !sameTrack(useMediaStore().track, currentTrack)) {
     invalidateNextTrackPreload();
     return;
   }
@@ -250,7 +242,7 @@ export const scheduleNextTrackPreload = (): void => {
     shuffleMode: status.shuffleMode,
   });
 
-  if (!candidateResult || isKGCloudTrack(candidateResult.track)) {
+  if (!candidateResult || isPrivateTrack(candidateResult.track)) {
     invalidateNextTrackPreload();
     return;
   }
@@ -294,6 +286,7 @@ export const scheduleNextTrackPreload = (): void => {
       // 音源预拉取
       let source = await resolveTrackSource(candidateTrack, {
         signal: abort.signal,
+        preload: true,
         silent: true,
       });
       if (token !== currentToken) return;
@@ -384,7 +377,7 @@ export const installNextTrackPreloadWatchers = (): void => {
       settings.preset.skipTrackKeywords.join(","),
       queue.queue.value,
       streaming.activeServerId,
-      settings.lyric.lyricSourcePreference,
+      settings.activeLyricSource,
       settings.lyric.lyricSourceOrder.join(","),
       settings.lyric.lyricFormatOrder.join(","),
       settings.lyric.smartPreferOnline,
@@ -392,16 +385,7 @@ export const installNextTrackPreloadWatchers = (): void => {
       settings.system.lyric.enableOnlineTTMLLyric,
       settings.system.localLyric.enableLocalLyricOverride,
       settings.system.localLyric.repoDirs.join(","),
-      plugins.list
-        .map((plugin) =>
-          JSON.stringify([
-            plugin.manifest.id,
-            plugin.enabled,
-            plugin.status.state,
-            plugin.status.state === "ready" ? plugin.status.sources : null,
-          ]),
-        )
-        .join(";"),
+      plugins.mediaKeys,
     ],
     () => {
       if (settings.player.transitionMode === "automix") {

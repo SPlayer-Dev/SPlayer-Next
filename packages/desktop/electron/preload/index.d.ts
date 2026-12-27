@@ -70,6 +70,8 @@ declare global {
         ) => Promise<{ success: boolean; path?: string; canceled?: boolean; error?: string }>;
         relaunch: () => Promise<void>;
         testNetworkProxy: () => Promise<boolean>;
+        /** 查询或由用户主动更改已声明协议的系统关联 */
+        platformProtocol: (id: string, scheme: string, enabled?: boolean) => Promise<boolean>;
         onProtocolUrl: (callback: (url: string) => void) => () => void;
         consumePendingProtocolUrl: () => Promise<string | null>;
         onOpenFiles: (callback: (files: string[]) => void) => () => void;

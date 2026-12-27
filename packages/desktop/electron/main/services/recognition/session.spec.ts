@@ -29,10 +29,14 @@ vi.mock("@main/services/engine", () => ({
   }),
 }));
 vi.mock("./fingerprint", () => ({ isAfpAvailable: () => true }));
-vi.mock("./match", () => ({}));
+vi.mock("@main/plugins/registry", () => ({
+  pluginRegistry: { platform: vi.fn(() => ({ instance: 1, capabilities: ["recognition.match"] })) },
+}));
+vi.mock("@main/plugins/platforms", () => ({ invokePlatform: vi.fn() }));
+const target = { platform: "sample", instance: 1 };
 
-const microphone = { source: "microphone", durationMs: 8000 } as const;
-const system = { source: "system", durationMs: 8000 } as const;
+const microphone = { ...target, source: "microphone", durationMs: 8000 } as const;
+const system = { ...target, source: "system", durationMs: 8000 } as const;
 
 beforeEach(() => {
   vi.stubGlobal("process", Object.create(process, { platform: { value: "darwin" } }));
@@ -62,7 +66,10 @@ it("等待麦克风授权时切换为系统声音，迟到的授权不会打开�
   permission.resolve(true);
   await pending;
   expect(mocks.permission).toHaveBeenCalledExactlyOnceWith("microphone");
-  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(system, expect.any(Function));
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
+    { source: system.source, durationMs: system.durationMs },
+    expect.any(Function),
+  );
 });
 
 it("上次采集的结束或错误回调不会结束新会话", async () => {

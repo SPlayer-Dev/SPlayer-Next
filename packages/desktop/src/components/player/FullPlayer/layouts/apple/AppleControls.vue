@@ -14,11 +14,7 @@ import { getQualityLabel, isLosslessQuality } from "@/utils/quality";
 import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useDownload } from "@/composables/useDownload";
 import { useTrackMenu } from "@/composables/useTrackMenu";
-import {
-  canNavigateToResource,
-  navigateToResource,
-  type ResourceNavigationTarget,
-} from "@/utils/navigate";
+import { canNavigateToResource, navigateToResource, artistTarget } from "@/utils/navigate";
 import { setPlayerExpanded } from "@/services/playerTransition";
 
 const { t } = useI18n();
@@ -38,24 +34,11 @@ const hasTrack = computed(() => !!displayTrack.value);
 const artists = computed(() => getValidArtists(displayTrack.value?.artists));
 
 /**
- * 生成歌手详情页跳转目标
- * @param artist - 当前歌曲的歌手
- * @returns 携带服务器身份的详情页目标
- */
-const artistTarget = (artist: Artist): ResourceNavigationTarget => ({
-  type: "artist",
-  source: displayTrack.value?.source,
-  serverId: displayTrack.value?.serverId,
-  id: artist.id,
-  name: artist.name,
-});
-
-/**
  * 跳转歌手详情页并收起全屏播放器
  * @param artist - 当前歌曲的歌手
  */
 const goToArtist = (artist: Artist): void => {
-  if (navigateToResource(artistTarget(artist))) setPlayerExpanded(false);
+  if (navigateToResource(artistTarget(displayTrack.value, artist))) setPlayerExpanded(false);
 };
 
 const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
@@ -99,7 +82,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
             <template v-for="(artist, index) in artists" :key="`${artist.id ?? ''}-${index}`">
               <span
                 :class="
-                  canNavigateToResource(artistTarget(artist))
+                  canNavigateToResource(artistTarget(displayTrack, artist))
                     ? 'cursor-pointer transition-colors hover:text-cover/80'
                     : ''
                 "

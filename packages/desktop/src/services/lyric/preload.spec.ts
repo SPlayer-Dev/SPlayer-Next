@@ -17,7 +17,7 @@ vi.mock("@/stores/streaming", () => ({
 }));
 
 vi.mock("@/stores/plugins", () => ({
-  usePluginsStore: () => ({ list: [] }),
+  usePluginsStore: () => ({ mediaKeys: new Map() }),
 }));
 
 import { consumePreloadedLyric, preloadLyricForTrack } from "./preload";

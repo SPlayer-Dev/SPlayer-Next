@@ -18,6 +18,8 @@ const track: Track = {
 
 const pick: LyricManualMatch = {
   platform: "kugou",
+  pluginId: "example.lyric",
+  extra: { version: "live" },
   id: "hash",
   name: "别名",
   artist: "Artist",
@@ -28,7 +30,7 @@ describe("手动歌词选择", () => {
   beforeEach(() => {
     state.db = new DatabaseSync(":memory:");
     state.db.exec(`CREATE TABLE lyric_manual_match (
-      track_key TEXT PRIMARY KEY, platform TEXT NOT NULL, platform_id TEXT NOT NULL,
+      track_key TEXT PRIMARY KEY, platform TEXT NOT NULL, plugin_id TEXT, extra TEXT, platform_id TEXT NOT NULL,
       name TEXT NOT NULL, artist TEXT NOT NULL, duration INTEGER, picked_at INTEGER NOT NULL
     )`);
   });

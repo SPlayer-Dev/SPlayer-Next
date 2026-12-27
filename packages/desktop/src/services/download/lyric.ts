@@ -7,13 +7,13 @@
 import type { Track } from "@splayer/sdk";
 import type { LyricFormat, LyricInput } from "lyric-kit";
 
-import { isPlatform } from "@shared/types/platform";
+import { isPlatform } from "@/services/platform";
 import { buildDownloadLyric } from "@/utils/lyric/serialize";
 import {
   isBetterFormat,
-  isPluginLyricPreferred,
+  preferSupplementalLyric,
   resolveOnlineByPreference,
-  resolvePluginLyric,
+  resolveSupplementalLyric,
   resolveStreamingByPreference,
   resolveTTMLOverlay,
   resolveUserLyric,
@@ -69,34 +69,18 @@ export const resolveDownloadLyric = async (track: Track): Promise<DownloadLyric 
   const userLyric = toUsableDownloadLyric(await resolveUserLyric(track));
   if (userLyric) return userLyric;
 
-  // 流媒体
-  if (track.source === "streaming") {
-    // 插件优选：请求先行发出，与正常来源并发
-    const pluginTask = isPluginLyricPreferred() ? resolvePluginLyric(track) : null;
-    const streaming = toUsableDownloadLyric(
-      await resolveStreamingByPreference(track, { sequential: true }),
-    );
-    if (pluginTask) {
-      const plugin = toUsableDownloadLyric(await pluginTask);
-      if (plugin && isBetterFormat(plugin.format, streaming?.format ?? null)) return plugin;
-      return streaming ?? plugin ?? null;
-    }
-    return streaming ?? toUsableDownloadLyric(await resolvePluginLyric(track));
-  }
-
-  // 在线平台
-  if (isPlatform(track.source)) {
-    // 插件优选：请求先行发出，与正常来源并发
-    const pluginTask = isPluginLyricPreferred() ? resolvePluginLyric(track) : null;
-    const online = await resolveOnlineByPreference(track, { sequential: true });
-    const onlineLyric = await resolveOnlineDownloadLyric(track, online);
-    if (pluginTask) {
-      const plugin = toUsableDownloadLyric(await pluginTask);
-      if (plugin && isBetterFormat(plugin.format, onlineLyric?.format ?? null)) return plugin;
-      return onlineLyric ?? plugin ?? null;
-    }
-    return onlineLyric ?? toUsableDownloadLyric(await resolvePluginLyric(track));
-  }
-
-  return null;
+  if (track.source !== "streaming" && !isPlatform(track.source)) return null;
+  const pending = preferSupplementalLyric() ? resolveSupplementalLyric(track) : null;
+  const normal =
+    track.source === "streaming"
+      ? toUsableDownloadLyric(await resolveStreamingByPreference(track, { sequential: true }))
+      : await resolveOnlineDownloadLyric(
+          track,
+          await resolveOnlineByPreference(track, { sequential: true }),
+        );
+  if (normal && !pending) return normal;
+  const supplement = toUsableDownloadLyric(await (pending ?? resolveSupplementalLyric(track)));
+  return supplement && isBetterFormat(supplement.format, normal?.format ?? null)
+    ? supplement
+    : (normal ?? supplement);
 };

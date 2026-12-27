@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { usePluginsStore } from "@/stores/plugins";
 import { toast } from "@/composables/useToast";
 import { isExternalUrl, openExternal } from "@/utils/url";
 
@@ -9,18 +8,21 @@ defineOptions({ inheritAttrs: false });
 const DOCS_URL = "https://splayer-next.imsyy.top/plugins/";
 
 const { t } = useI18n();
-const pluginsStore = usePluginsStore();
 
+const development = import.meta.env.DEV;
 const importing = ref(false);
 const urlDialogOpen = ref(false);
 const urlInput = ref("");
 const urlSubmitting = ref(false);
 
-/** 通过原生文件选择框导入本地脚本 */
-const handleImportLocal = async (): Promise<void> => {
+/**
+ * 使用原生选择器读取本地发行包或开发目录
+ * @param directory - 是否选择开发构建目录
+ */
+const handleImportLocal = async (directory = false): Promise<void> => {
   importing.value = true;
   try {
-    const res = await pluginsStore.pickAndInstall();
+    const res = await window.api.plugins.pickAndInstall(directory);
     if (res.cancelled) return;
     if (res.ok) toast.success(t("settings.plugins.importSuccess"));
     else toast.error(res.error ?? t("settings.plugins.importFailed"));
@@ -29,6 +31,7 @@ const handleImportLocal = async (): Promise<void> => {
   }
 };
 
+/** 打开在线导入弹窗前清空历史地址 */
 const openUrlDialog = (): void => {
   urlInput.value = "";
   urlDialogOpen.value = true;
@@ -43,7 +46,8 @@ const handleImportFromUrl = async (): Promise<void> => {
   }
   urlSubmitting.value = true;
   try {
-    const res = await pluginsStore.installFromUrl(url);
+    const res = await window.api.plugins.installFromUrl(url);
+    if (res.cancelled) return;
     if (res.ok) {
       toast.success(t("settings.plugins.importSuccess"));
       urlDialogOpen.value = false;
@@ -63,9 +67,9 @@ const handleImportFromUrl = async (): Promise<void> => {
     </SAlert>
 
     <div
-      class="flex items-center justify-between gap-4 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5"
+      class="flex items-center flex-wrap justify-between gap-4 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5"
     >
-      <div class="min-w-0 flex-1">
+      <div class="min-w-40 flex-1">
         <div class="flex items-center gap-2 text-base">
           <span>{{ t("settings.plugins.hint") }}</span>
         </div>
@@ -79,8 +83,17 @@ const handleImportFromUrl = async (): Promise<void> => {
           </a>
         </div>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <SButton variant="secondary" size="small" :loading="importing" @click="handleImportLocal">
+      <div class="flex items-center flex-wrap gap-2">
+        <SButton
+          v-if="development"
+          variant="secondary"
+          size="small"
+          :disabled="importing"
+          @click="handleImportLocal(true)"
+        >
+          {{ t("settings.plugins.importDirectory") }}
+        </SButton>
+        <SButton variant="secondary" size="small" :loading="importing" @click="handleImportLocal()">
           <template #icon>
             <IconLucideFolderOpen class="size-4" />
           </template>

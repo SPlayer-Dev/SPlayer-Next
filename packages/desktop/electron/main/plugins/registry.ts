@@ -1,923 +1,673 @@
-/**
- * 插件注册表
- *
- * - 扫描 `{userData}/app-data/plugins/scripts/` 下的 .js 文件
- * - 维护 `Map<id, PluginRuntime>`（manifest + 运行时状态）
- * - 提供 install / uninstall / setEnabled / 启停（插件跑在共享 host 进程的 vm 上下文里）
- * - 订阅 host 回调，处理 hostCall、fatal、host 整体崩溃重启
- */
-
-import fs from "node:fs";
-import path from "node:path";
 import { EventEmitter } from "node:events";
+import path from "node:path";
 import { app } from "electron";
-import { writeFileSync as atomicWriteSync } from "atomically";
-import {
-  HOST_API_LEVEL,
-  type PlaybackEventKind,
-  type PluginAction,
-  type PluginGrant,
-  type PluginMenuItem,
-  type PluginSettingItem,
+import type {
+  PackageManifest,
+  PlatformCapability,
+  PlatformDescriptor,
+  PlaybackEventKind,
+  PluginGrant,
 } from "@splayer/sdk";
 import type {
   PluginInfo,
   PluginManifest,
-  PluginPermissions,
   PluginStatus,
   PluginUpdateInfo,
+  RegisteredPlatform,
+  PlatformSnapshot,
 } from "@shared/types/plugin";
 import { PluginErrorCodes, RESTART_MAX_ATTEMPTS } from "@shared/defaults/plugin-api";
 import { store } from "@main/store";
 import { getLocale } from "@main/utils/i18n";
-import { coreLog } from "@main/utils/logger";
-import { pluginsDir } from "@main/utils/paths";
-import { pluginHost, type PluginHostCallbacks, type PluginLoadSpec } from "./host-process";
-import { loadScript, type LoadedScript } from "./loader";
-import { findMarketEntry, readMarketScript } from "./market";
-import { dispatchHostCall } from "./host";
-import { pluginStorageDrop, pluginStorageRelease, shutdownPluginStorage } from "./storage";
-import { fetchScript } from "./net";
+import { pluginLog } from "@main/utils/logger";
+import { getNetworkProxyUrl } from "@main/utils/proxy";
+import {
+  invalidateSession,
+  platformSession,
+  refreshSessionScope,
+} from "@main/services/platformSessions";
+import { pluginError, pluginHost, type CallOptions } from "./host-process";
+import type { PlatformScope } from "./protocol";
+import { packageDir, packageHash, readManifest, removeVersion } from "./loader";
+import {
+  installation,
+  readPackages,
+  saveInstallation,
+  type Installation,
+  type PlatformConflict,
+} from "./packages";
+import {
+  enablePlugin,
+  loadGrants,
+  platformOptions,
+  pluginSettings,
+  savePermission,
+  savePreference,
+} from "./preferences";
+import { pluginStorageRelease, shutdownPluginStorage } from "./storage";
 
-const pluginsRoot = (): string => pluginsDir;
-const scriptsDir = (): string => path.join(pluginsRoot(), "scripts");
-const manifestFile = (): string => path.join(pluginsRoot(), "manifest.json");
-
-interface StoredManifest {
-  version: 1;
-  plugins: Record<string, PluginManifest>;
-}
-
-const ensureDirs = (): void => {
-  const dirs = [pluginsRoot(), scriptsDir(), path.join(pluginsRoot(), "data")];
-  for (const d of dirs) if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
-};
-
-const readStored = (): StoredManifest => {
-  try {
-    const raw = fs.readFileSync(manifestFile(), "utf-8");
-    const data = JSON.parse(raw) as StoredManifest;
-    if (data?.version === 1 && data.plugins) return data;
-  } catch {
-    /* ignore */
-  }
-  return { version: 1, plugins: {} };
-};
-
-const writeStored = (data: StoredManifest): void => {
-  ensureDirs();
-  atomicWriteSync(manifestFile(), JSON.stringify(data, null, 2));
-};
-
-/**
- * 判断 remote 版本是否比 current 新：按点分数字段逐段比较，缺省段补 0，非数字段当 0
- * @param remote - 远端版本号
- * @param current - 本地版本号
- */
-const isNewerVersion = (remote: string, current: string): boolean => {
-  const parse = (v: string): number[] =>
-    v
-      .trim()
-      .replace(/^v/i, "")
-      .split(/[.+-]/)
-      .map((seg) => {
-        const n = parseInt(seg, 10);
-        return Number.isFinite(n) ? n : 0;
-      });
-  const a = parse(remote);
-  const b = parse(current);
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i++) {
-    const x = a[i] ?? 0;
-    const y = b[i] ?? 0;
-    if (x !== y) return x > y;
-  }
-  return false;
-};
-
+/** 已启用表示清单可路由，只有 activation 存在时才占用插件进程 */
 export interface PluginRuntime {
-  hostSession?: AbortController;
-  /** 首次启动任务，恢复独立来源曲目时只等待所属插件 */
-  initialLoad?: Promise<void>;
+  definition: PackageManifest;
   manifest: PluginManifest;
   enabled: boolean;
   status: PluginStatus;
-  /** 是否有一次加载在途，防并发 start 重复下发 loadPlugin */
-  loading: boolean;
-  source: string;
-  /** 有新版本提示：splayer 由宿主比对 @version 得出，lx 由脚本 updateAlert 自报；null 表示无 */
-  updateInfo: PluginUpdateInfo | null;
-  /** 仅宿主持有，绑定市场更新提示与确认时的内容 */
-  marketDigest?: string;
-  /** 订阅的播放事件列表 */
-  events: PlaybackEventKind[];
-  /** 插件能力：是否注册了反向控制能力 */
-  controls: boolean;
-  /** 插件能力：声明的用户配置项 */
-  settings: PluginSettingItem[];
-  /** 插件声明的菜单项，展示和执行时检查 ui 权限 */
-  menus: PluginMenuItem[];
-  /** router 注册的 pending 调用 */
-  pending: Map<
-    string,
-    {
-      resolve: (data: unknown) => void;
-      reject: (err: Error) => void;
-      timer: NodeJS.Timeout;
-    }
-  >;
+  /** 主动更新其他插件时保留注册身份，异常退出后撤销旧实例 */
+  instance: number;
+  lifetime: AbortController;
+  grants: Map<PluginGrant, AbortController>;
+  activation?: Promise<void>;
+  /** 版本和摘要属于同一次检查，不能跨次复用 */
+  update?: { info: PluginUpdateInfo; hash: string };
 }
 
-/** 按 schema 校验/强转设置值 */
-const sanitizeSettingValue = (item: PluginSettingItem, value: unknown): unknown => {
-  switch (item.type) {
-    case "switch":
-      return Boolean(value);
-    case "number": {
-      let num = Number(value);
-      if (!Number.isFinite(num)) num = Number(item.default);
-      if (item.min != null) num = Math.max(item.min, num);
-      if (item.max != null) num = Math.min(item.max, num);
-      return num;
-    }
-    case "select": {
-      const ok = item.options?.some((opt) => opt.value === value);
-      return ok ? value : item.default;
-    }
-    case "text":
-    default:
-      return String(value ?? "");
-  }
-};
-
 class PluginRegistry extends EventEmitter {
-  private runtimes = new Map<string, PluginRuntime>();
-  /** host 进程整体崩溃的重启计数与定时器（爆炸半径=全部插件） */
-  private hostRestartAttempts = 0;
-  private hostRestartTimer: NodeJS.Timeout | null = null;
+  private readonly runtimes = new Map<string, PluginRuntime>();
+  private platforms = new Map<string, { runtime: number; entry: RegisteredPlatform }>();
+  private revision = 0;
+  private seq = 0;
+  private crashes = 0;
+  private edits = Promise.resolve();
+  private restarting?: Promise<void>;
+  closing = false;
+  private recovering?: NodeJS.Timeout;
 
-  /** 应用启动时调用 */
-  init(): void {
-    ensureDirs();
-    pluginHost.setOnHostLost(() => this.handleHostLost());
-    pluginHost.setOnHostStable(() => {
-      this.hostRestartAttempts = 0;
+  /**
+   * 将版本回退与用户发起的安装、启停和卸载按顺序提交，失败不影响下一次操作
+   * @param operation - 修改安装目录或平台归属的操作
+   * @returns 本次操作的结果
+   */
+  modify<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.edits.then(() => {
+      if (this.closing) throw new Error("应用正在退出");
+      return operation();
     });
-    const stored = readStored();
-    const enabledMap = store.get("plugins.enabled") as Record<string, boolean>;
+    this.edits = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
 
-    // 首先加载 stored manifest
-    for (const [id, storedManifest] of Object.entries(stored.plugins)) {
-      let manifest = storedManifest;
-      const scriptPath = path.join(scriptsDir(), manifest.fileName);
-      let source = "";
-      try {
-        source = fs.readFileSync(scriptPath, "utf-8");
-        // 重新解压（防止脚本外部被替换为 gz_）
-        const fresh = loadScript(source, false, manifest.fileName);
-        source = fresh.source;
-        manifest = {
-          ...fresh.manifest,
-          id,
-          installSource: storedManifest.installSource,
-          installedAt: storedManifest.installedAt,
-          updatedAt: storedManifest.updatedAt,
-        };
-      } catch (err) {
-        coreLog.warn(`[plugin] failed to read ${manifest.fileName}:`, err);
-        continue;
-      }
-      const enabled = enabledMap[id] ?? true;
-      this.runtimes.set(id, {
-        manifest,
-        enabled,
-        source,
-        status: { state: "unloaded" },
-        loading: false,
-        updateInfo: null,
-        events: [],
-        controls: false,
-        settings: [],
-        menus: [],
-        pending: new Map(),
-      });
+  /** 启动时恢复安装记录和清单，只激活声明了事件订阅的插件 */
+  async init(): Promise<void> {
+    pluginHost.onCrash = () => this.handleCrash();
+    pluginHost.onStable = () => {
+      this.crashes = 0;
+    };
+    for (const [id, definition] of await readPackages()) {
+      const record = installation(id)!;
+      const enabled = store.get("plugins.enabled")[id] !== false;
+      const rt = this.register(definition, record, enabled);
+      this.runtimes.set(id, rt);
     }
-
-    const savedSettings = store.get("plugins.perPlugin");
-    const settingsById = { ...savedSettings };
-    let settingsChanged = false;
-    // 旧设置按 dot path 保存；先读取所有插件，避免相近 ID 在转换时互相覆盖。
-    for (const id of this.runtimes.keys()) {
-      if (!id.includes(".") || Object.hasOwn(savedSettings, id)) continue;
-      const values = store.get(`plugins.perPlugin.${id}` as never);
-      if (values && typeof values === "object" && !Array.isArray(values)) {
-        settingsById[id] = values as Record<string, unknown>;
-        settingsChanged = true;
-      }
-    }
-    if (settingsChanged) store.set("plugins.perPlugin", settingsById);
-
-    // 启动已启用的插件
-    for (const rt of this.runtimes.values()) {
-      if (rt.enabled) rt.initialLoad = this.start(rt).catch(() => {});
-    }
-    coreLog.info(`[plugin] registry initialized, ${this.runtimes.size} plugins loaded`);
+    this.publish();
+    this.activateSubscribers();
   }
 
   /**
-   * 读取全部插件的状态、设置与实时授权
-   * @returns 供界面使用的插件列表
+   * 只确认当前有其他提供方的平台，正常更新不重新抢占已有声明
+   * @param manifest - 将要启用或安装的清单
+   * @param previous - 同一插件更新前的清单
+   * @returns 本次需要确认切换的平台
    */
-  listInfo(): PluginInfo[] {
-    return Array.from(this.runtimes.values()).map((rt) => ({
-      manifest: rt.manifest,
-      permissions: this.permissionsOf(rt.manifest),
-      enabled: rt.enabled,
-      status: rt.status,
-      updateInfo: rt.updateInfo,
-      settingsValues: this.settingsOf(rt.manifest.id),
-    }));
+  conflicts(manifest: PackageManifest, previous?: PackageManifest): PlatformConflict[] {
+    const conflicts: PlatformConflict[] = [];
+    for (const platform of manifest.platforms) {
+      if ("target" in platform) continue;
+      const owner = this.platform(platform.id);
+      if (!owner || owner.pluginId === manifest.id) continue;
+      if (previous?.platforms.some((item) => "id" in item && item.id === platform.id)) continue;
+      conflicts.push({ platform: owner, provider: this.require(owner.pluginId).definition });
+    }
+    return conflicts;
   }
 
+  /**
+   * 注册代次与进程代次互相独立，停用后重新启用也不能复用旧回调
+   * @param definition - 已验证的静态描述
+   * @param record - 本地安装版本及来源信息
+   * @param enabled - 是否允许当前运行期间路由调用
+   * @returns 未执行入口的新插件实例
+   */
+  private register(
+    definition: PackageManifest,
+    record: Installation,
+    enabled: boolean,
+  ): PluginRuntime {
+    const { installedAt, updatedAt, hash, installSource } = record;
+    return {
+      definition,
+      manifest: { ...definition, installedAt, updatedAt, hash, installSource },
+      enabled,
+      status: enabled ? { state: "ready" } : { state: "disabled" },
+      instance: ++this.seq,
+      lifetime: new AbortController(),
+      grants: loadGrants(definition),
+    };
+  }
+
+  /**
+   * 快照只含 UI 需要的描述，不包含处理器、入口路径和凭据
+   * @returns 带版本号的当前平台目录
+   */
+  snapshot(): PlatformSnapshot {
+    return {
+      revision: this.revision,
+      platforms: Array.from(this.platforms.values(), ({ entry }) => entry),
+    };
+  }
+
+  /**
+   * 取得活动提供方，已保存的离线来源不能参与路由
+   * @param id - 资源原有的平台 ID
+   * @returns 启用中的平台描述，缺失时返回空
+   */
+  platform(id: string): RegisteredPlatform | undefined {
+    return this.platforms.get(id)?.entry;
+  }
+
+  /**
+   * 按平台选择已启用的提供方，未发生冲突时沿用清单顺序
+   * @param active - 当前可用的插件
+   * @returns 以平台 ID 为键的唯一主提供方
+   */
+  private selectPlatforms(active: PluginRuntime[]) {
+    const orders = store.get("plugins.platformProviders");
+    const owners = new Map<string, { runtime: PluginRuntime; platform: PlatformDescriptor }>();
+    for (const runtime of active) {
+      const { id, platforms } = runtime.definition;
+      for (const platform of platforms) {
+        if ("target" in platform) continue;
+        const current = owners.get(platform.id)?.runtime.definition.id;
+        if (current && orders[platform.id]?.find((key) => key === current || key === id) !== id)
+          continue;
+        owners.set(platform.id, { runtime, platform });
+      }
+    }
+    return owners;
+  }
+
+  /**
+   * 仅在插件可用性或归属变化时重建目录
+   * @param rt - 需要同时通知管理页的插件
+   */
+  private publish(rt?: PluginRuntime): void {
+    const active = [...this.runtimes.values()].filter(
+      (entry) => entry.enabled && entry.status.state === "ready",
+    );
+    const owners = this.selectPlatforms(active);
+    const previous = this.platforms;
+    this.platforms = new Map();
+    for (const [id, { runtime, entry }] of previous) {
+      if (owners.get(id)?.runtime.instance !== runtime)
+        invalidateSession(platformSession(entry.pluginId, id));
+    }
+    for (const [id, { runtime, platform }] of owners) {
+      const pluginId = runtime.definition.id;
+      const session = platformSession(pluginId, id);
+      const old = previous.get(id);
+      // 同一个插件恢复接管时也要分配新代次，其他平台的在途请求继续有效
+      const instance = old?.runtime === runtime.instance ? old.entry.instance : ++this.seq;
+      this.platforms.set(id, {
+        runtime: runtime.instance,
+        entry: {
+          ...platform,
+          extensions: [],
+          pluginId,
+          instance,
+          options: platformOptions(pluginId, platform),
+          /**
+           * 读取最新登录状态，登录变化无需重建平台目录
+           * @returns 当前是否存在登录会话
+           */
+          get hasSession() {
+            return session.signedIn;
+          },
+        },
+      });
+    }
+    // 主平台就绪后再挂接补充能力，允许补充插件先安装
+    for (const { definition, instance } of active) {
+      for (const entry of definition.platforms) {
+        if (!("target" in entry)) continue;
+        const { target, ...attributes } = entry;
+        this.platform(target)?.extensions.push({
+          ...attributes,
+          pluginId: definition.id,
+          name: definition.name,
+          instance,
+        });
+      }
+    }
+    this.notifyPlatforms();
+    this.emit("playbackActivityChange", this.hasPlaybackSubscribers());
+    if (rt) this.emit("status", this.infoOf(rt));
+  }
+
+  /** 发布新版本的目录快照，设置变化无需重新选择平台提供方 */
+  private notifyPlatforms(): void {
+    this.revision++;
+    this.emit("platforms", this.snapshot());
+  }
+
+  /**
+   * 管理页状态和运行时实例分离
+   * @param rt - 当前插件实例
+   * @returns 可以提供给管理页的安装及设置数据
+   */
+  infoOf(rt: PluginRuntime): PluginInfo {
+    return {
+      instance: rt.instance,
+      manifest: rt.manifest,
+      enabled: rt.enabled,
+      status: rt.status,
+      permissions: Object.fromEntries(rt.definition.grant.map((key) => [key, rt.grants.has(key)])),
+      settingsValues: pluginSettings(rt.definition),
+      updateInfo: rt.update?.info,
+    };
+  }
+
+  /**
+   * 按安装顺序返回清单
+   * @returns 已安装插件的当前状态
+   */
+  listInfo(): PluginInfo[] {
+    return [...this.runtimes.values()].map((rt) => this.infoOf(rt));
+  }
+
+  /**
+   * 根据插件 ID 读取实例
+   * @param id - 安装时确认的插件标识
+   * @returns 对应的插件实例，未安装时为空
+   */
   getRuntime(id: string): PluginRuntime | undefined {
     return this.runtimes.get(id);
   }
 
   /**
-   * 按完整插件标识读取设置，避免将点号解释为配置路径
-   * @param id - 插件标识
-   * @returns 插件已保存的设置
+   * 只允许修改还在安装记录中的插件
+   * @param id - 要查询或修改的插件标识
+   * @returns 已确认存在的插件实例
    */
-  private settingsOf(id: string): Record<string, unknown> {
-    const all = store.get("plugins.perPlugin");
-    return Object.hasOwn(all, id) ? all[id] : {};
-  }
-
-  /**
-   * 合并插件声明与用户授权，未关闭的权限默认允许
-   * @param manifest - 插件清单
-   * @returns 插件各项权限的实时状态
-   */
-  private permissionsOf(manifest: PluginManifest): PluginPermissions {
-    const saved = store.get("plugins.permissions")?.[manifest.id];
-    return Object.fromEntries(manifest.grant.map((grant) => [grant, saved?.[grant] ?? true]));
-  }
-
-  /**
-   * 读取当前允许的权限，供宿主调用与菜单统一检查
-   * @param id - 插件标识
-   * @returns 用户允许且插件已声明的权限
-   */
-  getGrantedPermissions(id: string): PluginGrant[] {
+  require(id: string): PluginRuntime {
     const rt = this.runtimes.get(id);
-    if (!rt) return [];
-    const permissions = this.permissionsOf(rt.manifest);
-    return rt.manifest.grant.filter((grant) => permissions[grant]);
+    if (!rt || this.closing) throw pluginError(PluginErrorCodes.NOT_FOUND, "插件不可用");
+    return rt;
   }
 
   /**
-   * 保存用户权限选择并广播，后续调用读取实时授权
-   * @param id - 插件 ID
-   * @param grant - 已声明的权限
-   * @param enabled - 是否允许
+   * 撤销权限时中止旧调用，重新授权不能恢复已取消的请求
+   * @param id - 所属插件
+   * @param grant - 目标宿主权限
+   * @param enabled - 是否允许此项操作
    */
-  async setPermission(id: string, grant: PluginGrant, enabled: boolean): Promise<void> {
-    const rt = this.runtimes.get(id);
-    if (!rt || !rt.manifest.grant.includes(grant) || typeof enabled !== "boolean") {
-      throw new Error("Invalid plugin permission");
+  setPermission(id: string, grant: PluginGrant, enabled: boolean): void {
+    const rt = this.require(id);
+    if (!rt.definition.grant.includes(grant) || typeof enabled !== "boolean")
+      throw new Error("无效的插件权限");
+    if (rt.grants.has(grant) === enabled) return;
+    savePermission(id, grant, enabled);
+    if (enabled) rt.grants.set(grant, new AbortController());
+    else {
+      rt.grants
+        .get(grant)
+        ?.abort(pluginError(PluginErrorCodes.PERMISSION_DENIED, "插件权限已撤销"));
+      rt.grants.delete(grant);
     }
-    if (this.permissionsOf(rt.manifest)[grant] === enabled) return;
-    const all = store.get("plugins.permissions");
-    store.set("plugins.permissions", {
-      ...all,
-      [id]: { ...all?.[id], [grant]: enabled },
-    });
-    this.setStatus(rt, rt.status);
+    this.emit("status", this.infoOf(rt));
   }
 
-  /** 按动作选一个已就绪的插件（优先级 → 首个 ready） */
-  pickForAction(action: PluginAction, source?: string): PluginRuntime | undefined {
-    const priority = store.get(`plugins.priority.${action}` as never) as string[] | undefined;
-    const ordered = (priority ?? []).slice();
-    for (const rt of this.runtimes.values()) {
-      if (!ordered.includes(rt.manifest.id)) ordered.push(rt.manifest.id);
-    }
-    for (const id of ordered) {
-      const rt = this.runtimes.get(id);
-      if (!rt || !rt.enabled || rt.status.state !== "ready") continue;
-      const sources = rt.status.sources;
-      const sourceKeys = source ? [source] : Object.keys(sources);
-      for (const key of sourceKeys) {
-        const cap = sources[key];
-        if (cap && cap.actions.includes(action)) return rt;
+  /**
+   * 热更新通用插件偏好，不激活尚未使用的插件
+   * @param id - 插件标识
+   * @param key - 通用设置项的键
+   * @param value - 已编辑的设置值
+   */
+  setSetting(id: string, key: string, value: unknown): void {
+    const rt = this.require(id);
+    if (!savePreference(rt.definition, key, value)) return;
+    const info = this.infoOf(rt);
+    if (rt.activation)
+      pluginHost.send({
+        kind: "settings",
+        instance: rt.instance,
+        values: info.settingsValues,
+      });
+    this.emit("status", info);
+  }
+
+  /**
+   * 只在登录环境相关的设置发生变化时撤销会话中的在途操作
+   * @param platformId - 提供该设置的在线平台
+   * @param key - 平台设置项的键
+   * @param value - 新的覆盖值，空值表示重置
+   */
+  setPlatformSetting(platformId: string, key: string, value: unknown): void {
+    const platform = this.platform(platformId);
+    if (!platform) throw new Error("平台已停用");
+    const rt = this.require(platform.pluginId);
+    const field = savePreference(rt.definition, key, value, platform);
+    if (!field) return;
+    platform.options = platformOptions(platform.pluginId, platform);
+    this.notifyPlatforms();
+    if ("sessionScoped" in field && field.sessionScoped)
+      refreshSessionScope(platform.pluginId, platformId);
+  }
+
+  /**
+   * 并发首次调用复用同一次摘要校验、导入和激活
+   * @param rt - 等待加载的插件实例
+   */
+  private activate(rt: PluginRuntime): Promise<void> {
+    if (rt.activation) return rt.activation;
+    const { instance, lifetime, definition, manifest } = rt;
+    const { id } = definition;
+    const signal = lifetime.signal;
+    /** 在校验文件摘要后装载入口，首次成功再回收旧版本 */
+    const start = async () => {
+      const dir = packageDir(manifest.hash);
+      if ((await packageHash(dir)) !== manifest.hash) throw new Error("插件内容与安装记录不符");
+      signal.throwIfAborted();
+      const { dispatchHostCall } = await import("./host");
+      signal.throwIfAborted();
+      await pluginHost.activate(
+        instance,
+        {
+          id,
+          signal,
+          /**
+           * 按当前实例和权限分发宿主服务
+           * @param call - 插件发起的请求
+           * @param active - 当前调用的取消信号
+           * @param platform - 宿主绑定的平台标识
+           * @returns 宿主服务的结果
+           */
+          dispatch: (call, active, platform) =>
+            dispatchHostCall(definition, rt.grants, call, active, platform),
+        },
+        {
+          entry: path.join(dir, definition.entry),
+          manifest: definition,
+          settings: pluginSettings(definition),
+          locale: getLocale(),
+          appVersion: app.getVersion(),
+          proxy: getNetworkProxyUrl() ?? undefined,
+        },
+      );
+      signal.throwIfAborted();
+      const record = installation(id);
+      if (record?.previous) {
+        const { previous, ...current } = record;
+        saveInstallation(definition, current);
+        void removeVersion(previous.hash).catch(() => pluginLog.warn("旧插件版本清理失败", id));
       }
+      if (definition.events?.length) this.emit("playbackSubscriberReady", id);
+    };
+    rt.activation = start().catch(async (error) => {
+      if (!signal.aborted) {
+        rt.status = {
+          state: "error",
+          error: { code: PluginErrorCodes.SCRIPT_ERROR, message: (error as Error).message },
+        };
+        this.publish(rt);
+        await this.stop(rt);
+        const record = installation(id);
+        const previous = record?.previous;
+        if (previous && rt.enabled && !this.closing) {
+          const old = await readManifest(packageDir(previous.hash));
+          await this.modify(async () => {
+            // 读取清单期间，用户可能已经停用、卸载或重新安装了同名包
+            if (!rt.enabled || this.runtimes.get(id) !== rt || installation(id) !== record) return;
+            if (old.id !== id) throw new Error("回退版本身份不匹配");
+            saveInstallation(old, previous);
+            this.attach(old, previous, rt.enabled);
+            await removeVersion(manifest.hash);
+          });
+        }
+      }
+      throw error;
+    });
+    return rt.activation;
+  }
+
+  /**
+   * 所有平台、音源和菜单使用同一条执行路径，完成后再次核对实例
+   * @param rt - 当前已启用的插件实例
+   * @param action - 清单中已声明的操作
+   * @param params - 不含宿主凭据的业务参数
+   * @param timeout - 宿主等待的毫秒数，undefined 表示只等待结果或取消
+   * @param options - 本次请求的取消信号和回调
+   * @param scope - 本次调用的平台标识，主平台另附自己的会话与设置
+   * @returns 插件进程返回的待校验业务结果
+   */
+  async invoke(
+    rt: PluginRuntime,
+    action: PlatformCapability | "menuClick",
+    params: unknown,
+    timeout: number | undefined,
+    options: CallOptions = {},
+    scope?: PlatformScope,
+  ): Promise<unknown> {
+    // 共享进程交接期间先等旧实例退出，避免新调用加载到即将释放的进程
+    if (this.restarting) await this.restarting;
+    const { instance, lifetime } = rt;
+    if (
+      !rt.enabled ||
+      rt.status.state !== "ready" ||
+      this.runtimes.get(rt.manifest.id) !== rt ||
+      lifetime.signal.aborted ||
+      this.closing
+    )
+      throw pluginError(PluginErrorCodes.NOT_READY, "插件未启用");
+    options.signal?.throwIfAborted();
+    const start = performance.now();
+    const activation = this.activate(rt);
+    if (options.signal) {
+      const signal = options.signal;
+      await new Promise<void>((resolve, reject) => {
+        /** 首次激活尚未完成时立即结束已取消的调用 */
+        const abort = () => reject(pluginError(PluginErrorCodes.CANCELLED, "调用已取消"));
+        signal.addEventListener("abort", abort, { once: true });
+        activation.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+      });
+    } else await activation;
+    lifetime.signal.throwIfAborted();
+    const ready = performance.now();
+    try {
+      const result = await pluginHost.request(
+        {
+          kind: "invoke",
+          instance,
+          action,
+          params,
+          scope,
+          proxy: getNetworkProxyUrl() ?? undefined,
+        },
+        timeout,
+        options,
+      );
+      lifetime.signal.throwIfAborted();
+      return result;
+    } finally {
+      if (!app.isPackaged)
+        pluginLog.debug(
+          rt.manifest.id,
+          action,
+          "ready",
+          Math.round(ready - start),
+          "ms",
+          "call",
+          Math.round(performance.now() - ready),
+          "ms",
+        );
     }
-    return undefined;
-  }
-
-  /** 导入本地脚本文件 */
-  async install(filePath: string): Promise<PluginInfo> {
-    const raw = fs.readFileSync(filePath, "utf-8");
-    return this.installFromSource(raw);
   }
 
   /**
-   * 从源码安装插件并启动沙箱
-   * @param raw - 待安装的脚本源码
-   * @returns 安装后的插件状态
+   * 清理待处理请求、插件存储缓存和网页引用
+   * @param rt - 需要撤销的插件实例
    */
-  async installFromSource(raw: string): Promise<PluginInfo> {
-    return this.installLoaded(loadScript(raw, false), "manual");
+  private async stop(rt: PluginRuntime): Promise<void> {
+    rt.lifetime.abort();
+    await pluginHost.deactivate(rt.instance);
+    rt.activation = undefined;
+    await pluginStorageRelease(rt.manifest.id);
   }
 
-  /**
-   * 从用户选定的市场版本安装，不信任渲染端提供的脚本地址
-   * @param id - 市场插件标识
-   * @param version - 用户选择的版本
-   */
-  async installFromMarket(id: string, version: string): Promise<PluginInfo> {
-    const entry = await findMarketEntry(id);
-    if (!entry || entry.version !== version) throw new Error("Marketplace selection changed");
-    const { loaded } = await readMarketScript(entry);
-    const existing = this.runtimes.get(loaded.manifest.id);
-    if (!existing) return this.installLoaded(loaded, "market");
-    if (!isNewerVersion(version, existing.manifest.version))
-      throw new Error("Plugin is already up to date");
-    return this.replaceInstalled(existing, loaded, "market");
+  /** 释放旧版 ESM 缓存，未更新的插件只需重新激活，保留其账号和播放上下文 */
+  private async restart(): Promise<void> {
+    const active = [...this.runtimes.values()].filter((rt) => rt.activation);
+    await Promise.all(active.map((rt) => this.stop(rt)));
+    pluginHost.reset();
+    for (const rt of active) rt.lifetime = new AbortController();
   }
 
+  /** 退出后不重放在途业务，连续失败时撤销入口，允许用户逐个恢复 */
+  private handleCrash(): void {
+    if (this.closing) return;
+    this.crashes++;
+    for (const rt of this.runtimes.values()) {
+      if (!rt.activation) continue;
+      rt.lifetime.abort();
+      rt.activation = undefined;
+      rt.instance = ++this.seq;
+      rt.lifetime = new AbortController();
+      if (this.crashes > RESTART_MAX_ATTEMPTS) {
+        rt.status = {
+          state: "error",
+          error: { code: PluginErrorCodes.WORKER_CRASHED, message: "插件进程连续退出" },
+        };
+        rt.enabled = false;
+      }
+      this.emit("status", this.infoOf(rt));
+    }
+    this.publish();
+    clearTimeout(this.recovering);
+    if (this.crashes <= RESTART_MAX_ATTEMPTS)
+      this.recovering = setTimeout(() => this.activateSubscribers(), 1000 * this.crashes);
+  }
   /**
-   * 保存并启动脚本；安装来源只能由宿主的安装入口指定
-   * @param loaded - 已解析脚本
-   * @param origin - 实际安装渠道
+   * 原子公布安装结果，以一次快照替换旧平台描述
+   * @param manifest - 安装后经过校验的清单
+   * @param record - 当前使用的代码版本
+   * @param enabled - 用户保存的启用偏好
+   * @param approved - 用户已确认切换的平台
+   * @returns 管理页可读取的插件信息
    */
-  private async installLoaded(
-    { source, manifest }: LoadedScript,
-    origin: "manual" | "market",
-  ): Promise<PluginInfo> {
-    ensureDirs();
-    manifest.installSource = origin;
-    // 脚本落盘（明文）
-    const fileName = `${manifest.id}.js`;
-    fs.writeFileSync(path.join(scriptsDir(), fileName), source, "utf-8");
-    manifest.fileName = fileName;
-
-    // 记入 manifest.json
-    const stored = readStored();
-    stored.plugins[manifest.id] = manifest;
-    writeStored(stored);
-
-    // 默认启用新插件
-    const enabledMap = {
-      ...(store.get("plugins.enabled") as Record<string, boolean>),
-      [manifest.id]: true,
-    };
-    store.set("plugins.enabled", enabledMap);
-
-    // 放入运行时
-    const existing = this.runtimes.get(manifest.id);
-    if (existing) await this.stop(existing);
-    const rt: PluginRuntime = {
-      manifest,
-      enabled: true,
-      source,
-      status: { state: "unloaded" },
-      loading: false,
-      updateInfo: null,
-      events: [],
-      controls: false,
-      settings: [],
-      menus: [],
-      pending: new Map(),
-    };
+  attach(
+    manifest: PackageManifest,
+    record: Installation,
+    enabled: boolean,
+    approved: PlatformConflict[] = [],
+  ): PluginInfo {
+    if (enabled) enablePlugin(manifest.id, approved);
+    const rt = this.register(manifest, record, enabled);
+    this.crashes = 0;
     this.runtimes.set(manifest.id, rt);
-    await this.start(rt).catch(() => {});
+    this.publish(rt);
+    this.activateSubscribers();
     return this.infoOf(rt);
   }
 
   /**
-   * 构造包含实时授权与设置的插件信息
-   * @param rt - 插件运行时
-   * @returns 对外的插件状态
+   * 先撤销当前提供方，升级期间暂缓向共享进程分发新请求
+   * @param rt - 即将停用或被替换的实例
+   * @param replacing - 是否需要释放同一入口的 ESM 模块缓存
    */
-  private infoOf(rt: PluginRuntime): PluginInfo {
-    return {
-      permissions: this.permissionsOf(rt.manifest),
-      manifest: rt.manifest,
-      enabled: rt.enabled,
-      status: rt.status,
-      updateInfo: rt.updateInfo,
-      settingsValues: this.settingsOf(rt.manifest.id),
-    };
+  async detach(rt: PluginRuntime, replacing = false): Promise<void> {
+    if (replacing && rt.activation && pluginHost.busy())
+      throw new Error("插件仍在处理请求，请等待任务完成后更新");
+    rt.enabled = false;
+    rt.status = { state: "disabled" };
+    this.emit("status", this.infoOf(rt));
+    if (!replacing) {
+      this.publish();
+      return this.stop(rt);
+    }
+    if (!rt.activation) return;
+    this.restarting = this.restart().finally(() => {
+      this.restarting = undefined;
+    });
+    await this.restarting;
   }
 
   /**
-   * 从对应渠道检查更新。旧版本没有保存来源，不尝试使用脚本声明的更新地址
-   * @param id - 插件 ID
-   * @returns ok 是否成功联网比对；hasUpdate 是否发现新版；plugin 最新信息
+   * 移除已卸载或尚未完成身份切换的插件，撤销界面上的旧平台入口
+   * @param id - 已停止服务的插件标识
    */
-  async checkUpdate(id: string): Promise<{ ok: boolean; hasUpdate: boolean; plugin?: PluginInfo }> {
-    const rt = this.runtimes.get(id);
-    if (!rt) return { ok: false, hasUpdate: false };
-    const installed = rt.manifest;
-    let remote: PluginManifest | undefined;
-    let url: string | undefined;
-    let digest: string | undefined;
-    if (installed.installSource === "manual") {
-      url = installed.updateUrl;
-      if (!url) return { ok: false, hasUpdate: false, plugin: this.infoOf(rt) };
-      remote = loadScript(await fetchScript(url), false).manifest;
-    } else {
-      const entry = await findMarketEntry(id);
-      if (entry && isNewerVersion(entry.version, installed.version)) {
-        const candidate = await readMarketScript(entry);
-        remote = candidate.loaded.manifest;
-        url = entry.updateUrl;
-        digest = candidate.digest;
-      }
-    }
-    if (this.runtimes.get(id) !== rt || rt.manifest !== installed) {
-      return { ok: false, hasUpdate: false };
-    }
-    rt.marketDigest = digest;
-    if (!remote || remote.id !== id || !isNewerVersion(remote.version, installed.version)) {
-      // 远端不比本地新：清掉可能残留的旧提示
-      if (rt.updateInfo) {
-        rt.updateInfo = null;
-        this.setStatus(rt, rt.status);
-      }
-      return { ok: true, hasUpdate: false, plugin: this.infoOf(rt) };
-    }
-
-    rt.updateInfo = {
-      version: remote.version,
-      log: remote.changelog,
-      updateUrl: url,
-      updatedAt: Date.now(),
-    };
-    this.setStatus(rt, rt.status);
-    return { ok: true, hasUpdate: true, plugin: this.infoOf(rt) };
-  }
-
-  /** 启动时按安装渠道检查更新 */
-  async checkAllUpdates(): Promise<void> {
-    const targets = [...this.runtimes.values()].filter(
-      (rt) => rt.manifest.installSource !== "manual" || rt.manifest.updateUrl,
-    );
-    await Promise.allSettled(targets.map((rt) => this.checkUpdate(rt.manifest.id)));
+  forget(id: string): void {
+    if (!this.runtimes.delete(id)) return;
+    // 正常卸载时已通知界面，只有换包中断时还需要撤回旧快照
+    if (installation(id)?.resetData) this.publish();
+    this.emit("status", { removed: id });
   }
 
   /**
-   * 应用当前提示对应的更新；市场条目被撤回、变化或用户选择已失效时不落盘
-   * @param id - 待更新插件标识
+   * 仅同步管理页的候选更新信息，保持平台注册代次不变
+   * @param rt - 已完成更新检查的插件
+   * @returns 更新后的管理信息
    */
-  async applyUpdate(id: string): Promise<PluginInfo> {
-    const rt = this.runtimes.get(id);
-    const offer = rt?.updateInfo;
-    if (!rt || !offer?.updateUrl) throw new Error("PLUGIN_NO_UPDATE_URL");
-    const installed = rt.manifest;
-    const origin = installed.installSource === "manual" ? "manual" : "market";
-    let loaded: LoadedScript;
-    if (origin === "market") {
-      const digest = rt.marketDigest;
-      const entry = await findMarketEntry(id);
-      if (
-        !digest ||
-        !entry ||
-        entry.version !== offer.version ||
-        entry.updateUrl !== offer.updateUrl
-      ) {
-        throw new Error("Marketplace update changed; check again");
-      }
-      const candidate = await readMarketScript(entry);
-      if (candidate.digest !== digest) throw new Error("Marketplace content changed; check again");
-      loaded = candidate.loaded;
-    } else {
-      loaded = loadScript(await fetchScript(offer.updateUrl), false);
-    }
-    if (this.runtimes.get(id) !== rt || rt.updateInfo !== offer || rt.manifest !== installed) {
-      throw new Error("Plugin selection changed; check again");
-    }
-    if (loaded.manifest.id !== id) throw new Error("Plugin ID changed; reinstall manually");
-    return this.replaceInstalled(rt, loaded, origin);
+  updateInfo(rt: PluginRuntime): PluginInfo {
+    const info = this.infoOf(rt);
+    this.emit("status", info);
+    return info;
   }
 
-  /**
-   * 原地替换插件，并保留启用状态、安装时间、设置和每插件存储
-   * @param rt - 已安装插件
-   * @param loaded - 已核对的更新
-   * @param origin - 新源码来源
-   */
-  private async replaceInstalled(
-    rt: PluginRuntime,
-    { source, manifest }: LoadedScript,
-    origin: "manual" | "market",
-  ): Promise<PluginInfo> {
-    const id = rt.manifest.id;
-    manifest.installSource = origin;
-    rt.marketDigest = undefined;
-
-    // 固定文件名、保留安装时间、补更新时间
-    manifest.fileName = `${id}.js`;
-    manifest.installedAt = rt.manifest.installedAt;
-    manifest.updatedAt = Date.now();
-
-    fs.writeFileSync(path.join(scriptsDir(), manifest.fileName), source, "utf-8");
-    const stored = readStored();
-    stored.plugins[id] = manifest;
-    writeStored(stored);
-
-    // enabled / 用户设置 / 每插件存储均按 id 关联，id 不变即天然保留
-    rt.updateInfo = null;
-    await this.stop(rt);
-    rt.manifest = manifest;
-    rt.source = source;
-    rt.events = [];
-    rt.controls = false;
-    rt.settings = [];
-    rt.menus = [];
-
-    if (rt.enabled) await this.start(rt).catch(() => {});
-    else this.setStatus(rt, { state: "disabled" });
-
-    return {
-      manifest: rt.manifest,
-      permissions: this.permissionsOf(rt.manifest),
-      enabled: rt.enabled,
-      status: rt.status,
-      updateInfo: rt.updateInfo,
-      settingsValues: this.settingsOf(id),
-    };
-  }
-
-  /**
-   * 停止插件并删除脚本、存储与授权记录
-   * @param id - 插件标识
-   */
-  async uninstall(id: string): Promise<void> {
-    const rt = this.runtimes.get(id);
-    if (!rt) return;
-    await this.stop(rt);
-    await pluginStorageDrop(id);
-    this.runtimes.delete(id);
-
-    const stored = readStored();
-    delete stored.plugins[id];
-    writeStored(stored);
-
-    try {
-      fs.unlinkSync(path.join(scriptsDir(), rt.manifest.fileName));
-    } catch {
-      /* ignore */
-    }
-    const permissions = { ...store.get("plugins.permissions") };
-    delete permissions[id];
-    store.set("plugins.permissions", permissions);
-
-    const enabledMap = { ...(store.get("plugins.enabled") as Record<string, boolean>) };
-    delete enabledMap[id];
-    store.set("plugins.enabled", enabledMap);
-  }
-
-  /**
-   * 切换插件启用状态并启动或停止沙箱
-   * @param id - 插件标识
-   * @param enabled - 是否启用插件
-   */
-  async setEnabled(id: string, enabled: boolean): Promise<void> {
-    const rt = this.runtimes.get(id);
-    if (!rt) return;
-    // 在翻转 enabled 标志前取样：禁用路径里 setStatus 观测不到这次"启用→禁用"的翻转
-    // （disabled/unloaded 状态本就非 ready，谓词两侧均为 false），需在此处补发
-    const before = this.hasPlaybackSubscribers();
-    rt.enabled = enabled;
-    const enabledMap = {
-      ...(store.get("plugins.enabled") as Record<string, boolean>),
-      [id]: enabled,
-    };
-    store.set("plugins.enabled", enabledMap);
-
-    if (enabled) {
-      this.hostRestartAttempts = 0; // 手动启用：恢复 host 重启额度
-      // 启用路径的"无→有"翻转由 start() 内的 setStatus(ready) 负责发出，无需在此重复
-      if (rt.status.state !== "ready") await this.start(rt).catch(() => {});
-    } else {
-      await this.stop(rt);
-      this.setStatus(rt, { state: "disabled" });
-      this.notifyPlaybackActivity(before);
+  /** 仅为显式声明了事件的订阅者激活进程 */
+  private activateSubscribers(): void {
+    if (this.closing || this.restarting) return;
+    for (const rt of this.runtimes.values()) {
+      if (rt.enabled && rt.status.state === "ready" && rt.definition.events?.length)
+        void this.activate(rt).catch(() => pluginLog.warn("插件订阅不可用", rt.manifest.id));
     }
   }
 
   /**
-   * 在共享宿主中启动插件并隔离本次加载会话
-   * @param rt - 待启动的插件运行时
-   */
-  private async start(rt: PluginRuntime): Promise<void> {
-    const id = rt.manifest.id;
-    if (pluginHost.isReady(id) || rt.loading) return; // 已就绪或正在加载
-    rt.loading = true;
-    rt.hostSession?.abort();
-    const hostSession = new AbortController();
-    rt.hostSession = hostSession;
-    this.setStatus(rt, { state: "loading" });
-
-    const userSettings = this.settingsOf(id);
-
-    const spec: PluginLoadSpec = {
-      pluginId: id,
-      apiLevel: HOST_API_LEVEL,
-      locale: getLocale(),
-      appVersion: app.getVersion(),
-      userSettings,
-      source: rt.source,
-      scriptInfo: {
-        name: rt.manifest.name,
-        description: rt.manifest.description ?? "",
-        version: rt.manifest.version,
-        author: rt.manifest.author ?? "",
-        homepage: rt.manifest.homepage ?? "",
-      },
-    };
-
-    const callbacks: PluginHostCallbacks = {
-      onReady: (sources) => {
-        // 同步 register 时 registered 先于 ready 到达，ready 必须保留已登记的
-        // events/controls/settings/menus，否则会覆盖掉注册信息、导致设置表单不渲染
-        this.setStatus(rt, {
-          state: "ready",
-          sources,
-          events: rt.events,
-          controls: rt.controls,
-          settings: rt.settings,
-          menus: rt.menus,
-        });
-        this.primePlaybackSubscriber(rt);
-      },
-      onResult: (requestId, ok, data, error) => {
-        const p = rt.pending.get(requestId);
-        if (!p) return;
-        rt.pending.delete(requestId);
-        clearTimeout(p.timer);
-        if (ok) p.resolve(data);
-        else {
-          const err = new Error(error?.message ?? "call failed");
-
-          (err as any).code = error?.code ?? PluginErrorCodes.UNKNOWN;
-          p.reject(err);
-        }
-      },
-      onHostCall: (callId, method, args) => {
-        void dispatchHostCall(
-          id,
-          () => this.getGrantedPermissions(id),
-          callId,
-          method,
-          args,
-          () => !hostSession.signal.aborted,
-          rt.manifest.name,
-        );
-      },
-      onLog: (level, args) => {
-        coreLog[level](`[plugin:${id}]`, ...args);
-      },
-      onUpdateAvailable: (info) => {
-        // 脚本自行上报的更新仅适用于明确手动导入的插件
-        if (rt.manifest.installSource !== "manual") return;
-        rt.updateInfo = info;
-        this.setStatus(rt, rt.status);
-      },
-      onSourcesUpdate: (sources) => {
-        if (rt.status.state === "ready") {
-          const merged = { ...rt.status.sources, ...sources };
-          this.setStatus(rt, { ...rt.status, sources: merged });
-        } else {
-          this.setStatus(rt, {
-            state: "ready",
-            sources,
-            events: rt.events,
-            controls: rt.controls,
-            settings: rt.settings,
-            menus: rt.menus,
-          });
-        }
-      },
-      onRegistered: ({ events, controls, settings, menus }) => {
-        const before = this.hasPlaybackSubscribers();
-        rt.events = events;
-        rt.controls = controls;
-        rt.settings = settings;
-        rt.menus = menus;
-        if (rt.status.state === "ready") {
-          this.setStatus(rt, { ...rt.status, events, controls, settings, menus }, before);
-        } else {
-          this.setStatus(
-            rt,
-            { state: "ready", sources: {}, events, controls, settings, menus },
-            before,
-          );
-        }
-        this.primePlaybackSubscriber(rt);
-      },
-      onFatal: (error) => {
-        hostSession.abort();
-        coreLog.error(`[plugin:${id}] fatal ${error.code}: ${error.message}`);
-        this.setStatus(rt, { state: "error", error });
-        this.rejectAllPending(rt, error.message, error.code);
-      },
-      onHostLost: () => {
-        hostSession.abort();
-        // host 整体丢失：失败在途调用，由 handleHostLost 统一安排整体重启
-        this.rejectAllPending(rt, "plugin host lost", PluginErrorCodes.WORKER_CRASHED);
-      },
-    };
-
-    try {
-      await pluginHost.loadPlugin(spec, callbacks);
-    } catch (err) {
-      if (rt.hostSession !== hostSession) return;
-      const code = ((err as any)?.code as string) ?? PluginErrorCodes.UNKNOWN;
-      // host 丢失由 handleHostLost 统一重启；期间被 stop/禁用/已 ready 改写则不覆盖
-      if (code !== PluginErrorCodes.WORKER_CRASHED && rt.enabled && rt.status.state === "loading") {
-        const message = err instanceof Error ? err.message : String(err);
-        coreLog.error(`[plugin:${id}] load failed ${code}: ${message}`);
-        this.setStatus(rt, { state: "error", error: { code, message } });
-      }
-    } finally {
-      if (rt.hostSession === hostSession) rt.loading = false;
-    }
-  }
-
-  /** host 进程整体丢失：按退避重载所有 enabled 插件（爆炸半径=全部，自愈） */
-  private handleHostLost(): void {
-    if (this.hostRestartTimer) return; // 已安排重启
-    this.hostRestartAttempts++;
-    const enabled = [...this.runtimes.values()].filter((rt) => rt.enabled);
-    if (this.hostRestartAttempts > RESTART_MAX_ATTEMPTS) {
-      for (const rt of enabled) {
-        this.setStatus(rt, {
-          state: "error",
-          error: {
-            code: PluginErrorCodes.WORKER_CRASHED,
-            message: "plugin host crashed too many times",
-          },
-        });
-      }
-      return;
-    }
-    // 退避期间降级为 loading，避免 UI/解析仍把它们当 ready
-    for (const rt of enabled) this.setStatus(rt, { state: "loading" });
-    const delayMs = [2_000, 8_000, 30_000][this.hostRestartAttempts - 1] ?? 30_000;
-    coreLog.warn(`[plugin] host 丢失，${delayMs}ms 后重载 ${enabled.length} 个插件`);
-    this.hostRestartTimer = setTimeout(() => {
-      this.hostRestartTimer = null;
-      for (const rt of enabled) {
-        if (rt.enabled) this.start(rt).catch(() => {});
-      }
-    }, delayMs);
-  }
-
-  /**
-   * 取消插件加载与在途调用并卸载沙箱
-   * @param rt - 待停止的插件运行时
-   */
-  private async stop(rt: PluginRuntime): Promise<void> {
-    rt.hostSession?.abort();
-    rt.loading = false;
-    // 软卸载：dispose 该插件的 vm 上下文，host 进程与其它插件不受扰
-    pluginHost.unloadPlugin(rt.manifest.id);
-    this.rejectAllPending(rt, "plugin stopped", PluginErrorCodes.NOT_READY);
-    this.setStatus(rt, { state: "unloaded" });
-    await pluginStorageRelease(rt.manifest.id);
-  }
-
-  /** 失败并清空某插件的全部在途调用 */
-  private rejectAllPending(rt: PluginRuntime, message: string, code: string): void {
-    for (const pendingCall of rt.pending.values()) {
-      clearTimeout(pendingCall.timer);
-      pendingCall.reject(Object.assign(new Error(message), { code }));
-    }
-    rt.pending.clear();
-  }
-
-  /**
-   * 更新插件状态并通知界面与播放事件桥
-   * @param rt - 插件运行时
-   * @param status - 新的插件状态
-   * @param hadSubscribers - 更新前是否存在播放事件订阅者
-   */
-  private setStatus(
-    rt: PluginRuntime,
-    status: PluginStatus,
-    hadSubscribers = this.hasPlaybackSubscribers(),
-  ): void {
-    rt.status = status;
-    this.emit("status", {
-      permissions: this.permissionsOf(rt.manifest),
-      manifest: rt.manifest,
-      enabled: rt.enabled,
-      status,
-      updateInfo: rt.updateInfo,
-      settingsValues: this.settingsOf(rt.manifest.id),
-    } satisfies PluginInfo);
-    this.notifyPlaybackActivity(hadSubscribers);
-  }
-
-  /**
-   * 有播放事件订阅的插件就绪后，定向补发快照
-   * @param rt - 插件运行时
-   */
-  private primePlaybackSubscriber(rt: PluginRuntime): void {
-    if (rt.events.length > 0 && rt.status.state === "ready" && pluginHost.isReady(rt.manifest.id)) {
-      this.emit("playbackSubscriberReady", rt.manifest.id);
-    }
-  }
-
-  /**
-   * 在订阅者有无变化时通知播放事件桥
-   * @param before - 更新前是否存在播放事件订阅者
-   */
-  private notifyPlaybackActivity(before: boolean): void {
-    const after = this.hasPlaybackSubscribers();
-    if (before !== after) this.emit("playbackActivityChange", after);
-  }
-
-  /**
-   * 检查是否有已启用且就绪的播放事件订阅者
-   * @returns 是否需要保持播放事件桥接
+   * 零订阅时不保持歌词和进度桥
+   * @returns 是否需要监听播放器状态
    */
   hasPlaybackSubscribers(): boolean {
-    for (const rt of this.runtimes.values()) {
-      if (rt.enabled && rt.events.length > 0 && rt.status.state === "ready") return true;
-    }
-    return false;
+    return [...this.runtimes.values()].some(
+      (rt) => rt.enabled && rt.status.state === "ready" && rt.definition.events?.length,
+    );
   }
 
   /**
-   * 扇出高层播放事件给订阅了该事件的插件
-   * @param event - 播放事件类型
-   * @param data - 事件载荷
+   * 按声明路由低频播放事件
+   * @param event - 本次播放事件名
+   * @param data - 与该事件对应的快照
    */
   broadcastPlaybackEvent(event: PlaybackEventKind, data: unknown): void {
-    for (const rt of this.runtimes.values()) {
-      if (
-        rt.enabled &&
-        rt.events.length > 0 &&
-        rt.status.state === "ready" &&
-        rt.events.includes(event)
-      ) {
-        pluginHost.sendEvent(rt.manifest.id, event, data);
-      }
-    }
+    for (const id of this.runtimes.keys()) this.sendPlaybackEventTo(id, event, data);
   }
 
   /**
-   * 向单个插件定向下发播放事件（用于新就绪插件的快照补发）
-   * @param id - 插件 ID
-   * @param event - 播放事件类型
-   * @param data - 事件载荷
+   * 只向实际订阅者补发当前快照
+   * @param id - 目标插件标识
+   * @param event - 已声明的播放事件
+   * @param data - 该事件的最新状态
    */
   sendPlaybackEventTo(id: string, event: PlaybackEventKind, data: unknown): void {
     const rt = this.runtimes.get(id);
     if (
-      rt &&
-      rt.enabled &&
-      rt.events.length > 0 &&
-      rt.status.state === "ready" &&
-      rt.events.includes(event)
-    ) {
-      pluginHost.sendEvent(id, event, data);
-    }
+      !rt?.enabled ||
+      !rt.activation ||
+      !rt.definition.events?.includes(event) ||
+      rt.lifetime.signal.aborted
+    )
+      return;
+    pluginHost.send({ kind: "event", instance: rt.instance, event, data });
   }
 
-  /**
-   * 写入某插件单个设置并实时下发沙箱
-   * @param id - 插件 ID
-   * @param key - 设置键名
-   * @param value - 待写入值（经 schema 校验后存储）
-   */
-  async setSetting(id: string, key: string, value: unknown): Promise<void> {
-    const rt = this.runtimes.get(id);
-    if (!rt) return;
-    const item = rt.settings.find((setting) => setting.key === key);
-    // 未在 schema 声明的 key 一律忽略，插件只能读写自己声明过的设置
-    if (!item) return;
-    const sanitized = sanitizeSettingValue(item, value);
-    const all = {
-      ...this.settingsOf(id),
-      [key]: sanitized,
-    };
-    store.set("plugins.perPlugin", { ...store.get("plugins.perPlugin"), [id]: all });
-    if (pluginHost.isReady(id)) pluginHost.sendSettingsUpdate(id, { [key]: sanitized });
-  }
-
-  /** 应用退出前调用 */
+  /** 应用退出时先撤销任务和订阅，再释放共享进程 */
   async shutdown(): Promise<void> {
-    if (this.hostRestartTimer) {
-      clearTimeout(this.hostRestartTimer);
-      this.hostRestartTimer = null;
-    }
-    for (const rt of this.runtimes.values()) rt.hostSession?.abort();
-    pluginHost.shutdown();
+    this.closing = true;
+    clearTimeout(this.recovering);
+    await Promise.allSettled([...this.runtimes.values()].map((rt) => this.stop(rt)));
+    pluginHost.reset();
+    this.platforms.clear();
+    this.runtimes.clear();
     await shutdownPluginStorage();
   }
 }

@@ -1,10 +1,14 @@
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { getPlatformName } from "@/services/platform";
 import type { Ref } from "vue";
 import type { Collection } from "@/types/collection";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 
-/** 按合集来源读取收藏状态和写入权限 */
+/**
+ * 按合集来源读取收藏状态和写入权限
+ * @param collection - 正在展示的歌单或专辑
+ * @returns 收藏状态、可用性与切换操作
+ */
 export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
   const { t } = useI18n();
   const accounts = useAccountStore();
@@ -53,7 +57,7 @@ export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
     const userStore = accounts.getLibrary(current.source);
     if (!userStore) return;
     if (!userStore.isLoggedIn) {
-      toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[userStore.provider] }));
+      toast.warning(t("liked.toast.needLogin", { name: getPlatformName(userStore.provider) }));
       return;
     }
     const session = userStore.session;
@@ -61,17 +65,7 @@ export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
     try {
       const next = !isSubscribed.value;
       if (current.type === "playlist" && userStore.togglePlaylistSubscribe) {
-        await userStore.togglePlaylistSubscribe(
-          {
-            id: current.id,
-            name: current.title,
-            cover: current.cover,
-            description: current.description,
-            owner: current.creator,
-            trackCount: current.trackCount,
-          },
-          next,
-        );
+        await userStore.togglePlaylistSubscribe(current.id, next);
       } else if (current.type === "album" && userStore.toggleAlbumSubscribe) {
         await userStore.toggleAlbumSubscribe(current.id, next);
       }

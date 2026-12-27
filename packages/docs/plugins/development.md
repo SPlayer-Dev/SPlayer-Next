@@ -1,84 +1,44 @@
-# 插件开发
+# 开发第一个插件
 
-插件以单个 JavaScript 脚本交付，通过宿主提供的 `splayer` 对象调用接口。开发时不需要搭建 Electron 或 Vue 项目。
+用一个不联网的示例平台验证从代码到搜索结果的完整流程。准备 Node.js 24、pnpm 12 和已经执行过 `pnpm install` 的 SPlayer-Next 源码
 
-## 第一个插件
+## 创建项目
 
-将以下内容保存为 `track-log.js`，通过**设置 → 插件管理 → 本地导入**安装。切换歌曲后，可在应用日志中看到曲目名称。
+从播放器仓库根目录执行。命令会在仓库的上一级目录生成 SDK 归档和独立插件项目。使用其他 SDK 版本时，请替换归档文件名
 
-```js
-/**
- * @name 曲目日志
- * @id you.track-log
- * @version 1.0.0
- * @description 记录当前播放的歌曲
- * @apiLevel 2
- */
-splayer.register({ events: ["trackChange"] });
-splayer.player.on("trackChange", ({ track }) => {
-  if (track) splayer.log.info(track.title);
-});
+```bash
+cd packages/sdk
+pnpm pack --pack-destination ../../..
+cd ../../..
+node SPlayer-Next/packages/sdk/dist/cli.js create org.example.music
+cd org.example.music
+pnpm add -D ../splayer-sdk-0.1.0-alpha.1.tgz
+pnpm check
+pnpm run pack
 ```
 
-修改后重新导入同一个文件即可更新插件。发布新版时保持 `@id` 不变，并递增 `@version`。
+如果已在自己的工具项目中安装 SDK，可直接运行 `pnpm exec splayer-plugin create org.example.music`，再到新目录安装相同版本的 SDK 和模板依赖
 
-## 选择能力
+## 导入并搜索
 
-一个插件可同时提供音源、订阅播放事件、控制播放、声明设置和扩展菜单。按功能选择所需接口。
+1. 在播放器的 **设置 → 插件管理 → 本地导入** 中选择 `org.example.music-1.0.0.spkg`
+2. 核对包 ID、平台 ID 和来源，确认并启用插件
+3. 切到示例平台，搜索任意关键词。第一页只返回一首以关键词为标题的示例曲目
 
-| 文档                                | 用途                                                     |
-| ----------------------------------- | -------------------------------------------------------- |
-| [总览与架构](/plugins/)             | 脚本声明、运行环境、生命周期、权限和调试                 |
-| [插件 API 级别](/plugins/changelog) | 选择 `@apiLevel`，查阅接口演化                           |
-| [通用 API](/plugins/api)            | 搜索、平台接口、网络、数据存储、设置和菜单               |
-| [音源解析](/plugins/source)         | 独立曲库搜索、播放地址、歌词和封面                       |
-| [播放控制](/plugins/control)        | 订阅播放事件，操作播放、队列和播放模式                   |
-| [插件更新](/plugins/update)         | 发布版本和更新地址                                       |
-| [LX 兼容](/plugins/lx)              | 接入已有的 LX 脚本                                       |
-| [类型参考](/types)                  | 曲目、艺术家、歌词和[平台评论](/types#platform-comments) |
+模板只实现 `search.tracks`，已能作为独立搜索平台使用。继续[添加设置和评论](/plugins/platform)，或另建一个插件为示例平台[补充歌词](/plugins/extension)
 
-`@apiLevel` 填写所用方法要求的最低级别。每个方法的文档都列出 API 版本与所需权限，权限通过脚本头的 `@grant` 声明。
+## 本地迭代
 
-## 开发流程
+| 命令            | 结果                                                                            |
+| --------------- | ------------------------------------------------------------------------------- |
+| `pnpm check`    | 先做 TypeScript 检查，再构建入口并校验清单                                      |
+| `pnpm build`    | 生成 `dist/index.mjs`、`dist/manifest.json` 和依赖分块                          |
+| `pnpm run pack` | 重新构建并把 `dist` 的内容打成 `.spkg`。注意保留 `run`，`pnpm pack` 用于 npm 包 |
 
-### 编写脚本
+用 `pnpm dev` 启动的播放器可在插件管理中选择开发目录。选择插件构建后的 `dist`，每次重新构建后点 **重新加载开发包**。发行版通过安装包更新
 
-先声明插件信息，再注册能力和处理器。联网、搜索等耗时操作放入异步函数，通过 `splayer.log` 记录结果或错误。脚本的运行环境见[总览与架构](/plugins/#运行环境)。
+构建工具会导入编译后的入口来提取清单。把联网、定时器和订阅放在处理器或 `activate` 中，避免模块顶层产生副作用。只在可信项目上运行构建命令
 
-### 本地验证
+## 验收
 
-导入脚本后，确认插件状态为「已就绪」，再触发对应操作。播放事件可通过切歌或暂停验证；音源能力可通过播放其支持的来源验证；设置和菜单可在插件卡片及歌曲菜单中验证。
-
-独立来源可按[完整示例](/plugins/source#快速开始)接入。验证搜索和分页、播放和入队，以及重启后的队列恢复；再检查歌词和缺失封面的补充。禁用插件时，已有队列中的歌曲应保留并提示来源不可用。
-
-日志位于 `{userData}/app-data/logs/`。遇到错误时检查参数、权限和业务响应，定位方法见[调试](/plugins/#调试)。
-
-### 发布更新
-
-保留稳定的插件 ID，通过 `@updateUrl` 提供脚本下载地址，填写版本和更新说明。发布到市场的方式见[发布插件](/plugins/#发布插件)。
-
-## Agent 辅助
-
-### 提供上下文
-
-推荐让 Agent 先读取文档，再生成或修改插件。可直接把以下链接交给它：
-
-- [文档索引](/llms.txt)：按主题选择要读取的 Markdown 原文。
-- [完整文档](/llms-full.txt)：文档的完整 Markdown 合集。
-
-这些资料随文档构建自动生成，使用英文文档作为 Agent 的统一资料入口。
-
-### 描述需求
-
-说明插件要做什么、何时触发、有哪些设置，以及需要连接的服务。可以使用以下提示词：
-
-```text
-请先读取 https://splayer-next.imsyy.top/llms.txt 及与任务有关的文档，
-为 SPlayer-Next 开发一个插件：
-
-功能：歌曲切换时记录曲目名称，可在插件设置中关闭。
-插件 ID：you.track-log
-交付：可直接导入的单个 .js 文件，以及本地验证步骤。
-
-根据当前文档选择 API 级别和权限，使用已有的 Track 结构。
-```
+在空配置下验证首次安装、成功和空结果、切换查询、停用、重启和卸载。更新时检查旧队列能否找到原来源、设置是否按预期保留。SDK 包内的 `SKILL.md` 可供代码助手读取

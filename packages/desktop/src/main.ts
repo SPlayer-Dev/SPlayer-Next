@@ -10,8 +10,8 @@ import { useThemeStore } from "./stores/theme";
 import { useSettingsStore } from "./stores/settings";
 import { useHotkeyStore } from "./stores/hotkey";
 import { initPlayer, playFiles, restoreLastTrack } from "./core/player";
-import { initPlatformRequests } from "./services/platform/settings";
-import { handleOrpheus } from "./services/orpheus";
+import { initPlatforms } from "./services/platform";
+import { handlePlatformLink } from "./services/platform/links";
 import { installHotkeyManager } from "./core/hotkey/manager";
 import { vRipple } from "./directives/ripple";
 
@@ -21,7 +21,6 @@ pinia.use(piniaPersistedstate);
 const app = createApp(App);
 app.directive("ripple", vRipple);
 app.use(pinia);
-app.use(router);
 app.use(i18n);
 
 // 初始化主题
@@ -42,21 +41,20 @@ watch(
  */
 const bootstrapPlayback = async (): Promise<void> => {
   const pendingAudioFiles = await window.api.system.consumePendingAudioFiles();
-  const pendingOrpheusUrl = await window.api.system.consumePendingProtocolUrl();
+  const pendingProtocolUrl = await window.api.system.consumePendingProtocolUrl();
 
   if (pendingAudioFiles && pendingAudioFiles.length > 0) {
     await playFiles(pendingAudioFiles);
-  } else if (pendingOrpheusUrl) {
-    await handleOrpheus(pendingOrpheusUrl);
-  } else {
+  } else if (!pendingProtocolUrl || !(await handlePlatformLink(pendingProtocolUrl))) {
     await restoreLastTrack();
   }
 };
 
 /** 挂载首屏并准备播放操作 */
 export const mountApplication = async (): Promise<void> => {
-  const settings = useSettingsStore();
-  await Promise.all([router.isReady(), settings.syncSystem(), initPlatformRequests(settings)]);
+  await initPlatforms();
+  app.use(router);
+  await Promise.all([router.isReady(), useSettingsStore().syncSystem()]);
   app.mount("#app");
   await nextTick();
   await initPlayer();

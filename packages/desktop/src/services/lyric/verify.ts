@@ -59,7 +59,7 @@ export const verifyCandidate = async <T extends ResolvedLyric>(
   }
   if (comparison.verdict === "different" && candidate.source.platform) {
     // 错误映射还会影响 TTML 和本地歌词库查询
-    void window.api.lyrics.forgetMatch(track, candidate.source.platform);
+    void window.api.lyrics.forgetMatch(track, candidate.source.platform, candidate.source.pluginId);
   }
   return null;
 };

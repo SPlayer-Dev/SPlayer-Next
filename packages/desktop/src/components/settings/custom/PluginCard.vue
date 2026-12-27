@@ -12,6 +12,7 @@ const emit = defineEmits<{
   (event: "toggle", id: string, enabled: boolean): void;
   (event: "uninstall", id: string): void;
   (event: "configure", id: string): void;
+  (event: "reload", id: string): void;
   (event: "check", id: string): void;
   (event: "viewUpdate", id: string): void;
   (event: "detail", id: string): void;
@@ -24,30 +25,25 @@ type TagType = "default" | "success" | "info" | "warning" | "error";
 /** 当前状态 → 徽章颜色 + 文案 key */
 const statusTag = computed<{ type: TagType; key: string }>(() => {
   const { enabled, status } = props.info;
-  if (!enabled) return { type: "default", key: "disabled" };
-  switch (status.state) {
-    case "ready":
-      return { type: "success", key: "ready" };
-    case "loading":
-      return { type: "info", key: "loading" };
-    case "error":
-      return { type: "error", key: "error" };
-    case "disabled":
-      return { type: "default", key: "disabled" };
-    default:
-      return { type: "warning", key: "unloaded" };
-  }
+  if (status.state === "error") return { type: "error", key: "error" };
+  return enabled ? { type: "success", key: "ready" } : { type: "default", key: "disabled" };
 });
 
-const settings = computed(() =>
-  props.info.status.state === "ready" ? (props.info.status.settings ?? []) : [],
-);
-
+const development = computed(() => props.info.manifest.installSource === "development");
 const canCheckUpdate = computed(
-  () => props.info.manifest.installSource !== "manual" || !!props.info.manifest.updateUrl,
+  () =>
+    props.info.manifest.installSource === "market" ||
+    (!development.value && !!props.info.manifest.updateUrl),
 );
 
 const menuItems = computed<DropdownMenuItem[]>(() => [
+  {
+    key: "reload",
+    label: t("settings.plugins.reload"),
+    icon: markRaw(IconRefreshCw),
+    show: development.value,
+    disabled: props.checking,
+  },
   {
     key: "check",
     label: t("settings.plugins.checkUpdate"),
@@ -59,13 +55,18 @@ const menuItems = computed<DropdownMenuItem[]>(() => [
     key: "uninstall",
     label: t("settings.plugins.uninstall"),
     icon: markRaw(IconTrash2),
-    separator: canCheckUpdate.value,
+    separator: canCheckUpdate.value || development.value,
   },
 ]);
 
+/**
+ * 把管理命令交给列表处理
+ * @param key - 菜单操作标识
+ */
 const onMenuSelect = (key: string): void => {
   const id = props.info.manifest.id;
-  if (key === "check") emit("check", id);
+  if (key === "reload") emit("reload", id);
+  else if (key === "check") emit("check", id);
   else if (key === "uninstall") emit("uninstall", id);
 };
 </script>
@@ -136,7 +137,7 @@ const onMenuSelect = (key: string): void => {
             {{ info.enabled ? t("common.enabled") : t("common.enable") }}
           </SButton>
           <SButton
-            v-if="settings.length > 0"
+            v-if="info.manifest.settings?.length"
             variant="secondary"
             size="small"
             @click="emit('configure', info.manifest.id)"

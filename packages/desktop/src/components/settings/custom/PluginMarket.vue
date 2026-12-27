@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import gt from "semver/functions/gt";
 import type { MarketPlugin } from "@shared/types/plugin";
 import { usePluginsStore } from "@/stores/plugins";
 import { toast } from "@/composables/useToast";
@@ -11,33 +12,24 @@ const loading = ref(false);
 const errored = ref(false);
 const installingId = ref<string | null>(null);
 
-/** 逐段数字比较 remote 是否比 local 新 */
-const isNewer = (remote: string, local: string): boolean => {
-  const remoteParts = remote.split(".").map((part) => Number(part) || 0);
-  const localParts = local.split(".").map((part) => Number(part) || 0);
-  for (let i = 0; i < Math.max(remoteParts.length, localParts.length); i++) {
-    const a = remoteParts[i] ?? 0;
-    const b = localParts[i] ?? 0;
-    if (a !== b) return a > b;
-  }
-  return false;
-};
-
-/** 各市场插件按钮状态：未装 install / 有新版 update / 已最新 installed（一次算好，模板里 O(1) 查） */
+/** 仅比较已通过市场索引校验的插件版本 */
 const cardStates = computed(() => {
   const installed = new Map(list.value.map((info) => [info.manifest.id, info.manifest.version]));
   const states = new Map<string, "install" | "update" | "installed">();
   for (const plugin of marketPlugins.value) {
-    const local = installed.get(plugin.id.toLowerCase());
+    const local = installed.get(plugin.id);
     states.set(
       plugin.id,
-      local === undefined ? "install" : isNewer(plugin.version, local) ? "update" : "installed",
+      local === undefined ? "install" : gt(plugin.version, local) ? "update" : "installed",
     );
   }
   return states;
 });
 
-/** 拉取市场列表 */
+/**
+ * 拉取市场列表
+ * @param force - 是否忽略本次打开设置期间的缓存
+ */
 const refresh = async (force = false): Promise<void> => {
   loading.value = true;
   errored.value = false;
@@ -49,11 +41,15 @@ const refresh = async (force = false): Promise<void> => {
 onMounted(() => void refresh());
 defineExpose({ refresh });
 
-/** 从市场安装 / 更新 */
+/**
+ * 按已选版本请求主进程安装或更新
+ * @param plugin - 用户确认的市场条目
+ */
 const handleInstall = async (plugin: MarketPlugin): Promise<void> => {
   installingId.value = plugin.id;
   try {
-    const res = await pluginsStore.installFromMarket(plugin);
+    const res = await window.api.plugins.installFromMarket(plugin.id, plugin.version);
+    if (res.cancelled) return;
     if (res.ok) toast.success(t("settings.plugins.importSuccess"));
     else toast.error(res.error ?? t("settings.plugins.importFailed"));
   } finally {

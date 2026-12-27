@@ -1,55 +1,48 @@
-# Using Plugins
+# Using plugins
 
-Plugins can add independent catalogs, resolve playback URLs, provide lyrics and covers, or react to playback. This page explains installation and management. Authors should start with [Plugin Development](/en/plugins/development).
+Open **Settings → Plugin Manager**. You can leave the list empty for local music and streaming servers.
 
-## Opening plugin management
+::: warning Install only trusted code
+Plugins run with Node.js access to local files and the network. Verify the origin, plugin ID, author, version and requested permissions before installing. A content digest helps compare builds. An author name alone cannot establish identity.
+:::
 
-Open **Settings → Plugin Management**. Each installed plugin card shows its name, version, author, runtime state, and supported sources.
+## Install
 
-## Installing a plugin
+- **Local** selects a published `.spkg` file. Keep its original extension and leave the archive intact.
+- **From URL** accepts a direct HTTPS download link to a `.spkg` file. A project homepage or a source code page will not work.
+- **Plugin Market** lists compatible packages when available. Ask the author for a package if the list is empty.
 
-- **Plugin market:** Choose a plugin in the market and select Install.
-- **Local import:** Select a `.js` file.
-- **Import from URL:** Paste an HTTPS URL to a `.js` file, such as a GitHub or Gitee raw URL.
+After installation, make sure the plugin is enabled. Plugin details list any extra playback, download, lyric or artwork features. They take effect when their target platform is enabled.
 
-For LX and compressed script support, see [LX Compatibility](/en/plugins/lx).
+## Choose a platform
 
-## Enable, disable, and uninstall
+Open **Settings → Platform Config**. Platforms appear in registration order. Within a plugin, the author sets the order. Each platform shows the sign-in methods and options it provides. With two or more platforms, **Current platform** selects the account in the top bar and your personal library.
 
-- Newly installed plugins are enabled automatically.
-- Multiple plugins may be enabled at once. Built-in source resolution follows plugin priority; tracks from independent catalogs use their owning plugin.
-- A plugin can expose settings from its plugin card.
-- **Uninstalling deletes the script and its local data and cannot be undone.**
+A new search uses the current platform if it supports any search category. Otherwise, it uses the first platform that does. On the results page, the search box follows the selected tab. Switching tabs leaves your account unchanged. If you disable that platform, select another tab to repeat the search.
 
-States are **Ready**, **Loading**, **Error** (with a reason), and **Disabled**.
+## Manage
 
-## Details and permissions
+| Action             | Effect                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Change permissions | Control access to host networking, playback, menus and notifications, library search and web services.                             |
+| Disable            | Cancel pending requests and hide the plugin’s capabilities. Preferences and sign-in state are retained.                            |
+| Check for updates  | Review a new version and its release notes before installing. You can manually import a new build if the plugin has no update URL. |
+| Uninstall          | Remove the package and its platform credentials. You can keep preferences and ordinary plugin data.                                |
 
-Click an installed plugin card to open its details. Under Permissions, turn each requested permission on or off:
+Disabling or uninstalling a plugin keeps your queue, playlists and local downloads. Online items need an available provider.
 
-| Permission       | What it allows                                                                                                              |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Network          | Request external network services                                                                                           |
-| Playback control | Play, pause, switch tracks, and change the queue                                                                            |
-| UI extensions    | Add menus and send system notifications                                                                                     |
-| Library access   | Search the local music library                                                                                              |
-| Platform APIs    | Use the app’s current platform sessions to call APIs, including account actions such as liking tracks and editing playlists |
+## Platform already in use
 
-Declared permissions are enabled by default. Turn them off in the details dialog; plugin updates preserve your choices.
+Suppose plugin A provides NCM, QM and KG. When you install or enable plugin B, which also provides NCM, the player lists the affected platforms. Cancel to keep the current providers. Confirm to switch NCM to B. A continues to provide QM and KG. Plugin details show who currently provides NCM.
 
-## Search and playback
+Disable or uninstall B to switch NCM back to A if A is still enabled. If several plugins have provided the same platform, the most recent available provider takes over. Each plugin keeps its own accounts and settings, so you may need to sign in with a new provider.
 
-Select **Plugins** on the search page, choose a source from the dropdown on the right, and enter a query to search songs. Sources come from enabled, ready plugins. Tracks with playback support can be played or added to the queue.
-
-Plugin tracks are saved with the queue and remain playable after restarting the app. Disabling or uninstalling their plugin keeps the tracks in the queue, but playback reports that the source is unavailable. Enable or reinstall the same plugin to use them again.
+Extensions for playback URLs, downloads, lyrics or artwork can coexist without prompting you to switch providers.
 
 ## Troubleshooting
 
-**Why is the plugin in Error state?**  
-Read the error shown on its card. Common causes are syntax/runtime errors or an API level newer than the installed app supports.
+**Import rejected** — Check the [package format and SDK version](/en/plugins/changelog).
 
-**Can a plugin crash the app?**  
-Plugins run in a separate host process. The app attempts to restart it after a crash; other plugins may be temporarily unavailable during recovery.
+**No account entry** — Public search and media extensions can work without an account. Check plugin details for supported capabilities.
 
-**Why are plugin requests slow?**  
-Plugin network requests follow the system proxy. Performance depends on the destination and network conditions.
+**Update failed** — Let active tasks finish and try again. If activation fails, check the current version and status. You can reimport a working build from the author.

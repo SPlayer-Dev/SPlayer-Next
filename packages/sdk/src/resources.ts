@@ -68,7 +68,7 @@ export interface CoverItem {
 
 /** 歌手详情及已加载的作品，可按需追加曲目 */
 export interface ArtistProfile {
-  /** 为 true 时可调用 `PlatformArtist.songs` 继续加载，缺省时不再翻页 */
+  /** 为 true 时可调用 `resource.artistSongs` 继续加载，缺省时不再翻页 */
   hasMoreSongs?: boolean;
   /** 来源内的歌手标识，本地曲库使用歌手名称 */
   id: string;
@@ -94,24 +94,6 @@ export interface ArtistSongsPage {
   tracks: Track[];
   /** 是否还有下一页歌曲，空页会终止追加 */
   more: boolean;
-}
-
-/** 歌手资料、作品及可选的曲目分页 */
-export interface PlatformArtist {
-  /**
-   * 加载歌手资料、首屏歌曲和专辑列表
-   * @param id - 来源内的歌手标识
-   * @param fallbackName - 来源未返回名称时使用的显示名
-   * @returns 歌手详情，未找到歌手时可返回 null
-   */
-  load: (id: string, fallbackName: string) => Promise<ArtistProfile | null>;
-  /**
-   * 在首屏之后追加歌手歌曲，仅在支持分页时提供
-   * @param id - 歌手详情返回的歌手标识
-   * @param offset - 已加载的歌曲数量
-   * @returns 本页新增的曲目以及是否还可继续加载
-   */
-  songs?: (id: string, offset: number) => Promise<ArtistSongsPage>;
 }
 
 /** 专辑详情及曲目 */

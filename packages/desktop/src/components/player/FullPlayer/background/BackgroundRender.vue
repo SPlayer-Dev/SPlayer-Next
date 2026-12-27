@@ -7,6 +7,7 @@ import {
   IsolationRenderer,
   TitaniumRenderer,
 } from "@applemusic-like-lyrics/core";
+import { loadCoverImage } from "@/utils/coverImage";
 import DEFAULT_COVER from "@/assets/images/song.jpg";
 import type { PlayerBgRenderer } from "@/types/settings";
 import { getFftFrame } from "@/services/playback";
@@ -232,24 +233,17 @@ watch(
   },
 );
 
-// QM 封面缺少跨域响应头，交给主进程取图后再传给画布
+// 只将解码完成且仍对应当前歌曲的封面交给背景渲染器
 watch([bgRenderRef, () => props.album], async ([renderer, album], _, onCleanup) => {
   if (!renderer || !album) return;
   let stale = false;
   onCleanup(() => {
     stale = true;
   });
-  let localUrl: string | undefined;
   try {
-    if (album.startsWith("https://y.gtimg.cn/")) {
-      const result = await window.api.system.fetchRemoteBytes(album);
-      if (stale) return;
-      if (result.success && result.data?.length) {
-        localUrl = URL.createObjectURL(new Blob([new Uint8Array(result.data)]));
-      }
-      album = localUrl ?? DEFAULT_COVER;
-    }
-    await renderer.setAlbum(album, false);
+    const image = await loadCoverImage(album);
+    if (stale) return;
+    await renderer.setAlbum(image ?? DEFAULT_COVER, false);
     if (stale) return;
     syncRendererMotion();
     // 等首帧绘制后再淡入流体背景
@@ -259,8 +253,6 @@ watch([bgRenderRef, () => props.album], async ([renderer, album], _, onCleanup) 
     if (!stale) emit("ready");
   } catch (error) {
     if (!stale) console.warn("[background] 背景封面加载失败", error);
-  } finally {
-    if (localUrl) URL.revokeObjectURL(localUrl);
   }
 });
 

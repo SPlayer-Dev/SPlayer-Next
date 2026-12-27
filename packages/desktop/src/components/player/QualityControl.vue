@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { getQualityLevels } from "@/services/platform/registry";
+import { getPlatformAdapter, getQualityLevels } from "@/services/platform";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import type { QualityLevel } from "@splayer/sdk";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { getQualityLabel } from "@/utils/quality";
 import * as player from "@/core/player";
-import { isPlatform } from "@shared/types/platform";
 
 withDefaults(defineProps<{ cover?: boolean }>(), { cover: false });
 
@@ -14,15 +13,20 @@ const { t } = useI18n();
 const media = useMediaStore();
 const settings = useSettingsStore();
 
-/** 是否支持切换在线音质 */
-const canSwitchQuality = computed(() => isPlatform(media.track?.source) && !media.track?.cloud);
+/** 只合并实际音源所属平台上能够取播放地址的实现 */
+const providers = computed(() =>
+  getPlatformAdapter(player.audioPlatform.value ?? media.track?.source)
+    ?.providers()
+    .filter((item) => item.capabilities.includes("playback.resolve")),
+);
+const canSwitchQuality = computed(() => !!providers.value?.length && !media.track?.cloud);
 
 /** 实际播放音质；详情加载前使用歌曲自身的音质信息。 */
 const quality = computed(() => media.detail?.quality ?? media.track?.quality);
 const qualityLabel = computed(() => getQualityLabel(quality.value));
 
 /** 按当前平台的可用档位生成选项 */
-const levels = computed(() => getQualityLevels(player.audioPlatform.value ?? media.track?.source));
+const levels = computed(() => getQualityLevels(providers.value));
 const qualityOptions = computed<SSelectOption[]>(() =>
   levels.value.map((value) => ({ value, label: t("settings.songLevel." + value) })),
 );

@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { useAccountStore } from "@/stores/account";
-defineOptions({ name: "Home" });
-
 import type { CoverItem, Track } from "@splayer/sdk";
 import { useHomeHeader } from "@/composables/home/useHomeHeader";
 import { useDailyRecommend } from "@/composables/home/useDailyRecommend";
@@ -11,6 +9,8 @@ import { useHomeDiscover } from "@/composables/home/useHomeDiscover";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { navigateToPlaylist, navigateToArtist, navigateToAlbum } from "@/utils/navigate";
 import * as player from "@/core/player";
+
+defineOptions({ name: "Home" });
 
 const { t } = useI18n();
 const accounts = useAccountStore();
@@ -50,10 +50,25 @@ const {
 
 onMounted(() => {
   void loadHeader();
-  void loadHero();
   void loadContinue();
-  void loadDiscover();
 });
+
+/** 首页进入缓存后暂停监听，返回时只为最终选中的平台和会话加载一次 */
+const recommendations = watch(
+  [
+    () => accounts.activeProviderId,
+    () => accounts.activeDiscover?.session,
+    () => accounts.activeRecommendations?.session,
+    () => accounts.activeLibrary?.session,
+  ],
+  () => {
+    void loadHero();
+    void loadDiscover();
+  },
+  { immediate: true },
+);
+onDeactivated(recommendations.pause);
+onActivated(recommendations.resume);
 
 /** 拼接歌手名 */
 const artistName = (track: Track): string => track.artists.map((artist) => artist.name).join(" / ");

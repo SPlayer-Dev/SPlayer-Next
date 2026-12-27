@@ -1,6 +1,6 @@
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { getPlatformAdapter, getPlatformName } from "@/services/platform";
 import type { Track } from "@splayer/sdk";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { isPrivateTrack } from "@shared/utils/track";
 import { useLibraryStore } from "@/stores/library";
 import { useAccountStore } from "@/stores/account";
 import { useSettingsStore } from "@/stores/settings";
@@ -28,9 +28,22 @@ export const useFavorite = () => {
   const streaming = useStreamingStore();
   const t = (key: string): string => i18n.global.t(key);
 
-  /** 插件歌曲与 KG 私有云盘文件不展示曲库收藏按钮 */
-  const isVisible = (track: Track | null | undefined): boolean =>
-    track?.source !== "plugin" && !isKGCloudTrack(track);
+  /**
+   * 只有原来源能提供喜欢状态时才显示红心
+   * @param track - 当前展示的曲目
+   * @returns 是否显示曲库收藏入口
+   */
+  const isVisible = (track: Track | null | undefined): boolean => {
+    if (!track || isPrivateTrack(track)) return false;
+    if (track.source === "local" || track.source === "streaming") return true;
+    const provider = getPlatformAdapter(track.source);
+    return (
+      !!provider &&
+      (provider.has("library.likes") ||
+        provider.has("library.likedTracks") ||
+        !!accounts.getLibrary(track.source)?.likedPlaylistId)
+    );
+  };
 
   /**
    * 同步喜欢到 Last.fm（未开启/未连接时由主进程静默兜底）
@@ -53,7 +66,7 @@ export const useFavorite = () => {
     if (!track || !isVisible(track)) return false;
     if (track.source === "local") return library.isLiked(track.id);
     const online = accounts.getLibrary(track.source);
-    if (online) return online.isLiked(track.id, track.extId);
+    if (online) return online.isLiked(track);
     if (track.source === "streaming") return streaming.isFavorite(track);
     return false;
   };
@@ -105,16 +118,16 @@ export const useFavorite = () => {
     }
     const user = accounts.getLibrary(track.source);
     if (user?.toggleLike) {
-      if (user.isLikePending?.(track.id, track.extId)) return;
+      if (user.isLikePending?.(track)) return;
       if (!user.isLoggedIn) {
         toast.warning(
-          i18n.global.t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[user.provider] }),
+          i18n.global.t("liked.toast.needLogin", { name: getPlatformName(user.provider) }),
         );
         return;
       }
       const session = user.session;
-      const wasLiked = user.isLiked(track.id, track.extId);
-      const ok = await user.toggleLike(track.id, track);
+      const wasLiked = user.isLiked(track);
+      const ok = await user.toggleLike(track);
       if (session.aborted) return;
       if (!ok) {
         toast.error(t("liked.toast.failed"));

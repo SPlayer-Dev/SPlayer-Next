@@ -9,8 +9,8 @@ export interface TabItem {
 }
 
 export interface STabsProps {
-  /** 当前激活的 tab key */
-  modelValue: string;
+  /** 当前选项，传入 undefined 时等待用户选择，不自动切换 */
+  modelValue: string | undefined;
   /** tab 列表 */
   tabs: TabItem[];
   /** 样式类型 */
@@ -60,12 +60,12 @@ const setTabRef = (key: string, el: unknown): void => {
 };
 
 /** 当前是否有面板内容 */
-const hasContent = computed(() => !!slots[props.modelValue]);
+const hasContent = computed(() => props.modelValue !== undefined && !!slots[props.modelValue]);
 
 /** 同步高亮条：用 offset* 对齐 absolute 的 padding-box 基准，避免 border / padding 推算误差 */
 const updateIndicator = (): void => {
   if (!containerRef.value) return;
-  const active = tabRefs.value[props.modelValue];
+  const active = props.modelValue === undefined ? undefined : tabRefs.value[props.modelValue];
   if (!active) {
     indicatorStyle.value = {};
     return;
@@ -128,7 +128,7 @@ watch(
   () => props.tabs,
   (value) => {
     if (!value.length) return;
-    if (!value.some((tab) => tab.key === props.modelValue)) {
+    if (props.modelValue !== undefined && !value.some((tab) => tab.key === props.modelValue)) {
       const fallback = value.find((tab) => !tab.disabled) ?? value[0];
       if (fallback && fallback.key !== props.modelValue) {
         emit("update:modelValue", fallback.key);

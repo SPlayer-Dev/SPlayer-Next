@@ -1,17 +1,15 @@
-import { useSettingsStore } from "./settings";
-import type {
-  AccountStatus,
-  CheckInResult,
-  Platform,
-  PlatformOptions,
-  PlatformProfile,
-} from "@splayer/sdk";
+import type { EffectScope } from "vue";
+import type { AccountStatus, CheckInResult, Platform, PlatformProfile } from "@splayer/sdk";
 import { createAccountAssets } from "./account/assets";
-import type { AccountAssets } from "./account/types";
-import { ALL_PLATFORMS, isPlatform } from "@shared/types/platform";
-import { getPlatformAdapter } from "@/services/platform";
-
-import { initialProvider, migrateSnapshots, type AccountSnapshots } from "./account/snapshots";
+import type { AccountAssets, AccountSnapshots } from "./account/types";
+import {
+  platformAdapters,
+  platformDay,
+  resolvePlatformId,
+  isPlatform,
+  getPlatformAdapter,
+  type PlatformAdapter,
+} from "@/services/platform";
 
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -19,7 +17,10 @@ const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const useAccountStore = defineStore(
   "account",
   () => {
-    const activeProviderId = ref(initialProvider());
+    const activeProviderId = ref(resolvePlatformId());
+    const providers = shallowReactive(
+      new Map<Platform, { instance: number; assets: AccountAssets; scope: EffectScope }>(),
+    );
     const snapshots = ref<AccountSnapshots>({});
     // 校验失败后保留同步意图，下一次校验成功时补拉个人数据
     const contentRequested = new Set<Platform>();
@@ -36,26 +37,6 @@ export const useAccountStore = defineStore(
     const getProfile = (platform: Platform): PlatformProfile | null =>
       snapshots.value[platform]?.profile ?? null;
 
-    const unsubscribers = new Map<Platform, () => void>();
-
-    /**
-     * 仅重绑发生切换的平台，旧请求不能使新会话失效
-     * @param platform - 目标平台
-     */
-    const bindAuthFailure = (platform: Platform): void => {
-      const subscribe = getPlatformAdapter(platform).auth.onAuthFailure;
-      if (!subscribe) return;
-      unsubscribers.get(platform)?.();
-      unsubscribers.set(
-        platform,
-        subscribe(() => {
-          void invalidateSession(platform).catch(() =>
-            console.warn("[account] 清理平台会话失败", platform),
-          );
-        }),
-      );
-    };
-
     /**
      * 作废单个平台的资料及在途校验，保留其他平台的状态
      * @param platform - 目标平台
@@ -67,24 +48,7 @@ export const useAccountStore = defineStore(
       signing.get(platform)?.abort();
       signing.delete(platform);
       delete snapshots.value[platform];
-      bindAuthFailure(platform);
-      providers[platform]?.clearContent();
-    };
-
-    /**
-     * 服务端确认失效时立即释放内存，重复通知复用同一次清理
-     * @param platform - 目标平台
-     * @param explicit - 是否由用户主动退出
-     */
-    const invalidateSession = (platform: Platform, explicit = false): Promise<void> => {
-      const active = clearing.get(platform);
-      if (active) return active;
-      reset(platform);
-      const task = window.api.apis.clearSession(platform, explicit).finally(() => {
-        if (clearing.get(platform) === task) clearing.delete(platform);
-      });
-      clearing.set(platform, task);
-      return task;
+      providers.get(platform)?.assets.clearContent();
     };
 
     /**
@@ -92,14 +56,17 @@ export const useAccountStore = defineStore(
      * @param platform - 目标平台
      */
     const refresh = async (platform: Platform): Promise<void> => {
-      const renew = getPlatformAdapter(platform).auth.refresh;
+      const adapter = getPlatformAdapter(platform);
       const snapshot = snapshots.value[platform];
-      if (!renew || !snapshot) return;
+      if (!adapter?.has("auth.refresh") || !snapshot) return;
       const last = Math.max(snapshot.lastRefreshAt ?? 0, lastAttempts.get(platform) ?? 0);
       if (Date.now() - last <= REFRESH_INTERVAL_MS) return;
       lastAttempts.set(platform, Date.now());
       try {
-        if ((await renew()) && snapshot === snapshots.value[platform])
+        if (
+          (await adapter.invoke("auth.refresh", undefined)) &&
+          snapshot === snapshots.value[platform]
+        )
           snapshot.lastRefreshAt = Date.now();
       } catch {
         console.warn("[account] 平台会话续期失败", platform);
@@ -113,13 +80,15 @@ export const useAccountStore = defineStore(
      * @returns 本次校验结果
      */
     const checkStatus = (platform: Platform, reloadContent = true): Promise<AccountStatus> => {
+      const adapter = getPlatformAdapter(platform);
+      if (!adapter?.has("auth.status")) return Promise.resolve({ state: "unavailable" });
       if (reloadContent) contentRequested.add(platform);
       const active = checks.get(platform);
       if (active) return active;
       if (clearing.has(platform)) return Promise.resolve({ state: "unavailable" });
       const previous = getProfile(platform);
-      const task: Promise<AccountStatus> = getPlatformAdapter(platform)
-        .auth.checkStatus()
+      const task: Promise<AccountStatus> = adapter
+        .invoke("auth.status", undefined)
         .catch((): AccountStatus => ({ state: "unavailable" }))
         .then(async (result): Promise<AccountStatus> => {
           if (checks.get(platform) !== task) return { state: "unavailable" };
@@ -128,36 +97,21 @@ export const useAccountStore = defineStore(
             if (changed) reset(platform);
             const snapshot = snapshots.value[platform];
             const { profile } = result;
-            if (!snapshot) snapshots.value[platform] = { profile };
-            else if (platform === "qqmusic") {
-              // QM 的资料和会员分开请求，仅在同一账号下沿用本次未确认的字段
-              const saved = snapshot.profile;
+            if (!snapshot) snapshots.value[platform] = { profile, pluginId: adapter.pluginId };
+            else
               snapshot.profile = {
+                ...snapshot.profile,
                 ...profile,
-                nickname: profile.nickname || saved.nickname,
-                avatarUrl: profile.avatarUrl || saved.avatarUrl,
-                ...(profile.isVip === undefined && {
-                  isVip: saved.isVip,
-                  vipLevel: saved.vipLevel,
-                }),
+                nickname: profile.nickname || snapshot.profile.nickname,
+                avatarUrl: profile.avatarUrl || snapshot.profile.avatarUrl,
               };
-            } else snapshot.profile = profile;
             if (changed || contentRequested.has(platform)) {
               contentRequested.delete(platform);
-              void providers[platform]?.loadContent?.(result.profile.userId);
+              void providers.get(platform)?.assets.loadContent?.(result.profile.userId);
             }
             void refresh(platform);
             void checkIn(platform, true);
-          } else if (result.state !== "unavailable") {
-            if (
-              getPlatformAdapter(platform).auth.clearOnSignOut &&
-              (previous || result.state === "expired")
-            ) {
-              await invalidateSession(platform).catch(() =>
-                console.warn("[account] 清理平台会话失败", platform),
-              );
-            } else if (previous) reset(platform);
-          }
+          } else if (result.state !== "unavailable" && previous) reset(platform);
           return result;
         })
         .finally(() => {
@@ -179,56 +133,101 @@ export const useAccountStore = defineStore(
     ): Promise<AccountStatus> => {
       clearing.delete(platform);
       reset(platform);
-      if (confirmed) snapshots.value[platform] = { profile: confirmed };
+      const adapter = getPlatformAdapter(platform);
+      if (!adapter) return Promise.resolve({ state: "unavailable" });
+      if (confirmed) snapshots.value[platform] = { profile: confirmed, pluginId: adapter.pluginId };
       return checkStatus(platform);
     };
 
     /**
-     * 服务端退出失败也清理本地凭据，期间若已换号则保留新会话
-     * @param platform - 目标平台
+     * 同一账号只发出一次退出请求，宿主先清除本地登录再尝试远端注销
+     * @param platform - 退出的平台标识
+     * @returns 同一会话的退出任务
      */
-    const logout = async (platform: Platform): Promise<void> => {
-      const snapshot = snapshots.value[platform];
-      contentRequested.delete(platform);
-      checks.delete(platform);
-      try {
-        await getPlatformAdapter(platform).auth.logout?.();
-      } catch {
-        console.warn("[account] 平台远端退出失败", platform);
-      }
-      if (snapshot === snapshots.value[platform]) await invalidateSession(platform, true);
-    };
-
-    ALL_PLATFORMS.forEach(bindAuthFailure);
-    onScopeDispose(() => unsubscribers.forEach((unsubscribe) => unsubscribe()));
-
-    /** 离线启动先恢复轻量资源，不等待远端校验 */
-    const restore = (): void => {
-      for (const platform of ALL_PLATFORMS) {
-        const uid = getProfile(platform)?.userId;
-        if (uid) void providers[platform]?.hydrateContent?.(uid);
-        void checkStatus(platform);
-      }
-    };
-
-    const providers: Partial<Record<Platform, AccountAssets>> = {};
-    for (const platform of ALL_PLATFORMS) {
+    const logout = (platform: Platform): Promise<void> => {
+      const active = clearing.get(platform);
+      if (active) return active;
       const adapter = getPlatformAdapter(platform);
-      if (adapter.library || adapter.cloud || adapter.recommend || adapter.discover)
-        providers[platform] = createAccountAssets(adapter, () => snapshots.value[platform]);
-    }
+      if (!adapter?.auth) return Promise.resolve();
+      reset(platform);
+      const task = adapter.invoke("auth.logout", undefined).finally(() => {
+        if (clearing.get(platform) === task) clearing.delete(platform);
+      });
+      clearing.set(platform, task);
+      return task;
+    };
 
-    /** 仅向签到能力传递当前平台的设置 */
-    const platformOptions = (platform: Platform): PlatformOptions =>
-      useSettingsStore().platforms[platform];
+    let restored = false;
+
+    /**
+     * 仅为有登录记录且归属匹配的插件恢复缓存，未登录的平台保持休眠
+     * @param provider - 当前启用的平台实例
+     */
+    const restoreProvider = (provider: PlatformAdapter): void => {
+      const { id, pluginId, hasSession } = provider;
+      const snapshot = snapshots.value[id];
+      if (snapshot && (!hasSession || snapshot.pluginId !== pluginId)) reset(id);
+      if (!hasSession || !provider.has("auth.status")) return;
+      const userId = getProfile(id)?.userId;
+      if (userId) void providers.get(id)?.assets.hydrateContent?.(userId);
+      void checkStatus(id);
+    };
+
+    /** 首屏挂载后恢复已登录账号，不启动无会话的插件 */
+    const restore = (): void => {
+      if (restored) return;
+      restored = true;
+      for (const key of Object.keys(snapshots.value))
+        if (!isPlatform(key)) delete snapshots.value[key];
+      for (const provider of platformAdapters.value) restoreProvider(provider);
+    };
+
+    /** 停用时释放旧作用域，普通设置更新保留会话和曲库 */
+    watch(
+      platformAdapters,
+      (adapters) => {
+        for (const [id, entry] of providers) {
+          if (getPlatformAdapter(id)?.instance === entry.instance) continue;
+          reset(id);
+          clearing.delete(id);
+          entry.scope.stop();
+          providers.delete(id);
+        }
+        for (const adapter of adapters) {
+          const { id, instance } = adapter;
+          if (providers.has(id)) continue;
+          const scope = effectScope(true);
+          const assets = scope.run(() => createAccountAssets(adapter, () => snapshots.value[id]))!;
+          providers.set(id, { instance, assets, scope });
+          if (restored) restoreProvider(adapter);
+        }
+        activeProviderId.value = resolvePlatformId(activeProviderId.value);
+      },
+      { immediate: true, flush: "sync" },
+    );
+    onScopeDispose(() => {
+      for (const { assets, scope } of providers.values()) {
+        assets.clearContent();
+        scope.stop();
+      }
+      for (const controller of signing.values()) controller.abort();
+      providers.clear();
+    });
 
     /**
      * 检查当前登录方式是否支持签到
      * @param platform - 目标平台
      * @returns 是否可以显示签到入口
      */
-    const canCheckIn = (platform: Platform): boolean =>
-      !!getPlatformAdapter(platform).checkIn?.available(platformOptions(platform));
+    const canCheckIn = (platform: Platform): boolean => {
+      const provider = getPlatformAdapter(platform);
+      return (
+        !!provider?.has("account.checkIn") &&
+        Object.entries(provider.checkIn?.when ?? {}).every(
+          ([key, value]) => provider.options[key] === value,
+        )
+      );
+    };
 
     /**
      * 执行签到并记录当前账号的完成状态
@@ -241,21 +240,20 @@ export const useAccountStore = defineStore(
       automatic = false,
     ): Promise<CheckInResult | undefined> => {
       const snapshot = snapshots.value[platform];
-      const action = getPlatformAdapter(platform).checkIn;
+      const adapter = getPlatformAdapter(platform);
       if (
         !snapshot ||
-        !action ||
+        !adapter ||
         !canCheckIn(platform) ||
         signing.has(platform) ||
         clearing.has(platform)
       )
         return;
-      const day = action.day();
+      const day = platformDay(adapter);
+      const autoSetting = adapter.checkIn?.autoSetting;
       if (
         automatic &&
-        (!action.autoSetting ||
-          platformOptions(platform)[action.autoSetting] !== true ||
-          snapshot.attemptedDay === day)
+        (!autoSetting || adapter.options[autoSetting] !== true || snapshot.attemptedDay === day)
       )
         return;
       if (snapshot.completedDay === day) return "already";
@@ -263,8 +261,12 @@ export const useAccountStore = defineStore(
       const controller = new AbortController();
       signing.set(platform, controller);
       try {
-        const result = await action
-          .run(snapshot.profile.userId, controller.signal, snapshot.claimedDay === day)
+        const result = await adapter
+          .invoke(
+            "account.checkIn",
+            { userId: snapshot.profile.userId, claimed: snapshot.claimedDay === day },
+            { signal: controller.signal },
+          )
           .catch(() => "failed" as const);
         if (controller.signal.aborted || snapshot !== snapshots.value[platform]) return;
         if (result === "partial" || result === "done" || result === "already") {
@@ -279,22 +281,12 @@ export const useAccountStore = defineStore(
     };
 
     /**
-     * 校验曲目来源的登录态，临时失败时沿用可信快照
-     * @param platform - 目标平台
-     * @returns 当前是否有可用账号
-     */
-    const validatePlayback = async (platform: Platform): Promise<boolean> => {
-      await checkStatus(platform, false);
-      return !!getProfile(platform);
-    };
-
-    /**
      * 按资源所属平台查询云盘能力
      * @param source - 资源来源
      * @returns 平台云盘或 undefined
      */
     const getCloud = (source: string | undefined) =>
-      isPlatform(source) ? providers[source]?.cloud : undefined;
+      isPlatform(source) ? providers.get(source)?.assets.cloud : undefined;
 
     /**
      * 读取目标资源所属平台的个人曲库，未接入时不回退到其他账号
@@ -302,7 +294,7 @@ export const useAccountStore = defineStore(
      * @returns 对应账号的曲库或 undefined
      */
     const getLibrary = (source: string | undefined) =>
-      isPlatform(source) ? providers[source]?.library : undefined;
+      isPlatform(source) ? providers.get(source)?.assets.library : undefined;
 
     /**
      * 是否已接入添加到歌单，在线登录态在打开和提交时分别确认
@@ -346,7 +338,7 @@ export const useAccountStore = defineStore(
       activeProviderId.value ? getProfile(activeProviderId.value) : null,
     );
     const activeAssets = computed(() =>
-      activeProviderId.value ? providers[activeProviderId.value] : undefined,
+      activeProviderId.value ? providers.get(activeProviderId.value)?.assets : undefined,
     );
     const activeLibrary = computed(() => activeAssets.value?.library);
     const hasFavorites = computed(() => {
@@ -369,11 +361,9 @@ export const useAccountStore = defineStore(
       activeRecommendations,
       getLibrary,
       getCloud,
-      validatePlayback,
       canManagePlaylist,
       supportsPlaylistAdd,
       selectPlatform,
-      invalidateSession,
       getProfile,
       restore,
       checkStatus,
@@ -389,10 +379,13 @@ export const useAccountStore = defineStore(
   {
     persist: {
       pick: ["snapshots", "activeProviderId"],
-      beforeHydrate: migrateSnapshots,
-      /** 旧配置或已移除的平台不应导致启动失败 */
-      afterHydrate: ({ store }) => {
-        if (!isPlatform(store.activeProviderId)) store.activeProviderId = initialProvider();
+      /**
+       * 当前平台已停用时选择可用的默认平台
+       * @param context - 持久化插件提供的恢复上下文
+       */
+      afterHydrate: (context) => {
+        const { store } = context;
+        if (!isPlatform(store.activeProviderId)) store.activeProviderId = resolvePlatformId();
       },
     },
   },

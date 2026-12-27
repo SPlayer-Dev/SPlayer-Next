@@ -1,6 +1,6 @@
 import type { Ref } from "vue";
-import type { Track } from "@splayer/sdk";
-import { platformAdapters } from "@/services/platform";
+import { trackKey } from "@shared/utils/track";
+import { resolveOnlineCover } from "@/services/coverLoader";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
@@ -17,16 +17,6 @@ export interface CoverArtwork {
   video?: CoverVideo;
 }
 
-/** 按注册顺序向支持动态封面的平台查询，由各平台自行判断是否匹配 */
-const resolveOnlineCover = async (track: Track): Promise<string | null> => {
-  for (const { motionCover } of platformAdapters) {
-    if (!motionCover) continue;
-    const url = await motionCover(track).catch(() => null);
-    if (url) return url;
-  }
-  return null;
-};
-
 /** 布局切换时复用当前曲目的本地高清封面，切歌时淘汰 */
 const originalCover = shallowRef<{ key: string; src: string } | null>(null);
 
@@ -40,22 +30,17 @@ export const useCoverArtwork = (active: Readonly<Ref<boolean>>) => {
   const settings = useSettingsStore();
   const status = useStatusStore();
   const track = computed(() => media.track ?? status.currentTrack);
-  const trackKey = computed(() => {
-    const current = track.value;
-    return current
-      ? JSON.stringify([current.source, current.serverId, current.plugin?.pluginId, current.id])
-      : "";
-  });
+  const currentKey = computed(() => (track.value ? trackKey(track.value) : ""));
   const poster = computed<CoverArtwork>(() => ({
-    trackKey: trackKey.value,
+    trackKey: currentKey.value,
     src:
-      (originalCover.value?.key === trackKey.value ? originalCover.value.src : undefined) ??
+      (originalCover.value?.key === currentKey.value ? originalCover.value.src : undefined) ??
       (track.value?.coverOriginal || track.value?.cover),
     fallback: track.value?.cover,
   }));
 
   watch(
-    [active, trackKey, () => status.trackLoading],
+    [active, currentKey, () => status.trackLoading],
     async ([visible, key, loading], _, onCleanup) => {
       if (originalCover.value && originalCover.value.key !== key) originalCover.value = null;
       if (
@@ -77,7 +62,9 @@ export const useCoverArtwork = (active: Readonly<Ref<boolean>>) => {
 
   const videoKey = computed(() => {
     const source = settings.player.motionCoverSource;
-    return source === "off" || !trackKey.value ? "" : JSON.stringify([trackKey.value, source]);
+    return source === "off" || !currentKey.value || track.value?.ownerId
+      ? ""
+      : JSON.stringify([currentKey.value, source]);
   });
   const resolvedVideo = shallowRef<{ key: string; src: string | null } | null>(null);
   const video = computed<CoverVideo | undefined>(() => {
@@ -119,7 +106,9 @@ export const useCoverArtwork = (active: Readonly<Ref<boolean>>) => {
           ? window.api.motionCover.resolveAm(raw).catch(() => null)
           : null;
       const online =
-        source === "platform" || source === "amFirst" ? await resolveOnlineCover(raw) : null;
+        source === "platform" || source === "amFirst"
+          ? await resolveOnlineCover(raw, "cover.motion")
+          : null;
       const src = online ?? (await am);
       if (resolvedVideo.value === request) resolvedVideo.value = { key, src };
     },

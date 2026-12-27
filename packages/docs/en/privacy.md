@@ -33,7 +33,7 @@ The software processes this information to play and organize media, restore your
 ## 4. Third-party services and extensions
 
 1. **Self-hosted media servers:** Traffic is sent directly from your client to the configured server. You and the server operator are responsible for its security and privacy.
-2. **Plugins and source extensions:** The optional plugin market performs automated checks and maintainer review, but this is not a complete security audit or endorsement. Community plugins can make their own network requests and process data. Review their source, permissions, and origin before use.
+2. **Plugins and source extensions:** The optional plugin market performs automated checks and maintainer review, but this is not a complete security audit or endorsement. Plugins run in a shared process and can use Node.js to access files and the network. Permission switches control services exposed by the player. Review their source, permissions, and origin before use.
 3. **Discord, Last.fm, and similar integrations:** When enabled, the app communicates with the relevant local IPC endpoint or official API. Their own terms and privacy policies apply.
 
 ## 5. Storage, retention, and protection

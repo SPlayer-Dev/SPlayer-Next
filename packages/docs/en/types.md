@@ -8,49 +8,41 @@ This page covers common types from `@splayer/sdk`. A `?` marks an optional field
 
 The `track` payload for [`trackChange`](/en/plugins/control#events) and [`menuClick`](/en/plugins/api#menus).
 
-| Field           | Type                               | Description                                           |
-| --------------- | ---------------------------------- | ----------------------------------------------------- |
-| `id`            | `string`                           | Track ID                                              |
-| `extId`         | `string?`                          | Secondary ID                                          |
-| `source`        | [`TrackSource`](#tracksource)      | Track source                                          |
-| `plugin`        | [Plugin source](#plugin-source)`?` | Independent plugin source information, added in API 5 |
-| `path`          | `string?`                          | Local file path                                       |
-| `cuePath`       | `string?`                          | CUE file path                                         |
-| `cueAudioPath`  | `string?`                          | Audio file referenced by the CUE                      |
-| `cueStartMs`    | `number?`                          | CUE segment start in milliseconds                     |
-| `cueEndMs`      | `number?`                          | CUE segment end in milliseconds                       |
-| `serverId`      | `string?`                          | Streaming server instance ID                          |
-| `originalId`    | `string?`                          | Server-native track ID                                |
-| `title`         | `string`                           | Title                                                 |
-| `comment`       | `string?`                          | Comment or subtitle                                   |
-| `artists`       | [`Artist[]`](#artist)              | Artists                                               |
-| `album`         | [`Album`](#album)`?`               | Album                                                 |
-| `track`         | `number?`                          | Track number                                          |
-| `duration`      | `number`                           | Duration in milliseconds                              |
-| `cover`         | `string?`                          | Cover URL                                             |
-| `coverOriginal` | `string?`                          | Original cover URL                                    |
-| `fileSize`      | `number?`                          | File size in bytes                                    |
-| `mtime`         | `number?`                          | Modification time in Unix milliseconds                |
-| `ctime`         | `number?`                          | Creation time in Unix milliseconds                    |
-| `quality`       | [`AudioQuality`](#audioquality)`?` | Audio quality                                         |
-| `fee`           | [`TrackFee`](#trackfee)`?`         | Access fee flag                                       |
-| `cloud`         | `boolean?`                         | Whether this is a cloud-library track                 |
+| Field           | Type                               | Description                                          |
+| --------------- | ---------------------------------- | ---------------------------------------------------- |
+| `id`            | `string`                           | Track ID                                             |
+| `extId`         | `string?`                          | Secondary ID                                         |
+| `source`        | [`TrackSource`](#tracksource)      | Track source                                         |
+| `path`          | `string?`                          | Local file path                                      |
+| `cuePath`       | `string?`                          | CUE file path                                        |
+| `cueAudioPath`  | `string?`                          | Audio file referenced by the CUE                     |
+| `cueStartMs`    | `number?`                          | CUE segment start in milliseconds                    |
+| `cueEndMs`      | `number?`                          | CUE segment end in milliseconds                      |
+| `serverId`      | `string?`                          | Streaming server instance ID                         |
+| `originalId`    | `string?`                          | Server-native track ID                               |
+| `title`         | `string`                           | Title                                                |
+| `comment`       | `string?`                          | Comment or subtitle                                  |
+| `artists`       | [`Artist[]`](#artist)              | Artists                                              |
+| `album`         | [`Album`](#album)`?`               | Album                                                |
+| `track`         | `number?`                          | Track number                                         |
+| `duration`      | `number`                           | Duration in milliseconds                             |
+| `cover`         | `string?`                          | Cover URL                                            |
+| `coverOriginal` | `string?`                          | Original cover URL                                   |
+| `fileSize`      | `number?`                          | File size in bytes                                   |
+| `mtime`         | `number?`                          | Modification time in Unix milliseconds               |
+| `ctime`         | `number?`                          | Creation time in Unix milliseconds                   |
+| `quality`       | [`AudioQuality`](#audioquality)`?` | Audio quality                                        |
+| `fee`           | [`TrackFee`](#trackfee)`?`         | Access fee flag                                      |
+| `cloud`         | `boolean?`                         | Whether this is a cloud-library track                |
+| `ownerId`       | `string?`                          | Private cloud track restricted to its owning account |
+| `libraryKeys`   | `string[]?`                        | Alternative identifiers for library matching         |
+| `lyricId`       | `string?`                          | Platform identifier for lyric queries                |
 
 ### TrackSource
 
-`"local"`, `"streaming"`, `"plugin"` for independent plugin sources, or one of the built-in platforms: `"netease"`, `"qqmusic"`, and `"kugou"`.
+Use `"local"` for files, `"streaming"` for media servers, and the stable [platform ID](/en/plugins/platform) for online tracks. Saved IDs can refer to disabled or uninstalled platforms.
 
-### Plugin source {#plugin-source}
-
-For `source: "plugin"`, the `plugin` field is required. The host generates it from a [search candidate](/en/plugins/source#musicsearch).
-
-| Field       | Type        | Description                                                                                        |
-| ----------- | ----------- | -------------------------------------------------------------------------------------------------- |
-| `pluginId`  | `string`    | Owning plugin's `@id`                                                                              |
-| `source`    | `string`    | Registered source key                                                                              |
-| `musicInfo` | `Candidate` | Original search candidate, including the source track ID and fields needed for subsequent requests |
-
-The host generates a unique `Track.id`; the original track ID remains in `plugin.musicInfo.id`. Pass the complete `Track` when playing or adding it to the queue, preserving `plugin` for queue recovery and later resolution.
+[Extensions](/en/plugins/extension) preserve the original `source` and `id` when providing a URL or lyrics. The package ID identifies the implementation only.
 
 ### TrackFee
 
@@ -138,16 +130,14 @@ Extends [`LyricSpan`](#lyricspan) with:
 
 ## Platform comments {#platform-comments}
 
-`PlatformComments` describes how built-in platform adapters provide comments. JavaScript scripts cannot register this capability.
+Implement `comments.list` and declare `commentSorts` on the platform. The first entry is the default. The player translates `recommended`, `hot` and `new`. Use `commentLabels` for custom sorts.
 
-`sorts` is a non-empty, read-only array. The first entry is the default. The possible `CommentSort` values are `recommended` (platform ranking), `hot` (most popular), and `new` (newest first).
+| Method              | Parameter                  | Description                                                                                                                                                                   |
+| ------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `comments.list`     | `MusicCommentQuery`        | The platform matches `track` to a song and applies `sort`. The request specifies a one-based `page`, a page size of `limit`, and an optional `cursor` from the previous page. |
+| `comments.replies?` | `MusicCommentRepliesQuery` | Fetch replies for `track` and the parent `commentId`. The thread identifier `threadId`, page size `limit`, and reply `cursor` are optional.                                   |
 
-| Method                    | Parameter                  | Description                                                                                                                                                                   |
-| ------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getMusicComments`        | `MusicCommentQuery`        | The platform matches `track` to a song and applies `sort`. The request specifies a one-based `page`, a page size of `limit`, and an optional `cursor` from the previous page. |
-| `getMusicCommentReplies?` | `MusicCommentRepliesQuery` | Fetch replies for `track` and the parent `commentId`. The thread identifier `threadId`, page size `limit`, and reply `cursor` are optional.                                   |
-
-Both methods return `Promise<MusicCommentPage>`.
+Both handlers can return `MusicCommentPage` or a promise of that type.
 
 - `list` contains the current page of comments or replies. `total` gives the overall count.
 - The platform must set `hasMore` to indicate whether another page exists. Filtering can leave a page empty even when more results are available.

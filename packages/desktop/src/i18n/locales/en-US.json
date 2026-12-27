@@ -132,7 +132,11 @@
     "totalPlaylists": "{count} playlists"
   },
   "comments": {
-    "sort": { "recommended": "Recommended", "hot": "Most popular", "new": "Newest first" },
+    "sort": {
+      "recommended": "Recommended",
+      "hot": "Most popular",
+      "new": "Newest first"
+    },
     "name": "Song Comments",
     "title": "Comments for \"{name}\"",
     "loading": "Loading comments...",
@@ -268,6 +272,7 @@
       "customizeSidebar": "Customize sidebar"
     },
     "link": {
+      "open": "Open music link",
       "song": "Play [{id}]",
       "album": "Go to album [{id}]",
       "artist": "Go to artist [{id}]",
@@ -421,6 +426,7 @@
     "noPlatform": "No online platforms available",
     "unavailable": "This feature is not available on {name} yet",
     "platformTitle": "Log in to {name}",
+    "qrTipMethod": "Scan the QR code with {name}",
     "qrTipWaiting": "Scan the QR code with the mobile app",
     "qrScanned": "QR code scanned",
     "qrTipScanned": "Scanned, please confirm in the app",
@@ -446,8 +452,6 @@
   },
   "search": {
     "title": "Search",
-    "plugins": "Plugins",
-    "pluginSource": "Select source",
     "titleSuffix": "search results",
     "emptyKeyword": "Type a keyword to start searching",
     "noResults": "No matching results",
@@ -540,7 +544,10 @@
       "failed": "Failed to start Personal FM, please try again later",
       "modeSettings": "Personal FM Mode",
       "modeTooltip": "FM Mode & Scene",
-      "modeSettingsTip": "Select preferred recommendation mode and scene"
+      "modeSettingsTip": "Select preferred recommendation mode and scene",
+      "modes": "Recommendation mode",
+      "scenes": "Scenes and styles",
+      "switched": "Switched to {mode}"
     },
     "lyricOffset": {
       "title": "Lyric Offset",
@@ -678,6 +685,7 @@
   },
   "playlist": {
     "title": "Playlist",
+    "sourceUnavailable": "Source unavailable",
     "empty": "Playlist is empty",
     "unknownArtist": "Unknown Artist",
     "clearList": "Clear All",
@@ -1072,7 +1080,7 @@
     },
     "multiSource": {
       "label": "Multi-source playback",
-      "description": "Automatically match the same song on other platforms when the original source and plugins cannot play the full track"
+      "description": "Match the same song on other platforms if the original platform and its extensions cannot play the full track"
     },
     "audioSourceOrder": {
       "label": "Playback source priority",
@@ -1081,7 +1089,7 @@
     },
     "allowTrialPlay": {
       "label": "Allow Trial Playback",
-      "description": "Play trial clips returned by the platform only when full sources and plugins are unavailable"
+      "description": "Play a preview when no full track is available"
     },
     "preloadNextTrack": {
       "label": "Preload next track",
@@ -1164,8 +1172,8 @@
       "description": "Fetch a higher-ranked format from other platforms, replacing only when the content matches the current lyrics"
     },
     "preferPluginLyric": {
-      "label": "Prefer Plugin Lyrics",
-      "description": "Request plugin lyrics concurrently and auto-replace if a higher-ranked format is returned"
+      "label": "Prefer supplemental lyrics",
+      "description": "Request supplemental lyrics in parallel and prefer a better format. When off, try them only if no lyrics are found"
     },
     "detectBackgroundLyrics": {
       "label": "Auto-Detect Background Lyrics",
@@ -2090,21 +2098,14 @@
       "completed": "Checked in",
       "label": "Check in",
       "failed": "Check-in was not confirmed. Try again later.",
-      "netease": {
-        "done": "Check-in successful",
-        "already": "Already checked in today",
-        "partial": "Check-in incomplete. Try again later."
-      },
-      "kugou": {
-        "done": "Checked in and claimed VIP",
-        "already": "Already checked in today",
-        "partial": "Listening VIP claimed. Concept VIP upgrade not confirmed. Try again later.",
-        "verify": "Complete verification and try again."
-      }
+      "done": "Check-in successful",
+      "already": "Already checked in today",
+      "partial": "Check-in incomplete. Try again later.",
+      "verify": "Complete verification and try again."
     },
-    "orpheusProtocol": {
-      "label": "Wake this app via the Orpheus protocol",
-      "description": "This protocol is normally used by the web player to launch the official client; enabling it may prevent the official client from being launched"
+    "platformProtocol": {
+      "label": "Open {scheme} links in SPlayer",
+      "description": "Changes the default app for this protocol. Links may no longer open in the original app."
     },
     "streamingServerList": {
       "label": "Media Source Management"
@@ -2252,16 +2253,16 @@
     },
     "plugins": {
       "securityWarningTitle": "Mind the security risks before installing",
-      "securityWarning": "Plugins are third-party code. The app sandboxes them as much as possible, but the risk cannot be fully eliminated — a malicious plugin may access your data or perform dangerous actions. Only install plugins from sources you trust.",
+      "securityWarning": "Plugins can use Node.js to read and write local files, access the network and run code. Permission switches only control services provided by the player. Install plugins you trust.",
       "hint": "Install from local file or URL",
       "hintDetail": "Extend the app with plugins. See the",
       "docs": "plugin docs",
       "importLocal": "Local",
       "importFromUrl": "From URL",
       "importUrlTitle": "Install plugin from URL",
-      "importUrlPlaceholder": "Paste https:// link to a .js script",
+      "importUrlPlaceholder": "Paste the HTTPS URL of a .spkg package",
       "importUrlSubmit": "Install",
-      "importUrlInvalid": "Please enter a valid http or https URL",
+      "importUrlInvalid": "Use an HTTPS URL or a local development URL",
       "market": "Plugin Market",
       "install": "Install",
       "installed": "Installed",
@@ -2276,11 +2277,10 @@
       "uninstall": "Uninstall",
       "configSubtitle": "Plugin settings",
       "uninstallConfirmTitle": "Uninstall Plugin",
-      "uninstallConfirm": "Are you sure you want to uninstall \"{name}\"? This action cannot be undone.",
+      "uninstallConfirm": "Uninstall “{name}”? Sign-in credentials for this plugin will be cleared.",
       "uninstallSuccess": "Plugin uninstalled",
       "uninstallFailed": "Uninstall failed",
       "by": "By",
-      "sources": "Sources",
       "pendingUpdate": "Update",
       "noChangelog": "No release notes",
       "openUpdateUrl": "Open update page",
@@ -2293,20 +2293,17 @@
       "updateFailed": "Update failed, use \"Open update page\" to install manually",
       "status": {
         "ready": "Ready",
-        "loading": "Loading",
         "error": "Error",
-        "disabled": "Disabled",
-        "unloaded": "Unloaded"
+        "disabled": "Disabled"
       },
       "detail": {
         "title": "Plugin Details",
         "intro": "About",
-        "grants": "Permissions",
+        "grants": "Player permissions",
         "contributes": "Capabilities",
         "info": "Info",
         "noDescription": "No description",
         "grantNone": "This plugin declares no permissions",
-        "sources": "Sources",
         "events": "Events",
         "controls": "Playback control",
         "controlsYes": "Yes",
@@ -2314,15 +2311,18 @@
         "menus": "Menu items",
         "id": "ID",
         "author": "Author",
-        "apiLevel": "API level",
         "installed": "Installed",
         "updated": "Updated",
-        "homepage": "Homepage"
+        "homepage": "Homepage",
+        "sdk": "SDK version range",
+        "platform": "{name} · {count} platform capabilities",
+        "otherProvider": "{name} · Currently provided by {owner}",
+        "extension": "Extends {name} · {count} capabilities"
       },
       "grant": {
         "network": {
           "label": "Network",
-          "desc": "Can make network requests"
+          "desc": "Use the player’s network service"
         },
         "control": {
           "label": "Control",
@@ -2336,15 +2336,19 @@
           "label": "Library",
           "desc": "Can search the local library and read track metadata"
         },
-        "api": {
-          "label": "Platform APIs",
-          "desc": "Call music platform APIs using the current session"
+        "web": {
+          "label": "Web pages",
+          "desc": "Open a sign-in window or use a temporary web page to process requests"
         }
-      }
+      },
+      "importDirectory": "Dev folder",
+      "reload": "Reload dev build",
+      "reloadSuccess": "Dev build reloaded",
+      "keepData": "Keep plugin preferences and data"
     },
     "pluginManager": {
       "label": "Plugin Manager",
-      "description": "Import, enable, or uninstall extension scripts"
+      "description": "Install, manage or remove plugins"
     },
     "enableLocalLyricOverride": {
       "label": "Enable Local Lyrics Library",
@@ -2620,11 +2624,11 @@
     "NETWORK_TIMEOUT": "Audio source timed out, check network or try another",
     "PLAYBACK_FAILED": "Playback couldn't continue",
     "URL_RESOLVE_FAILED": "Failed to get playback URL",
-    "NO_PLUGIN_AVAILABLE": "No music source plugin available",
-    "NETEASE_LOGIN_EXPIRED": "Login expired; switched to guest mode",
-    "NETEASE_VIP_REQUIRED": "This track requires a membership or separate purchase",
-    "NETEASE_TRIAL_DISABLED": "Only a trial is available; enable trial playback in settings",
-    "NETEASE_UNAVAILABLE": "No source is currently available for this track",
+    "NO_PLUGIN_AVAILABLE": "No playback source available",
+    "PLATFORM_LOGIN_EXPIRED": "Login expired; switched to guest mode",
+    "PLATFORM_VIP_REQUIRED": "This track requires a membership or separate purchase",
+    "PLATFORM_TRIAL_DISABLED": "Only a trial is available; enable trial playback in settings",
+    "PLATFORM_UNAVAILABLE": "No source is currently available for this track",
     "SCAN_NO_DIRS": "No scan directories configured",
     "SCAN_DIR_EXISTS": "Directory already exists",
     "SCAN_DIR_NOT_FOUND": "Directory not found",

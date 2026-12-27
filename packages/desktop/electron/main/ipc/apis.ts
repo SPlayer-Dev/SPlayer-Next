@@ -1,89 +1,95 @@
-import { ipcMain, type IpcMainInvokeEvent } from "electron";
-import { getAuthHandler } from "@main/apis/auth";
-import { cookieToJson } from "@main/apis/shared/cookie";
-import { callPlatformApi, setPlatformRequestContext } from "@main/services/platformApi";
-import {
-  isSessionAvailable,
-  flushSession,
-  getSessionNotices,
-  onSessionNotice,
-} from "@main/services/platformSessions";
-import { sendToMain } from "@main/utils/broadcast";
+import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { getMainWindow } from "@main/window/main";
-import type { Platform } from "@splayer/sdk";
-import type { LoginResult, PlatformRequestContext } from "@shared/types/apis";
-import { isPlatform } from "@shared/types/platform";
+import { sendToMain } from "@main/utils/broadcast";
+import { getSessionNotices, onSessionNotice } from "@main/services/platformSessions";
+import { pluginRegistry } from "@main/plugins/registry";
+import { invokePlatform, cancelLogin, releaseInactiveLogins } from "@main/plugins/platforms";
+import type { PlatformRequest } from "@shared/types/apis";
+import type { PlatformInput } from "@splayer/sdk";
+import { prepareUpload } from "./cloud";
 
-/** 仅主窗口的顶层页面可以使用应用的账号会话 */
-const checkCaller = (event: IpcMainInvokeEvent): void => {
+/**
+ * 仅主窗口顶层页面可发起平台操作
+ * @param event - 发送 IPC 的窗口和框架信息
+ * @returns 是否来自播放器主页面
+ */
+const checkCaller = (event: IpcMainInvokeEvent | IpcMainEvent): boolean => {
   const sender = getMainWindow()?.webContents;
-  if (!sender || event.sender !== sender || event.senderFrame !== sender.mainFrame) {
-    throw new Error("平台调用来源无效");
-  }
+  return !!sender && event.sender === sender && event.senderFrame === sender.mainFrame;
 };
 
-/** 注册平台接口与凭据管理入口，登录和退出等待本次提交完成 */
+/** 每个窗口只注册一次退出监听，重载时中止其所有平台请求 */
 export const registerApisIpc = (): void => {
+  const pending = new Map<string, AbortController>();
+  let senderId: number | undefined;
+  /** 窗口重载或销毁时释放所有页面请求和登录事务 */
+  const release = () => {
+    for (const task of pending.values()) task.abort();
+    pending.clear();
+    for (const { id } of pluginRegistry.snapshot().platforms) cancelLogin(id);
+  };
+  pluginRegistry.on("platforms", releaseInactiveLogins);
   onSessionNotice((notice) => sendToMain("apis:sessionNotice", notice));
-  ipcMain.handle("apis:setRequestContext", (event, context: PlatformRequestContext) => {
-    checkCaller(event);
-    setPlatformRequestContext(context);
-  });
-  ipcMain.handle("apis:getSessionNotices", (event) => {
-    checkCaller(event);
-    return getSessionNotices();
-  });
-  ipcMain.handle(
-    "apis:call",
-    async (event, platform: Platform, name: string, params?: Record<string, unknown>) => {
-      checkCaller(event);
-      if (
-        !isPlatform(platform) ||
-        typeof name !== "string" ||
-        !name ||
-        name.startsWith("/") ||
-        ["login", "login_cellphone", "register_anonimous", "cloud_nos_token"].includes(name) ||
-        ["cookie", "domain", "proxy", "headers"].some((key) => Object.hasOwn(params ?? {}, key))
-      ) {
-        return { ok: false, error: "不支持的平台调用" };
-      }
-      const result = await callPlatformApi(platform, name, params);
-      if (result.ok && (name === "login_qr_commit" || name === "login_refresh")) {
-        await flushSession(platform);
-      }
-      return result;
-    },
+  ipcMain.handle("apis:getSessionNotices", (event) =>
+    checkCaller(event) ? getSessionNotices() : [],
   );
-
-  ipcMain.handle("apis:clearSession", async (event, platform: Platform, explicit = false) => {
-    checkCaller(event);
-    const handler = getAuthHandler(platform);
-    if (!isSessionAvailable(platform) && explicit !== true) return;
-    handler.clearSession();
-    await flushSession(platform);
+  ipcMain.on("platform:cancel", (event, requestId: string) => {
+    if (checkCaller(event)) pending.get(requestId)?.abort();
   });
-
-  ipcMain.handle("apis:openLoginWeb", async (event, platform: Platform): Promise<LoginResult> => {
-    checkCaller(event);
+  ipcMain.handle("platform:invoke", async (event, request: PlatformRequest) => {
+    if (
+      !checkCaller(event) ||
+      !request ||
+      typeof request.requestId !== "string" ||
+      !request.requestId ||
+      request.requestId.length > 80 ||
+      !Number.isInteger(request.instance) ||
+      (request.provider !== undefined && !Number.isInteger(request.provider)) ||
+      pending.has(request.requestId) ||
+      ["playback.record", "recognition.match"].includes(request.action)
+    )
+      throw new Error("无效的平台请求");
+    if (senderId !== event.sender.id) {
+      release();
+      senderId = event.sender.id;
+      event.sender.once("destroyed", () => {
+        if (senderId === event.sender.id) release();
+      });
+      event.sender.on("did-start-navigation", (_event, _url, inPlace, main) => {
+        if (main && !inPlace && senderId === event.sender.id) release();
+      });
+    }
+    const { requestId, id, instance, action, input } = request;
+    const ctrl = new AbortController();
+    pending.set(requestId, ctrl);
     try {
-      const open = getAuthHandler(platform).openWebLogin;
-      if (!open) return { ok: false, error: "unsupported platform" };
-      const result = await open();
-      if (result.ok) await flushSession(platform);
-      return result;
-    } catch {
-      return { ok: false, error: "网页登录失败" };
+      const payload =
+        action === "cloud.upload"
+          ? await prepareUpload(id, input as PlatformInput<"cloud.upload">)
+          : input;
+      ctrl.signal.throwIfAborted();
+      const data = await invokePlatform(id, action, payload, {
+        instance,
+        provider: request.provider,
+        signal: ctrl.signal,
+        /**
+         * 仅向仍然有效的发起窗口转发进度
+         * @param progress - 本次请求的增量数据
+         */
+        progress: (progress) => {
+          if (!ctrl.signal.aborted && !event.sender.isDestroyed())
+            event.sender.send("platform:progress", { requestId, event: progress });
+        },
+      });
+      return { ok: true, data };
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? String(error.code) : "unavailable";
+      return {
+        ok: false,
+        error: { code, message: error instanceof Error ? error.message : "平台请求失败" },
+      };
+    } finally {
+      if (pending.get(requestId) === ctrl) pending.delete(requestId);
     }
   });
-
-  ipcMain.handle(
-    "apis:setCookie",
-    async (event, platform: Platform, raw: string): Promise<LoginResult> => {
-      checkCaller(event);
-      if (typeof raw !== "string" || !raw.trim()) return { ok: false, error: "无效的 Cookie" };
-      const result = getAuthHandler(platform).setCookie(cookieToJson(raw));
-      if (result.ok) await flushSession(platform);
-      return result;
-    },
-  );
 };

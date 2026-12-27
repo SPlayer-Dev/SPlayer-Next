@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { getPlatformName } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 
 const { t } = useI18n();
@@ -11,10 +11,12 @@ const accounts = useAccountStore();
     class="flex flex-1 h-full flex-col items-center justify-center gap-3 text-sm text-on-surface-variant/70"
   >
     <IconLucideMusic class="size-10 opacity-40" />
-    {{
-      accounts.activeProviderId
-        ? t("login.unavailable", { name: PLATFORM_SHORT_NAME[accounts.activeProviderId] })
-        : t("login.noPlatform")
-    }}
+    <slot>
+      {{
+        accounts.activeProviderId
+          ? t("login.unavailable", { name: getPlatformName(accounts.activeProviderId) })
+          : t("login.noPlatform")
+      }}
+    </slot>
   </div>
 </template>

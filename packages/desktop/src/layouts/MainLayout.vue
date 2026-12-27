@@ -2,7 +2,7 @@
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
-import { useOrpheusProtocol } from "@/composables/useOrpheusProtocol";
+import { handlePlatformLink } from "@/services/platform/links";
 import { useExternalFileHandler } from "@/composables/useExternalFileHandler";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useRouteScrollMemory } from "@/composables/useRouteScrollMemory";
@@ -19,8 +19,8 @@ const status = useStatusStore();
 const settings = useSettingsStore();
 const { sidebarCollapsed } = useResponsiveLayout();
 
-// 接入 orpheus 协议唤起与外部音频文件播放
-useOrpheusProtocol();
+// 窗口销毁时只移除本页面的协议监听
+onScopeDispose(window.api.system.onProtocolUrl(handlePlatformLink));
 useExternalFileHandler();
 
 /** 有歌曲信息时显示播放栏 */

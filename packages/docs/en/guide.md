@@ -4,7 +4,7 @@ This page covers the basics of SPlayer-Next. See [Download](/en/download) for in
 
 ## Playing music
 
-- **Search and play:** Enter a song, artist, or album in the top search box, then play it or add it to the queue.
+- **Search and play:** Install a [platform plugin](/en/plugins-usage) with search support to use the top search box. You can play available tracks or add them to the queue.
 - **Queue:** Use sequential, shuffle, and repeat-one modes, and drag tracks to reorder them.
 - **Quality and effects:** Select audio quality and enable fades, loudness normalization, the equalizer, playback speed, and pitch controls in Settings.
 
@@ -56,7 +56,7 @@ Toggle these windows from the player or tray menu and configure their styles ind
 
 ## Plugins
 
-The plugin system extends music sources and playback control. See [Using Plugins](/en/plugins-usage) and [Plugin Development](/en/plugins/).
+The plugin system provides online platforms, additional media providers and playback control. See [Using Plugins](/en/plugins-usage) and [Plugin Development](/en/plugins/).
 
 ## External control
 

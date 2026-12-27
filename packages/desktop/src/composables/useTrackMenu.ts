@@ -1,19 +1,18 @@
+import type { PlaybackContext, QualityLevel, Track } from "@splayer/sdk";
 import { useAccountStore } from "@/stores/account";
 import type { Ref } from "vue";
-import type { PlaybackContext } from "@shared/types/player";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
-import type { QualityLevel, Track } from "@splayer/sdk";
+import { isPrivateTrack } from "@shared/utils/track";
 import type { CollectionType } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import * as player from "@/core/player";
-import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
 import { useStatusStore } from "@/stores/status";
 import { useDownloadStore } from "@/stores/download";
 import { useCopyText } from "@/composables/useCopyText";
 import { toast } from "@/composables/useToast";
-import { buildDownloadQualityItems } from "@/composables/useDownload";
-import { getTrackShareUrl } from "@/utils/format/shareUrl";
+import { buildDownloadQualityItems, canDownloadTrack } from "@/composables/useDownload";
+import { getPlatformAdapter } from "@/services/platform";
+import { shareLink } from "@/services/platform/links";
 import { openExternal } from "@/utils/url";
 import IconPlay from "~icons/lucide/play";
 import IconListEnd from "~icons/lucide/list-end";
@@ -68,7 +67,6 @@ export const useTrackMenu = (
   const router = useRouter();
   const accounts = useAccountStore();
   const status = useStatusStore();
-  const settings = useSettingsStore();
   const plugins = usePluginsStore();
   const download = useDownloadStore();
   const { copy } = useCopyText();
@@ -79,13 +77,14 @@ export const useTrackMenu = (
   const items = computed<DropdownMenuItem[]>(() => {
     const canRemove = unref(options.canRemove) !== false;
     const source = track.value?.source;
-    const privateCloud = isKGCloudTrack(track.value);
+    const privateCloud = isPrivateTrack(track.value);
     const isLocal = source === "local";
     const isCue = !!track.value?.cuePath;
     const cloud = isCloudView && track.value?.cloud ? accounts.getCloud(source) : undefined;
     const showCloudMatch = !!cloud?.isLoggedIn && !!cloud.matchCloudTrack && !!options.onCloudMatch;
     const canAddToPlaylist = !privateCloud && accounts.supportsPlaylistAdd(source);
-    const isOnline = !!getTrackShareUrl(track.value);
+    const canShare =
+      !privateCloud && !!track.value?.id && !!getPlatformAdapter(source)?.has("link.share");
     const base: DropdownMenuItem[] = [
       { key: "play", label: t("songList.context.play"), icon: markRaw(IconPlay), show: showPlay },
       {
@@ -132,13 +131,8 @@ export const useTrackMenu = (
         label: t("songList.context.download"),
         icon: markRaw(IconDownload),
         separator: true,
-        show:
-          !isLocal &&
-          !privateCloud &&
-          source !== "plugin" &&
-          !!options.onDownload &&
-          settings.system.download.enabled,
-        children: buildDownloadQualityItems(t("download.qualityDefault"), source, "download:"),
+        show: !!options.onDownload && canDownloadTrack(track.value),
+        children: buildDownloadQualityItems(t("download.qualityDefault"), track.value, "download:"),
       },
       {
         key: "removeFromCollection",
@@ -200,12 +194,13 @@ export const useTrackMenu = (
             key: "copyUrl",
             label: t("songList.context.copyUrl"),
             icon: markRaw(IconCopy),
-            show: isOnline,
+            show: canShare,
           },
         ],
       },
     ];
     // 插件贡献：每个有 ui 权限的插件折叠成一个以插件名命名的子菜单
+    if (privateCloud) return base;
     const pluginGroups: DropdownMenuItem[] = [];
     for (const group of plugins.menuContributions) {
       const children = group.menus
@@ -232,8 +227,9 @@ export const useTrackMenu = (
     if (!current) return;
     // 播放器菜单展开后可能切到私有云盘文件，不能继续执行上一首歌的曲库操作
     if (
-      isKGCloudTrack(current) &&
+      isPrivateTrack(current) &&
       (key.startsWith("download:") ||
+        key.startsWith("plugin:") ||
         ["addToPlaylist", "comments", "copyFile", "copyId", "copyUrl"].includes(key))
     )
       return;
@@ -310,12 +306,7 @@ export const useTrackMenu = (
       case "searchSame":
         router.push({
           path: "/search",
-          query: {
-            q: current.title,
-            ...(current.source === "plugin"
-              ? { plugin: current.plugin?.pluginId, source: current.plugin?.source }
-              : {}),
-          },
+          query: { q: current.title },
         });
         break;
       case "comments":
@@ -328,7 +319,14 @@ export const useTrackMenu = (
         await copy(current.id);
         break;
       case "copyUrl":
-        await copy(getTrackShareUrl(current));
+        if (!isPrivateTrack(current))
+          await copy(
+            await shareLink(current.source, {
+              type: "song",
+              id: current.id,
+              albumId: current.album?.id || undefined,
+            }),
+          );
         break;
     }
   };

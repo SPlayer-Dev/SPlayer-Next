@@ -1,6 +1,7 @@
 import type {
   PlayerSettings,
   LyricSettings,
+  LyricSourcePreference,
   AppearanceSettings,
   SidebarNavGroup,
   SidebarPlaylistOrder,
@@ -9,25 +10,23 @@ import type {
 } from "@/types/settings";
 import {
   DEFAULT_LYRIC_FORMAT_ORDER,
-  DEFAULT_LYRIC_SOURCE_ORDER,
   DEFAULT_SIDEBAR_NAV_GROUPS,
   SIDEBAR_GROUP_MY_PLAYLISTS,
   SIDEBAR_GROUP_SUBSCRIBED,
   SPRING_PRESETS,
 } from "@/types/settings";
 import type { SystemConfig, LocaleCode } from "@shared/types/settings";
-import { readPlatformOptions } from "@/services/platform/settings";
-import { ALL_PLATFORMS, isPlatform } from "@shared/types/platform";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import { setByPath } from "@shared/utils/path";
 import { DEFAULT_SKIP_TRACK_KEYWORDS } from "@/utils/preset/skipKeywords";
+import { lyricPlatforms } from "@/services/platform";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
 
 /**
  * 对账有序集合：保留存档中仍有效的项（顺序不变），
  * 末尾补上完整集合里缺失的新项，剔除已失效的项
- * 用于平台/格式偏好——新增平台或格式时无需用户手动重置即可生效
+ * 新增歌词格式时保留已有的用户偏好
  * @param stored - 存档顺序
  * @param all - 当前完整集合
  * @returns 对账后的顺序
@@ -167,7 +166,7 @@ export const useSettingsStore = defineStore(
       songLevel: "hq",
       allowTrialPlay: false,
       multiSource: false,
-      audioSourceOrder: [...ALL_PLATFORMS],
+      audioSourceOrder: [],
       timeFormat: "current-total",
       showProgressTooltip: true,
       showProgressLyric: false,
@@ -195,7 +194,7 @@ export const useSettingsStore = defineStore(
     /** 歌词 */
     const lyric = reactive<LyricSettings>({
       lyricSourcePreference: "auto",
-      lyricSourceOrder: [...DEFAULT_LYRIC_SOURCE_ORDER],
+      lyricSourceOrder: [],
       lyricFormatOrder: [...DEFAULT_LYRIC_FORMAT_ORDER],
       smartPreferOnline: true,
       preferPluginLyric: false,
@@ -253,7 +252,33 @@ export const useSettingsStore = defineStore(
       amllResetLineTimestamps: true,
     });
 
-    const platforms = ref(readPlatformOptions());
+    /** 设置页与播放器共用同一份歌词来源选项 */
+    const lyricSourceOptions = computed(() => {
+      const { t } = i18n.global;
+      return [
+        { value: "auto", label: t("settings.lyricSourcePreference.auto") },
+        ...lyricPlatforms.value.map(({ id, name }) => ({
+          value: id,
+          label: t("settings.lyricSourcePreference.prefer", { name }),
+        })),
+        { value: "self", label: t("settings.lyricSourcePreference.self") },
+      ];
+    });
+    const activeLyricSource = computed<LyricSourcePreference>({
+      /** 来源暂时停用时使用智能选择，保留原偏好供重新启用时恢复 */
+      get: () => {
+        const saved = lyric.lyricSourcePreference;
+        if (saved === "auto" || saved === "self") return saved;
+        return lyricPlatforms.value.some((p) => p.id === saved) ? saved : "auto";
+      },
+      /**
+       * 只在用户选择时写入偏好
+       * @param value - 歌词来源或选择策略
+       */
+      set: (value) => {
+        lyric.lyricSourcePreference = value;
+      },
+    });
 
     const defaultPreferences = structuredClone({
       locale: locale.value,
@@ -271,7 +296,6 @@ export const useSettingsStore = defineStore(
       Object.assign(player, defaults.player);
       Object.assign(preset, defaults.preset);
       Object.assign(lyric, defaults.lyric);
-      platforms.value = readPlatformOptions();
     };
 
     /** 系统配置 - 传递主进程 */
@@ -463,7 +487,8 @@ export const useSettingsStore = defineStore(
       player,
       preset,
       lyric,
-      platforms,
+      activeLyricSource,
+      lyricSourceOptions,
       system,
       isDesktopLyricOpen,
       isDynamicIslandOpen,
@@ -479,20 +504,18 @@ export const useSettingsStore = defineStore(
   {
     persist: {
       storage: localStorage,
-      pick: ["locale", "appearance", "player", "preset", "lyric", "platforms"],
-      afterHydrate: ({ store }) => {
-        store.platforms = readPlatformOptions(store.platforms);
+      pick: ["locale", "appearance", "player", "preset", "lyric"],
+      /**
+       * 恢复可配置的排序项和外观偏好
+       * @param context - 持久化插件提供的恢复上下文
+       */
+      afterHydrate: (context) => {
+        const { store } = context;
         const { lyric, appearance, player } = store as unknown as {
           lyric: LyricSettings;
           appearance: AppearanceSettings;
           player: PlayerSettings;
         };
-        player.audioSourceOrder = reconcileOrder(player.audioSourceOrder, ALL_PLATFORMS);
-        lyric.lyricSourceOrder = reconcileOrder(lyric.lyricSourceOrder, ALL_PLATFORMS);
-        const preference = lyric.lyricSourcePreference;
-        if (preference !== "auto" && preference !== "self" && !isPlatform(preference)) {
-          lyric.lyricSourcePreference = "auto";
-        }
         lyric.lyricFormatOrder = reconcileOrder(lyric.lyricFormatOrder, DEFAULT_LYRIC_FORMAT_ORDER);
         appearance.sidebarNavGroups = reconcileNavGroups(appearance.sidebarNavGroups ?? []);
         appearance.sidebarHiddenKeys = reconcileHiddenKeys(appearance.sidebarHiddenKeys ?? []);

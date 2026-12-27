@@ -1,30 +1,12 @@
 import type { Track } from "./media.js";
 
 /**
- * 平台可声明的评论排序方式，`PlatformComments.sorts` 的第一项为默认排序
+ * 平台可声明的评论排序方式，`PlatformMetadata.commentSorts` 的第一项为默认排序
  * - `recommended`：按来源的推荐顺序显示
  * - `hot`：按热度排序
  * - `new`：按发表时间从新到旧排序
  */
-export type CommentSort = "recommended" | "hot" | "new";
-
-/** 平台提供的歌曲评论能力 */
-export interface PlatformComments {
-  /** 按展示顺序声明至少一种排序方式，第一项为默认排序 */
-  sorts: readonly [CommentSort, ...CommentSort[]];
-  /**
-   * 按平台支持的排序方式读取歌曲评论
-   * @param query - 目标曲目、排序方式和分页位置
-   * @returns 当前页评论和后续分页信息
-   */
-  getMusicComments: (query: MusicCommentQuery) => Promise<MusicCommentPage>;
-  /**
-   * 读取指定评论的回复，平台不支持展开楼中楼时省略此方法
-   * @param query - 目标曲目、父评论标识和回复分页游标
-   * @returns 当前页回复和下一页游标
-   */
-  getMusicCommentReplies?: (query: MusicCommentRepliesQuery) => Promise<MusicCommentPage>;
-}
+export type CommentSort = string;
 
 /** 评论附带的语音内容 */
 export interface MusicCommentVoice {

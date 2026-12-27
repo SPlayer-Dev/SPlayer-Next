@@ -48,11 +48,15 @@ const toggleHeartMode = useThrottleFn((): void => {
 
 const sourceOptions = computed<SSelectOption[]>(() => [
   { value: "local", label: t("collection.localPlaylist") },
-  ...(activeLibrary.value ? [{ value: "online", label: t("collection.onlinePlaylist") }] : []),
+  ...(activeLibrary.value?.subscribedPlaylists
+    ? [{ value: "online", label: t("collection.onlinePlaylist") }]
+    : []),
 ]);
 
 /** 未接入线上歌单的平台仍可管理本地歌单，保留原在线偏好 */
-const playlistSource = computed(() => (activeLibrary.value ? status.myPlaylistSource : "local"));
+const playlistSource = computed(() =>
+  activeLibrary.value?.subscribedPlaylists ? status.myPlaylistSource : "local",
+);
 const createDialogOpen = ref(false);
 const createMode = ref<ContentScope>("local");
 

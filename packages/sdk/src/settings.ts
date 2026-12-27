@@ -1,5 +1,7 @@
 /** 平台设置共用的展示信息和可见条件 */
 interface PlatformSettingBase {
+  /** 修改后使当前登录环境失效，要求重新校验 */
+  sessionScoped?: boolean;
   /** 平台内唯一的设置键，用于读写 `PlatformOptions` 中的对应值 */
   key: string;
   /** 设置页直接显示的名称 */

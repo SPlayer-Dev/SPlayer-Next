@@ -1,14 +1,12 @@
-import { trackKey } from "@/utils/track";
+import type { PlaybackContext, Track, TrackSource } from "@splayer/sdk";
+import { trackKey, isPrivateTrack } from "@shared/utils/track";
 import type { Ref } from "vue";
-import type { Track, TrackSource } from "@splayer/sdk";
-import type { PlaybackContext } from "@shared/types/player";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
 import type { CollectionType } from "@/types/collection";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useLibraryStore } from "@/stores/library";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
-import { useDownload } from "@/composables/useDownload";
+import { useDownload, canDownloadTrack } from "@/composables/useDownload";
 import * as player from "@/core/player";
 
 export interface MultiSelectOptions {
@@ -30,7 +28,10 @@ export interface MultiSelectOptions {
 }
 
 /**
- * 歌曲列表多选 + 批量操作
+ * 管理歌曲列表多选与批量操作
+ * @param items - 当前排序下的曲目列表
+ * @param options - 歌曲来源和合集操作配置
+ * @returns 选中状态及可用操作
  */
 export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions) => {
   const { t } = useI18n();
@@ -55,8 +56,8 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   /** 混合列表按实际选项判断，纯私有云盘列表进入批量模式即隐藏曲库操作 */
   const hasPrivateFiles = computed(() =>
     selectedCount.value
-      ? selectedItems.value.some(isKGCloudTrack)
-      : items.value.length > 0 && items.value.every(isKGCloudTrack),
+      ? selectedItems.value.some(isPrivateTrack)
+      : items.value.length > 0 && items.value.every(isPrivateTrack),
   );
 
   /** 多选状态按完整来源区分，提交操作时仍传平台原始标识 */
@@ -185,7 +186,7 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
             !accounts.canManagePlaylist(source, id, "removeTracksFromPlaylist")
           )
             return;
-          await library.removeTracksFromPlaylist(id, ids, tracks);
+          await library.removeTracksFromPlaylist(id, tracks);
         }
       } else return;
       if (session?.aborted) return;
@@ -248,12 +249,17 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     requestDelete(selectedItems.value, "cloud");
   };
 
-  /** 云盘私有文件不能进入普通下载队列 */
+  /** 空选时仅展示当前列表可用的批量操作，选中后校验实际来源 */
+  const canDownload = computed(() =>
+    selectedCount.value
+      ? selectedItems.value.every(canDownloadTrack)
+      : items.value.some(canDownloadTrack),
+  );
+
+  /** 选中的曲目均可下载时才创建任务，避免静默漏掉部分歌曲 */
   const batchDownload = (): void => {
-    if (hasPrivateFiles.value) return;
-    const tracks = selectedItems.value.filter((track) => track.source !== "local");
-    if (tracks.length === 0) return;
-    void enqueueMany(tracks);
+    if (!selectedItems.value.length || !canDownload.value) return;
+    void enqueueMany(selectedItems.value);
     exit();
   };
 
@@ -266,6 +272,7 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     isPartial,
     selectedItems,
     hasPrivateFiles,
+    canDownload,
     toggle,
     selectAll,
     invertSelection,

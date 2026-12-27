@@ -1,13 +1,15 @@
-import { isPlatform } from "@shared/types/platform";
-import type { Platform, QualityLevel, Track } from "@splayer/sdk";
+import {
+  audioMatchPlatforms,
+  isPlatform,
+  getPlatformAdapter,
+  platformOrder,
+} from "@/services/platform";
+import type { PlaybackQuery, QualityLevel, Track } from "@splayer/sdk";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { isPrivateTrack, mediaProviderKey } from "@shared/utils/track";
 import { useSettingsStore } from "@/stores/settings";
-import { usePluginsStore } from "@/stores/plugins";
 import { useAccountStore } from "@/stores/account";
-import type { PlatformPlaybackResult } from "@/services/platform/types";
-import { matchSource } from "@/services/multiSource";
-import { getPlatformAdapter } from "@/services/platform/registry";
+import { matchSource, type PlaybackSelection } from "@/services/multiSource";
 import { ErrorCode } from "@shared/types/errors";
 import { handleError } from "@/utils/errors";
 
@@ -19,16 +21,14 @@ export interface ResolveTrackSourceOptions {
   skipDownloaded?: boolean;
   /** 将解析失败原因交给播放流程，供提示和跳曲决策使用 */
   onError?: (error: string) => void;
-  /** 要跳过的插件 ID 列表 */
-  skipPluginIds?: readonly string[];
-  /** 是否跳过官方在线接口，直接进入插件兜底 */
-  skipOfficialOnline?: boolean;
+  /** 本轮加载失败的提供方，按安装包和目标平台区分 */
+  skippedProviders?: ReadonlySet<string>;
   /** 切歌或取消预载时终止匹配 */
   signal?: AbortSignal;
-  /** 排除本轮加载失败的平台 */
-  skippedSources?: ReadonlySet<string>;
   /** 重载时沿用已匹配的歌曲 */
   preferredTrack?: Track;
+  /** 下一曲预载允许平台自行选择请求策略 */
+  preload?: boolean;
   /** 是否静默解析 */
   silent?: boolean;
 }
@@ -38,16 +38,34 @@ export interface ResolveTrackSourceOptions {
  * 按音质和平台定义的媒体、账号身份隔离音频缓存
  * @param track - 要解析的 track
  * @param songLevel - 在线歌曲音质档位
+ * @param providerKey - 已解析的地址只允许写入所属主平台的缓存
  * @returns 派生缓存键，如果该 track 不参与歌曲缓存则返回 null
  */
-const cacheKeyForTrack = (track: Track, songLevel: QualityLevel): string | null => {
+const cacheKeyForTrack = (
+  track: Track,
+  songLevel: QualityLevel,
+  providerKey?: string,
+): string | null => {
   if (track.source === "streaming" && track.serverId && track.originalId) {
     return `s:${track.serverId}:${track.originalId}:${track.serverRevision ? `r${track.serverRevision}` : ""}`;
   }
-  if (isPlatform(track.source) && track.id) {
-    const custom = getPlatformAdapter(track.source).playback.cacheKey;
-    if (custom) return custom(track, songLevel, useAccountStore().getProfile(track.source));
-    return `o:${track.source}:${track.id}:${songLevel}`;
+  const platform = getPlatformAdapter(track.source);
+  if (platform && track.id && !isPrivateTrack(track)) {
+    if (providerKey && providerKey !== mediaProviderKey(platform.pluginId, platform.id))
+      return null;
+    const profile = useAccountStore().getProfile(track.source);
+    return (
+      "o:" +
+      JSON.stringify([
+        platform.pluginId,
+        track.source,
+        profile?.userId,
+        !!profile?.isVip,
+        track.id,
+        track.mediaId,
+        songLevel,
+      ])
+    );
   }
   return null;
 };
@@ -60,175 +78,93 @@ export type OnlineResolveResult =
       /** 跨平台匹配到的实际音源 */
       matchedTrack?: Track;
       isTrial: boolean;
-      /** 官方音源实际返回的档位 */
+      /** 提供方实际返回的档位 */
       level?: QualityLevel;
       refreshAt?: number;
-      provider: "official" | "plugin" | "trial" | "cache";
-      pluginId?: string;
+      provider: "platform" | "trial" | "cache";
+      providerKey?: string;
     }
   | { ok: false; errorCode: ErrorCode };
 
 /**
- * 通过插件解析非私有曲目，独立来源直接调用所属插件
- * @param track - 待播放曲目
- * @param quality - 请求的音质档位，默认 hq
- * @param skipPluginIds - 本轮音源恢复中已失败的插件标识
- * @returns 音频地址或解析失败原因
+ * 优先使用主平台的完整地址，保留试听结果并依次尝试同平台的补充实现
+ * @param track - 待解析曲目
+ * @param level - 期望音质
+ * @param purpose - 播放、预载或下载
+ * @param options - 本次解析的取消信号及已失败的提供方
+ * @returns 完整地址、试听地址或原平台的失败原因
  */
-export const resolveByPlugin = async (
+export const resolvePlatformPlayback = async (
   track: Track,
-  quality: QualityLevel = "hq",
-  skipPluginIds: readonly string[] = [],
-): Promise<OnlineResolveResult> => {
-  const fail = (errorCode: ErrorCode): OnlineResolveResult => ({ ok: false, errorCode });
-  if (isKGCloudTrack(track)) return fail(ErrorCode.NO_PLUGIN_AVAILABLE);
-  const plugins = usePluginsStore();
-  if (track.source === "plugin") {
-    const origin = track.plugin;
-    if (!origin || skipPluginIds.includes(origin.pluginId)) {
-      return fail(ErrorCode.NO_PLUGIN_AVAILABLE);
-    }
-    const plugin = plugins.list.find((info) => info.manifest.id === origin.pluginId);
-    if (
-      !plugin?.enabled ||
-      plugin.status.state !== "ready" ||
-      !plugin.status.sources[origin.source]?.actions.includes("musicUrl")
-    ) {
-      return fail(ErrorCode.NO_PLUGIN_AVAILABLE);
-    }
+  level: QualityLevel,
+  purpose: PlaybackQuery["purpose"],
+  options: ResolveTrackSourceOptions = {},
+): Promise<PlaybackSelection> => {
+  const platform = getPlatformAdapter(track.source);
+  if (!platform?.has("playback.resolve")) return { reason: "unavailable" };
+  if (
+    track.ownerId &&
+    (purpose !== "play" || track.ownerId !== useAccountStore().getProfile(track.source)?.userId)
+  )
+    return { reason: "expired" };
+  const { signal, skippedProviders } = options;
+  let fallback: PlaybackSelection | undefined;
+  let failure: unknown;
+  for (const provider of platform.providers(track)) {
+    const providerKey = mediaProviderKey(provider.pluginId, platform.id);
+    if (!provider.capabilities.includes("playback.resolve") || skippedProviders?.has(providerKey))
+      continue;
+    signal?.throwIfAborted();
     try {
-      const res = await window.api.plugins.resolveUrl({
-        pluginId: origin.pluginId,
-        source: origin.source,
-        quality,
-        musicInfo: { ...origin.musicInfo, songmid: origin.musicInfo.id },
-      });
-      const current = plugins.list.find((info) => info.manifest.id === origin.pluginId);
-      if (
-        !current?.enabled ||
-        current.status.state !== "ready" ||
-        !current.status.sources[origin.source]?.actions.includes("musicUrl")
-      ) {
-        return fail(ErrorCode.NO_PLUGIN_AVAILABLE);
+      const result = await platform.invoke(
+        "playback.resolve",
+        { track, level, purpose },
+        { signal, provider: provider.instance },
+      );
+      if ("reason" in result) {
+        fallback ??= result;
+        continue;
       }
-      return res?.url
-        ? { ok: true, url: res.url, isTrial: false, provider: "plugin", pluginId: origin.pluginId }
-        : fail(ErrorCode.URL_RESOLVE_FAILED);
-    } catch (err) {
-      console.warn("[plugin] resolveUrl failed", origin.pluginId, err);
-      return fail(ErrorCode.URL_RESOLVE_FAILED);
+      const selection = { ...result, providerKey };
+      if (!result.isTrial) return selection;
+      if (!fallback || "reason" in fallback) fallback = selection;
+    } catch (error) {
+      signal?.throwIfAborted();
+      failure ??= error;
     }
   }
-  if (!isPlatform(track.source)) return fail(ErrorCode.URL_RESOLVE_FAILED);
-  const { pluginSource, hashId } = getPlatformAdapter(track.source).playback;
-  if (!pluginSource) return fail(ErrorCode.URL_RESOLVE_FAILED);
-  const skip = new Set(skipPluginIds);
-  const candidates = plugins.list.filter(
-    (info) =>
-      !skip.has(info.manifest.id) &&
-      info.enabled &&
-      info.status.state === "ready" &&
-      info.status.sources[pluginSource]?.actions.includes("musicUrl"),
-  );
-  if (candidates.length === 0) return fail(ErrorCode.NO_PLUGIN_AVAILABLE);
-  // 补齐 id / songmid / songId / hash / albumId 等字段
-  const totalSec = track.duration > 0 ? Math.round(track.duration / 1000) : 0;
-  const interval =
-    totalSec > 0
-      ? `${Math.floor(totalSec / 60)
-          .toString()
-          .padStart(2, "0")}:${(totalSec % 60).toString().padStart(2, "0")}`
-      : null;
-  const singer = track.artists.map((artist) => artist.name).join("/");
-  const songId = track.id;
-  const isHash =
-    typeof songId === "string" && songId.length === 32 && /^[0-9a-fA-F]{32}$/.test(songId);
-  const hash = isHash || hashId ? songId : undefined;
-  const musicInfo = {
-    id: songId,
-    songmid: songId,
-    songId,
-    name: track.title,
-    singer,
-    source: pluginSource,
-    interval,
-    img: track.cover ?? null,
-    ...(hash ? { hash } : {}),
-    albumId: track.album?.id ?? "",
-    albumName: track.album?.name ?? "",
-    meta: {
-      songId,
-      albumName: track.album?.name ?? "",
-      albumId: track.album?.id ?? "",
-      picUrl: track.cover ?? null,
-      ...(hash ? { hash } : {}),
-    },
-  };
-  for (const plugin of candidates) {
-    try {
-      const res = await window.api.plugins.resolveUrl({
-        pluginId: plugin.manifest.id,
-        source: pluginSource,
-        quality,
-        musicInfo,
-      });
-      if (res?.url) {
-        return {
-          ok: true,
-          url: res.url,
-          isTrial: false,
-          provider: "plugin",
-          pluginId: plugin.manifest.id,
-        };
-      }
-    } catch (err) {
-      console.warn("[plugin] resolveUrl failed", plugin.manifest.id, err);
-    }
-  }
-  return fail(ErrorCode.URL_RESOLVE_FAILED);
-};
-
-/**
- * 仅向适配器提供歌曲所属平台的会话
- * @param source - 音源平台
- * @param track - 待播放歌曲
- * @param level - 请求音质
- */
-export const resolveOfficial = (source: Platform, track: Track, level: QualityLevel) => {
-  const accounts = useAccountStore();
-  return getPlatformAdapter(source).playback.resolveUrl(track, level, {
-    authenticated: !!accounts.getProfile(source),
-    validate: () => accounts.validatePlayback(source),
-  });
+  if (fallback) return fallback;
+  if (failure) throw failure;
+  return { reason: "unavailable" };
 };
 
 /**
  * 按匹配曲目的平台和音质查缓存，未命中时请求该平台的地址
- * @param source - 实际音源平台
- * @param track - 匹配到的歌曲
- * @param level - 请求音质
+ * @param track - 匹配到的曲目
+ * @param level - 请求的音质
  * @param options - 本轮缓存及重试选项
+ * @returns 包含缓存命中标记的音源解析结果
  */
 const resolveMatched = async (
-  source: Platform,
   track: Track,
   level: QualityLevel,
   options: ResolveTrackSourceOptions,
-): Promise<PlatformPlaybackResult & { fromCache?: boolean }> => {
+): Promise<PlaybackSelection> => {
   if (!options.skipCache && useSettingsStore().system.cache?.songCache?.enabled) {
     const key = cacheKeyForTrack(track, level);
     const cached = key && (await window.api.cache.song.lookup(key));
     if (cached && key === cacheKeyForTrack(track, level))
-      return { available: true, isTrial: false, url: cached, fromCache: true };
+      return { isTrial: false, url: cached, fromCache: true };
   }
-  return resolveOfficial(source, track, level);
+  return resolvePlatformPlayback(track, level, options.preload ? "preload" : "play", options);
 };
 
 /**
  * 解析在线音频源，保留原平台或换源后实际获得的档位
- * @param track - 要解析的 track
- * @param songLevel - 在线歌曲音质档位（仅内置官方接口生效）
+ * @param track - 队列中的歌曲
+ * @param songLevel - 用户选择的音质
  * @param options - 音源重试及缓存选项
+ * @returns 最终音源或无法播放的原因
  */
 const resolveOnlineUrl = async (
   track: Track,
@@ -236,43 +172,41 @@ const resolveOnlineUrl = async (
   options: ResolveTrackSourceOptions = {},
 ): Promise<OnlineResolveResult> => {
   const settings = useSettingsStore();
-  let trial: { url: string; refreshAt?: number } | null = null;
-  let officialErrorCode: ErrorCode | null = null;
-  if (isPlatform(track.source) && !options.skipOfficialOnline) {
-    try {
-      const resolved = await resolveOfficial(track.source, track, songLevel);
-      if (!resolved.available) officialErrorCode = resolved.errorCode;
-      else if (!resolved.isTrial)
-        return {
-          ok: true,
-          url: resolved.url,
-          level: resolved.level,
-          refreshAt: resolved.refreshAt,
-          isTrial: false,
-          provider: "official",
-        };
-      else trial = resolved;
-    } catch (err) {
-      console.warn("[audio-source] official URL resolve failed:", err);
-      officialErrorCode = ErrorCode.NETWORK_ERROR;
-    }
-  }
-  const pluginResolved = await resolveByPlugin(track, songLevel, options.skipPluginIds ?? []);
-  if (pluginResolved.ok) return pluginResolved;
-  if (settings.player.multiSource && !track.cloud) {
-    const order = settings.player.audioSourceOrder.filter(
-      (source) => !options.skippedSources?.has(source),
+  let trial: PlaybackSelection | undefined;
+  let errorCode = ErrorCode.NETWORK_ERROR;
+  try {
+    const resolved = await resolvePlatformPlayback(
+      track,
+      songLevel,
+      options.preload ? "preload" : "play",
+      options,
     );
+    if ("reason" in resolved) {
+      errorCode = {
+        expired: ErrorCode.PLATFORM_LOGIN_EXPIRED,
+        premium: ErrorCode.PLATFORM_VIP_REQUIRED,
+        unavailable: ErrorCode.PLATFORM_UNAVAILABLE,
+      }[resolved.reason];
+    } else if (!resolved.isTrial) {
+      return { ok: true, ...resolved, provider: "platform" };
+    } else trial = resolved;
+  } catch (err) {
+    if (!options.signal?.aborted) console.warn("[audio-source] 平台地址解析失败", err);
+  }
+  if (options.signal?.aborted) return { ok: false, errorCode: ErrorCode.URL_RESOLVE_FAILED };
+  if (settings.player.multiSource && !track.cloud) {
+    const order = platformOrder(audioMatchPlatforms.value, settings.player.audioSourceOrder);
     const matched = await matchSource(
       track,
       order,
-      (source, candidate) => resolveMatched(source, candidate, songLevel, options),
+      (candidate, signal) => resolveMatched(candidate, songLevel, { ...options, signal }),
       options.signal,
     );
     if (matched && settings.player.multiSource && !options.signal?.aborted) {
       return {
         ok: true,
-        provider: matched.result.fromCache ? "cache" : "official",
+        provider: matched.result.fromCache ? "cache" : "platform",
+        providerKey: matched.result.providerKey,
         url: matched.result.url,
         level: matched.result.level,
         refreshAt: matched.result.refreshAt,
@@ -281,18 +215,11 @@ const resolveOnlineUrl = async (
       };
     }
   }
-  if (trial && settings.player.allowTrialPlay) {
-    return {
-      ok: true,
-      url: trial.url,
-      refreshAt: trial.refreshAt,
-      isTrial: true,
-      provider: "trial",
-    };
+  if (trial && "url" in trial) {
+    if (settings.player.allowTrialPlay) return { ok: true, ...trial, provider: "trial" };
+    return { ok: false, errorCode: ErrorCode.PLATFORM_TRIAL_DISABLED };
   }
-  if (trial) return { ok: false, errorCode: ErrorCode.NETEASE_TRIAL_DISABLED };
-  if (officialErrorCode) return { ok: false, errorCode: officialErrorCode };
-  return pluginResolved;
+  return { ok: false, errorCode };
 };
 
 /**
@@ -307,8 +234,9 @@ export interface ResolvedTrackSource {
   /** 下次打开网络音源前应当重新取址的时间戳，单位为毫秒 */
   refreshAt?: number;
   fromCache: boolean;
-  provider: "local" | "download" | "cache" | "streaming" | "official" | "plugin" | "trial";
-  pluginId?: string;
+  provider: "local" | "download" | "cache" | "streaming" | "platform" | "trial";
+  /** 加载失败时只排除当前平台的这一个提供方 */
+  providerKey?: string;
   /**
    * 下载音源并返回可供原生预载使用的缓存路径
    * @param preloadId - 可选的预载消费者标识，用于缓存租约和独立取消
@@ -331,8 +259,9 @@ const reportLoadError = (err: ErrorCode | string, options: ResolveTrackSourceOpt
 /**
  * 按实际音源和返回档位写入缓存，避免降级文件污染更高音质
  * @param track - 队列中的歌曲
- * @param songLevel - 请求音质
+ * @param songLevel - 请求的音质
  * @param resolved - 成功解析的在线音源
+ * @returns 交给播放器的音源和可选缓存任务
  */
 const onlineSource = (
   track: Track,
@@ -345,16 +274,15 @@ const onlineSource = (
     refreshAt: resolved.refreshAt,
     fromCache: resolved.provider === "cache",
     provider: resolved.provider,
-    pluginId: resolved.pluginId,
+    providerKey: resolved.providerKey,
     matchedTrack: resolved.matchedTrack,
   };
   const audioTrack = resolved.matchedTrack ?? track;
   const level = resolved.level ?? songLevel;
-  const audioKey = cacheKeyForTrack(audioTrack, level);
+  const audioKey = cacheKeyForTrack(audioTrack, level, resolved.providerKey);
   if (
     !result.fromCache &&
     !resolved.isTrial &&
-    !(audioTrack.source === "qqmusic" && resolved.provider === "plugin") &&
     audioKey &&
     useSettingsStore().system.cache?.songCache?.enabled
   ) {
@@ -368,7 +296,7 @@ const onlineSource = (
 };
 
 /**
- * 解析歌曲的可播放音源及缓存下载入口，KG 私人云盘仅走当前账号的原文件接口
+ * 解析歌曲的可播放音源及缓存下载入口，私人云盘仅走当前账号的原文件接口
  * @param track - 要解析的歌曲
  * @param options - 错误提示、流媒体会话及在线来源重试选项
  * @returns 本地路径或远端地址及缓存入口，无法解析时返回 null
@@ -385,43 +313,37 @@ export const resolveTrackSource = async (
   }
   const settings = useSettingsStore();
   const songLevel = settings.player.songLevel;
-  if (isKGCloudTrack(track)) {
+  if (isPrivateTrack(track)) {
+    if (options.preload || options.signal?.aborted) return null;
+    const result = await resolvePlatformPlayback(track, songLevel, "play", options).catch(
+      () => null,
+    );
     if (options.signal?.aborted) return null;
-    if (!options.skipOfficialOnline && !options.skippedSources?.has("kugou")) {
-      const result = await resolveOfficial("kugou", track, songLevel);
-      if (options.signal?.aborted) return null;
-      if (result.available) return { source: result.url, fromCache: false, provider: "official" };
-    }
+    if (result && "url" in result)
+      return {
+        source: result.url,
+        fromCache: false,
+        provider: "platform",
+        providerKey: result.providerKey,
+      };
     reportLoadError(ErrorCode.URL_RESOLVE_FAILED, options);
     return null;
-  }
-  if (track.source === "plugin") {
-    const resolved = await resolveByPlugin(track, songLevel, options.skipPluginIds);
-    if (!resolved.ok) {
-      reportLoadError(resolved.errorCode, options);
-      return null;
-    }
-    return {
-      source: resolved.url,
-      fromCache: false,
-      provider: "plugin",
-      pluginId: resolved.pluginId,
-    };
   }
   // 重载时优先沿用实际音源，失败后再从原曲开始解析
   const preferred = options.preferredTrack;
   if (preferred && isPlatform(preferred.source) && settings.player.multiSource) {
     try {
-      const result = await resolveMatched(preferred.source, preferred, songLevel, options);
+      const result = await resolveMatched(preferred, songLevel, options);
       if (options.signal?.aborted) return null;
-      if (result.available && !result.isTrial && settings.player.multiSource)
+      if ("url" in result && !result.isTrial && settings.player.multiSource)
         return onlineSource(track, songLevel, {
           ok: true,
           url: result.url,
           level: result.level,
           isTrial: false,
           matchedTrack: preferred,
-          provider: result.fromCache ? "cache" : "official",
+          provider: result.fromCache ? "cache" : "platform",
+          providerKey: result.providerKey,
           refreshAt: result.refreshAt,
         });
     } catch {
@@ -480,10 +402,10 @@ export const resolveTrackSource = async (
       return null;
     }
   }
-  // 在线源（netease / qqmusic / kugou）
   if (isPlatform(track.source)) {
     try {
       const resolved = await resolveOnlineUrl(track, songLevel, options);
+      if (options.signal?.aborted) return null;
       if (!resolved.ok) {
         reportLoadError(resolved.errorCode, options);
         return null;
@@ -494,5 +416,6 @@ export const resolveTrackSource = async (
       return null;
     }
   }
+  reportLoadError(ErrorCode.NO_PLUGIN_AVAILABLE, options);
   return null;
 };

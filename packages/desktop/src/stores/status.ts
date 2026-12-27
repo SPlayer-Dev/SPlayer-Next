@@ -1,9 +1,15 @@
-import type { PlayerState, RepeatMode, ShuffleMode, Track } from "@splayer/sdk";
-import type { PlaybackQueueItem, AudioDevice } from "@shared/types/player";
-import { resolvePlatformId } from "@/services/platform/registry";
+import type {
+  Platform,
+  PlaybackQueueItem,
+  RadioOptions,
+  PlayerState,
+  RepeatMode,
+  ShuffleMode,
+  Track,
+} from "@splayer/sdk";
+import type { AudioDevice } from "@shared/types/player";
 import type { ContentScope } from "@/types/collection";
 import type { SongListSortKey, SongListSortPreference } from "@/types/list";
-import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import * as queue from "./queue";
 
 export const useStatusStore = defineStore(
@@ -62,7 +68,7 @@ export const useStatusStore = defineStore(
     /** 私人 FM 模式 */
     const fmMode = ref(false);
     /** 私人 FM 选项偏好 */
-    const fmOptions = ref<PersonalFmOptions>({ mode: "DEFAULT" });
+    const fmOptions = ref<Record<string, RadioOptions>>({});
     /** 播放速度（0.5 ~ 2.0） */
     const speed = ref(1.0);
     /** 音调偏移（半音 -12 ~ 12） */
@@ -85,8 +91,8 @@ export const useStatusStore = defineStore(
     });
     /** 当前曲目歌词偏移（ms，正值为歌词提前） */
     const lyricOffsetMs = ref(0);
-    /** 搜索页选中的平台 */
-    const searchPlatform = ref(resolvePlatformId());
+    /** 保留用户最后选中的搜索平台，实际使用时按所需能力过滤 */
+    const searchPlatform = ref<Platform>();
     /** 侧栏「我的歌单」当前展示来源 */
     const myPlaylistSource = ref<ContentScope>("local");
     /** 「我喜欢的音乐」页当前 tab */
@@ -168,8 +174,12 @@ export const useStatusStore = defineStore(
       repeatMode.value = position.repeatMode;
     };
 
-    /** 打开指定歌曲评论 */
+    /**
+     * 仅允许公开曲目交给评论来源查询
+     * @param track - 待显示评论的歌曲
+     */
     const showComments = (track: Track): void => {
+      if (track.ownerId) return;
       commentsTrack.value = track;
       commentsOpen.value = true;
     };
@@ -229,9 +239,12 @@ export const useStatusStore = defineStore(
   {
     persist: {
       storage: localStorage,
-      /** 校验搜索来源并保留原在线列表的排序偏好 */
-      afterHydrate: ({ store }) => {
-        store.searchPlatform = resolvePlatformId(store.searchPlatform);
+      /**
+       * 恢复各来源独立的排序偏好
+       * @param context - 持久化插件提供的恢复上下文
+       */
+      afterHydrate: (context) => {
+        const { store } = context;
         const prefs = store.sortPreferences;
         for (const key of [
           "artist",
@@ -247,7 +260,6 @@ export const useStatusStore = defineStore(
             prefs[`local.${key}`] ??= legacy;
             prefs[`streaming.${key}`] ??= legacy;
           }
-          prefs[`netease.${key}`] ??= legacy;
           delete prefs[key];
         }
       },

@@ -216,10 +216,7 @@ defineExpose({ playAll });
                 :class="isPlaying(item) ? 'text-primary/70' : 'text-on-surface-variant'"
               >
                 <STag
-                  v-if="
-                    item.track.downloadedLevel ||
-                    (item.track.source !== 'qqmusic' && item.track.quality)
-                  "
+                  v-if="item.track.downloadedLevel || item.track.quality"
                   :type="
                     (
                       item.track.downloadedLevel

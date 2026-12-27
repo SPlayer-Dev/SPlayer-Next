@@ -89,8 +89,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
         !accounts.canManagePlaylist(source.value, playlistId, "addTracksToPlaylist")
       )
         return;
-      const ids = props.tracks.map((track) => track.id);
-      count = await userStore.addTracksToPlaylist(playlistId, ids, props.tracks);
+      count = await userStore.addTracksToPlaylist(playlistId, props.tracks);
     }
     if (session?.aborted) return;
     if (count > 0) {

@@ -1,4 +1,6 @@
 import type { Track } from "@splayer/sdk";
+import { lyricPlatforms } from "@/services/platform";
+import { trackKey } from "@shared/utils/track";
 import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
@@ -16,25 +18,33 @@ interface PreloadedLyric {
 
 let preloaded: PreloadedLyric | null = null;
 
-/** 生成歌曲身份键 */
+/**
+ * 区分不同来源和版本的歌词请求
+ * @param track - 候选曲目
+ * @returns 用于核对预载结果的曲目标识
+ */
 const buildTrackKey = (track: Track): string =>
   JSON.stringify([
-    track.source,
-    track.serverId ?? "",
-    track.originalId ?? "",
-    track.id,
+    trackKey(track),
+    track.serverRevision,
+    track.originalId,
+    track.mediaId,
+    track.lyricId,
     track.extId ?? "",
     track.title,
     track.artists.map((artist) => artist.name),
   ]);
 
-/** 生成影响歌词解析结果的上下文键 */
+/**
+ * 生成影响歌词解析结果的上下文键
+ * @returns 预载与正式加载时使用的条件快照
+ */
 const buildContextKey = (): string => {
   const settings = useSettingsStore();
   const streaming = useStreamingStore();
   const plugins = usePluginsStore();
   return JSON.stringify([
-    settings.lyric.lyricSourcePreference,
+    settings.activeLyricSource,
     settings.lyric.lyricSourceOrder,
     settings.lyric.lyricFormatOrder,
     settings.lyric.smartPreferOnline,
@@ -43,12 +53,7 @@ const buildContextKey = (): string => {
     settings.system.localLyric.enableLocalLyricOverride,
     settings.system.localLyric.repoDirs,
     streaming.activeServerId ?? "",
-    plugins.list.map((plugin) => [
-      plugin.manifest.id,
-      plugin.enabled,
-      plugin.status.state,
-      plugin.status.state === "ready" ? plugin.status.sources : null,
-    ]),
+    lyricPlatforms.value.map((p) => [p.id, plugins.mediaKeys.get(p.id)]),
   ]);
 };
 
@@ -63,16 +68,16 @@ export const invalidatePreloadedLyric = (): void => {
  * @param track - 候选歌曲
  */
 export const preloadLyricForTrack = (track: Track): void => {
-  if (track.source === "local") {
+  if (track.ownerId || track.source === "local") {
     invalidatePreloadedLyric();
     return;
   }
-  const trackKey = buildTrackKey(track);
+  const key = buildTrackKey(track);
   const contextKey = buildContextKey();
-  if (preloaded?.trackKey === trackKey && preloaded.contextKey === contextKey) return;
+  if (preloaded?.trackKey === key && preloaded.contextKey === contextKey) return;
   invalidatePreloadedLyric();
   const controller = { cancelled: false };
-  const entry: PreloadedLyric = { trackKey, contextKey, controller };
+  const entry: PreloadedLyric = { trackKey: key, contextKey, controller };
   preloaded = entry;
   resolveLyricForPreload(track, () => !controller.cancelled)
     .then((lyric) => {

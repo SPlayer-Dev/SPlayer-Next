@@ -1,32 +1,21 @@
-/**
- * 歌词匹配 IPC
- *
- * - lyrics:matchById(platform, id)         按 id 直取
- * - lyrics:matchByQuery(platform, track)   按 Track 元数据模糊搜索
- * - lyrics:forget/rememberMatch            删除或写入模糊匹配映射
- * - lyrics:fetchTTMLOverlay(track, platform) 抓 AMLL TTML DB 的高质量 TTML
- * - lyrics:searchTTML(track)               按 Track 元数据搜索 AMLL TTML DB
- * - lyrics:searchCandidates(platform, keyword, track) 按关键词搜索手动匹配候选
- * - lyrics:fetchTTMLById(id)               按 AMLL 条目 id 取 TTML
- * - lyrics:get/set/clearManualMatch        读写歌曲的手动选择
- *
- * 同 key 的并发请求会被 dedup：连按多次切歌只发一次网络。
- */
+/** 本地与在线歌词匹配，缓存及候选评分由播放器统一维护 */
 
+import { mediaProviderKey, trackKey } from "@shared/utils/track";
 import { ipcMain, dialog } from "electron";
-import * as netease from "@main/apis/common/lyric/netease";
-import * as qqmusic from "@main/apis/common/lyric/qqmusic";
-import * as kugou from "@main/apis/common/lyric/kugou";
+import { pluginRegistry } from "@main/plugins/registry";
+import { invokePlatform } from "@main/plugins/platforms";
+import { withLyricCache } from "@main/database/lyricCache";
 import {
   fetchTTML,
+  prefetchTTML,
   fetchTTMLById,
   searchTTML,
   searchTTMLCandidates,
 } from "@main/apis/common/lyric/ttml";
 import {
   getCandidateTags,
+  buildLyricSearchKeyword,
   pickBestCandidate,
-  type LyricCandidate,
 } from "@main/apis/common/lyric/utils";
 import { matchLocalLyric } from "@main/services/localLyricRepo";
 import {
@@ -38,27 +27,24 @@ import {
 import { clearManualMatch, getManualMatch, setManualMatch } from "@main/database/lyricManualMatch";
 import { coreLog } from "@main/utils/logger";
 import type {
+  LyricLookupOptions,
   LyricManualMatch,
   LyricMatchResponse,
   LyricMatchSource,
   LyricSearchResponse,
   LyricTextResponse,
-  TtmlPlatform,
 } from "@shared/types/lyrics";
 import type { LyricFormat } from "lyric-kit";
-import { isPlatform } from "@shared/types/platform";
-import type { Platform, Track } from "@splayer/sdk";
-
-/** 主进程歌词接口按平台分发，TTML 使用独立的索引 */
-const providers = { netease, qqmusic, kugou };
+import type { Platform, Track, LyricCandidate } from "@splayer/sdk";
 
 /** 进行中请求映射 */
 const inflight = new Map<string, Promise<unknown>>();
 
 /**
  * 并发去重
- * @param key 唯一键，相同 key 的并发请求共用同一个 Promise
- * @param run 实际执行函数
+ * @param key - 来源、平台实例与曲目共同确定的请求键
+ * @param run - 首次命中时的加载方法
+ * @returns 共享的进行中任务，结束后立即释放
  */
 const dedup = <T>(key: string, run: () => Promise<T>): Promise<T> => {
   const existing = inflight.get(key) as Promise<T> | undefined;
@@ -71,103 +57,143 @@ const dedup = <T>(key: string, run: () => Promise<T>): Promise<T> => {
 };
 
 /**
- * 按 (platform, id) 直取
- * @param platform - 平台
- * @param id - 平台 id
- * @param track - 歌曲信息
- * @param prefetch - 是否预热 TTML
+ * 绑定一次歌词查询的主平台和提供方，手动指定的插件停用后不改用其他实现
+ * @param id - 目标平台
+ * @param pluginId - 候选所属插件，未指定时使用主平台
+ * @param track - 当前曲目，用于限制云盘和私人曲目的访问
+ * @returns 仅本次请求有效的调用信息和持久化缓存键
+ */
+const lyricProvider = (id: Platform, pluginId?: string, track?: Track) => {
+  const platform = pluginRegistry.platform(id);
+  if (!platform || track?.ownerId) return;
+  const owner = !pluginId || pluginId === platform.pluginId;
+  if (track?.cloud && (!owner || track.source !== id)) return;
+  const handler = owner ? platform : platform.extensions.find((item) => item.pluginId === pluginId);
+  if (!handler?.capabilities.includes("lyrics.get")) return;
+  return {
+    id,
+    pluginId: handler.pluginId,
+    key: mediaProviderKey(handler.pluginId, id),
+    instance: platform.instance,
+    provider: handler.instance,
+    canSearch: handler.capabilities.includes("lyrics.search"),
+    ttml: owner ? platform.ttml : undefined,
+  };
+};
+
+/** 同一轮搜索和取词始终使用同一提供方 */
+type LyricProvider = NonNullable<ReturnType<typeof lyricProvider>>;
+
+/**
+ * 按提供方和候选 ID 直取歌词
+ * @param target - 选中的提供方
+ * @param id - 该提供方的歌词标识
+ * @param track - 当前曲目
+ * @param options - 候选的附加信息和 TTML 预热策略
  * @returns 歌词匹配结果
  */
 const resolveById = async (
-  platform: Platform,
+  target: LyricProvider,
   id: string,
   track?: Track,
-  prefetch?: boolean,
+  options: LyricLookupOptions = {},
 ): Promise<LyricMatchResponse> => {
+  const { id: platform, key, ttml } = target;
+  const { extra, prefetch } = options;
   try {
-    if (!isPlatform(platform)) return { ok: false, error: `unsupported platform: ${platform}` };
-    return { ok: true, data: await providers[platform].getByPlatformId(id, { track, prefetch }) };
+    if (prefetch !== false && ttml) {
+      const alternate = extra?.ttmlId ?? (track?.source === platform ? track.id : undefined);
+      prefetchTTML(ttml, alternate && alternate !== id ? [alternate, id] : [id]);
+    }
+    const data = await withLyricCache(key, id, () =>
+      invokePlatform(platform, "lyrics.get", { id, track, extra }, target),
+    );
+    return { ok: true, data };
   } catch (err) {
-    coreLog.warn(`[lyrics] matchById(${platform}, ${id}) failed:`, err);
+    coreLog.warn("[lyrics] matchById failed", key, id, err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 };
 
 /**
- * 按歌曲元数据匹配平台歌词
- * @param platform - 歌词来源
+ * 按歌曲元数据搜索并取词，候选映射和歌词原文按相同的提供方隔离
+ * @param target - 选中的提供方
  * @param track - 原始曲目
- * @returns 平台匹配结果
+ * @returns 歌词匹配结果
  */
-const resolveByQuery = async (platform: Platform, track: Track): Promise<LyricMatchResponse> => {
+const resolveByQuery = async (target: LyricProvider, track: Track): Promise<LyricMatchResponse> => {
   try {
-    if (!isPlatform(platform)) return { ok: false, error: `unsupported platform: ${platform}` };
-    return { ok: true, data: await providers[platform].getByQuery(track) };
+    if (!target.canSearch || track.cloud) return { ok: true, data: null };
+    const fingerprint = buildFingerprint(track);
+    const cached = getMatchedId(fingerprint, target.key);
+    if (cached) return resolveById(target, cached.platformId, track, { extra: cached.extra });
+    const keyword = buildLyricSearchKeyword(track);
+    if (!keyword) return { ok: true, data: null };
+    const candidates = await invokePlatform(target.id, "lyrics.search", { keyword }, target);
+    const match = pickBestCandidate(candidates, track);
+    if (!match) return { ok: true, data: null };
+    const { id, ...extra } = match.extra;
+    setMatchedId(fingerprint, target.key, id, extra);
+    return resolveById(target, id, track, { extra });
   } catch (err) {
-    coreLog.warn(`[lyrics] matchByQuery(${platform}, ${track.title}) failed:`, err);
+    coreLog.warn("[lyrics] matchByQuery failed", target.key, err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 };
 
 /**
- * 按关键词取某来源的候选，extra 统一为可保存的 id
- * @param source - 歌词来源
+ * 搜索同一提供方的候选并保留取词所需的全部标识
+ * @param platform - 歌词来源或 TTML 库
  * @param keyword - 搜索关键词
- * @param track - 歌曲信息
- * @returns 候选列表
- */
-const searchSource = async (
-  source: LyricMatchSource,
-  keyword: string,
-  track: Track,
-): Promise<LyricCandidate<string>[]> => {
-  if (source === "ttml") return searchTTMLCandidates(keyword, track);
-  if (!isPlatform(source)) throw new Error(`unsupported platform: ${source}`);
-  return (await providers[source].searchCandidates(keyword)).map((song) => ({
-    ...song,
-    extra: song.extra.id,
-  }));
-};
-
-/**
- * 按关键词搜索候选，并标出它们与歌曲的吻合情况
- * @param platform - 歌词来源
- * @param keyword - 搜索关键词
- * @param track - 歌曲信息
- * @returns 候选列表
+ * @param track - 当前曲目
+ * @param target - 平台歌词提供方，TTML 库不需要插件
+ * @returns 包含匹配评分的候选列表
  */
 const resolveCandidates = async (
   platform: LyricMatchSource,
   keyword: string,
   track: Track,
+  target?: LyricProvider,
 ): Promise<LyricSearchResponse> => {
   try {
-    const candidates = await searchSource(platform, keyword, track);
+    if (
+      track.ownerId ||
+      (track.cloud && platform !== track.source) ||
+      (platform !== "ttml" && !target?.canSearch)
+    )
+      return { ok: true, data: [] };
+    const candidates: LyricCandidate[] = target
+      ? await invokePlatform(platform, "lyrics.search", { keyword }, target)
+      : (await searchTTMLCandidates(keyword, track)).map((song) => ({
+          ...song,
+          extra: { id: song.extra },
+        }));
     const best = pickBestCandidate(candidates, track);
-    const autoIds =
-      platform === "ttml"
-        ? []
-        : [
-            getMatchedId(buildFingerprint(track), platform)?.platformId,
-            ...(track.source === platform ? [track.id, track.extId] : []),
-          ];
+    const matchedId = target && getMatchedId(buildFingerprint(track), target.key)?.platformId;
     return {
       ok: true,
       data: candidates.map((candidate) => {
-        const { extra, ...song } = candidate;
+        const {
+          extra: { id, ...extra },
+          ...song
+        } = candidate;
         return {
           ...song,
           platform,
-          id: extra,
+          id,
+          pluginId: target?.pluginId,
+          extra: Object.keys(extra).length ? extra : undefined,
           tags: getCandidateTags(candidate, track),
           best: candidate === best,
-          // ponytail: 自动 TTML 不记录 AMLL id，按同一打分规则推断，同歌多条目时可能标错
-          autoMatched: platform === "ttml" ? candidate === best : autoIds.includes(extra),
+          autoMatched: target
+            ? matchedId === id ||
+              (track.source === platform && (id === track.id || id === track.lyricId))
+            : candidate === best,
         };
       }),
     };
   } catch (err) {
-    coreLog.warn(`[lyrics] searchCandidates(${platform}, ${keyword}) failed:`, err);
+    coreLog.warn("[lyrics] searchCandidates failed", platform, err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 };
@@ -178,52 +204,88 @@ const resolveCandidates = async (
  * @param platform - TTML 索引平台
  * @returns 首个命中的 TTML 文本或未命中结果
  */
-const resolveTTMLOverlay = async (
-  track: Track,
-  platform: TtmlPlatform,
-): Promise<LyricTextResponse> => {
+const resolveTTMLOverlay = async (track: Track, platform: Platform): Promise<LyricTextResponse> => {
   try {
-    const ids: string[] = [];
-    const push = (v?: string) => {
-      if (v && !ids.includes(v)) ids.push(v);
-    };
-    const fingerprint = buildFingerprint(track);
-    const cached = getMatchedId(fingerprint, platform);
-    // QM mid 放前面（AMLL DB 早期 QM 条目以 mid 为文件名的居多）
-    if (platform === "qqmusic") push(cached?.extra?.mid);
-    if (track.source === platform) push(track.id);
-    // QM 在线 Track 默认走 byId
-    if (track.source === platform) push(track.extId);
-    push(cached?.platformId);
-    if (ids.length === 0) return { ok: true, data: null };
-    return { ok: true, data: await fetchTTML(platform, ids) };
+    const owner = pluginRegistry.platform(platform);
+    const prefix = owner?.ttml;
+    if (!prefix || track.ownerId) return { ok: true, data: null };
+    const cached = getMatchedId(
+      buildFingerprint(track),
+      mediaProviderKey(owner.pluginId, platform),
+    );
+    const ids = new Set<string>();
+    if (cached?.extra?.ttmlId) ids.add(cached.extra.ttmlId);
+    if (track.source === platform) {
+      ids.add(track.id);
+      if (track.lyricId) ids.add(track.lyricId);
+    }
+    if (cached?.platformId) ids.add(cached.platformId);
+    return { ok: true, data: await fetchTTML(prefix, [...ids]) };
   } catch (err) {
     coreLog.warn(`[lyrics] fetchTTMLOverlay(${platform}, ${track.title}) failed:`, err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 };
 
+/** 主窗口共享的歌词请求，按实例与曲目标识去重 */
 export const registerLyricsIpc = (): void => {
   ipcMain.handle(
     "lyrics:matchById",
-    (_evt, platform: Platform, id: string, track?: Track, prefetch?: boolean) =>
-      dedup(`byId:${platform}:${id}`, () => resolveById(platform, id, track, prefetch)),
-  );
-  ipcMain.handle("lyrics:matchByQuery", (_evt, platform: Platform, track: Track) =>
-    dedup(`byQuery:${platform}:${track.id}`, () => resolveByQuery(platform, track)),
-  );
-  ipcMain.handle("lyrics:forgetMatch", (_evt, track: Track, platform: Platform) =>
-    deleteMatchedId(buildFingerprint(track), platform),
-  );
-  ipcMain.handle("lyrics:rememberMatch", (_evt, track: Track, platform: Platform, id: string) =>
-    setMatchedId(buildFingerprint(track), platform, id),
+    (_evt, platform: Platform, id: string, track?: Track, options?: LyricLookupOptions) => {
+      const target = lyricProvider(platform, options?.pluginId, track);
+      if (!target) return { ok: true, data: null };
+      return dedup(
+        JSON.stringify([
+          "byId",
+          platform,
+          target.instance,
+          target.provider,
+          id,
+          track && trackKey(track),
+          options,
+        ]),
+        () => resolveById(target, id, track, options),
+      );
+    },
   );
   ipcMain.handle(
+    "lyrics:matchByQuery",
+    (_evt, platform: Platform, track: Track, pluginId?: string) => {
+      const target = lyricProvider(platform, pluginId, track);
+      if (!target) return { ok: true, data: null };
+      return dedup(
+        JSON.stringify(["byQuery", platform, target.instance, target.provider, trackKey(track)]),
+        () => resolveByQuery(target, track),
+      );
+    },
+  );
+  ipcMain.handle(
+    "lyrics:forgetMatch",
+    (_evt, track: Track, platform: Platform, pluginId?: string) => {
+      const target = lyricProvider(platform, pluginId, track);
+      if (target) deleteMatchedId(buildFingerprint(track), target.key);
+    },
+  );
+  ipcMain.handle("lyrics:rememberMatch", (_evt, track: Track, match: LyricManualMatch) => {
+    const target = lyricProvider(match.platform, match.pluginId, track);
+    if (target) setMatchedId(buildFingerprint(track), target.key, match.id, match.extra);
+  });
+  ipcMain.handle(
     "lyrics:searchCandidates",
-    (_evt, platform: LyricMatchSource, keyword: string, track: Track) =>
-      dedup(`candidates:${platform}:${keyword}:${track.id}`, () =>
-        resolveCandidates(platform, keyword, track),
-      ),
+    (_evt, platform: LyricMatchSource, keyword: string, track: Track, pluginId?: string) => {
+      const target = lyricProvider(platform, pluginId, track);
+      return dedup(
+        JSON.stringify([
+          "candidates",
+          platform,
+          target?.instance,
+          target?.provider,
+          keyword,
+          trackKey(track),
+        ]),
+        () => resolveCandidates(platform, keyword, track, target),
+      );
+    },
   );
   ipcMain.handle("lyrics:fetchTTMLById", async (_evt, id: string): Promise<LyricTextResponse> => ({
     ok: true,
@@ -234,13 +296,21 @@ export const registerLyricsIpc = (): void => {
     setManualMatch(track, match),
   );
   ipcMain.handle("lyrics:clearManualMatch", (_evt, track: Track) => clearManualMatch(track));
-  ipcMain.handle("lyrics:fetchTTMLOverlay", (_evt, track: Track, platform: TtmlPlatform) =>
-    dedup(`ttml:${platform}:${track.id}`, () => resolveTTMLOverlay(track, platform)),
+  ipcMain.handle("lyrics:fetchTTMLOverlay", (_evt, track: Track, platform: Platform) =>
+    dedup(
+      JSON.stringify([
+        "ttml",
+        platform,
+        pluginRegistry.platform(platform)?.instance,
+        trackKey(track),
+      ]),
+      () => resolveTTMLOverlay(track, platform),
+    ),
   );
   ipcMain.handle("lyrics:searchTTML", (_evt, track: Track) =>
-    dedup(`ttmlSearch:${track.id}`, async (): Promise<LyricTextResponse> => {
+    dedup(JSON.stringify(["ttmlSearch", trackKey(track)]), async (): Promise<LyricTextResponse> => {
       try {
-        return { ok: true, data: await searchTTML(track) };
+        return { ok: true, data: track.ownerId ? null : await searchTTML(track) };
       } catch (err) {
         coreLog.warn(`[lyrics] searchTTML(${track.title}) failed:`, err);
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -251,7 +321,10 @@ export const registerLyricsIpc = (): void => {
     "lyrics:matchLocalLyric",
     async (_evt, track: Track, order: LyricFormat[]): Promise<LyricTextResponse> => {
       try {
-        return { ok: true, data: await matchLocalLyric(track, order) };
+        return {
+          ok: true,
+          data: await matchLocalLyric(track, order, pluginRegistry.snapshot().platforms),
+        };
       } catch (err) {
         coreLog.warn(`[lyrics] matchLocalLyric(${track.title}) failed:`, err);
         return { ok: false, error: err instanceof Error ? err.message : String(err) };

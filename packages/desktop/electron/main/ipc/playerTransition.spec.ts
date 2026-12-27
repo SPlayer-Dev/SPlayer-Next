@@ -108,7 +108,7 @@ vi.mock("@main/services/lastfm", () => ({
   onStopped: vi.fn(),
   onRepeatOneRestart: mocks.lastfmRestart,
 }));
-vi.mock("@main/services/neteaseScrobble", () => ({
+vi.mock("@main/services/playbackRecords", () => ({
   onTrackLoaded: vi.fn(),
   onStopped: vi.fn(),
   onRepeatOneRestart: mocks.scrobbleRestart,

@@ -1,33 +1,5 @@
-import type { Platform } from "./platform.js";
 import type { PluginPlayerApi } from "./player.js";
-import type { PluginAction, PluginActionHandler, RegisterArgs } from "./plugin.js";
 import type { LibrarySearchResult, OnlineSearchOptions, OnlineSearchResult } from "./search.js";
-
-/** 宿主支持的最高插件 API 级别，脚本声明的 `@apiLevel` 不可高于此值 */
-export const HOST_API_LEVEL = 5;
-
-/** 调用 `splayer.api.call` 时返回的平台接口结果 */
-export type ApiCallResponse =
-  | {
-      /** 调用已完成，业务结果由平台适配器判断 */
-      ok: true;
-      /** 平台接口返回的状态码 */
-      status?: number;
-      /** 平台接口返回的响应体 */
-      body?: unknown;
-      /** 平台模块或扫码提交操作返回的数据 */
-      data?: unknown;
-    }
-  | {
-      /** 平台接口调用失败 */
-      ok: false;
-      /** 调用失败原因 */
-      error: string;
-      /** 平台请求失败时返回的状态码 */
-      status?: number;
-      /** 平台请求失败时返回的响应体 */
-      body?: unknown;
-    };
 
 /** 插件委托宿主发送 HTTP 请求时可指定的选项 */
 export interface HostRequestOptions {
@@ -104,12 +76,10 @@ export interface HostStorage {
   keys: () => Promise<string[]>;
 }
 
-/** 插件脚本可通过全局对象 `splayer` 调用的宿主接口 */
+/** 插件实例可用的宿主服务，停用后失效 */
 export interface HostApi {
   /** 当前插件的唯一标识，用于区分插件实例和存储空间 */
   readonly pluginId: string;
-  /** 当前宿主支持的最高插件 API 级别，可用于判断新接口是否可用 */
-  readonly apiLevel: number;
   /** 加载插件时播放器采用的界面语言代码 */
   readonly locale: string;
   /** 当前播放器的版本号 */
@@ -123,20 +93,6 @@ export interface HostApi {
    */
   request: (url: string, opts?: HostRequestOptions) => Promise<HostRequestResult>;
 
-  /**
-   * 声明插件能力，可在初始化期间分次调用
-   * @param args - 本次声明的音源、播放事件、控制标记、设置和菜单
-   */
-  register: (args: RegisterArgs) => void;
-
-  /**
-   * 注册动作处理器，重复注册同一动作会替换旧处理器
-   * @typeParam A - 动作名，决定请求参数和返回结果的类型
-   * @param action - 宿主要调用的动作
-   * @param handler - 接收动作请求并异步返回处理结果的回调
-   */
-  on: <A extends PluginAction>(action: A, handler: PluginActionHandler<A>) => void;
-
   /** 向宿主写入带插件标识的日志 */
   log: HostLogger;
 
@@ -146,7 +102,7 @@ export interface HostApi {
   /**
    * 同步读取当前插件的设置值
    * @typeParam T - 调用方预期的设置值类型，应与控件类型匹配
-   * @param key - 注册设置项时声明的键名
+   * @param key - 清单中声明的键名
    * @returns 用户设置的值或注册时提供的默认值，未知键返回 `undefined`
    */
   getSetting: <T = unknown>(key: string) => T | undefined;
@@ -169,22 +125,6 @@ export interface HostApi {
      * @returns 匹配总数与本次返回的曲目
      */
     searchLibrary(query: string, limit?: number): Promise<LibrarySearchResult>;
-  };
-
-  /** 通过宿主访问已开放的内置平台业务接口 */
-  api: {
-    /**
-     * 复用宿主登录状态调用平台接口，需要 `api` 权限
-     * @param platform - 宿主支持的在线平台标识
-     * @param name - 平台接口名称或支持的接口路径
-     * @param params - 接口业务参数，不可覆盖凭据、域名、代理或请求头
-     * @returns 移除认证凭据后的平台响应
-     */
-    call: (
-      platform: Platform,
-      name: string,
-      params?: Record<string, unknown>,
-    ) => Promise<ApiCallResponse>;
   };
 
   /**

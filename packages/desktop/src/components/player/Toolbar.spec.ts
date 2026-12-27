@@ -1,3 +1,4 @@
+import { registerTestPlatforms } from "../../../tests/platforms";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia } from "pinia";
@@ -69,24 +70,33 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it("QM 电台不受其他平台退出影响，也不提供场景切换或将不喜欢误作下一首", async () => {
+it("电台不受其他平台退出影响，也不提供场景切换或将不喜欢误作下一首", async () => {
   const { wrapper, status } = mountToolbar();
-  const songs = ["first", "second", "third"].map((mid) => ({ mid, name: mid }));
-  vi.stubGlobal("api", { apis: { call: async () => ({ ok: true, data: { songs } }) } });
+  const songs = ["first", "second", "third"].map((id) => ({
+    id,
+    title: id,
+    source: "beta",
+    artists: [],
+    duration: 1000,
+  }));
+  vi.stubGlobal("api", {
+    apis: { invoke: async () => ({ ok: true, data: songs }), cancel: vi.fn() },
+  });
   try {
-    expect((await fm.start(undefined, "qqmusic"))?.id).toBe("first");
+    await registerTestPlatforms();
+    expect((await fm.start(undefined, "beta"))?.id).toBe("first");
     status.fmMode = true;
-    fm.reset("netease");
+    fm.reset("alpha");
     await nextTick();
     expect(status.fmMode).toBe(true);
     expect(wrapper.find('[title="player.fm.modeTooltip"]').exists()).toBe(false);
     expect(fm.canDislikeFm.value).toBe(false);
     expect(await fm.dislikeCurrent()).toBeNull();
     expect((await fm.next())?.id).toBe("second");
-    fm.reset("qqmusic");
+    fm.reset("beta");
     expect(status.fmMode).toBe(false);
   } finally {
-    fm.reset("qqmusic");
+    fm.reset("beta");
     vi.unstubAllGlobals();
   }
 });

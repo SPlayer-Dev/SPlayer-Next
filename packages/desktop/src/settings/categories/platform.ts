@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { useAccountStore } from "@/stores/account";
 import type { SettingCategory, SettingItem, SettingSection } from "@/types/settings-schema";
 import { platformAdapters, type PlatformAdapter } from "@/services/platform";
@@ -5,23 +6,22 @@ import PlatformUnavailable from "@/components/layout/PlatformUnavailable.vue";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
 import IconLucideUserRoundCog from "~icons/lucide/user-round-cog";
 
-/** 按适配器提供的登录、签到和专属设置生成账号分区 */
-const accountSection = ({
-  id,
-  name,
-  auth,
-  checkIn,
-  settings = [],
-}: PlatformAdapter): SettingSection => {
-  const keywords: SettingItem["keywords"] = [];
-  if (auth.qrLogin || auth.qrLoginOptions?.length) keywords.push("settings.platformLogin.loginQr");
-  if (auth.setCookie) keywords.push("settings.platformLogin.manualCookie");
-  if (auth.openWebLogin) keywords.push("login.autoFetch");
-  for (const { label } of auth.qrLoginOptions ?? []) keywords.push({ label });
-
-  const items: SettingItem[] = [
-    {
-      key: `${id}Account`,
+/**
+ * 将一个平台的可用登录方式、偏好和链接协议映射到通用设置控件
+ * @param platform - 当前平台的声明与实例
+ * @returns 只包含可用操作的设置分区
+ */
+const accountSection = (platform: PlatformAdapter): SettingSection => {
+  const { id, instance, name, auth, checkIn, settings = [] } = platform;
+  const items: SettingItem[] = [];
+  if (auth) {
+    const keywords: SettingItem["keywords"] = [];
+    if (platform.has("auth.qrCreate")) keywords.push("settings.platformLogin.loginQr");
+    for (const { label } of auth.qrMethods ?? []) keywords.push({ label });
+    if (platform.has("auth.login")) keywords.push("settings.platformLogin.manualCookie");
+    if (platform.has("auth.web")) keywords.push("login.autoFetch");
+    items.push({
+      key: id + "Account",
       labelKey: "settings.platformLogin.label",
       type: "custom",
       component: PlatformAccount,
@@ -29,8 +29,8 @@ const accountSection = ({
       fullWidth: true,
       descriptionKey: "settings.platformLogin.desc",
       keywords,
-    },
-  ];
+    });
+  }
   const fields = new Map<string, SettingItem>();
   for (const field of settings) {
     const key = `platforms.${id}.${field.key}`;
@@ -40,7 +40,7 @@ const accountSection = ({
       label: field.label,
       description: field.description,
       hideDescription: !field.description,
-      binding: { store: "settings", path: key },
+      binding: { store: "platform", platform: id, instance, path: field.key },
       defaultValue: field.default,
     };
     if (field.beta) item.tag = { text: "Beta" };
@@ -68,28 +68,53 @@ const accountSection = ({
       items.push(item);
     }
   }
-  return { id: `${id}Platform`, labelKey: "settings.section.platform", params: { name }, items };
+  for (const scheme of platform.protocols ?? []) {
+    items.push({
+      key: "protocol." + id + "." + scheme,
+      type: "switch",
+      label: i18n.global.t("settings.platformProtocol.label", { scheme }),
+      descriptionKey: "settings.platformProtocol.description",
+      binding: { store: "protocol", platform: id, instance, path: scheme },
+    });
+  }
+  return {
+    id: id + "Platform-" + instance,
+    labelKey: "settings.section.platform",
+    params: { name },
+    items,
+  };
 };
 
-const platformCategory: SettingCategory = {
-  id: "platformConfig",
-  icon: IconLucideUserRoundCog,
-  component: platformAdapters.length ? undefined : PlatformUnavailable,
-  sections: [
-    {
+const sections = computed<SettingSection[]>(() => {
+  const platforms = platformAdapters.value;
+  const groups = platforms.map(accountSection).filter((section) => section.items.length > 0);
+  if (platforms.length > 1) {
+    groups.unshift({
       id: "onlinePlatform",
-      visible: () => platformAdapters.length > 1,
       items: [
         {
           key: "activeProviderId",
           type: "select",
           binding: { store: "settings", path: "activeProviderId" },
-          options: platformAdapters.map(({ id, name }) => ({ value: id, label: name })),
+          options: platforms.map(({ id, name }) => ({ value: id, label: name })),
         },
       ],
-    },
-    ...platformAdapters.map(accountSection),
-  ],
+    });
+  }
+  return groups;
+});
+
+const platformCategory: SettingCategory = {
+  id: "platformConfig",
+  icon: IconLucideUserRoundCog,
+  /** 平台只提供公开能力时也可能没有可配置项 */
+  get component() {
+    return sections.value.length ? undefined : PlatformUnavailable;
+  },
+  /** 让设置页和设置搜索共享同一份最新声明 */
+  get sections() {
+    return sections.value;
+  },
 };
 
 export default platformCategory;

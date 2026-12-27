@@ -1,5 +1,5 @@
-import type { TrackSource } from "@splayer/sdk";
-import type { PlaybackOriginType } from "@shared/types/player";
+import type { Artist, PlaybackOriginType, Track, TrackSource } from "@splayer/sdk";
+import { getPlatformAdapter } from "@/services/platform";
 import router from "@/router";
 
 /** 支持应用内详情页跳转的平台资源类型 */
@@ -26,6 +26,36 @@ export type ResourceNavigationTarget =
 const playbackSourcePages = new Set<PlaybackSourcePage>(["library", "liked", "cloud", "history"]);
 
 /**
+ * 按歌曲的实际来源创建歌手跳转目标，账号私有文件不使用公开详情接口
+ * @param track - 歌手所属曲目
+ * @param artist - 当前展示的歌手
+ * @returns 保留服务器身份的歌手目标
+ */
+export const artistTarget = (
+  track: Track | null | undefined,
+  artist: Artist,
+): ResourceNavigationTarget => ({
+  type: "artist",
+  source: track?.source,
+  serverId: track?.serverId,
+  id: track?.ownerId ? undefined : artist.id,
+  name: artist.name,
+});
+
+/**
+ * 生成曲目的专辑目标，列表和播放页共用相同的跳转条件
+ * @param track - 显示专辑信息的曲目
+ * @returns 保留服务器身份的专辑目标
+ */
+export const albumTarget = (track: Track | null | undefined): ResourceNavigationTarget => ({
+  type: "album",
+  source: track?.source,
+  serverId: track?.serverId,
+  id: track?.ownerId ? undefined : track?.album?.id,
+  name: track?.album?.name,
+});
+
+/**
  * 解析资源详情页使用的 ID
  * 本地专辑和歌手以名称作为聚合键，其余资源必须提供真实 ID
  * @param target - 资源跳转目标
@@ -37,6 +67,10 @@ const resolveResourceId = (target: ResourceNavigationTarget): string | null => {
     return id && playbackSourcePages.has(id) ? id : null;
   }
   const source = target.source ?? "local";
+  if (source !== "local" && source !== "streaming") {
+    if (target.type === "radio" || !getPlatformAdapter(source)?.has(`resource.${target.type}`))
+      return null;
+  }
   const candidate =
     source === "local" && (target.type === "album" || target.type === "artist")
       ? target.name

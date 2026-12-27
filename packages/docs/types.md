@@ -8,49 +8,41 @@
 
 一首歌曲的完整信息。插件的 [`trackChange`](/plugins/control#events) 事件载荷与菜单点击（[`menuClick`](/plugins/api#menus)）入参的 `track` 均为此对象。
 
-| 字段            | 类型                               | 说明                                  |
-| --------------- | ---------------------------------- | ------------------------------------- |
-| `id`            | `string`                           | 曲目 ID                               |
-| `extId`         | `string?`                          | 二级 ID                               |
-| `source`        | [`TrackSource`](#tracksource)      | 歌曲来源                              |
-| `plugin`        | [插件来源](#plugin-source)`?`      | 独立插件歌曲的来源信息，API 5 新增    |
-| `path`          | `string?`                          | 本地文件路径（仅本地歌曲）            |
-| `cuePath`       | `string?`                          | CUE 文件路径                          |
-| `cueAudioPath`  | `string?`                          | CUE 指向的音频文件路径                |
-| `cueStartMs`    | `number?`                          | CUE 分轨起始时间（毫秒）              |
-| `cueEndMs`      | `number?`                          | CUE 分轨结束时间（毫秒）              |
-| `serverId`      | `string?`                          | 流媒体服务器实例 ID（仅 `streaming`） |
-| `originalId`    | `string?`                          | 流媒体服务器原生 ID（仅 `streaming`） |
-| `title`         | `string`                           | 标题                                  |
-| `comment`       | `string?`                          | 注释 / 副标题                         |
-| `artists`       | [`Artist[]`](#artist)              | 歌手                                  |
-| `album`         | [`Album`](#album)`?`               | 专辑                                  |
-| `track`         | `number?`                          | 曲目编号                              |
-| `duration`      | `number`                           | 时长（毫秒）                          |
-| `cover`         | `string?`                          | 封面地址                              |
-| `coverOriginal` | `string?`                          | 原始封面地址                          |
-| `fileSize`      | `number?`                          | 文件大小（字节）                      |
-| `mtime`         | `number?`                          | 修改时间（Unix 毫秒）                 |
-| `ctime`         | `number?`                          | 创建时间（Unix 毫秒）                 |
-| `quality`       | [`AudioQuality`](#audioquality)`?` | 音质信息                              |
-| `fee`           | [`TrackFee`](#trackfee)`?`         | 付费标记                              |
-| `cloud`         | `boolean?`                         | 是否云盘歌曲                          |
+| 字段            | 类型                               | 说明                                   |
+| --------------- | ---------------------------------- | -------------------------------------- |
+| `id`            | `string`                           | 曲目 ID                                |
+| `extId`         | `string?`                          | 二级 ID                                |
+| `source`        | [`TrackSource`](#tracksource)      | 歌曲来源                               |
+| `path`          | `string?`                          | 本地文件路径（仅本地歌曲）             |
+| `cuePath`       | `string?`                          | CUE 文件路径                           |
+| `cueAudioPath`  | `string?`                          | CUE 指向的音频文件路径                 |
+| `cueStartMs`    | `number?`                          | CUE 分轨起始时间（毫秒）               |
+| `cueEndMs`      | `number?`                          | CUE 分轨结束时间（毫秒）               |
+| `serverId`      | `string?`                          | 流媒体服务器实例 ID（仅 `streaming`）  |
+| `originalId`    | `string?`                          | 流媒体服务器原生 ID（仅 `streaming`）  |
+| `title`         | `string`                           | 标题                                   |
+| `comment`       | `string?`                          | 注释 / 副标题                          |
+| `artists`       | [`Artist[]`](#artist)              | 歌手                                   |
+| `album`         | [`Album`](#album)`?`               | 专辑                                   |
+| `track`         | `number?`                          | 曲目编号                               |
+| `duration`      | `number`                           | 时长（毫秒）                           |
+| `cover`         | `string?`                          | 封面地址                               |
+| `coverOriginal` | `string?`                          | 原始封面地址                           |
+| `fileSize`      | `number?`                          | 文件大小（字节）                       |
+| `mtime`         | `number?`                          | 修改时间（Unix 毫秒）                  |
+| `ctime`         | `number?`                          | 创建时间（Unix 毫秒）                  |
+| `quality`       | [`AudioQuality`](#audioquality)`?` | 音质信息                               |
+| `fee`           | [`TrackFee`](#trackfee)`?`         | 付费标记                               |
+| `cloud`         | `boolean?`                         | 是否云盘歌曲                           |
+| `ownerId`       | `string?`                          | 私有云盘曲目的所属账号，仅该账号可播放 |
+| `libraryKeys`   | `string[]?`                        | 个人曲库匹配用的备用标识               |
+| `lyricId`       | `string?`                          | 歌词查询所用的平台标识                 |
 
 ### TrackSource
 
-歌曲来源：`"local"`（本地文件）、`"streaming"`（流媒体服务器）、`"plugin"`（独立插件来源），或内置在线平台 `"netease"`、`"qqmusic"`、`"kugou"`。
+本地文件使用 `"local"`，流媒体服务器使用 `"streaming"`，在线资源使用[平台声明](/plugins/platform)的稳定 ID。已保存的来源可能处于停用或卸载状态
 
-### 插件来源 {#plugin-source}
-
-`source` 为 `"plugin"` 时，`plugin` 必填，由宿主根据[搜索候选](/plugins/source#musicsearch)生成。
-
-| 字段        | 类型        | 说明                                             |
-| ----------- | ----------- | ------------------------------------------------ |
-| `pluginId`  | `string`    | 所属插件的 `@id`                                 |
-| `source`    | `string`    | 插件注册的 source key                            |
-| `musicInfo` | `Candidate` | 原始搜索候选，包含源内歌曲 ID 和后续取数所需字段 |
-
-宿主生成唯一的 `Track.id`，原始歌曲 ID 保存在 `plugin.musicInfo.id`。播放或加入队列时传递完整 `Track` 并保留 `plugin` 字段，队列恢复和后续解析依赖这些信息。
+为平台[补充播放地址或歌词](/plugins/extension)时，曲目的 `source` 和 `id` 保持原值。插件包 ID 只标识实现，不能用它替换原始曲目来源
 
 ### TrackFee
 
@@ -140,16 +132,14 @@
 
 ## 平台评论 {#platform-comments}
 
-`PlatformComments` 描述播放器内置平台适配器的评论能力，当前 JavaScript 脚本无法注册这项能力
+平台实现 `comments.list`，同时声明非空的 `commentSorts`。第一项为默认排序。`recommended`、`hot` 和 `new` 使用应用翻译，自定义排序可通过 `commentLabels` 提供名称
 
-`sorts` 是非空只读数组，首项为默认排序，`CommentSort` 可取 `recommended`（推荐）、`hot`（热门）或 `new`（最新）
+| 方法                | 参数                       | 说明                                                                                                              |
+| ------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `comments.list`     | `MusicCommentQuery`        | 平台根据 `track` 匹配歌曲，按 `sort` 查询，`page` 从 1 开始，`limit` 为每页条数，`cursor?` 为上一页游标           |
+| `comments.replies?` | `MusicCommentRepliesQuery` | 根据 `track` 和父评论的 `commentId` 查询回复，可选传入评论区标识 `threadId`、每页条数 `limit` 和回复游标 `cursor` |
 
-| 方法                      | 参数                       | 说明                                                                                                              |
-| ------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `getMusicComments`        | `MusicCommentQuery`        | 平台根据 `track` 匹配歌曲，按 `sort` 查询，`page` 从 1 开始，`limit` 为每页条数，`cursor?` 为上一页游标           |
-| `getMusicCommentReplies?` | `MusicCommentRepliesQuery` | 根据 `track` 和父评论的 `commentId` 查询回复，可选传入评论区标识 `threadId`、每页条数 `limit` 和回复游标 `cursor` |
-
-两个方法均返回 `Promise<MusicCommentPage>`
+两个处理器均可直接返回 `MusicCommentPage`，也可以异步返回
 
 - `list` 为当前页的评论或回复，`total` 为总数
 - 平台必须通过 `hasMore` 指明是否还有下一页，即使过滤后本页为空也可能有下一页

@@ -1,56 +1,46 @@
 # TypeScript SDK
 
-`@splayer/sdk` 提供播放器与插件共用的类型和常量
+`@splayer/sdk` 由播放器和插件共同使用。它提供媒体类型、枚举、`definePlugin`、清单检查和构建命令。所有公开成员都从包根目录导入。安装与构建步骤见[开发第一个插件](/plugins/development)
 
-编写 [JavaScript 插件](/plugins/development)时可以直接使用播放器注入的 `splayer`，使用 TypeScript 时还可以借助 SDK 检查事件名称、请求参数和返回值
+## 按业务查找类型
 
-## 本地安装
+| 业务             | 常用导出                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| 曲目和署名       | `Track`、`Artist`、`Album`、`Playlist`、`TrackFee`                                            |
+| 可打开的在线资源 | `OnlineArtist`、`OnlineAlbum`、`OnlinePlaylist`、`OnlineTrack`                                |
+| 平台定义和调用   | `PlatformDefinition`、`PlatformActions`、`PlatformInput`、`PlatformResult`、`PlatformContext` |
+| 账号和设置       | `AccountStatus`、`PlatformProfile`、`PlatformSetting`、`PluginSettingItem`                    |
+| 插件服务         | `PluginContext`、`PluginPlayerApi`、`PlaybackEventData`、`PlatformError`                      |
+| 补充平台能力     | `PlatformExtension`、`ExtensionCapability`、`ExtensionContext`、`EXTENSION_CAPABILITIES`      |
+| 歌曲菜单         | `PluginMenuItem`、`MenuClickReq`、`MenuClickRes`                                              |
 
-SDK 尚未发布到 npm，可在 SPlayer-Next 仓库根目录执行以下命令生成本地安装包
+## 单独实现一个方法
 
-```bash
-pnpm install
-pnpm --filter @splayer/sdk pack --pack-destination ./dist
-```
-
-将生成的 `.tgz` 复制到插件项目，在插件项目中用 `pnpm add ./splayer-sdk-0.1.0-alpha.0.tgz` 安装，文件名以打包输出为准
-
-播放器仓库内通过 `workspace:*` 直接引用 SDK 源码，无需手动打包
-
-## 为脚本添加类型
+如果处理器写在 `definePlugin` 内，TypeScript 会自动推断参数和结果。拆出模块时，直接引用对应的方法类型
 
 ```ts
-import type { HostApi, Track } from "@splayer/sdk";
+import type { PlatformActions, Track } from "@splayer/sdk";
 
-declare const splayer: HostApi;
-
-/** 记录当前曲目，停止播放时可能没有曲目 */
-function logTrack(track: Track | null) {
-  if (track) splayer.log.info(track.title, track.duration);
-}
-
-splayer.register({ events: ["trackChange"] });
-splayer.player.on("trackChange", ({ track }) => logTrack(track));
+/** 把服务返回的秒数转换为毫秒 */
+export const search: PlatformActions["search.tracks"] = ({ keyword, offset }, { platformId }) => {
+  const seconds = 90;
+  const track: Track = {
+    source: platformId,
+    id: "demo",
+    title: keyword,
+    artists: [],
+    duration: seconds * 1000,
+  };
+  return { items: offset ? [] : [track], total: 1, nextOffset: 1, hasMore: false };
+};
 ```
 
-`Track.duration` 的单位是毫秒
+在平台的 `handlers` 中写 `"search.tracks": search` 即可。单独声明请求对象时用 `PlatformInput<"search.tracks">`，结果可用 `PlatformResult<"search.tracks">`
 
-当前脚本加载器接收单个 JavaScript 文件，请将 TypeScript 编译或打包为普通脚本，保留[插件头部](/plugins/development)并确保产物不包含 `import`、`export` 或 `require`
+## 统一数据单位
 
-如果使用了运行时常量，也要将它们打进脚本
+曲目时长、播放位置和过期时间均使用毫秒。平台资源保留自身 ID，并设置 `source`。曲目署名可以只有 `name`，可点击的在线歌手需要 `id`、`source` 和 `kind: "artist"`
 
-## 常用导出
+小图使用 `cover`，建议提供 300 px 缩略图。大图通过 `coverOriginal` 单独提供。详见[类型参考](/types)
 
-| 用途                                 | 导出                                                                             |
-| ------------------------------------ | -------------------------------------------------------------------------------- |
-| [媒体数据](/types)                   | `Track`、`Artist`、`Album`、`Playlist`、`QualityLevel`                           |
-| [在线资源](/types#online-resources)  | `OnlineArtist`、`OnlineAlbum`、`OnlinePlaylist`、`OnlineTrack`、`OnlineResource` |
-| [通用 API](/plugins/api)             | `HostApi`、`RegisterArgs`、`PluginSettingItem`                                   |
-| [音源解析](/plugins/source)          | `ActionIO`、`MusicUrlReq`、`MusicUrlRes`                                         |
-| [平台评论](/types#platform-comments) | `PlatformComments`、`MusicCommentQuery`、`MusicCommentPage`、`MusicCommentItem`  |
-| [播放控制](/plugins/control)         | `PluginPlayerApi`、`PlaybackEventData`、`PlaybackQueueSnapshot`                  |
-| 运行时常量                           | `QUALITY_LEVELS`、`PLUGIN_GRANTS`、`HOST_API_LEVEL`                              |
-
-SDK 也包含播放器内部适配器共用的平台数据模型，脚本可注册的音源动作见[支持动作](/plugins/source#actions)
-
-歌词类型引用 `lyric-kit`，如果手动指定了 TypeScript 的 `lib`，请包含 `DOM`
+插件私有的服务端字段和请求类型留在插件内。宿主的 IPC、窗口管理和应用配置由播放器维护

@@ -241,6 +241,9 @@ importers:
       lyric-kit:
         specifier: ^0.7.0
         version: 0.7.0
+      semver:
+        specifier: ^7.8.5
+        version: 7.8.5
       undici:
         specifier: ^8.12.3
         version: 8.12.3
@@ -302,6 +305,9 @@ importers:
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
+      '@types/semver':
+        specifier: ^7.7.1
+        version: 7.8.0
       '@types/sortablejs':
         specifier: ^1.15.9
         version: 1.15.9
@@ -458,10 +464,31 @@ importers:
       lyric-kit:
         specifier: ^0.7.0
         version: 0.7.0
+      semver:
+        specifier: ^7.8.5
+        version: 7.8.5
+      yazl:
+        specifier: ^3.3.1
+        version: 3.3.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      '@types/semver':
+        specifier: ^7.7.1
+        version: 7.8.0
+      '@types/yazl':
+        specifier: ^3.3.1
+        version: 3.3.1
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      vite:
+        specifier: ^8.3.5
+        version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(tsx@4.23.15)(yaml@2.9.1)
 
 packages:
 
@@ -2198,6 +2225,9 @@ packages:
 
   '@types/responselike@1.0.3':
     resolution: {integrity: sha512-H/+L+UkTV33uf49PH5pCAUBVPNj2nDBXTN+qS1dOwyyg24l3CcicicCA7ca+HMvJBZcFgl5r8e+RR6elsb4Lyw==}
+
+  '@types/semver@7.8.0':
+    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
   '@types/sortablejs@1.15.9':
     resolution: {integrity: sha512-7HP+rZGE2p886PKV9c9OJzLBI6BBJu1O7lJGYnPyG3fS4/duUCcngkNCjsLwIMV+WMqANe3tt4irrXHSIe68OQ==}
@@ -7084,6 +7114,8 @@ snapshots:
     dependencies:
       '@types/node': 24.19.2
 
+  '@types/semver@7.8.0': {}
+
   '@types/sortablejs@1.15.9': {}
 
   '@types/unist@3.0.3': {}
@@ -8617,7 +8649,7 @@ snapshots:
       es6-error: 4.1.1
       matcher: 3.0.0
       roarr: 2.15.4
-      semver: 7.7.4
+      semver: 7.8.5
       serialize-error: 7.0.1
     optional: true
 

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { renderSVG } from "uqr";
-import type { QrLoginAdapter } from "@/services/platform";
+import type { PlatformAdapter } from "@/services/platform";
 import type { PlatformProfile, QrLoginState } from "@splayer/sdk";
 
 const props = defineProps<{
   open: boolean;
   paused?: boolean;
-  adapter: QrLoginAdapter;
+  adapter: PlatformAdapter;
+  methodKey: string;
   title: string;
   method?: string;
   autoFetch?: () => Promise<void>;
@@ -33,7 +34,7 @@ const tip = computed(() => {
   return "";
 });
 
-/** 停止当前扫码，通知需要回收主进程凭据的适配器 */
+/** 终止已发出的扫码请求，清理本次轮询 */
 const stopAttempt = (): void => {
   stopPolling();
   attempt?.abort();
@@ -65,10 +66,19 @@ const refresh = async (): Promise<void> => {
   const current = new AbortController();
   attempt = current;
   try {
-    const result = await props.adapter.create(current.signal);
+    const { adapter, methodKey: method } = props;
+    const result = await adapter.invoke("auth.qrCreate", { method }, { signal: current.signal });
     if (attempt !== current || !props.open) return;
     if (!result.key || !result.content) throw new Error("QR code unavailable");
     key.value = result.key;
+    current.signal.addEventListener(
+      "abort",
+      () => {
+        if (state.value === "success") return;
+        void adapter.invoke("auth.qrCancel", { key: result.key, method }).catch(() => {});
+      },
+      { once: true },
+    );
     if (result.content.startsWith("data:image/") || result.content.startsWith("blob:")) {
       qrUrl.value = result.content;
     } else {
@@ -99,10 +109,11 @@ const poll = async (): Promise<void> => {
   if (!current || !qrKey || !props.open || props.paused || checking) return;
   checking = true;
   try {
-    const result = await adapter.check(qrKey);
+    const query = { key: qrKey, method: props.methodKey };
+    const result = await adapter.invoke("auth.qrCheck", query, { signal: current.signal });
     if (attempt !== current || !props.open || props.paused) return;
     if (result.state === "success") {
-      const profile = await adapter.commit(qrKey);
+      const profile = await adapter.invoke("auth.qrCommit", query, { signal: current.signal });
       if (attempt !== current || !props.open || props.paused) return;
       state.value = "success";
       emit("success", profile);
@@ -140,9 +151,9 @@ const openCookieLogin = (): void => {
 };
 
 watch(
-  [() => props.open, () => props.paused, () => props.adapter],
-  ([open, paused, adapter], [, , previousAdapter]) => {
-    if (!open || (previousAdapter && previousAdapter !== adapter)) {
+  [() => props.open, () => props.paused, () => props.adapter.instance, () => props.methodKey],
+  ([open, paused, instance, method], [, , oldInstance, oldMethod]) => {
+    if (!open || instance !== oldInstance || method !== oldMethod) {
       stopAttempt();
       qrUrl.value = "";
       state.value = "loading";
@@ -185,7 +196,9 @@ defineExpose({ refresh });
           </div>
           <div class="flex flex-col gap-1.5">
             <h2 class="text-2xl font-semibold leading-tight">{{ title }}</h2>
-            <p class="text-sm text-on-surface-variant">{{ method || t("login.qrTipWaiting") }}</p>
+            <p class="text-sm text-on-surface-variant">
+              {{ method ? t("login.qrTipMethod", { name: method }) : t("login.qrTipWaiting") }}
+            </p>
           </div>
         </header>
         <div class="flex flex-col items-center gap-3">

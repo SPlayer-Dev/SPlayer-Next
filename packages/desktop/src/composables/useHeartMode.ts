@@ -3,8 +3,8 @@ import { useAccountStore } from "@/stores/account";
 import { useMediaStore } from "@/stores/media";
 import { queueEntries } from "@/stores/queue";
 import { useStatusStore } from "@/stores/status";
-import { getPlatformAdapter } from "@/services/platform/registry";
-import { sameTrack } from "@/utils/track";
+import { getPlatformAdapter } from "@/services/platform";
+import { sameTrack } from "@shared/utils/track";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 
@@ -21,7 +21,7 @@ export const useHeartMode = () => {
   const canHeartMode = computed(
     () =>
       !!accounts.activeProviderId &&
-      !!getPlatformAdapter(accounts.activeProviderId).recommend?.fetchHeartModeList,
+      !!getPlatformAdapter(accounts.activeProviderId)?.has("recommend.heart"),
   );
 
   /**
@@ -37,8 +37,13 @@ export const useHeartMode = () => {
       return;
     }
     const user = accounts.activeLibrary;
-    const fetchHeartModeList = getPlatformAdapter(provider).recommend?.fetchHeartModeList;
-    if (!fetchHeartModeList || !user || (seed && seed.source !== provider)) return;
+    const adapter = getPlatformAdapter(provider);
+    if (
+      !adapter?.has("recommend.heart") ||
+      !user ||
+      (seed && (seed.source !== provider || seed.ownerId))
+    )
+      return;
     if (!user.isLoggedIn) {
       toast.warning(t("player.heartMode.needLogin"));
       return;
@@ -46,7 +51,8 @@ export const useHeartMode = () => {
     const session = user.session;
     const current = media.track;
     const previousQueue = queueEntries.value;
-    const selected = seed ?? (current?.source === provider ? current : undefined);
+    const selected =
+      seed ?? (current?.source === provider && !current.ownerId ? current : undefined);
     const id = ++requestId;
     /** 加载期间用户可能已切歌、换号、退出旧心动队列或切换平台 */
     const stale = () =>
@@ -79,15 +85,18 @@ export const useHeartMode = () => {
         toast.warning(t("player.heartMode.noSeed"));
         return;
       }
-      const tracks = await fetchHeartModeList({
-        seedId,
-        playlistId,
-        liked,
-        count: user.likedSongIds.size,
-        seed: selected ? toRaw(selected) : undefined,
-        fromPlaylist: !selected,
-        signal: session,
-      });
+      const tracks = await adapter.invoke(
+        "recommend.heart",
+        {
+          seedId,
+          playlistId,
+          liked,
+          count: user.likedSongIds.size,
+          seed: selected ? toRaw(selected) : undefined,
+          fromPlaylist: !selected,
+        },
+        { signal: session },
+      );
       if (stale()) return;
       if (tracks.length === 0) {
         toast.warning(t("player.heartMode.failed"));

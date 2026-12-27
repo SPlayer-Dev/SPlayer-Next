@@ -1,6 +1,6 @@
 import type { Track } from "./media.js";
 import type { Platform } from "./platform.js";
-import type { OnlineAlbum, OnlineArtist, OnlinePlaylist, OnlineResourceKind } from "./resources.js";
+import type { OnlineResourceKind } from "./resources.js";
 
 /**
  * 平台返回的一页搜索数据和后续请求位置
@@ -13,43 +13,14 @@ export interface SearchResult<T> {
   total: number;
   /** 下次请求使用的偏移量，按页查询时可能包含未展示的条目 */
   nextOffset: number;
+  /** 下一页附加游标，平台按偏移分页时可省略 */
+  nextCursor?: string;
   /** 是否可使用 `nextOffset` 请求下一页 */
   hasMore: boolean;
 }
 
-/** 搜索各分类的资源模型 */
-export interface SearchItems {
-  /** 可直接播放的曲目 */
-  songs: Track;
-  /** 能打开专辑详情的单条搜索结果 */
-  albums: OnlineAlbum;
-  /** 能打开歌手主页的单条搜索结果 */
-  artists: OnlineArtist;
-  /** 能打开歌单详情的单条搜索结果 */
-  playlists: OnlinePlaylist;
-}
-
-/** 平台可提供的搜索分类 */
-export type SearchCategory = keyof SearchItems;
-
-/**
- * 按关键词和偏移量搜索一类资源
- * @typeParam T - 当前分类的单条搜索结果
- * @param keyword - 用户输入的搜索关键词
- * @param offset - 从 0 开始的结果偏移量，后续请求使用上页的 `nextOffset`
- * @param limit - 本次期望返回的最大条数
- * @returns 对应类别的单页结果、总数和下一页偏移量
- */
-export type SearchMethod<T> = (
-  keyword: string,
-  offset: number,
-  limit: number,
-) => Promise<SearchResult<T>>;
-
-/** 各分类的搜索方法与 `SearchItems` 一一对应，平台可省略不支持的分类 */
-export type PlatformSearch = {
-  [Category in SearchCategory]?: SearchMethod<SearchItems[Category]>;
-};
+/** 在线搜索分类，对应歌曲、专辑、歌手和歌单 */
+export type SearchCategory = "songs" | "albums" | "artists" | "playlists";
 
 /** 由当前搜索平台提供的可跳转联想词条 */
 export interface Suggestion {

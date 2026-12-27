@@ -6,17 +6,23 @@ vi.mock("@main/store", () => ({ store: { get: () => ({}) } }));
 describe("交接后的歌词窗口锚点", () => {
   beforeEach(() => vi.resetModules());
 
-  it("等新曲歌词到达再采用引擎锚点，后续歌词更新不覆盖新进度", async () => {
+  it("跨平台同 ID 切歌只在新曲到达时通知切换并应用交接进度", async () => {
     const service = await import("./nowPlaying");
-    service.update({ id: "old" } as Track, [], null);
-    service.prepareTransition("next", {
+    const old = { id: "1", source: "alpha" } as Track;
+    const next = { id: "1", source: "beta" } as Track;
+    service.update(old, [], null);
+    const onChange = vi.fn();
+    service.onTrackChange(onChange);
+    service.prepareTransition(next, {
       position: 2400,
       state: "playing",
       speed: 1.5,
       timestamp: 12345,
     });
-    expect(service.snapshot().track?.id).toBe("old");
-    service.update({ id: "next" } as Track, [], null);
+    service.update(old, [], null);
+    expect(service.snapshot().position).toBe(0);
+    service.update(next, [], null);
+    expect(onChange).toHaveBeenCalledWith({ track: next });
     expect(service.snapshot()).toMatchObject({
       position: 2400,
       speed: 1.5,
@@ -24,19 +30,21 @@ describe("交接后的歌词窗口锚点", () => {
       playing: true,
     });
     service.onPosition(3000, true);
-    service.update({ id: "next" } as Track, [], null);
+    service.update({ ...next }, [], null);
+    expect(onChange).toHaveBeenCalledOnce();
     expect(service.snapshot().position).toBe(3000);
   });
 
   it("暂停的交接不会把歌词窗口恢复为播放态", async () => {
     const service = await import("./nowPlaying");
-    service.prepareTransition("next", {
+    const track = { id: "next", source: "alpha" } as Track;
+    service.prepareTransition(track, {
       position: 1700,
       state: "paused",
       speed: 1,
       timestamp: 12345,
     });
-    service.update({ id: "next" } as Track, [], null);
+    service.update(track, [], null);
     expect(service.snapshot()).toMatchObject({ position: 1700, playing: false, state: "paused" });
   });
 

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME, platformAdapters } from "@/services/platform";
+import { getPlatformName, platformAdapters, isPlatform } from "@/services/platform";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import type { Platform } from "@splayer/sdk";
-import { isPlatform } from "@shared/types/platform";
 import { useAccountStore } from "@/stores/account";
 import { dialog } from "@/composables/useDialog";
 import { toast } from "@/composables/useToast";
@@ -59,16 +58,25 @@ const stats = computed(() => {
 
 const qrKey = ref<string>();
 const loginItems = computed<DropdownMenuItem[]>(() =>
-  platformAdapters.map(({ id: platform, name, auth }) => {
-    const item: DropdownMenuItem = { key: platform, label: name };
-    if (accounts.getProfile(platform)) return item;
+  platformAdapters.value
+    .filter(
+      (p) =>
+        p.has("auth.qrCreate") ||
+        p.has("auth.login") ||
+        p.has("auth.web") ||
+        accounts.getProfile(p.id),
+    )
+    .map(({ id: platform, name, auth }) => {
+      const item: DropdownMenuItem = { key: platform, label: name };
+      if (accounts.getProfile(platform)) return item;
 
-    item.children = auth.qrLoginOptions?.map((option) => ({
-      key: platform + ":" + option.key,
-      label: option.label,
-    }));
-    return item;
-  }),
+      if ((auth?.qrMethods?.length ?? 0) > 1)
+        item.children = auth?.qrMethods?.map((option) => ({
+          key: platform + ":" + option.key,
+          label: option.label,
+        }));
+      return item;
+    }),
 );
 
 /** 已登录的平台直接使用，其他平台按所选方式打开登录弹窗 */
@@ -113,9 +121,7 @@ const handleLogout = async (): Promise<void> => {
   try {
     await accounts.logout(source);
   } catch {
-    toast.error(
-      t("settings.platformLogin.toast.logoutFailed", { name: PLATFORM_SHORT_NAME[source] }),
-    );
+    toast.error(t("settings.platformLogin.toast.logoutFailed", { name: getPlatformName(source) }));
     return;
   }
   toast.success(t("login.logoutDone"));

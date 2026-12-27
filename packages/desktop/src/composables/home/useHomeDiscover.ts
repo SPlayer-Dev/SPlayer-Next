@@ -26,11 +26,6 @@ export const useHomeDiscover = () => {
       : t("home.recommend.subtitleGuest"),
   );
 
-  watch(
-    () => accounts.activeDiscover?.session,
-    () => void load(),
-  );
-
   return {
     recommendPlaylists,
     recommendTitle,

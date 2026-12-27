@@ -35,8 +35,15 @@ export interface RecognitionEvent {
   error?: RecognitionError;
 }
 
+/** 本次识别唯一允许接收音频指纹的平台实例 */
+export interface RecognitionTarget {
+  /** 支持远程匹配的平台 */
+  platform: string;
+  /** 启用时的实例编号，避免采集期间更换插件 */
+  instance: number;
+}
 /** 启动识别会话的配置 */
-export interface RecognitionConfig {
+export interface RecognitionConfig extends RecognitionTarget {
   source: RecognitionSource;
   /** 最大采集时长（毫秒） */
   durationMs: number;
@@ -47,6 +54,12 @@ export interface RecognitionApi {
   isSupported: () => Promise<boolean>;
   start: (config: RecognitionConfig) => Promise<unknown>;
   cancel: () => Promise<unknown>;
-  submitPcm: (pcm: Float32Array) => Promise<unknown>;
+  /**
+   * 请求指定平台匹配本次采集的音频指纹
+   * @param pcm - 当前会话采集的单声道采样
+   * @param target - 本次识别的平台和实例
+   * @returns 主进程的提交结果，识别进度由事件返回
+   */
+  submitPcm: (pcm: Float32Array, target: RecognitionTarget) => Promise<unknown>;
   onEvent: (callback: (event: RecognitionEvent) => void) => () => void;
 }

@@ -61,6 +61,14 @@ export const migrate = (d: Database.Database): void => {
   }
 
   // 版本无关部分
+  // 同一平台的不同歌词提供方可以使用相同的候选 ID
+  if (!hasColumn(d, "lyric_manual_match", "plugin_id")) {
+    d.exec("ALTER TABLE lyric_manual_match ADD COLUMN plugin_id TEXT");
+  }
+  if (!hasColumn(d, "lyric_manual_match", "extra")) {
+    d.exec("ALTER TABLE lyric_manual_match ADD COLUMN extra TEXT");
+  }
+
   // 补 lyric_match_cache.extra 列
   if (!hasColumn(d, "lyric_match_cache", "extra")) {
     d.exec("ALTER TABLE lyric_match_cache ADD COLUMN extra TEXT");

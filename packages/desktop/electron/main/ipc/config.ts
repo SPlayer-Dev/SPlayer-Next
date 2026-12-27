@@ -35,7 +35,6 @@ import { broadcast } from "@main/utils/broadcast";
 import { isWin } from "@main/utils/config";
 import { startServer, stopServer } from "@main/server";
 import { startMcpServer, stopMcpServer } from "@main/services/mcp/http";
-import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { syncVocalSettings } from "./vocalBalance";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
@@ -123,9 +122,6 @@ const applyConfigChange = (
       break;
     case "system.taskbarThumbnailCover":
       setTaskbarThumbnailEnabled(value as boolean);
-      break;
-    case "system.registerOrpheusProtocol":
-      setOrpheusProtocolRegistered(value as boolean);
       break;
     case "externalApi.enabled":
       void (value ? startServer() : stopServer());

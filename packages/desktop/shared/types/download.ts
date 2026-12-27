@@ -37,7 +37,7 @@ export interface DownloadRequest {
   qualityLevel: QualityLevel;
   /** 已解析的音频 URL，批量整批入队时可缺省 */
   url?: string;
-  /** 已知格式（netease 的 flac/mp3），用于确定扩展名 */
+  /** 平台返回的音频格式，用于确定扩展名 */
   declaredFormat?: string;
   /** 下载源确认的实际档位，可能低于请求档位 */
   resolvedLevel?: QualityLevel;

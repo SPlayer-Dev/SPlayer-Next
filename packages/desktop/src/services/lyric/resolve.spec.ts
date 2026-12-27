@@ -1,5 +1,6 @@
+import { registerTestPlatforms } from "../../../tests/platforms";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@splayer/sdk";
 import { useSettingsStore } from "@/stores/settings";
 
@@ -50,6 +51,7 @@ const mockWindowApi = {
 
 // @ts-expect-error test mock
 window.api = mockWindowApi;
+beforeAll(() => registerTestPlatforms());
 
 import {
   resolveOnlineByPreference,
@@ -60,7 +62,7 @@ import {
 
 const createTrack = (id: string): Track => ({
   id,
-  source: "netease",
+  source: "alpha",
   title: `Song ${id}`,
   artists: [{ id: "a1", name: "Artist" }],
   duration: 180_000,
@@ -96,7 +98,7 @@ describe("resolveUserLyric 手动选择优先", () => {
 
   it("命中手动选择时优先于本地歌词库，并用候选的歌名和时长取词", async () => {
     mockGetManualMatch.mockResolvedValue({
-      platform: "kugou",
+      platform: "gamma",
       id: "hash",
       name: "候选歌名",
       artist: "Artist",
@@ -104,20 +106,20 @@ describe("resolveUserLyric 手动选择优先", () => {
     });
     mockMatchById.mockResolvedValue({
       ok: true,
-      data: { platform: "kugou", format: "krc", content: "krc" },
+      data: { platform: "gamma", format: "krc", content: "krc" },
     });
 
     const result = await resolveUserLyric(createTrack("song"));
 
     expect(result).toMatchObject({
       pinned: true,
-      source: { source: "online", platform: "kugou", format: "krc" },
+      source: { source: "online", platform: "gamma", format: "krc" },
     });
     expect(mockMatchById).toHaveBeenCalledWith(
-      "kugou",
+      "gamma",
       "hash",
       expect.objectContaining({ title: "候选歌名", duration: 200_000 }),
-      false,
+      expect.objectContaining({ prefetch: false }),
     );
     expect(mockMatchLocalLyric).not.toHaveBeenCalled();
   });
@@ -156,7 +158,7 @@ describe("resolveUserLyric 手动选择优先", () => {
 
   it("手动选择的歌词取不到时回退本地歌词库", async () => {
     mockGetManualMatch.mockResolvedValue({
-      platform: "netease",
+      platform: "alpha",
       id: "1",
       name: "Song",
       artist: "Artist",
@@ -177,12 +179,12 @@ describe("resolveOnlineByPreference 平台优先与智能回退", () => {
 
   it("偏好平台命中时：优先返回该偏好平台歌词且不查询其他平台", async () => {
     const settings = useSettingsStore();
-    settings.lyric.lyricSourcePreference = "kugou";
+    settings.lyric.lyricSourcePreference = "gamma";
 
     mockRequestPlatformLyric.mockImplementation(async (platform: string) => {
-      if (platform === "kugou") {
+      if (platform === "gamma") {
         return {
-          platform: "kugou",
+          platform: "gamma",
           format: "krc",
           content: "[00:01.000]<0,1000>KGKRC",
         };
@@ -193,24 +195,24 @@ describe("resolveOnlineByPreference 平台优先与智能回退", () => {
     const result = await resolveOnlineByPreference(createTrack("song_hit"));
 
     expect(result).not.toBeNull();
-    expect(result?.source.platform).toBe("kugou");
+    expect(result?.source.platform).toBe("gamma");
     expect(result?.source.format).toBe("krc");
     expect(mockRequestPlatformLyric).toHaveBeenCalledTimes(1);
-    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("kugou", expect.anything());
+    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("gamma", expect.anything(), "test.gamma");
   });
 
   it("偏好平台查无此歌时：自动智能回退至其余音源平台成功获取歌词", async () => {
     const settings = useSettingsStore();
-    settings.lyric.lyricSourcePreference = "kugou";
-    settings.lyric.lyricSourceOrder = ["netease", "qqmusic", "kugou"];
+    settings.lyric.lyricSourcePreference = "gamma";
+    settings.lyric.lyricSourceOrder = ["alpha", "beta", "gamma"];
 
     // KG完全查无此歌，QM有
     mockRequestPlatformLyric.mockImplementation(async (platform: string) => {
-      if (platform === "kugou") return null;
-      if (platform === "netease") return null;
-      if (platform === "qqmusic") {
+      if (platform === "gamma") return null;
+      if (platform === "alpha") return null;
+      if (platform === "beta") {
         return {
-          platform: "qqmusic",
+          platform: "beta",
           format: "qrc",
           content: "[1000,1000]QMQRC(1000,1000)",
         };
@@ -221,12 +223,12 @@ describe("resolveOnlineByPreference 平台优先与智能回退", () => {
     const result = await resolveOnlineByPreference(createTrack("song_fallback"));
 
     expect(result).not.toBeNull();
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
     expect(result?.source.format).toBe("qrc");
-    // 验证确实先查了KG，KG没有才查了 netease 和 qqmusic
-    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("kugou", expect.anything());
-    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("netease", expect.anything());
-    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("qqmusic", expect.anything());
+    // 验证确实先查了KG，KG没有才查了 alpha 和 beta
+    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("gamma", expect.anything(), "test.gamma");
+    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("alpha", expect.anything(), "test.alpha");
+    expect(mockRequestPlatformLyric).toHaveBeenCalledWith("beta", expect.anything(), "test.beta");
   });
 });
 
@@ -275,14 +277,14 @@ describe("resolveOnlineByPreference 候选验证", () => {
     const settings = useSettingsStore();
     settings.lyric.lyricSourcePreference = "auto";
     settings.lyric.smartPreferOnline = true;
-    settings.lyric.lyricSourceOrder = ["netease", "qqmusic", "kugou"];
+    settings.lyric.lyricSourceOrder = ["alpha", "beta", "gamma"];
   });
 
   it("自身平台歌词先上屏，同版本的更优候选只再替换一次", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric() },
-      kugou: { format: "lrc", content: plainLyric() },
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric() },
+      gamma: { format: "lrc", content: plainLyric() },
     });
     const committed: string[] = [];
 
@@ -291,12 +293,12 @@ describe("resolveOnlineByPreference 候选验证", () => {
     });
 
     expect(committed).toEqual(["lrc", "qrc"]);
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
   });
 
   it("更优候选还在简繁复核时，其他候选不抢先替换", async () => {
     let releaseKugou: (lyric: { format: string; content: string }) => void = () => {};
-    const kugouLyric = new Promise((resolve) => (releaseKugou = resolve));
+    const gammaLyric = new Promise((resolve) => (releaseKugou = resolve));
     // QRC 与 KRC 的逐字结构可以互相改写，文本保持一致
     const krcContent = timedLyric().replace(
       /([^\s()\]]+ ?)\((\d+),500\)/g,
@@ -308,9 +310,9 @@ describe("resolveOnlineByPreference 候选验证", () => {
       return texts.map((text) => text.replaceAll("other", "line"));
     });
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric("other") },
-      kugou: kugouLyric,
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric("other") },
+      gamma: gammaLyric,
     });
     const committed: string[] = [];
 
@@ -319,31 +321,31 @@ describe("resolveOnlineByPreference 候选验证", () => {
     });
 
     expect(committed).toEqual(["lrc", "qrc"]);
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
   });
 
   it("内容不同的候选即使格式更优也被拒绝，并清除错误匹配", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric("other") },
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric("other") },
     });
 
     const result = await resolveOnlineByPreference(createTrack("song"));
 
-    expect(result?.source.platform).toBe("netease");
-    expect(mockForgetMatch).toHaveBeenCalledWith(expect.anything(), "qqmusic");
+    expect(result?.source.platform).toBe("alpha");
+    expect(mockForgetMatch).toHaveBeenCalledWith(expect.anything(), "beta", "test.beta");
   });
 
   it("最佳候选被拒绝时改用同平台通过验证的其他版本，并记住它", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric("other") },
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric("other") },
     });
     mockSearchCandidates.mockResolvedValue({
       ok: true,
       data: [
         {
-          platform: "qqmusic",
+          platform: "beta",
           id: "best",
           name: "Song song",
           artist: "Artist",
@@ -352,8 +354,10 @@ describe("resolveOnlineByPreference 候选验证", () => {
           autoMatched: false,
         },
         {
-          platform: "qqmusic",
+          platform: "beta",
           id: "alt",
+          pluginId: "test.beta",
+          extra: { version: "other" },
           name: "Song song (Version)",
           artist: "Artist",
           tags: ["name", "artist"],
@@ -364,70 +368,82 @@ describe("resolveOnlineByPreference 候选验证", () => {
     });
     mockMatchById.mockResolvedValue({
       ok: true,
-      data: { platform: "qqmusic", format: "qrc", content: timedLyric() },
+      data: { platform: "beta", format: "qrc", content: timedLyric() },
     });
     const track = createTrack("song");
 
     const result = await resolveOnlineByPreference(track);
 
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
     expect(result?.source.format).toBe("qrc");
     expect(mockMatchById).toHaveBeenCalledTimes(1);
-    expect(mockMatchById).toHaveBeenCalledWith("qqmusic", "alt", expect.anything(), false);
-    expect(mockRememberMatch).toHaveBeenCalledWith(track, "qqmusic", "alt");
+    expect(mockMatchById).toHaveBeenCalledWith("beta", "alt", expect.anything(), {
+      prefetch: false,
+      pluginId: "test.beta",
+      extra: { version: "other" },
+    });
+    expect(mockRememberMatch).toHaveBeenCalledWith(
+      track,
+      expect.objectContaining({
+        platform: "beta",
+        pluginId: "test.beta",
+        id: "alt",
+        extra: { version: "other" },
+      }),
+    );
   });
 
   it("基准不足以判断时保留基准", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: "[00:01.00]纯音乐，请欣赏" },
-      qqmusic: { format: "qrc", content: timedLyric() },
+      alpha: { format: "lrc", content: "[00:01.00]纯音乐，请欣赏" },
+      beta: { format: "qrc", content: timedLyric() },
     });
 
     const result = await resolveOnlineByPreference(createTrack("song"));
 
-    expect(result?.source.platform).toBe("netease");
+    expect(result?.source.platform).toBe("alpha");
     expect(mockForgetMatch).not.toHaveBeenCalled();
   });
 
   it("候选没有真实逐字时间时不算升级", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "ttml", content: plainTTML() },
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "ttml", content: plainTTML() },
     });
 
     const result = await resolveOnlineByPreference(createTrack("song"));
 
-    expect(result?.source.platform).toBe("netease");
+    expect(result?.source.platform).toBe("alpha");
   });
 
   it("时间整体偏移的候选带上校正量", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric("line", 3000) },
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric("line", 3000) },
     });
 
     const result = await resolveOnlineByPreference(createTrack("song"));
 
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
     expect(result?.source.timeShiftMs).toBe(-3000);
   });
 
   it("偏移过大的候选被拒绝", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric("line", 20_000) },
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric("line", 20_000) },
     });
 
     const result = await resolveOnlineByPreference(createTrack("song"));
 
-    expect(result?.source.platform).toBe("netease");
+    expect(result?.source.platform).toBe("alpha");
   });
 
   it("简繁不同的同版本候选在转换后通过", async () => {
     const baseline = plainLyric("愛");
     mockPlatforms({
-      netease: { format: "lrc", content: baseline.replaceAll("愛", "爱") },
-      qqmusic: { format: "qrc", content: timedLyric("愛") },
+      alpha: { format: "lrc", content: baseline.replaceAll("愛", "爱") },
+      beta: { format: "qrc", content: timedLyric("愛") },
     });
     mockConvertBatch.mockImplementation(async (texts: string[]) =>
       texts.map((text) => text.replaceAll("愛", "爱")),
@@ -435,25 +451,25 @@ describe("resolveOnlineByPreference 候选验证", () => {
 
     const result = await resolveOnlineByPreference(createTrack("song"));
 
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
     expect(mockConvertBatch).toHaveBeenCalledWith(expect.anything(), "t2s");
   });
 
   it("没有基准时按格式接受候选，保持现有行为", async () => {
-    mockPlatforms({ qqmusic: { format: "qrc", content: timedLyric("other") } });
+    mockPlatforms({ beta: { format: "qrc", content: timedLyric("other") } });
 
     const result = await resolveOnlineByPreference(createTrack("song"));
 
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
   });
 
   it("等待自身平台返回前不提交其他平台候选", async () => {
     let resolveOwn!: (value: unknown) => void;
     mockPlatforms({
-      netease: new Promise((resolve) => {
+      alpha: new Promise((resolve) => {
         resolveOwn = resolve;
       }),
-      qqmusic: { format: "qrc", content: timedLyric() },
+      beta: { format: "qrc", content: timedLyric() },
     });
     const committed: string[] = [];
 
@@ -470,9 +486,9 @@ describe("resolveOnlineByPreference 候选验证", () => {
 
   it("其余平台不可能更优时立即提交，不等慢平台", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric() },
-      kugou: new Promise(() => {}),
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric() },
+      gamma: new Promise(() => {}),
     });
     const committed: string[] = [];
 
@@ -485,19 +501,19 @@ describe("resolveOnlineByPreference 候选验证", () => {
 
   it("顺序模式命中不可超越的结果后不再请求后续平台", async () => {
     mockPlatforms({
-      netease: { format: "lrc", content: plainLyric() },
-      qqmusic: { format: "qrc", content: timedLyric() },
-      kugou: { format: "krc", content: "" },
+      alpha: { format: "lrc", content: plainLyric() },
+      beta: { format: "qrc", content: timedLyric() },
+      gamma: { format: "krc", content: "" },
     });
 
     const result = await resolveOnlineByPreference(createTrack("song"), { sequential: true });
 
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
     expect(mockRequestPlatformLyric).toHaveBeenCalledTimes(2);
   });
 
   it("本地歌词作为基准，内容不同的在线歌词不覆盖", async () => {
-    mockPlatforms({ qqmusic: { format: "qrc", content: timedLyric("other") } });
+    mockPlatforms({ beta: { format: "qrc", content: timedLyric("other") } });
 
     const result = await resolveOnlineByPreference(createLocalTrack(), {
       local: {
@@ -512,13 +528,13 @@ describe("resolveOnlineByPreference 候选验证", () => {
   it("关闭自动升级时自身平台优先，命中即结束", async () => {
     useSettingsStore().lyric.smartPreferOnline = false;
     mockPlatforms({
-      netease: { format: "yrc", content: "" },
-      qqmusic: { format: "lrc", content: plainLyric() },
+      alpha: { format: "yrc", content: "" },
+      beta: { format: "lrc", content: plainLyric() },
     });
 
-    const result = await resolveOnlineByPreference({ ...createTrack("song"), source: "qqmusic" });
+    const result = await resolveOnlineByPreference({ ...createTrack("song"), source: "beta" });
 
-    expect(result?.source.platform).toBe("qqmusic");
+    expect(result?.source.platform).toBe("beta");
     expect(mockRequestPlatformLyric).toHaveBeenCalledTimes(1);
   });
 });
@@ -561,7 +577,7 @@ describe("resolveTTMLOverlay 版本校验", () => {
 
   it("平台 ID 命中的 TTML 直接采用，不与基准比对也不走搜索", async () => {
     mockRequestTTMLOverlay.mockImplementation(async (_track: Track, platform: string) =>
-      platform === "netease" ? { ok: true, data: otherVersionTTML() } : { ok: true, data: null },
+      platform === "alpha" ? { ok: true, data: otherVersionTTML() } : { ok: true, data: null },
     );
 
     const result = await resolveTTMLOverlay(createTrack("song"), baseline);

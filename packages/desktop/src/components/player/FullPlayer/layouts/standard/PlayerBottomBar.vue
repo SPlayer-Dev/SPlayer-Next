@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { QualityLevel } from "@splayer/sdk";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { isPrivateTrack } from "@shared/utils/track";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
-import { useSettingsStore } from "@/stores/settings";
 import { useFavorite } from "@/composables/useFavorite";
-import { useDownload, buildDownloadQualityItems } from "@/composables/useDownload";
+import {
+  useDownload,
+  buildDownloadQualityItems,
+  canDownloadTrack,
+} from "@/composables/useDownload";
 import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useTimeFormat } from "@/composables/useTimeFormat";
 import { useProgressLyric } from "@/composables/useProgressLyric";
@@ -16,7 +19,6 @@ import { useFullPlayer } from "../../context";
 
 const status = useStatusStore();
 const media = useMediaStore();
-const settings = useSettingsStore();
 const fav = useFavorite();
 const { enqueue: enqueueDownload } = useDownload();
 const { t } = useI18n();
@@ -30,19 +32,10 @@ const { snapToNearestLyric } = useProgressLyric();
 /** 加载中的歌曲使用队列当前项兜底 */
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 const hasTrack = computed(() => !!displayTrack.value);
-const privateCloud = computed(() => isKGCloudTrack(displayTrack.value));
-
-const canDownload = computed(
-  () =>
-    !!displayTrack.value &&
-    !privateCloud.value &&
-    displayTrack.value.source !== "local" &&
-    displayTrack.value.source !== "plugin" &&
-    settings.system.download.enabled,
-);
+const privateCloud = computed(() => isPrivateTrack(displayTrack.value));
 
 const downloadQualityItems = computed(() =>
-  buildDownloadQualityItems(t("download.qualityDefault"), displayTrack.value?.source),
+  buildDownloadQualityItems(t("download.qualityDefault"), displayTrack.value),
 );
 
 const onDownloadSelect = (key: string): void => {
@@ -117,7 +110,7 @@ const showComments = (): void => {
         <template #icon><IconLucideListPlus /></template>
       </SButton>
       <SDropdownMenu
-        v-if="canDownload"
+        v-if="canDownloadTrack(displayTrack)"
         :items="downloadQualityItems"
         cover
         side="top"

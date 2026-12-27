@@ -1,6 +1,6 @@
 {
   "name": "@splayer/sdk",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "SPlayer 播放器与插件共用的媒体模型、接口、枚举和常量",
   "license": "AGPL-3.0",
   "type": "module",
@@ -9,7 +9,8 @@
     ".": "./src/index.ts"
   },
   "files": [
-    "dist"
+    "dist",
+    "SKILL.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -17,11 +18,18 @@
     "prepack": "pnpm build"
   },
   "devDependencies": {
-    "typescript": "6.0.3"
+    "@types/node": "^24.19.2",
+    "@types/semver": "^7.7.1",
+    "@types/yazl": "^3.3.1",
+    "typescript": "6.0.3",
+    "vite": "^8.3.5"
   },
   "sideEffects": false,
   "dependencies": {
-    "lyric-kit": "^0.7.0"
+    "lyric-kit": "^0.7.0",
+    "semver": "^7.8.5",
+    "yazl": "^3.3.1",
+    "zod": "^4.6.7"
   },
   "homepage": "https://splayer-next.imsyy.top/plugins/sdk",
   "repository": {
@@ -37,5 +45,16 @@
       }
     },
     "types": "./dist/index.d.ts"
+  },
+  "bin": {
+    "splayer-plugin": "./dist/cli.js"
+  },
+  "peerDependencies": {
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
   }
 }

@@ -1,4 +1,4 @@
-import type { PluginGrant } from "@splayer/sdk";
+import { platformAdapters } from "@/services/platform";
 import type { PluginInfo, MarketPlugin } from "@shared/types/plugin";
 
 /** 插件管理 Pinia store */
@@ -7,65 +7,76 @@ export const usePluginsStore = defineStore("plugins", () => {
   const loaded = ref(false);
   const marketPlugins = shallowRef<MarketPlugin[]>([]);
   const marketLoaded = ref(false);
-  let unsubscribe: (() => void) | null = null;
+  /** 按平台记录实际提供方及其设置，其他平台的变更不应使预载失效 */
+  const mediaKeys = computed(() => {
+    const settings = new Map(
+      list.value.map(({ manifest, permissions, settingsValues }) => [
+        manifest.id,
+        [permissions, settingsValues],
+      ]),
+    );
+    return new Map(
+      platformAdapters.value.map((platform) => [
+        platform.id,
+        [
+          platform.options,
+          ...platform
+            .providers()
+            .map(({ instance, pluginId }) => [instance, settings.get(pluginId)]),
+        ],
+      ]),
+    );
+  });
 
-  /** 按实时授权展示已就绪插件的菜单 */
+  /** 只为允许菜单访问的活动插件生成入口 */
   const menuContributions = computed(() =>
-    list.value
-      .filter(
-        (info) =>
-          info.enabled &&
-          info.permissions?.ui === true &&
-          info.status.state === "ready" &&
-          (info.status.menus?.length ?? 0) > 0,
-      )
-      .map((info) => ({
-        pluginId: info.manifest.id,
-        pluginName: info.manifest.name,
-        menus: info.status.state === "ready" ? (info.status.menus ?? []) : [],
-      })),
+    list.value.flatMap(({ enabled, status, permissions, manifest }) =>
+      enabled && status.state === "ready" && permissions?.ui && manifest.menus?.length
+        ? [{ pluginId: manifest.id, pluginName: manifest.name, menus: manifest.menus }]
+        : [],
+    ),
   );
 
-  /**
-   * 拉取插件状态并建立唯一的状态订阅
-   * @param waitForPluginId - 需要等待首次加载完成的插件标识
-   */
-  const load = async (waitForPluginId?: string): Promise<void> => {
-    list.value = await window.api.plugins.list(waitForPluginId);
-    loaded.value = true;
-    if (!unsubscribe) {
-      unsubscribe = window.api.plugins.onStatus((info) => {
-        const next = list.value.slice();
-        const idx = next.findIndex((item) => item.manifest.id === info.manifest.id);
-        if (idx >= 0) next[idx] = info;
-        else next.push(info);
-        list.value = next;
-      });
+  /** 首次加载期间复用请求，后续变更统一由主进程通知 */
+  let loading: Promise<void> | undefined;
+  const stop = window.api.plugins.onStatus((change) => {
+    if ("removed" in change) {
+      list.value = list.value.filter((info) => info.manifest.id !== change.removed);
+      return;
+    }
+    const next = list.value.slice();
+    const index = next.findIndex((info) => info.manifest.id === change.manifest.id);
+    if (index < 0) next.push(change);
+    else next[index] = change;
+    list.value = next;
+  });
+  onScopeDispose(stop);
+
+  /** 首次读取期间如有安装变动，重新取完整列表，防止旧快照覆盖新状态 */
+  const readList = async (): Promise<void> => {
+    while (!loaded.value) {
+      const previous = list.value;
+      const infos = await window.api.plugins.list();
+      if (previous !== list.value) continue;
+      list.value = infos;
+      loaded.value = true;
     }
   };
 
-  /** 通过原生文件选择框导入插件 */
-  const pickAndInstall = async (): Promise<{
-    ok: boolean;
-    id?: string;
-    error?: string;
-    cancelled?: boolean;
-  }> => {
-    const res = await window.api.plugins.pickAndInstall();
-    if (res.ok) await load();
-    return res;
+  /** 读取静态安装清单，不触发插件激活 */
+  const load = async (): Promise<void> => {
+    if (loaded.value) return;
+    loading ??= readList().finally(() => {
+      loading = undefined;
+    });
+    return loading;
   };
 
-  /** 从远端 URL 下载并导入 */
-  const installFromUrl = async (
-    url: string,
-  ): Promise<{ ok: boolean; id?: string; error?: string }> => {
-    const res = await window.api.plugins.installFromUrl(url);
-    if (res.ok) await load();
-    return res;
-  };
-
-  /** 拉取插件市场列表 */
+  /**
+   * 拉取公开插件索引，页面间复用已加载的结果
+   * @param force - 是否忽略旧结果
+   * @returns 更新状态及失败原因
+   */
   const fetchMarket = async (force = false): Promise<{ ok: boolean; error?: string }> => {
     if (marketLoaded.value && !force) return { ok: true };
     const res = await window.api.plugins.market();
@@ -76,131 +87,13 @@ export const usePluginsStore = defineStore("plugins", () => {
     return { ok: res.ok, error: res.error };
   };
 
-  /** 从市场安装 / 更新 */
-  const installFromMarket = async (
-    plugin: MarketPlugin,
-  ): Promise<{ ok: boolean; id?: string; error?: string }> => {
-    const res = await window.api.plugins.installFromMarket(plugin.id, plugin.version);
-    if (res.ok) await load();
-    return res;
-  };
-
-  const uninstall = async (id: string): Promise<{ ok: boolean; error?: string }> => {
-    const res = await window.api.plugins.uninstall(id);
-    if (res.ok) list.value = list.value.filter((info) => info.manifest.id !== id);
-    return res;
-  };
-
-  /**
-   * 启用或禁用指定插件
-   * @param id - 插件 ID
-   * @param enabled - 目标启用状态
-   */
-  const setEnabled = async (id: string, enabled: boolean): Promise<void> => {
-    const info = list.value.find((item) => item.manifest.id === id);
-    if (!info) return;
-    // 本地先改，开关即时反映
-    list.value = list.value.map((item) => (item.manifest.id === id ? { ...item, enabled } : item));
-    await window.api.plugins.setEnabled(id, enabled);
-  };
-
-  /**
-   * 写入插件的单个配置项。
-   * @param id - 插件 ID
-   * @param key - 配置项 key
-   * @param value - 新值
-   */
-  const setSetting = async (id: string, key: string, value: unknown): Promise<void> => {
-    list.value = list.value.map((info) =>
-      info.manifest.id === id
-        ? { ...info, settingsValues: { ...(info.settingsValues ?? {}), [key]: value } }
-        : info,
-    );
-    await window.api.plugins.setSetting(id, key, value);
-  };
-
-  /**
-   * 手动检查插件更新：有新版时用返回的最新信息替换列表项，卡片随即显示更新提示。
-   * @param id - 插件 ID
-   * @returns ok 是否成功联网比对；hasUpdate 是否发现新版
-   */
-  const checkUpdate = async (
-    id: string,
-  ): Promise<{ ok: boolean; hasUpdate: boolean; plugin?: PluginInfo; error?: string }> => {
-    const res = await window.api.plugins.checkUpdate(id);
-    if (res.plugin) {
-      const next = list.value.slice();
-      const idx = next.findIndex((item) => item.manifest.id === id);
-      if (idx >= 0) next[idx] = res.plugin;
-      list.value = next;
-    }
-    return res;
-  };
-
-  /**
-   * 一键更新插件：拉取 updateUrl 原地覆盖，成功后用返回的最新信息替换列表项。
-   * @param id - 插件 ID
-   * @returns ok 成功;失败时 fallbackUrl 为可手动打开的更新地址(若有)
-   */
-  const applyUpdate = async (
-    id: string,
-  ): Promise<{ ok: boolean; plugin?: PluginInfo; error?: string; fallbackUrl?: string }> => {
-    const res = await window.api.plugins.applyUpdate(id);
-    if (res.ok && res.plugin) {
-      const next = list.value.slice();
-      const idx = next.findIndex((item) => item.manifest.id === id);
-      if (idx >= 0) next[idx] = res.plugin;
-      list.value = next;
-    }
-    return res;
-  };
-
-  const dispose = (): void => {
-    unsubscribe?.();
-    unsubscribe = null;
-  };
-
-  /**
-   * 即时更新权限开关，保存失败时恢复原值
-   * @param id - 插件标识
-   * @param grant - 权限名称
-   * @param enabled - 是否允许该权限
-   */
-  const setPermission = async (id: string, grant: PluginGrant, enabled: boolean): Promise<void> => {
-    const previous = list.value.find((info) => info.manifest.id === id)?.permissions?.[grant];
-    list.value = list.value.map((info) =>
-      info.manifest.id === id
-        ? { ...info, permissions: { ...info.permissions, [grant]: enabled } }
-        : info,
-    );
-    try {
-      await window.api.plugins.setPermission(id, grant, enabled);
-    } catch (error) {
-      list.value = list.value.map((info) =>
-        info.manifest.id === id
-          ? { ...info, permissions: { ...info.permissions, [grant]: previous } }
-          : info,
-      );
-      throw error;
-    }
-  };
-
   return {
     list,
     loaded,
+    mediaKeys,
     menuContributions,
     marketPlugins,
     fetchMarket,
-    installFromMarket,
     load,
-    pickAndInstall,
-    installFromUrl,
-    uninstall,
-    setEnabled,
-    setSetting,
-    setPermission,
-    checkUpdate,
-    applyUpdate,
-    dispose,
   };
 });

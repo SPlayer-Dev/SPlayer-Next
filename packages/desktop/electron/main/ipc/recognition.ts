@@ -9,7 +9,7 @@ import {
   isRecognitionSupported,
   submitPcm,
 } from "@main/services/recognition";
-import type { RecognitionConfig } from "@shared/types/recognition";
+import type { RecognitionConfig, RecognitionTarget } from "@shared/types/recognition";
 
 /** 注册听歌识曲 IPC 处理 */
 export const registerRecognitionIpc = (): void => {
@@ -23,8 +23,11 @@ export const registerRecognitionIpc = (): void => {
     return { success: true };
   });
   // 原生采集不可用时由渲染进程传入麦克风 PCM
-  ipcMain.handle("recognition:submitPcm", (_event, pcm: Float32Array) => {
-    submitPcm(pcm);
-    return { success: true };
-  });
+  ipcMain.handle(
+    "recognition:submitPcm",
+    (_event, pcm: Float32Array, target: RecognitionTarget) => {
+      submitPcm(pcm, target);
+      return { success: true };
+    },
+  );
 };

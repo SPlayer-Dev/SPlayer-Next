@@ -1,7 +1,6 @@
 import type { Track } from "@splayer/sdk";
-import { trackKey } from "@/utils/track";
-import { isPlatform } from "@shared/types/platform";
-import { getPlatformAdapter } from "@/services/platform/registry";
+import { trackKey } from "@shared/utils/track";
+import { isPlatform, getPlatformAdapter } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 import { useStatusStore } from "@/stores/status";
 import * as queue from "@/stores/queue";
@@ -29,7 +28,10 @@ export const exclude = (track: Track): void => {
   }
 };
 
-/** 按原心动队列续推 */
+/**
+ * 按原心动队列续推
+ * @returns 可复用的追加任务，队列仍有后继曲目或无法续推时为空
+ */
 export const extend = (): Promise<void> | undefined => {
   if (pending) return pending;
   const status = useStatusStore();
@@ -42,25 +44,31 @@ export const extend = (): Promise<void> | undefined => {
   // 手动追加其他平台的歌曲后，仍按本轮心动歌单续推
   const last = queue.queueEntries.value.findLast((entry) => entry.context?.heartMode);
   if (!last || !isPlatform(provider) || last.track.source !== provider) return;
-  const fetchList = getPlatformAdapter(provider).recommend?.fetchHeartModeList;
+  const adapter = getPlatformAdapter(provider);
   const library = useAccountStore().getLibrary(provider);
-  if (!fetchList || !library?.isLoggedIn || !library.likedPlaylistId) return;
+  if (!adapter?.has("recommend.heart") || !library?.isLoggedIn || !library.likedPlaylistId) return;
   if (last.context?.originId !== library.likedPlaylistId) return;
   const signal = library.session;
   if (signal.aborted) return;
   const playlistId = library.likedPlaylistId;
-  const queueIds = queue.queue.value.filter((t) => t.source === provider).map((t) => t.id);
-  const seed = current.source === provider ? current : last.track;
-  const task = fetchList({
-    seedId: seed.id,
-    seed,
-    playlistId,
-    liked: library.likedPlaylistTracks,
-    count: library.likedSongIds.size,
-    fromPlaylist: true,
-    queueIds,
-    signal,
-  })
+  const queueIds = queue.queue.value
+    .filter((t) => t.source === provider && !t.ownerId)
+    .map((t) => t.id);
+  const seed = current.source === provider && !current.ownerId ? current : last.track;
+  const task = adapter
+    .invoke(
+      "recommend.heart",
+      {
+        seedId: seed.id,
+        seed,
+        playlistId,
+        liked: library.likedPlaylistTracks,
+        count: library.likedSongIds.size,
+        fromPlaylist: true,
+        queueIds,
+      },
+      { signal },
+    )
     .then((items) => {
       // 移除正在播放的尾曲后，临时队列可能暂时为空
       if (pending !== task || signal.aborted || !status.heartMode) return;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { isPlatform } from "@shared/types/platform";
+import { loadTrack } from "@/services/platform/resources";
+import { isPlatform, getPlatformName } from "@/services/platform";
 import type { Track } from "@splayer/sdk";
-import { PLATFORM_SHORT_NAME, getPlatformAdapter } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
 
@@ -79,7 +79,7 @@ const handleVerify = async (): Promise<void> => {
   const id = normalizedId.value;
   verifying.value = true;
   try {
-    const track = await getPlatformAdapter(source).track?.(id);
+    const track = await loadTrack(source, id, session);
     if (session.aborted || !props.open || normalizedId.value !== id) return;
     if (!track) {
       toast.warning(t("cloud.match.notFound"));
@@ -112,7 +112,7 @@ const handleConfirm = async (): Promise<void> => {
     return;
   }
   if (!user.isLoggedIn) {
-    toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[source.source] }));
+    toast.warning(t("liked.toast.needLogin", { name: getPlatformName(source.source) }));
     return;
   }
   if (source.id === normalizedId.value) {

@@ -1,7 +1,7 @@
-import type { PlatformCloud } from "@/services/platform/types";
+import type { PlatformAdapter } from "@/services/platform";
 import type { Ref } from "vue";
 import type { PlatformProfile, Track } from "@splayer/sdk";
-import type { AccountCache } from "@/services/account/cache";
+import type { AccountCache } from "./cache";
 
 /** 云盘曲目缓存 */
 const CLOUD_CACHE_KEY = "cloud-tracks";
@@ -30,12 +30,13 @@ interface CloudCache {
  * @returns 云盘列表、容量和管理操作
  */
 export const createCloud = (
-  adapter: PlatformCloud,
+  adapter: PlatformAdapter,
   profile: Ref<PlatformProfile | null>,
   session: Ref<AbortSignal>,
   cache: AccountCache,
 ) => {
-  const { fetchUserCloud, deleteCloudSongs, matchCloudSong } = adapter;
+  const canDelete = adapter.has("cloud.delete");
+  const canMatch = adapter.has("cloud.match") && adapter.has("resource.track");
   /** 云盘曲目 */
   const cloudTracks = shallowRef<Track[]>([]);
   /** 云盘曲目总数（服务端返回，可能 > tracks.length 在拉取过程中） */
@@ -73,11 +74,7 @@ export const createCloud = (
    */
   const hydrateCloudFromCache = async (userId: string, isCurrent: () => boolean): Promise<void> => {
     try {
-      const cached = await cache.read<CloudCache>(
-        userId,
-        CLOUD_CACHE_KEY,
-        (value) => String(value.userId) === userId,
-      );
+      const cached = await cache.read<CloudCache>(userId, CLOUD_CACHE_KEY);
       if (
         !isCurrent() ||
         cloudTracks.value.length ||
@@ -86,11 +83,8 @@ export const createCloud = (
         !Array.isArray(cached.tracks)
       )
         return;
-      // 旧版 QM 缓存误将曲库版本标为云盘原件，会禁用音质切换
-      if (cached.tracks.some((track) => track.source === "qqmusic" && track.cloud)) return;
       cloudTracks.value = cached.tracks;
-      cloudCount.value =
-        cached.tracks[0]?.source === "qqmusic" ? cached.tracks.length : cached.count;
+      cloudCount.value = cached.count;
       cloudSize.value = cached.size;
       cloudMaxSize.value = cached.maxSize;
     } catch {
@@ -133,10 +127,11 @@ export const createCloud = (
       const accumulated: Track[] = [];
       const seen = new Set<string>();
       let offset = 0;
-      const limit = adapter.pageSize ?? 500;
+      const limit = adapter.cloudPageSize ?? 500;
+      const signal = AbortSignal.any([version, controller.signal]);
       while (true) {
         if (!isCurrent()) return;
-        const page = await fetchUserCloud(offset, limit, userId);
+        const page = await adapter.invoke("cloud.list", { offset, limit, userId }, { signal });
         if (!isCurrent()) return;
         if (
           page.nextOffset !== undefined &&
@@ -202,10 +197,10 @@ export const createCloud = (
    * @param trackIds - 曲目 id 列表
    */
   const removeCloudTracks = async (trackIds: string[]): Promise<void> => {
-    if (!deleteCloudSongs || trackIds.length === 0) return;
+    if (!canDelete || trackIds.length === 0) return;
     const version = session.value;
     if (!profile.value) return;
-    await deleteCloudSongs(trackIds);
+    await adapter.invoke("cloud.delete", { ids: trackIds }, { signal: version });
     version.throwIfAborted();
     const removeSet = new Set(trackIds);
     cloudTracks.value = cloudTracks.value.filter((track) => !removeSet.has(track.id));
@@ -220,9 +215,13 @@ export const createCloud = (
    */
   const matchCloudTrack = async (sid: string, matchedTrack: Track): Promise<void> => {
     const userId = profile.value?.userId;
-    if (!matchCloudSong || !userId) throw new Error("无法更新云盘匹配");
+    if (!canMatch || !userId) throw new Error("无法更新云盘匹配");
     const version = session.value;
-    await matchCloudSong(userId, sid, matchedTrack.id);
+    await adapter.invoke(
+      "cloud.match",
+      { userId, id: sid, matchedId: matchedTrack.id },
+      { signal: version },
+    );
     version.throwIfAborted();
     const nextTrack: Track = { ...matchedTrack, cloud: true };
     cloudTracks.value = cloudTracks.value.map((track) => (track.id === sid ? nextTrack : track));
@@ -240,7 +239,7 @@ export const createCloud = (
     ensureCloud,
     /** 强制刷新当前账号的云盘 */
     refreshCloud: () => ensureCloud(true),
-    removeCloudTracks: deleteCloudSongs ? removeCloudTracks : undefined,
-    matchCloudTrack: matchCloudSong ? matchCloudTrack : undefined,
+    removeCloudTracks: canDelete ? removeCloudTracks : undefined,
+    matchCloudTrack: canMatch ? matchCloudTrack : undefined,
   };
 };

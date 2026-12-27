@@ -1,6 +1,6 @@
+import type { PlaybackContext } from "@splayer/sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@splayer/sdk";
-import type { PlaybackContext } from "@shared/types/player";
 import type { TransitionMode } from "@shared/types/automix";
 
 const mocks = vi.hoisted(() => {
@@ -157,7 +157,8 @@ describe("切歌消费真实预载", () => {
     mocks.resolve.mockResolvedValueOnce({
       source: "https://music/next",
       fromCache: false,
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
     });
     mocks.load.mockResolvedValueOnce({ success: false, error: "FILE_NOT_FOUND" });
     const { playFrom } = await import("./index");
@@ -166,7 +167,7 @@ describe("切歌消费真实预载", () => {
       mocks.track,
       expect.objectContaining({
         skipDownloaded: true,
-        skipOfficialOnline: false,
+        skippedProviders: new Set(),
       }),
     );
     expect(mocks.load).toHaveBeenCalledTimes(2);
@@ -180,7 +181,8 @@ describe("切歌消费真实预载", () => {
     mocks.resolve.mockResolvedValue({
       source: "https://music/next",
       fromCache: false,
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
     });
     mocks.load.mockResolvedValueOnce({ success: false, error });
     const timer = vi.spyOn(globalThis, "setTimeout");
@@ -212,7 +214,8 @@ describe("切歌消费真实预载", () => {
     mocks.resolve.mockResolvedValueOnce({
       source: "https://music/next",
       fromCache: false,
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
     });
     mocks.resolve.mockImplementationOnce((_track, options) => {
       options.onError("NO_PLUGIN_AVAILABLE");
@@ -262,7 +265,8 @@ describe("切歌消费真实预载", () => {
     mocks.resolve.mockResolvedValue({
       source: "https://music/current",
       fromCache: false,
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
     });
     const { reloadCurrentTrack } = await import("./index");
     const preloader = await import("@/services/nextTrackPreloader");
@@ -295,7 +299,8 @@ describe("切歌消费真实预载", () => {
     mocks.resolve.mockResolvedValue({
       source: "https://music/next",
       fromCache: false,
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
     });
     const { playFrom } = await import("./index");
     await playFrom([mocks.track as Track]);
@@ -315,7 +320,8 @@ describe("切歌消费真实预载", () => {
     mocks.resolve.mockResolvedValue({
       source: "https://music/retry",
       fromCache: false,
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
     });
     const { playFrom } = await import("./index");
     await playFrom([mocks.track as Track]);
@@ -834,7 +840,8 @@ describe("列表播放起点", () => {
     mocks.resolve.mockResolvedValue({
       source: "https://music/selected",
       fromCache: false,
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
     });
     mocks.load.mockResolvedValue({
       success: true,

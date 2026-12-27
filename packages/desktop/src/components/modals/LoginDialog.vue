@@ -3,19 +3,21 @@ import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
 import type { Platform, PlatformProfile } from "@splayer/sdk";
 import { useAccountStore } from "@/stores/account";
-import { PLATFORM_SHORT_NAME, getPlatformAdapter } from "@/services/platform";
+import { getPlatformName, getPlatformAdapter } from "@/services/platform";
 
 const props = defineProps<{ open: boolean; platform: Platform; qrKey?: string }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 const cookieDialogOpen = defineModel<boolean>("cookieOpen", { default: false });
 const accounts = useAccountStore();
 const { t } = useI18n();
-const account = computed(() => getPlatformAdapter(props.platform).auth);
-const platformName = computed(() => PLATFORM_SHORT_NAME[props.platform]);
-const option = computed(() =>
-  account.value.qrLoginOptions?.find((item) => item.key === props.qrKey),
-);
-const qrAdapter = computed(() => option.value?.adapter ?? account.value.qrLogin);
+const provider = computed(() => getPlatformAdapter(props.platform));
+const platformName = computed(() => getPlatformName(props.platform));
+const option = computed(() => {
+  const methods = provider.value?.auth?.qrMethods;
+  return methods?.find((item) => item.key === props.qrKey) ?? methods?.[0];
+});
+const hasQr = computed(() => provider.value?.has("auth.qrCreate"));
+let login: AbortController | undefined;
 const qrDialogRef = useTemplateRef("qrDialogRef");
 const loading = ref(false);
 
@@ -51,8 +53,8 @@ const handleQrSuccess = async (confirmed?: PlatformProfile): Promise<void> => {
 
 /** 经用户确认后打开当前平台的登录窗口 */
 const startAutoFetch = async (): Promise<void> => {
-  const openWebLogin = account.value.openWebLogin;
-  if (loading.value || !openWebLogin) return;
+  const adapter = provider.value;
+  if (loading.value || !adapter?.has("auth.web")) return;
   loading.value = true;
   try {
     const ok = await dialog.confirm({
@@ -61,14 +63,15 @@ const startAutoFetch = async (): Promise<void> => {
       confirmText: t("login.autoFetchConfirm"),
       type: "warning",
     });
-    if (!ok || !props.open || account.value.openWebLogin !== openWebLogin) return;
-    const result = await openWebLogin();
-    if (!result.ok) {
-      if (result.error !== "canceled") toast.error(t("login.failed"));
-      return;
+    if (!ok || !props.open || adapter.instance !== provider.value?.instance) return;
+    login = new AbortController();
+    if (await adapter.invoke("auth.web", undefined, { signal: login.signal })) {
+      if (!(await finishLogin())) void qrDialogRef.value?.refresh();
     }
-    if (!(await finishLogin())) void qrDialogRef.value?.refresh();
+  } catch {
+    if (!login?.signal.aborted) toast.error(t("login.failed"));
   } finally {
+    if (!hasQr.value) emit("update:open", false);
     loading.value = false;
   }
 };
@@ -85,37 +88,71 @@ const openManualCookie = (): void => {
  */
 const submitCookie = async (value: string): Promise<boolean> => {
   try {
-    if (!(await account.value.setCookie?.(value))) {
+    const adapter = provider.value;
+    if (!adapter?.has("auth.login")) return false;
+    login = new AbortController();
+    if (!(await adapter.invoke("auth.login", { value }, { signal: login.signal }))) {
       toast.error(t("settings.platformLogin.toast.cookieInvalid"));
       return false;
     }
     return await finishLogin();
   } catch {
-    toast.error(t("login.failed"));
+    if (!login?.signal.aborted) toast.error(t("login.failed"));
     return false;
   }
 };
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) {
+      login?.abort();
+      return;
+    }
+    if (hasQr.value) return;
+    if (provider.value?.has("auth.web")) void startAutoFetch();
+    else if (provider.value?.has("auth.login")) openManualCookie();
+    else emit("update:open", false);
+  },
+  { immediate: true },
+);
+watch(cookieDialogOpen, (open) => {
+  if (!open) {
+    login?.abort();
+    if (!hasQr.value && props.open) emit("update:open", false);
+  }
+});
+watch(
+  () => provider.value?.instance,
+  () => {
+    login?.abort();
+    cookieDialogOpen.value = false;
+    emit("update:open", false);
+  },
+);
+onBeforeUnmount(() => login?.abort());
 </script>
 
 <template>
   <QrLoginDialog
-    v-if="qrAdapter"
+    v-if="provider && hasQr"
     ref="qrDialogRef"
     :open="open"
     :paused="loading || cookieDialogOpen"
     :title="t('login.platformTitle', { name: platformName })"
-    :adapter="qrAdapter"
+    :adapter="provider"
+    :method-key="option?.key ?? 'default'"
     :method="option?.label"
-    :auto-fetch="account.openWebLogin ? startAutoFetch : undefined"
-    :cookie-login="account.setCookie ? openManualCookie : undefined"
+    :auto-fetch="provider.has('auth.web') ? startAutoFetch : undefined"
+    :cookie-login="provider?.has('auth.login') ? openManualCookie : undefined"
     @update:open="emit('update:open', $event)"
     @success="handleQrSuccess"
   />
   <LoginCookieDialog
-    v-if="account.setCookie"
+    v-if="provider?.has('auth.login')"
     v-model:open="cookieDialogOpen"
     :platform="platform"
-    :hint="account.cookieHint"
+    :hint="provider?.auth?.cookieHint"
     :submit-cookie="submitCookie"
   />
 </template>

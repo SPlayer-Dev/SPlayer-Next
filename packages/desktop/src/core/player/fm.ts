@@ -1,13 +1,14 @@
-import type { Platform, Track } from "@splayer/sdk";
-import type { PersonalFmOptions } from "@shared/types/platform/netease";
-import { getPlatformAdapter } from "@/services/platform/registry";
+import type { Platform, RadioOptions, Track } from "@splayer/sdk";
+import { getPlatformAdapter } from "@/services/platform";
 import { useStatusStore } from "@/stores/status";
 
 /** 每轮 FM 的来源和曲池独立，切换浏览平台不改变正在播放的电台 */
 interface Station {
   provider: Platform;
-  options?: PersonalFmOptions;
+  options?: RadioOptions;
   pool: Track[];
+  /** 切换平台或账号时撤销未完成的推荐请求 */
+  controller: AbortController;
   fetching?: Promise<void>;
 }
 
@@ -15,9 +16,9 @@ const active = shallowRef<Station>();
 let opening: Station | undefined;
 
 export const fmProvider = computed(() => active.value?.provider);
-const features = computed(() => fmProvider.value && getPlatformAdapter(fmProvider.value).recommend);
-export const canDislikeFm = computed(() => !!features.value?.submitFmTrash);
-export const canConfigureFm = computed(() => !!features.value?.fmModeOptions);
+const features = computed(() => getPlatformAdapter(fmProvider.value));
+export const canDislikeFm = computed(() => !!features.value?.has("recommend.skip"));
+export const canConfigureFm = computed(() => !!features.value?.radioModes?.length);
 
 /** 取曲失败且曲池已空时，允许从首页重新进入同一电台 */
 export const hasFmTrack = (): boolean => !!active.value?.pool.length;
@@ -27,8 +28,12 @@ export const hasFmTrack = (): boolean => !!active.value?.pool.length;
  * @param provider - 会话失效的平台
  */
 export const reset = (provider: Platform): void => {
-  if (opening?.provider === provider) opening = undefined;
+  if (opening?.provider === provider) {
+    opening.controller.abort();
+    opening = undefined;
+  }
   if (active.value?.provider !== provider) return;
+  active.value.controller.abort();
   active.value = undefined;
   useStatusStore().fmMode = false;
 };
@@ -40,9 +45,11 @@ export const reset = (provider: Platform): void => {
  */
 const fetchMore = (station: Station): Promise<void> => {
   if (station.fetching) return station.fetching;
-  const fetchPersonalFm = getPlatformAdapter(station.provider).recommend?.fetchPersonalFm;
-  if (!fetchPersonalFm) return Promise.resolve();
-  station.fetching = fetchPersonalFm(station.options)
+  const provider = getPlatformAdapter(station.provider);
+  if (!provider?.has("recommend.radio")) return Promise.resolve();
+  const signal = station.controller.signal;
+  station.fetching = provider
+    .invoke("recommend.radio", station.options ?? {}, { signal })
     .then((more) => {
       const seen = new Set(station.pool.map((track) => track.id));
       for (const track of more) {
@@ -51,7 +58,9 @@ const fetchMore = (station: Station): Promise<void> => {
         station.pool.push(track);
       }
     })
-    .catch((error) => console.error("[fm] 拉取失败:", error))
+    .catch((error) => {
+      if (!signal.aborted) console.error("[fm] 拉取失败:", error);
+    })
     .finally(() => {
       station.fetching = undefined;
     });
@@ -66,29 +75,38 @@ const fetchMore = (station: Station): Promise<void> => {
  * @returns 首曲，旧会话或无可用曲目时返回 null
  */
 export const start = async (
-  options?: PersonalFmOptions,
+  options?: RadioOptions,
   platform = fmProvider.value,
   isCurrent?: () => boolean,
 ): Promise<Track | null> => {
   if (!platform) return null;
-  const recommend = getPlatformAdapter(platform).recommend;
-  if (!recommend?.fetchPersonalFm || (options && !recommend.fmModeOptions)) return null;
+  const provider = getPlatformAdapter(platform);
+  if (!provider?.has("recommend.radio")) return null;
   const status = useStatusStore();
-  const preferred = recommend.fmModeOptions ? (options ?? status.fmOptions) : undefined;
+  const selected = options ?? status.fmOptions[platform];
+  const mode = provider.radioModes?.find((item) => item.value === selected?.mode);
+  const scene = mode?.scenes?.find((item) => item.value === selected?.subMode);
+  if (options && (!mode || (mode.scenes?.length && !scene))) return null;
+  const preferred =
+    mode && (!mode.scenes?.length || scene)
+      ? { mode: mode.value, subMode: scene?.value }
+      : undefined;
   const previous = active.value;
   const station: Station =
     previous?.provider === platform &&
     previous.options?.mode === preferred?.mode &&
-    previous.options?.submode === preferred?.submode
+    previous.options?.subMode === preferred?.subMode
       ? previous
-      : { provider: platform, options: preferred, pool: [] };
+      : { provider: platform, options: preferred, pool: [], controller: new AbortController() };
+  if (opening && opening !== station && opening !== previous) opening.controller.abort();
   opening = station;
   if (!station.pool.length) await fetchMore(station);
   if (opening !== station) return null;
   opening = undefined;
   if (!station.pool.length || (isCurrent && !isCurrent())) return null;
+  if (previous !== station) previous?.controller.abort();
   active.value = station;
-  if (options) status.fmOptions = { ...options };
+  if (options) status.fmOptions[platform] = { ...options };
   return station.pool[0];
 };
 
@@ -104,13 +122,19 @@ export const next = async (): Promise<Track | null> => {
 
 /**
  * 仅在平台支持减少推荐时提交反馈并切歌
- * @param playedSec - 当前曲目已播放秒数，作为算法反馈
+ * @param playedMs - 当前曲目已播放毫秒数，作为算法反馈
  * @returns 下一首曲目，不支持或池空时返回 null
  */
-export const dislikeCurrent = async (playedSec?: number): Promise<Track | null> => {
+export const dislikeCurrent = async (playedMs?: number): Promise<Track | null> => {
   const track = active.value?.pool[0];
-  const submit = features.value?.submitFmTrash;
-  if (!track || !submit) return null;
-  void submit(track.id, playedSec).catch((error) => console.error("[fm] 减少推荐失败:", error));
+  const provider = features.value;
+  if (!track || !provider?.has("recommend.skip")) return null;
+  void provider
+    .invoke(
+      "recommend.skip",
+      { id: track.id, playedMs },
+      { signal: active.value?.controller.signal },
+    )
+    .catch((error) => console.error("[fm] 减少推荐失败:", error));
   return next();
 };

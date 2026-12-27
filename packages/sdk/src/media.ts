@@ -1,5 +1,4 @@
 import type { Platform } from "./platform.js";
-import type { MusicSearchCandidate } from "./source.js";
 
 /** 曲目署名或搜索结果中的歌手摘要 */
 export interface Artist {
@@ -69,25 +68,27 @@ export interface AudioQuality {
  * 曲目的来源标识
  * - `local` 本地音频文件或 CUE 分轨
  * - `streaming` 流媒体服务器上的曲目
- * - `plugin` 由独立插件音源提供的曲目，需保留 `Track.plugin`
  * - {@link Platform} 在线平台的稳定 ID
  */
-export type TrackSource = "local" | "streaming" | "plugin" | Platform;
+export type TrackSource = "local" | "streaming" | Platform;
 
-/**
- * 来源标注的曲目付费要求，具体播放权限由来源判定
- * - `0` 免费
- * - `1` 会员专享
- * - `4` 需单独购买，例如数字专辑
- * - `8` 部分音质受限
- */
-export type TrackFee = 0 | 1 | 4 | 8;
+/** 平台归一化后的付费标识，实际播放权限由音源判定 */
+export enum TrackFee {
+  /** 免费收听 */
+  Free = 0,
+  /** 会员专享 */
+  Premium = 1,
+  /** 需单独购买，例如数字专辑 */
+  Purchase = 4,
+  /** 部分音质受限 */
+  Limited = 8,
+}
 
 /** 搜索、播放和队列共用的曲目信息，传回播放器时应保留对应来源的标识 */
 export interface Track {
   /** 当前账号是否已收藏，缺失时收藏状态未知 */
   favorite?: boolean;
-  /** 曲目 ID，跨来源比较时需同时区分来源和所属服务器或插件 */
+  /** 曲目 ID，跨来源比较时需同时区分来源和所属服务器 */
   id: string;
   /** 来源提供的另一种曲目 ID，供使用不同标识的接口查询 */
   extId?: string;
@@ -95,15 +96,6 @@ export interface Track {
   mediaId?: string;
   /** 决定如何解析播放地址的曲目来源 */
   source: TrackSource;
-  /** `source` 为 `plugin` 时必填，队列恢复和后续解析依赖这些信息 */
-  plugin?: {
-    /** 提供该曲目的插件 ID */
-    pluginId: string;
-    /** 插件注册时为此音源声明的键 */
-    source: string;
-    /** 原始搜索候选，保留音源内的曲目 ID 和再次请求所需的附加字段 */
-    musicInfo: MusicSearchCandidate;
-  };
   /** 本地文件路径，CUE 分轨使用区分各轨的虚拟路径 */
   path?: string;
   /** 描述分轨信息的 CUE 文件路径 */
@@ -158,4 +150,10 @@ export interface Track {
   explicit?: boolean;
   /** 是否为账号云盘中的曲目 */
   cloud?: boolean;
+  /** 仅允许原平台的指定账号访问，禁止公开匹配与跨源传递 */
+  ownerId?: string;
+  /** 该曲目的额外匹配标识，供个人曲库比对 */
+  libraryKeys?: string[];
+  /** 平台提供的歌词查询标识，默认使用曲目 ID */
+  lyricId?: string;
 }

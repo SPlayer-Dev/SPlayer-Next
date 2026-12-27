@@ -267,11 +267,12 @@ export const registerCacheIpc = (): void => {
   });
 
   /**
-   * QM 缓存按账号区分，落库和记录日志前隐藏账号标识
-   * @param key - 渲染层生成的歌曲缓存键
+   * 按账号和来源隔离在线音频，避免缓存文件保留账号标识
+   * @param key - 渲染端生成的歌曲缓存键
+   * @returns 在线歌曲的摘要或其他来源原有的键
    */
   const songCacheKey = (key: string): string =>
-    key.startsWith("o:qqmusic:v2:") ? createHash("sha256").update(key).digest("hex") : key;
+    key.startsWith("o:") ? createHash("sha256").update(key).digest("hex") : key;
 
   /** 歌曲文件级缓存：命中查询 */
   ipcMain.handle("cache:song:lookup", (_event, cacheKey: string): Promise<string | null> =>

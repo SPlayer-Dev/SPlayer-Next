@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { loadTrack } from "@/services/platform/resources";
 import type { RecognitionCandidate, Track } from "@splayer/sdk";
 import { getPlatformAdapter } from "@/services/platform";
 import { toast } from "@/composables/useToast";
 import { useRecognitionSession } from "@/composables/useRecognitionSession";
 import { isMac } from "@/utils/config";
 import * as player from "@/core/player";
-import { withPicSize } from "@/utils/format/netease";
+import type { RecognitionTarget } from "@shared/types/recognition";
 import IconLucideArrowLeft from "~icons/lucide/arrow-left";
 import IconLucideAudioWaveform from "~icons/lucide/audio-waveform";
 import IconLucidePlay from "~icons/lucide/play";
@@ -13,9 +14,9 @@ import IconLucideSearch from "~icons/lucide/search";
 
 const { t } = useI18n();
 const router = useRouter();
-const props = defineProps<{ open: boolean }>();
+const props = defineProps<{ open: boolean; target: RecognitionTarget }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
-const session = useRecognitionSession();
+const session = useRecognitionSession(props.target);
 const { phase, level, candidates, error, supported, source } = session;
 
 const isBusy = computed(() => ["capturing", "fingerprinting", "matching"].includes(phase.value));
@@ -61,13 +62,21 @@ const bars = computed(() => {
   });
 });
 
-/** 获取标准歌曲对象并立即播放 */
+/**
+ * 从本次匹配的平台读取曲目，平台退出后不再播放旧结果
+ * @param candidate - 用户选择的识曲候选
+ */
 const playCandidate = async (candidate: RecognitionCandidate): Promise<void> => {
   if (playingId.value === candidate.songId) return;
   let track = trackCache.value.get(candidate.songId);
   if (!track) {
-    const fetched = await getPlatformAdapter("netease").track?.(String(candidate.songId));
-    if (!fetched) return;
+    const fetched = await loadTrack(props.target.platform, String(candidate.songId));
+    if (
+      !fetched ||
+      !props.open ||
+      getPlatformAdapter(props.target.platform)?.instance !== props.target.instance
+    )
+      return;
     track = fetched;
     const next = new Map(trackCache.value);
     next.set(candidate.songId, fetched);
@@ -177,7 +186,7 @@ const start = (): void => {
           class="flex min-h-16 items-center gap-3 rounded-lg bg-on-surface/4 p-2 pr-3"
         >
           <SImg
-            :src="withPicSize(candidate.cover, 300)"
+            :src="candidate.cover"
             :alt="candidate.title"
             class="size-12 shrink-0 rounded-md outline outline-1 outline-black/10 dark:outline-white/10"
             decoding="async"

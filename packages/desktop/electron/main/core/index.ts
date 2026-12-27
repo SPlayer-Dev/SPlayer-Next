@@ -18,6 +18,7 @@ import { initPlatformSessions } from "@main/services/platformSessions";
 import { initDatabase } from "@main/database";
 import { init as initSongCache } from "@main/services/songCache";
 import { init as initDownload } from "@main/services/downloadManager";
+import { pluginManager } from "@main/plugins/manager";
 import { pluginRegistry } from "@main/plugins/registry";
 import { init as initPlaybackBridge } from "@main/plugins/playbackBridge";
 import {
@@ -33,11 +34,7 @@ import { coreLog, initLogger } from "@main/utils/logger";
 import { initNetworkProxy } from "@main/utils/proxy";
 import { isAppQuitting } from "@main/utils/lifecycle";
 import { initAppLifecycle } from "./lifecycle";
-import {
-  initOrpheusRegistration,
-  extractOrpheusUrl,
-  captureOrpheusUrl,
-} from "@main/services/orpheus";
+import { extractPlatformUrl, capturePlatformUrl } from "@main/services/platformLinks";
 import { extractAudioFiles, captureAudioFiles } from "@main/services/externalFile";
 
 /**
@@ -90,15 +87,15 @@ export const initApp = (): void => {
   }
   app.on("second-instance", (_event, commandLine) => {
     focusMainWindow();
-    const url = extractOrpheusUrl(commandLine);
-    if (url) captureOrpheusUrl(url);
+    const url = extractPlatformUrl(commandLine);
+    if (url) capturePlatformUrl(url);
     const files = extractAudioFiles(commandLine);
     if (files.length > 0) captureAudioFiles(files);
   });
   // macOS 通过 open-url 接收协议唤起
   app.on("open-url", (event, url) => {
     event.preventDefault();
-    captureOrpheusUrl(url);
+    capturePlatformUrl(url);
   });
   // macOS 通过 open-file 接收外部文件打开
   app.on("open-file", (event, path) => {
@@ -121,6 +118,7 @@ export const initApp = (): void => {
     try {
       initDatabase();
       await initPlatformSessions();
+      await pluginRegistry.init();
     } catch (error) {
       // 此时还没有主窗口，继续驻留会让后续启动被单实例锁拦截
       coreLog.error("数据库或平台会话初始化失败", error);
@@ -137,7 +135,7 @@ export const initApp = (): void => {
         if (isAppQuitting()) return;
         void startServer();
         void startMcpServer();
-        void pluginRegistry.checkAllUpdates();
+        void pluginManager.checkAllUpdates();
       });
     });
     // 创建主窗口
@@ -146,10 +144,9 @@ export const initApp = (): void => {
     mainWindow.once("show", () => {
       initMedia();
     });
-    // 注册 orpheus 协议并处理冷启动唤起
-    initOrpheusRegistration();
-    const coldOrpheusUrl = extractOrpheusUrl(process.argv);
-    if (coldOrpheusUrl) captureOrpheusUrl(coldOrpheusUrl);
+    // 系统唤起只接收链接，平台安装和应用启动均不修改系统关联
+    const coldPlatformUrl = extractPlatformUrl(process.argv);
+    if (coldPlatformUrl) capturePlatformUrl(coldPlatformUrl);
     const coldAudioFiles = extractAudioFiles(process.argv);
     if (coldAudioFiles.length > 0) captureAudioFiles(coldAudioFiles);
     // 启动歌曲缓存
@@ -158,8 +155,6 @@ export const initApp = (): void => {
     void initDownload();
     // 初始化 Last.fm 集成
     void initLastfm();
-    // 初始化插件系统
-    pluginRegistry.init();
     // 初始化播放事件桥
     initPlaybackBridge();
     // 恢复歌词相关窗口

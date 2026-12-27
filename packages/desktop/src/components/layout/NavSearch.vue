@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import type { PlatformLink } from "@splayer/sdk";
+import { findLinkProvider } from "@shared/utils/platformLink";
 import { useAccountStore } from "@/stores/account";
 import { useDataStore } from "@/stores/data";
-import { isPlatform } from "@shared/types/platform";
+import { platformAdapters } from "@/services/platform";
+import { resolveSearchPlatform } from "@/services/platform/search";
 import { useStatusStore } from "@/stores/status";
-import { parseMusicLink } from "@/utils/link";
+import { extractLink, openPlatformResource, parsePlatformLink } from "@/services/platform/links";
+import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
 import { useSearchCommands, type SearchCommandSection } from "@/composables/useSearchCommands";
 import { useSearchResults } from "@/composables/useSearchResults";
@@ -28,6 +32,14 @@ const close = (): void => {
 };
 const searchQuery = ref("");
 const recognitionOpen = ref(false);
+/** 当前平台优先，其他情况下只选择一个明确支持指纹匹配的平台 */
+const recognitionPlatform = computed(() => {
+  const providers = platformAdapters.value.filter((p) => p.has("recognition.match"));
+  return providers.find((p) => p.id === accounts.activeProviderId) ?? providers[0];
+});
+watch([() => recognitionPlatform.value?.id, () => recognitionPlatform.value?.instance], () => {
+  recognitionOpen.value = false;
+});
 
 const trimmedQuery = computed(() => searchQuery.value.trim());
 
@@ -35,20 +47,42 @@ const trimmedQuery = computed(() => searchQuery.value.trim());
 const isCommand = computed(() => trimmedQuery.value.startsWith("/"));
 const commandKeyword = computed(() => trimmedQuery.value.slice(1).trim().toLowerCase());
 const { sections: commandSections } = useSearchCommands(commandKeyword, isCommand, close);
-const searchPlatform = computed(() => {
-  if (route.name === "search") {
-    const source = route.query.platform;
-    if (source === "plugin" || route.query.plugin !== undefined) return undefined;
-    if (typeof source === "string" && isPlatform(source)) return source;
-  }
-  return accounts.activeProviderId;
-});
-const parsedLink = computed(() => parseMusicLink(trimmedQuery.value));
-/** 弹窗关闭后停止联想，也避免将分享链接作为搜索词发给其他平台 */
-const suggestionQuery = computed(() =>
-  dialogOpen.value && !parsedLink.value ? trimmedQuery.value : "",
+const routePlatform = computed(() => (route.name === "search" ? route.query.platform : undefined));
+const searchPlatform = computed(
+  () => resolveSearchPlatform(accounts.activeProviderId, routePlatform.value)?.id,
 );
-const { resultSections, playedSections, loadPlayedTracks, openResource } = useSearchResults(
+const link = computed(() =>
+  dialogOpen.value && !isCommand.value ? extractLink(trimmedQuery.value) : undefined,
+);
+const linkProvider = computed(() =>
+  link.value ? findLinkProvider(link.value, platformAdapters.value) : undefined,
+);
+const linkTarget = shallowRef<PlatformLink | null>(null);
+const parseLink = useDebounceFn(parsePlatformLink, 150);
+let pendingLink: Promise<PlatformLink | null> | undefined;
+let openingLink = false;
+
+/** 首次粘贴立即解析，连续编辑地址时只处理最后一次输入 */
+watch([link, () => linkProvider.value?.instance], async ([url], [previous], onCleanup) => {
+  linkTarget.value = null;
+  const provider = linkProvider.value;
+  if (!url || !provider) return;
+  const controller = new AbortController();
+  onCleanup(() => {
+    controller.abort();
+    parseLink.cancel();
+    pendingLink = undefined;
+    openingLink = false;
+  });
+  pendingLink = parseLink(provider, url, controller.signal);
+  if (!previous) parseLink.flush();
+  const target = await pendingLink;
+  if (!controller.signal.aborted) linkTarget.value = target;
+});
+
+/** 弹窗关闭后停止联想，也避免将分享链接作为搜索词发给其他平台 */
+const suggestionQuery = computed(() => (dialogOpen.value && !link.value ? trimmedQuery.value : ""));
+const { resultSections, playedSections, loadPlayedTracks } = useSearchResults(
   suggestionQuery,
   searchPlatform,
   close,
@@ -66,26 +100,28 @@ const submit = (raw: string): void => {
     name: "search",
     query: {
       q: word,
-      ...(route.name === "search"
-        ? {
-            platform: searchPlatform.value ?? route.query.platform,
-            plugin: route.query.plugin,
-            source: route.query.source,
-          }
-        : { platform: searchPlatform.value }),
+      platform: searchPlatform.value ?? routePlatform.value,
     },
   });
   close();
 };
 
-/**
- * 回车和粘贴搜索优先使用分享链接自己的平台
- * @param word - 输入框内容或粘贴后的文本
- */
-const onSubmit = (word = trimmedQuery.value): void => {
-  const link = parseMusicLink(word);
-  if (link) void openResource(link.type, link.id, link.source);
-  else submit(word);
+/** 回车、点击和粘贴并搜索共用当前链接的解析结果 */
+const onSubmit = async (): Promise<void> => {
+  if (!link.value) return submit(trimmedQuery.value);
+  // 右键粘贴并搜索时，先让本轮输入触发解析
+  await nextTick();
+  const request = pendingLink;
+  parseLink.flush();
+  const target = await request;
+  if (request !== pendingLink || !dialogOpen.value || openingLink) return;
+  const provider = linkProvider.value;
+  openingLink = true;
+  const opened = target && provider && (await openPlatformResource(provider.id, target));
+  if (request !== pendingLink) return;
+  openingLink = false;
+  if (opened) close();
+  else toast.info(t("login.sourceUnavailable"));
 };
 
 /** 二次确认后清空搜索历史 */
@@ -98,33 +134,28 @@ const onClearHistory = async (): Promise<void> => {
   if (ok) data.clearSearchHistory();
 };
 
-/** 快捷跳转：识别到的音乐链接与搜索当前关键词 */
-const quickSection = computed<SearchCommandSection>(() => {
-  const link = parsedLink.value;
-  return {
-    kind: "quick",
-    icon: IconLucideZap,
-    label: t("nav.searchSection.quick"),
-    items: [
-      ...(link
-        ? [
-            {
-              id: "parsed-link",
-              label: t(`nav.link.${link.type}`, { id: link.id }),
-              arrow: true,
-              action: () => openResource(link.type, link.id, link.source),
-            },
-          ]
-        : []),
-      {
-        id: "quick",
-        label: t("nav.searchGoto", { keyword: trimmedQuery.value }),
-        arrow: true,
-        action: () => submit(trimmedQuery.value),
-      },
-    ],
-  };
+/** 插件只返回资源信息，操作文案随播放器语言切换 */
+const quickLabel = computed(() => {
+  if (!link.value) return t("nav.searchGoto", { keyword: trimmedQuery.value });
+  const target = linkTarget.value;
+  if (!target || target.type === "radio") return t("nav.link.open");
+  return t(`nav.link.${target.type}`, { id: target.id });
 });
+
+/** 每次只显示一个提交动作，链接不会进入搜索历史 */
+const quickSection = computed<SearchCommandSection>(() => ({
+  kind: "quick",
+  icon: IconLucideZap,
+  label: t("nav.searchSection.quick"),
+  items: [
+    {
+      id: "quick",
+      label: quickLabel.value,
+      arrow: true,
+      action: onSubmit,
+    },
+  ],
+}));
 
 /** 列表分组：命令模式为命令，有输入为快捷跳转与搜索结果，否则为播放记录 */
 const listSections = computed<SearchCommandSection[]>(() => {
@@ -232,12 +263,12 @@ watch(trimmedQuery, (kw, prev) => {
   });
 });
 
+/** 关闭时清空输入，避免下次打开先解析上次的链接 */
 watch(dialogOpen, (open) => {
   if (open) {
-    searchQuery.value = "";
     loadPlayedTracks();
   } else {
-    // 关闭复位：下次开弹仍是 auto 起手
+    searchQuery.value = "";
     bodyHeight.value = null;
     activeIndex.value = -1;
   }
@@ -261,7 +292,7 @@ watch(dialogOpen, (open) => {
       </span>
     </div>
     <SButton
-      v-if="accounts.activeProviderId"
+      v-if="recognitionPlatform"
       class="app-no-drag shrink-0"
       variant="tertiary"
       circle
@@ -273,7 +304,12 @@ watch(dialogOpen, (open) => {
     </SButton>
   </div>
   <!-- 听歌识曲 -->
-  <RecognitionDialog v-model:open="recognitionOpen" />
+  <RecognitionDialog
+    v-if="recognitionPlatform"
+    :key="recognitionPlatform.id + recognitionPlatform.instance"
+    v-model:open="recognitionOpen"
+    :target="{ platform: recognitionPlatform.id, instance: recognitionPlatform.instance }"
+  />
   <!-- 搜索 -->
   <SDialog
     v-model:open="dialogOpen"

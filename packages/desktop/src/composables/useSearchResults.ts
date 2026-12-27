@@ -1,9 +1,10 @@
 import type { Ref } from "vue";
 import { useDataStore } from "@/stores/data";
+import { openPlatformResource } from "@/services/platform/links";
 import { getPlatformAdapter } from "@/services/platform";
-import { navigateToResource, navigateToArtist, navigateToAlbum } from "@/utils/navigate";
+import { navigateToArtist, navigateToAlbum } from "@/utils/navigate";
+import { trackKey } from "@shared/utils/track";
 import { toast } from "@/composables/useToast";
-import { isPlatform } from "@shared/types/platform";
 import type { Platform, Suggestion, Track } from "@splayer/sdk";
 import type { LibraryQuickSearchResult } from "@shared/types/library";
 import * as player from "@/core/player";
@@ -23,9 +24,9 @@ const REPEAT_PLAY_COUNT = 2;
 /**
  * 搜索窗结果：在线建议与本地曲库合并分组，以及默认视图的播放记录
  * @param keyword - 去除首尾空白后的输入
- * @param platform - 当前搜索来源，插件不发起内置平台联想
+ * @param platform - 当前可接收联想请求的搜索平台
  * @param close - 关闭搜索窗
- * @returns 结果分组、播放记录分组及资源跳转
+ * @returns 联想结果、播放记录及其加载方法
  */
 export const useSearchResults = (
   keyword: Ref<string>,
@@ -41,37 +42,45 @@ export const useSearchResults = (
   const repeatTracks = shallowRef<Track[]>([]);
 
   /** 输入或来源变化后取消等待中的查询，并丢弃旧响应 */
-  watch([keyword, platform], ([word, source], _, onCleanup) => {
-    suggest.value = [];
-    localResult.value = EMPTY_LOCAL;
-    if (!word || word.startsWith("/")) return;
-    let active = true;
-    const load = source && getPlatformAdapter(source).suggest;
-    const online =
-      source && load
-        ? setTimeout(async () => {
-            try {
-              const results = await load(word);
-              if (active) suggest.value = results.map((item) => ({ ...item, source }));
-            } catch (err) {
-              if (active) console.warn("[NavSearch] suggest failed:", err);
-            }
-          }, 300)
-        : undefined;
-    const local = setTimeout(async () => {
-      try {
-        const res = await window.api.library.quickSearch(word);
-        if (active && res.success && res.data) localResult.value = res.data;
-      } catch (err) {
-        if (active) console.warn("[NavSearch] local search failed:", err);
-      }
-    }, 150);
-    onCleanup(() => {
-      active = false;
-      clearTimeout(online);
-      clearTimeout(local);
-    });
-  });
+  watch(
+    [keyword, platform, () => getPlatformAdapter(platform.value)?.instance],
+    ([word, source], _, onCleanup) => {
+      suggest.value = [];
+      localResult.value = EMPTY_LOCAL;
+      if (!word || word.startsWith("/")) return;
+      const adapter = getPlatformAdapter(source);
+      const ctrl = new AbortController();
+      const { signal } = ctrl;
+      const online =
+        source && adapter?.has("search.suggest")
+          ? setTimeout(async () => {
+              try {
+                const results = await adapter.invoke(
+                  "search.suggest",
+                  { keyword: word },
+                  { signal },
+                );
+                if (!signal.aborted) suggest.value = results.map((item) => ({ ...item, source }));
+              } catch (err) {
+                if (!signal.aborted) console.warn("[NavSearch] suggest failed:", err);
+              }
+            }, 300)
+          : undefined;
+      const local = setTimeout(async () => {
+        try {
+          const res = await window.api.library.quickSearch(word);
+          if (!signal.aborted && res.success && res.data) localResult.value = res.data;
+        } catch (err) {
+          if (!signal.aborted) console.warn("[NavSearch] local search failed:", err);
+        }
+      }, 150);
+      onCleanup(() => {
+        ctrl.abort();
+        clearTimeout(online);
+        clearTimeout(local);
+      });
+    },
+  );
 
   /** 拉取最近播放与反复聆听，反复聆听排除已在最近播放中的曲目 */
   const loadPlayedTracks = async (): Promise<void> => {
@@ -81,13 +90,11 @@ export const useSearchResults = (
         window.api.stats.getRecentTracks(PLAYED_TRACK_LIMIT),
         window.api.stats.getTopTracks(PLAYED_TRACK_LIMIT * 2),
       ]);
-      const recentKeys = new Set(recent.map((track) => `${track.source}:${track.id}`));
+      const recentKeys = new Set(recent.map(trackKey));
       recentTracks.value = recent;
       repeatTracks.value = top
         .filter(
-          (entry) =>
-            entry.playCount >= REPEAT_PLAY_COUNT &&
-            !recentKeys.has(`${entry.track.source}:${entry.track.id}`),
+          (entry) => entry.playCount >= REPEAT_PLAY_COUNT && !recentKeys.has(trackKey(entry.track)),
         )
         .slice(0, PLAYED_TRACK_LIMIT)
         .map((entry) => entry.track);
@@ -107,36 +114,6 @@ export const useSearchResults = (
   };
 
   /**
-   * 打开在线资源：歌曲直接播放，其余跳转详情页
-   * @param kind - 资源类型
-   * @param id - 资源 ID
-   * @param source - 资源来源
-   * @param name - 资源名称
-   */
-  const openResource = async (
-    kind: Suggestion["kind"],
-    id: string,
-    source: Platform,
-    name?: string,
-  ): Promise<void> => {
-    if (!isPlatform(source)) {
-      toast.info(t("login.sourceUnavailable"));
-      return;
-    }
-    close();
-    if (kind !== "song") {
-      navigateToResource({ type: kind, source, id, name });
-      return;
-    }
-    try {
-      const track = await getPlatformAdapter(source).track?.(id);
-      if (track) await player.playNow(track);
-    } catch (err) {
-      console.warn("[NavSearch] play song failed:", err);
-    }
-  };
-
-  /**
    * 曲目转为可播放的结果项
    * @param track - 曲目
    * @param idPrefix - 结果项 ID 前缀
@@ -144,7 +121,7 @@ export const useSearchResults = (
    * @returns 结果项
    */
   const toTrackItem = (track: Track, idPrefix: string, local: boolean): SearchCommandItem => ({
-    id: `${idPrefix}-${track.id}`,
+    id: `${idPrefix}-${trackKey(track)}`,
     label: track.title,
     subtitle:
       [track.artists.map((artist) => artist.name).join(" / "), track.album?.name]
@@ -156,7 +133,11 @@ export const useSearchResults = (
     ),
   });
 
-  /** 将带原始来源的建议转换为可执行条目 */
+  /**
+   * 将带原始来源的建议转换为可执行条目
+   * @param kind - 搜索分组对应的资源类型
+   * @returns 当前分组的在线建议
+   */
   const onlineItems = (kind: Suggestion["kind"]): SearchCommandItem[] =>
     suggest.value
       .filter((item) => item.kind === kind)
@@ -164,7 +145,14 @@ export const useSearchResults = (
         id: [entry.source, kind, entry.id].join("-"),
         label: entry.name,
         subtitle: entry.subtitle,
-        action: pick(() => openResource(kind, entry.id, entry.source, entry.name)),
+        action: pick(async () => {
+          const opened = await openPlatformResource(
+            entry.source,
+            { type: kind, id: entry.id },
+            entry.name,
+          );
+          if (!opened) toast.info(t("playlist.sourceUnavailable"));
+        }),
       }));
 
   /** 搜索结果分组：同类下本地结果在前，在线建议在后 */
@@ -236,5 +224,5 @@ export const useSearchResults = (
     ].filter((sec) => sec.items.length > 0),
   );
 
-  return { resultSections, playedSections, loadPlayedTracks, openResource };
+  return { resultSections, playedSections, loadPlayedTracks };
 };

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { platformAdapters } from "@/services/platform";
+import { platformAdapters, getPlatformAdapter } from "@/services/platform";
 import type { Track } from "@splayer/sdk";
-import { isPlatform } from "@shared/types/platform";
 import type { TrackTags, TagEditRequest } from "@shared/types/tagEditor";
 import { useStatusStore } from "@/stores/status";
-import { lyricLookupId } from "@/services/lyric/request";
+import { requestPlatformLyric } from "@/services/lyric/request";
 import { searchSongs } from "@/services/platform/search";
 import { rankTagCandidates, type RankedTagCandidate } from "@/utils/tagMatch";
 import * as player from "@/core/player";
@@ -58,7 +57,7 @@ const newCoverPreview = ref<string | null>(null);
 
 /**
  * 重置表单为指定标签的值
- * @param tags 要回填的标签，null 表示重置为初始状态（全空）
+ * @param tags - 要回填的标签，null 表示重置为初始状态（全空）
  */
 const resetForm = (tags: TrackTags | null): void => {
   form.title = tags?.title ?? "";
@@ -78,24 +77,26 @@ const resetForm = (tags: TrackTags | null): void => {
 };
 
 /** 打开时读取文件标签回填 */
-watch(
-  () => props.open,
-  async (open) => {
-    if (!open || !props.track?.path || props.track.cuePath) return;
-    loading.value = true;
-    original.value = null;
-    resetForm(null);
-    const result = await window.api.library.readTags(props.track.path);
-    loading.value = false;
-    if (!result.success || !result.data) {
-      if (result.error) handleError(result.error);
-      emit("update:open", false);
-      return;
-    }
-    original.value = result.data;
-    resetForm(result.data);
-  },
-);
+watch([() => props.open, () => props.track?.path], async ([open, file], _, onCleanup) => {
+  if (!open || !file || props.track?.cuePath) return;
+  let active = true;
+  onCleanup(() => {
+    active = false;
+  });
+  loading.value = true;
+  original.value = null;
+  resetForm(null);
+  const result = await window.api.library.readTags(file);
+  if (!active) return;
+  loading.value = false;
+  if (!result.success || !result.data) {
+    if (result.error) handleError(result.error);
+    emit("update:open", false);
+    return;
+  }
+  original.value = result.data;
+  resetForm(result.data);
+});
 
 /** 选择新封面 */
 const pickCover = async (): Promise<void> => {
@@ -111,22 +112,63 @@ const newCoverUrl = ref<string | null>(null);
 
 /** 在线匹配平台，初始值跟随搜索页偏好，命名与搜索页同源 */
 const matchPlatform = ref(useStatusStore().searchPlatform);
-const platformOptions = platformAdapters.map(({ id, name }) => ({
-  value: id,
-  label: name,
-}));
+const platformOptions = computed(() =>
+  platformAdapters.value
+    .filter((p) => p.has("search.tracks"))
+    .map(({ id, name }) => ({
+      value: id,
+      label: name,
+    })),
+);
+watch(
+  platformOptions,
+  (options) => {
+    if (!options.some((option) => option.value === matchPlatform.value))
+      matchPlatform.value = options[0]?.value;
+  },
+  { immediate: true },
+);
 
 const matching = ref(false);
 const candidates = shallowRef<RankedTagCandidate[]>([]);
 const candidatesVisible = ref(false);
+let pendingMatch: AbortController | undefined;
+
+/** 文件或搜索提供方切换时，丢弃上一轮候选及未完成的歌词回填 */
+const cancelMatch = (): void => {
+  pendingMatch?.abort();
+  pendingMatch = undefined;
+  candidates.value = [];
+  candidatesVisible.value = false;
+  matching.value = false;
+};
+
+watch(
+  [
+    () => props.open,
+    () => props.track?.path,
+    matchPlatform,
+    () => getPlatformAdapter(matchPlatform.value)?.instance,
+  ],
+  cancelMatch,
+);
+onBeforeUnmount(cancelMatch);
 
 /** 用表单当前的标题 + 艺术家联网搜索候选 */
 const handleOnlineMatch = async (): Promise<void> => {
   const keyword = `${form.title.trim()} ${form.artist.trim()}`.trim();
   if (!matchPlatform.value || !keyword || matching.value) return;
+  cancelMatch();
+  pendingMatch = new AbortController();
+  const { signal } = pendingMatch;
   matching.value = true;
   try {
-    const result = await searchSongs(matchPlatform.value, keyword, 0, 10);
+    const result = await searchSongs(
+      matchPlatform.value,
+      { keyword, offset: 0, limit: 10 },
+      signal,
+    );
+    if (signal.aborted) return;
     const ranked = rankTagCandidates(result.items, {
       title: form.title,
       artist: form.artist,
@@ -137,25 +179,38 @@ const handleOnlineMatch = async (): Promise<void> => {
     candidatesVisible.value = ranked.length > 0;
     if (ranked.length === 0) toast.info(t("tagEditor.noMatches"));
   } catch {
-    toast.error(t("errors.NETWORK_ERROR"));
+    if (!signal.aborted) toast.error(t("errors.NETWORK_ERROR"));
   } finally {
-    matching.value = false;
+    if (!signal.aborted) matching.value = false;
   }
 };
 
-/** 选中候选后拉取该平台歌词 */
-const fillLyricFromCandidate = async (track: Track): Promise<void> => {
-  if (!isPlatform(track.source)) return;
-  const lookupId = lyricLookupId(track.source, track);
-  try {
-    const resp = await window.api.lyrics.matchById(track.source, lookupId);
-    if (resp.ok && resp.data?.content) form.lyrics = resp.data.content;
-  } catch {
-    // 拉取失败保留现有歌词，不打断匹配流程
+/**
+ * 只在当前文件和来源均未切换时回填歌词
+ * @param track - 选中的搜索结果
+ * @param signal - 失效后放弃回填
+ */
+const fillLyricFromCandidate = async (track: Track, signal: AbortSignal): Promise<void> => {
+  const platform = getPlatformAdapter(track.source);
+  if (!platform?.has("lyrics.get")) return;
+  const previous = form.lyrics;
+  for (const provider of platform.providers(track)) {
+    if (!provider.capabilities.includes("lyrics.get")) continue;
+    const lyric = await requestPlatformLyric(platform.id, track, provider.pluginId).catch(
+      () => null,
+    );
+    if (signal.aborted || form.lyrics !== previous) return;
+    if (lyric?.content) {
+      form.lyrics = lyric.content;
+      return;
+    }
   }
 };
 
-/** 回填候选到表单 */
+/**
+ * 回填用户选定的歌曲信息及可用封面
+ * @param candidate - 选中的匹配结果
+ */
 const applyCandidate = (candidate: RankedTagCandidate): void => {
   const online = candidate.track;
   form.title = online.title;
@@ -168,7 +223,9 @@ const applyCandidate = (candidate: RankedTagCandidate): void => {
     newCoverPreview.value = coverUrl;
   }
   candidatesVisible.value = false;
-  void fillLyricFromCandidate(online);
+  pendingMatch?.abort();
+  pendingMatch = new AbortController();
+  void fillLyricFromCandidate(online, pendingMatch.signal);
 };
 
 /** 文本字段 diff */

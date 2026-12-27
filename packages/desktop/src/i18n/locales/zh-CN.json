@@ -132,7 +132,11 @@
     "totalPlaylists": "共 {count} 个歌单"
   },
   "comments": {
-    "sort": { "recommended": "综合推荐", "hot": "热门优先", "new": "最新评论" },
+    "sort": {
+      "recommended": "综合推荐",
+      "hot": "热门优先",
+      "new": "最新评论"
+    },
     "name": "歌曲评论",
     "title": "「{name}」的评论",
     "loading": "评论加载中...",
@@ -268,6 +272,7 @@
       "customizeSidebar": "自定义侧边栏"
     },
     "link": {
+      "open": "打开音乐链接",
       "song": "直接播放「{id}」",
       "album": "前往专辑「{id}」",
       "artist": "前往歌手「{id}」",
@@ -421,6 +426,7 @@
     "noPlatform": "暂无可用的在线平台",
     "unavailable": "{name} 暂未接入此功能",
     "platformTitle": "登录 {name} 平台",
+    "qrTipMethod": "请使用 {name} 扫码登录",
     "qrTipWaiting": "请使用手机客户端扫码登录",
     "qrScanned": "已扫码",
     "qrTipScanned": "扫描成功，请在 APP 中确认登录",
@@ -446,8 +452,6 @@
   },
   "search": {
     "title": "搜索",
-    "plugins": "插件",
-    "pluginSource": "选择音源",
     "titleSuffix": "的搜索结果",
     "emptyKeyword": "请输入关键词开始搜索",
     "noResults": "没有找到匹配内容",
@@ -540,7 +544,10 @@
       "failed": "私人 FM 开启失败，请稍后重试",
       "modeSettings": "私人 FM 模式选择",
       "modeTooltip": "FM 模式与场景",
-      "modeSettingsTip": "选择喜好的推荐模式与场景"
+      "modeSettingsTip": "选择喜好的推荐模式与场景",
+      "modes": "推荐模式",
+      "scenes": "场景与风格",
+      "switched": "已切换至「{mode}」"
     },
     "lyricOffset": {
       "title": "歌词偏移",
@@ -678,6 +685,7 @@
   },
   "playlist": {
     "title": "播放列表",
+    "sourceUnavailable": "来源不可用",
     "empty": "播放列表为空",
     "unknownArtist": "未知艺术家",
     "clearList": "清空列表",
@@ -1072,7 +1080,7 @@
     },
     "multiSource": {
       "label": "多音源播放",
-      "description": "原平台和插件均无法提供完整音源时，自动匹配其他平台的同一首歌"
+      "description": "原平台及其补充插件均无法播放完整歌曲时，自动在其他平台匹配同一首歌"
     },
     "audioSourceOrder": {
       "label": "播放音源优先级",
@@ -1081,7 +1089,7 @@
     },
     "allowTrialPlay": {
       "label": "允许播放试听",
-      "description": "完整音源和插件都不可用时，允许播放平台返回的试听片段"
+      "description": "没有可用的完整音源时，允许播放试听片段"
     },
     "preloadNextTrack": {
       "label": "预载下一首歌曲",
@@ -1164,8 +1172,8 @@
       "description": "从其他平台获取更高级的格式，内容与当前歌词一致才会替换"
     },
     "preferPluginLyric": {
-      "label": "优先使用插件歌词",
-      "description": "开启后同时请求插件歌词，若返回更优格式则自动替换"
+      "label": "优先使用补充歌词",
+      "description": "同时请求平台的补充歌词，格式更优时自动替换。关闭时仅在未找到歌词后尝试"
     },
     "detectBackgroundLyrics": {
       "label": "自动识别背景歌词",
@@ -2090,21 +2098,14 @@
       "completed": "已签到",
       "label": "签到",
       "failed": "签到未确认，请稍后重试",
-      "netease": {
-        "done": "签到成功",
-        "already": "今日已签到",
-        "partial": "签到未全部完成，请稍后重试"
-      },
-      "kugou": {
-        "done": "签到成功，会员已领取",
-        "already": "今日已签到",
-        "partial": "已领取畅听会员，概念版升级未确认，请稍后重试",
-        "verify": "请完成验证后重试"
-      }
+      "done": "签到成功",
+      "already": "今日已签到",
+      "partial": "签到未全部完成，请稍后重试",
+      "verify": "请完成验证后重试"
     },
-    "orpheusProtocol": {
-      "label": "通过 Orpheus 协议唤起本应用",
-      "description": "该协议通常用于官方网页端唤起官方客户端，启用后可能导致官方客户端无法被唤起"
+    "platformProtocol": {
+      "label": "使用 SPlayer 打开 {scheme} 链接",
+      "description": "启用后将修改系统默认应用，原有客户端可能无法再通过该协议打开"
     },
     "streamingServerList": {
       "label": "媒体源管理"
@@ -2252,16 +2253,16 @@
     },
     "plugins": {
       "securityWarningTitle": "安装前请注意安全风险",
-      "securityWarning": "插件为第三方代码，软件已尽可能做了沙箱隔离，但仍无法完全杜绝风险，恶意插件可能访问你的数据或执行危险操作。请仅安装来自可信来源的插件。",
+      "securityWarning": "插件可通过 Node.js 读写本地文件、联网和运行代码。权限开关只控制播放器提供的服务，请仅安装来源可信的插件",
       "hint": "从本地或在线安装",
       "hintDetail": "通过插件扩展软件功能，详见",
       "docs": "插件文档",
       "importLocal": "本地导入",
       "importFromUrl": "在线导入",
       "importUrlTitle": "从 URL 导入插件",
-      "importUrlPlaceholder": "粘贴 .js 脚本的 https:// 链接",
+      "importUrlPlaceholder": "粘贴 .spkg 安装包的 HTTPS 链接",
       "importUrlSubmit": "导入",
-      "importUrlInvalid": "请输入合法的 http 或 https 链接",
+      "importUrlInvalid": "请输入 HTTPS 或本机开发地址",
       "market": "插件市场",
       "install": "安装",
       "installed": "已安装",
@@ -2276,11 +2277,10 @@
       "uninstall": "卸载",
       "configSubtitle": "插件配置",
       "uninstallConfirmTitle": "卸载插件",
-      "uninstallConfirm": "确定要卸载插件「{name}」吗？此操作不可撤销。",
+      "uninstallConfirm": "确定卸载「{name}」吗？卸载后将清除该插件的登录信息",
       "uninstallSuccess": "插件已卸载",
       "uninstallFailed": "卸载失败",
       "by": "作者",
-      "sources": "支持源",
       "pendingUpdate": "待更新",
       "noChangelog": "暂无更新说明",
       "openUpdateUrl": "查看更新",
@@ -2293,20 +2293,17 @@
       "updateFailed": "更新失败，可点「查看更新」手动安装",
       "status": {
         "ready": "已就绪",
-        "loading": "加载中",
         "error": "错误",
-        "disabled": "已禁用",
-        "unloaded": "未加载"
+        "disabled": "已禁用"
       },
       "detail": {
         "title": "插件详情",
         "intro": "简介",
-        "grants": "权限",
+        "grants": "播放器权限",
         "contributes": "能力",
         "info": "信息",
         "noDescription": "暂无简介",
         "grantNone": "该插件未声明任何权限",
-        "sources": "音源",
         "events": "事件",
         "controls": "反向控制",
         "controlsYes": "是",
@@ -2314,15 +2311,18 @@
         "menus": "菜单项",
         "id": "ID",
         "author": "作者",
-        "apiLevel": "API 级别",
         "installed": "安装",
         "updated": "更新",
-        "homepage": "主页"
+        "homepage": "主页",
+        "sdk": "SDK 版本范围",
+        "platform": "{name} · {count} 项平台能力",
+        "otherProvider": "{name} · 当前由 {owner} 提供",
+        "extension": "补充 {name} · {count} 项能力"
       },
       "grant": {
         "network": {
           "label": "联网",
-          "desc": "插件可发起网络请求"
+          "desc": "通过播放器的网络服务发起请求"
         },
         "control": {
           "label": "控制",
@@ -2336,15 +2336,19 @@
           "label": "曲库",
           "desc": "插件可搜索本地曲库并读取歌曲信息"
         },
-        "api": {
-          "label": "平台接口",
-          "desc": "使用当前登录态调用音乐平台接口"
+        "web": {
+          "label": "网页",
+          "desc": "打开登录窗口或使用临时网页处理平台请求"
         }
-      }
+      },
+      "importDirectory": "开发目录",
+      "reload": "重新加载开发包",
+      "reloadSuccess": "开发包已重新加载",
+      "keepData": "保留插件设置和普通数据"
     },
     "pluginManager": {
       "label": "插件管理",
-      "description": "导入、启用或卸载扩展脚本"
+      "description": "安装、管理或卸载插件"
     },
     "enableLocalLyricOverride": {
       "label": "启用本地歌词库",
@@ -2620,11 +2624,11 @@
     "NETWORK_TIMEOUT": "音源响应超时，请检查网络或更换音源",
     "PLAYBACK_FAILED": "暂时无法继续播放",
     "URL_RESOLVE_FAILED": "无法获取播放地址",
-    "NO_PLUGIN_AVAILABLE": "未找到可用的音源插件",
-    "NETEASE_LOGIN_EXPIRED": "登录已失效，已切换为游客模式",
-    "NETEASE_VIP_REQUIRED": "该歌曲需要会员或单独购买",
-    "NETEASE_TRIAL_DISABLED": "该歌曲仅提供试听，请在设置中允许试听播放",
-    "NETEASE_UNAVAILABLE": "该歌曲暂无可用音源",
+    "NO_PLUGIN_AVAILABLE": "未找到可用的播放来源",
+    "PLATFORM_LOGIN_EXPIRED": "登录已失效，已切换为游客模式",
+    "PLATFORM_VIP_REQUIRED": "该歌曲需要会员或单独购买",
+    "PLATFORM_TRIAL_DISABLED": "该歌曲仅提供试听，请在设置中允许试听播放",
+    "PLATFORM_UNAVAILABLE": "该歌曲暂无可用音源",
     "SCAN_NO_DIRS": "未配置扫描目录",
     "SCAN_DIR_EXISTS": "该目录已存在",
     "SCAN_DIR_NOT_FOUND": "目录不存在",

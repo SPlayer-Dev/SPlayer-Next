@@ -104,6 +104,8 @@ export const initDatabase = (): void => {
     CREATE TABLE IF NOT EXISTS lyric_manual_match (
       track_key TEXT PRIMARY KEY,
       platform TEXT NOT NULL,
+      plugin_id TEXT,
+      extra TEXT,
       platform_id TEXT NOT NULL,
       name TEXT NOT NULL,
       artist TEXT NOT NULL,

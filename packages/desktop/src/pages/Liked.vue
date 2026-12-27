@@ -1,8 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: "Liked" });
 
-import type { Track } from "@splayer/sdk";
-import type { PlaybackContext } from "@shared/types/player";
+import type { PlaybackContext, Track } from "@splayer/sdk";
 import type { ContentScope } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useLibraryStore } from "@/stores/library";
@@ -24,7 +23,11 @@ const status = useStatusStore();
 
 /** 当前 tab */
 const tab = computed({
-  get: () => (activeProviderId.value ? status.likedPageTab : "local"),
+  /**
+   * 当前来源没有喜欢列表时展示本地曲目
+   * @returns 可用的内容范围
+   */
+  get: () => (user.value ? status.likedPageTab : "local"),
   set: (v: ContentScope) => (status.likedPageTab = v),
 });
 
@@ -55,8 +58,8 @@ const localTracks = computed<Track[]>(() => {
 watch(
   () =>
     [tab.value, user.value?.isLoggedIn, user.value?.likedPlaylistId, user.value?.session] as const,
-  ([nextTab, loggedIn, plId]) => {
-    if (nextTab !== "online" || !loggedIn || !plId) return;
+  ([nextTab, loggedIn]) => {
+    if (nextTab !== "online" || !loggedIn) return;
     void user.value?.ensureLikedPlaylist?.();
   },
   { immediate: true },
@@ -181,7 +184,7 @@ const handleMoreMenu = (key: string): void => {
               <IconLucideSearch class="size-4 text-on-surface-variant/40 shrink-0" />
             </template>
           </SInput>
-          <div v-if="activeProviderId" class="w-48">
+          <div v-if="user" class="w-48">
             <STabs v-model="tab" :tabs="tabs" type="segment" round />
           </div>
         </div>

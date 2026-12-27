@@ -1,3 +1,4 @@
+import { getPlatformAdapter } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 import { useHeartMode } from "@/composables/useHeartMode";
 import { useFmMode } from "@/composables/useFmMode";
@@ -54,7 +55,7 @@ export const useQuickActions = () => {
       desc: t("home.quickActions.luck.desc"),
       run: playLucky,
     },
-    ...(accounts.activeRecommendations
+    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend.daily")
       ? [
           {
             icon: IconCalendarDays,
@@ -62,16 +63,20 @@ export const useQuickActions = () => {
             desc: t("home.quickActions.daily.desc"),
             run: () => router.push("/daily"),
           },
-          ...(canHeartMode.value
-            ? [
-                {
-                  icon: IconHeart,
-                  title: t("home.quickActions.heartMode.title"),
-                  desc: t("home.quickActions.heartMode.desc"),
-                  run: playHeartMode,
-                },
-              ]
-            : []),
+        ]
+      : []),
+    ...(canHeartMode.value
+      ? [
+          {
+            icon: IconHeart,
+            title: t("home.quickActions.heartMode.title"),
+            desc: t("home.quickActions.heartMode.desc"),
+            run: playHeartMode,
+          },
+        ]
+      : []),
+    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend.radio")
+      ? [
           {
             icon: IconRadio,
             title: t("home.quickActions.fm.title"),

@@ -1,4 +1,4 @@
-import { platformAdapters } from "@/services/platform";
+import { audioMatchPlatforms, platformIds } from "@/services/platform";
 import { useSettingsStore } from "@/stores/settings";
 import type { SettingCategory } from "@/types/settings-schema";
 import DeviceSelector from "@/components/settings/custom/DeviceSelector.vue";
@@ -100,7 +100,11 @@ const playerCategory: SettingCategory = {
         },
         {
           key: "multiSource",
-          visible: () => platformAdapters.length > 1,
+          /**
+           * 至少有一个可跨平台匹配的目标时允许换源
+           * @returns 是否显示多音源选项
+           */
+          visible: () => platformIds.value.length > 1 && audioMatchPlatforms.value.length > 0,
           type: "switch",
           binding: { store: "settings", path: "player.multiSource" },
           defaultValue: false,

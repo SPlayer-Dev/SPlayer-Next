@@ -3,12 +3,11 @@
  *
  * 表：lyric_ttml_cache(platform, id, content, fetched_at) PK (platform, id)
  *
- * - id：NCM 用 netease 数字 id；QM 用 mid；platform 为 search 时用曲目指纹，为 amll 时用条目 id
+ * - 平台索引使用对应歌曲标识，搜索使用曲目指纹，AMLL 条目使用条目标识
  * - content：TTML 文本，NULL 表示负缓存（DB 没有这首）
  * - 正缓存 7 天、负缓存 72h 后重新请求：按平台 ID 查询的结果会随词库更新变化
  */
 
-import type { TtmlPlatform } from "@shared/types/lyrics";
 import { getDb } from "./index";
 
 /** 正缓存有效期 */
@@ -24,7 +23,7 @@ const NEGATIVE_TTL_MS = 72 * 60 * 60 * 1000;
  * @returns content 为 null 表示负缓存；fresh 表示仍在有效期内；未命中返回 null
  */
 export const getCachedTTML = (
-  platform: TtmlPlatform | "search" | "amll",
+  platform: string,
   id: string,
 ): { content: string | null; fresh: boolean } | null => {
   const row = getDb()
@@ -35,12 +34,13 @@ export const getCachedTTML = (
   return { content: row.content, fresh: Date.now() - row.fetched_at < ttl };
 };
 
-/** upsert TTML；content 为 null 表示负缓存 */
-export const setCachedTTML = (
-  platform: TtmlPlatform | "search" | "amll",
-  id: string,
-  content: string | null,
-): void => {
+/**
+ * 保存查询结果，避免重复请求确定不存在的歌词
+ * @param platform - 平台提供的 AMLL 索引前缀
+ * @param id - 歌曲标识
+ * @param content - TTML 文本，为空表示本次查询未命中
+ */
+export const setCachedTTML = (platform: string, id: string, content: string | null): void => {
   getDb()
     .prepare(
       `INSERT INTO lyric_ttml_cache (platform, id, content, fetched_at) VALUES (?, ?, ?, ?)

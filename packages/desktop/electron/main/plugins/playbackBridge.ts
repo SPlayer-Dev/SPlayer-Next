@@ -1,7 +1,3 @@
-/**
- * 订阅播放事件的插件的播放事件桥
- */
-
 import type {
   PlaybackEventData,
   PlaybackEventKind,
@@ -9,7 +5,7 @@ import type {
   PluginPlayState,
   Track,
 } from "@splayer/sdk";
-import type { LyricLine } from "lyric-kit";
+import { pickLatestStartedIndex, type LyricLine } from "lyric-kit";
 
 import type {
   NowPlayingSnapshot,
@@ -24,50 +20,61 @@ let currentIndex = -1;
 let lyricOffsetMs = 0;
 let lastPluginState: PluginPlayState = "paused";
 let unsubscribers: Array<() => void> = [];
-/** 移除注册表事件监听的句柄 */
+/** 移除插件目录事件监听的句柄 */
 let offRegistryEvents: (() => void) | null = null;
 
 /** 引擎播放状态 → 插件可见的三态（idle/loading 视为 paused） */
 const toPluginState = (state: PlayerState): PluginPlayState =>
   state === "playing" ? "playing" : state === "stopped" ? "stopped" : "paused";
 
-/** 找 startTime <= time 的最后一行 */
-const findIndex = (time: number): number => {
-  let result = -1;
-  for (let index = 0; index < lyricLines.length; index++) {
-    if (lyricLines[index].startTime <= time) result = index;
-    else break;
-  }
-  return result;
-};
-
+/**
+ * 切歌后清空歌词，私人曲目只向订阅者发送清空事件
+ * @param data - 播放器当前曲目
+ */
 const onTrackChange = (data: { track: Track | null }): void => {
   lyricLines = [];
   currentIndex = -1;
-  pluginRegistry.broadcastPlaybackEvent("trackChange", { track: data.track });
+  pluginRegistry.broadcastPlaybackEvent("trackChange", {
+    track: data.track?.ownerId ? null : data.track,
+  });
 };
 
-/** 按给定进度重算当前行，与上次不同才补发；暂停态没有后续 position-sync，靠这里纠正 */
-const reEmitLine = (position: number): void => {
-  const next = lyricLines.length > 0 ? findIndex(position + lyricOffsetMs) : -1;
+/**
+ * 进度和偏移变化时只发送发生变化的歌词行号
+ * @param position - 尚未应用歌词偏移的播放进度，单位为毫秒
+ */
+const syncLine = (position: number): void => {
+  const next = pickLatestStartedIndex(lyricLines, position + lyricOffsetMs);
   if (next === currentIndex) return;
   currentIndex = next;
   pluginRegistry.broadcastPlaybackEvent("lineChange", { index: next, position });
 };
 
+/**
+ * 同步对插件可见的歌词并重算当前行
+ * @param snap - 播放器的最新快照
+ */
 const onLyricChange = (snap: NowPlayingSnapshot): void => {
-  lyricLines = snap.lyric;
+  lyricLines = snap.track?.ownerId ? [] : snap.lyric;
   currentIndex = -1;
   lyricOffsetMs = snap.lyricOffsetMs;
   pluginRegistry.broadcastPlaybackEvent("lyricChange", { lines: lyricLines });
-  reEmitLine(snap.position);
+  syncLine(snap.position);
 };
 
+/**
+ * 暂停时没有后续进度事件，调整偏移后立即同步行号
+ * @param data - 当前曲目的歌词偏移
+ */
 const onLyricOffsetChange = (data: NowPlayingLyricOffsetSync): void => {
   lyricOffsetMs = data.offsetMs;
-  reEmitLine(nowPlaying.snapshot().position);
+  syncLine(nowPlaying.snapshot().position);
 };
 
+/**
+ * 将播放位置更新合并为状态切换和换行事件
+ * @param data - 播放引擎同步的位置与状态
+ */
 const onPositionSync = (data: NowPlayingPositionSync): void => {
   const pluginState = toPluginState(data.state);
   if (pluginState !== lastPluginState) {
@@ -77,31 +84,31 @@ const onPositionSync = (data: NowPlayingPositionSync): void => {
       position: data.position,
     });
   }
-  if (lyricLines.length === 0) return;
-  const next = findIndex(data.position + lyricOffsetMs);
-  if (next === currentIndex) return;
-  currentIndex = next;
-  pluginRegistry.broadcastPlaybackEvent("lineChange", { index: next, position: data.position });
+  if (lyricLines.length) syncLine(data.position);
 };
 
 /** 挂载时把当前快照灌入本桥内部状态 */
 const primeState = (): void => {
   const snap = nowPlaying.snapshot();
-  lyricLines = snap.lyric;
+  lyricLines = snap.track?.ownerId ? [] : snap.lyric;
   lyricOffsetMs = snap.lyricOffsetMs;
   lastPluginState = toPluginState(snap.state);
-  currentIndex = lyricLines.length > 0 ? findIndex(snap.position + lyricOffsetMs) : -1;
+  currentIndex = pickLatestStartedIndex(lyricLines, snap.position + lyricOffsetMs);
 };
 
-/** 给单个刚就绪的订阅播放事件的插件定向补发当前播放快照 */
+/**
+ * 向新订阅者补发与切歌事件相同的公开快照
+ * @param id - 刚就绪的插件标识
+ */
 const primePlugin = (id: string): void => {
   const snap = nowPlaying.snapshot();
+  /** 只转发目标插件已订阅的事件 */
   const send = <K extends PlaybackEventKind>(event: K, data: PlaybackEventData[K]): void =>
     pluginRegistry.sendPlaybackEventTo(id, event, data);
-  send("trackChange", { track: snap.track });
-  send("lyricChange", { lines: snap.lyric });
+  send("trackChange", { track: snap.track?.ownerId ? null : snap.track });
+  send("lyricChange", { lines: lyricLines });
   send("playStateChange", { state: toPluginState(snap.state), position: snap.position });
-  const index = snap.lyric.length > 0 ? findIndex(snap.position + snap.lyricOffsetMs) : -1;
+  const index = pickLatestStartedIndex(lyricLines, snap.position + snap.lyricOffsetMs);
   if (index >= 0) send("lineChange", { index, position: snap.position });
 };
 
@@ -143,16 +150,11 @@ export const init = (): void => {
    * @param active - 是否存在就绪的播放事件订阅者
    */
   const onPlaybackActivity = (active: boolean): void => (active ? attach() : detach());
-  /**
-   * 向刚就绪的订阅者补发播放快照
-   * @param id - 插件标识
-   */
-  const onSubscriberReady = (id: string): void => primePlugin(id);
   pluginRegistry.on("playbackActivityChange", onPlaybackActivity);
-  pluginRegistry.on("playbackSubscriberReady", onSubscriberReady);
+  pluginRegistry.on("playbackSubscriberReady", primePlugin);
   offRegistryEvents = () => {
     pluginRegistry.off("playbackActivityChange", onPlaybackActivity);
-    pluginRegistry.off("playbackSubscriberReady", onSubscriberReady);
+    pluginRegistry.off("playbackSubscriberReady", primePlugin);
   };
 };
 

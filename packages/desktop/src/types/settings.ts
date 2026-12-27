@@ -4,7 +4,6 @@ import type { LyricFormat } from "lyric-kit";
 import { DEFAULT_LYRIC_FORMAT_ORDER as DEFAULT_LYRIC_FORMAT_ORDER_SHARED } from "@shared/types/lyrics";
 import type { TransitionPreference } from "@shared/types/player";
 import type { TransitionMode } from "@shared/types/automix";
-import { ALL_PLATFORMS } from "@shared/types/platform";
 import type { CjkTransformMode } from "@shared/types/opencc";
 import type { Platform, QualityLevel } from "@splayer/sdk";
 import type { LyricAlignment } from "lyric-dom";
@@ -36,7 +35,7 @@ export type PlayBehavior = "current" | "all";
 /**
  * 歌词来源偏好
  * - auto：智能选择（按打分结果）
- * - Platform（netease / qqmusic / kugou…）：优先该平台
+ * - Platform（已启用的平台 ID）：优先该平台
  * - self：跟随歌曲自身来源平台
  */
 export type LyricSourcePreference = Platform | "auto" | "self";
@@ -75,9 +74,6 @@ export type LyricSourceOrder = Platform[];
 
 /** 歌词格式优先级：决定多种格式可用时的选择，以及 TTML 是否覆盖平台主格式 */
 export type LyricFormatOrder = LyricFormat[];
-
-/** 默认音源顺序 */
-export const DEFAULT_LYRIC_SOURCE_ORDER: LyricSourceOrder = [...ALL_PLATFORMS];
 
 /** 默认格式优先级 */
 export const DEFAULT_LYRIC_FORMAT_ORDER: LyricFormatOrder = [...DEFAULT_LYRIC_FORMAT_ORDER_SHARED];
@@ -132,7 +128,7 @@ export interface LyricSettings {
   lyricFormatOrder: LyricFormatOrder;
   /** 智能选择是否优先在线 */
   smartPreferOnline: boolean;
-  /** 优先使用插件歌词（并发请求，更优格式自动热替换） */
+  /** 开启后并发查询补充歌词，格式更优时替换 */
   preferPluginLyric: boolean;
   /** 自动识别背景歌词 */
   detectBackgroundLyrics: boolean;

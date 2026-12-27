@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { getPlatformName } from "@/services/platform";
 import type { ContentScope } from "@/types/collection";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useAccountStore } from "@/stores/account";
@@ -75,9 +75,7 @@ const handleConfirm = async (): Promise<void> => {
     } else {
       if (!userStore?.createPlaylist) return;
       if (!userStore.isLoggedIn) {
-        toast.warning(
-          t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[userStore.provider] }),
-        );
+        toast.warning(t("liked.toast.needLogin", { name: getPlatformName(userStore.provider) }));
         return;
       }
       id = (await userStore.createPlaylist(title, isPrivate.value)).id;

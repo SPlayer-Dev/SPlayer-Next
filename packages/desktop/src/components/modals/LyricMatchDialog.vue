@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME, platformAdapters } from "@/services/platform";
-import type { LyricLine, LyricWord } from "lyric-kit";
+import { getPlatformAdapter, getPlatformName, lyricPlatforms } from "@/services/platform";
+import { pickLatestStartedIndex, type LyricLine } from "lyric-kit";
 import type {
   LyricCandidateTag,
   LyricManualMatch,
@@ -8,6 +8,7 @@ import type {
   LyricSearchCandidate,
 } from "@shared/types/lyrics";
 import type { Track } from "@splayer/sdk";
+import { trackKey } from "@shared/utils/track";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
@@ -31,12 +32,9 @@ const status = useStatusStore();
 const TTML_LABEL = "TTML";
 
 /** 预览用的歌词行 */
-interface PreviewLine {
+interface PreviewLine extends LyricLine {
+  /** 合并逐字片段后的整行文本 */
   text: string;
-  words: LyricWord[];
-  startTime: number;
-  /** 对唱行，靠右显示 */
-  isDuet: boolean;
 }
 
 const TAG_LABEL_KEYS: Record<LyricCandidateTag, string> = {
@@ -45,19 +43,25 @@ const TAG_LABEL_KEYS: Record<LyricCandidateTag, string> = {
   duration: "player.lyricMatch.tagDuration",
 };
 
-/** 歌词来源分页，TTML 跟随在线 TTML 开关 */
-const sourceTabs = computed<{ key: LyricMatchSource; label: string }[]>(() => [
-  ...platformAdapters.map(({ id, name }) => ({
-    key: id,
-    label: name,
-  })),
-  ...(settings.system.lyric.enableOnlineTTMLLyric
-    ? [{ key: "ttml" as const, label: TTML_LABEL }]
-    : []),
-]);
-
 /** 打开弹窗时的歌曲 */
 const target = shallowRef<Track | null>(null);
+/** 标签和搜索使用同一批提供方，云盘歌曲只向所属平台查询 */
+const sourceTabs = computed(() => {
+  const tabs: { key: LyricMatchSource; label: string; providers: (string | undefined)[] }[] = [];
+  const track = target.value;
+  if (!track) return tabs;
+  for (const platform of lyricPlatforms.value) {
+    if (track.cloud && track.source !== platform.id) continue;
+    const providers = platform
+      .providers(track)
+      .filter((p) => p.capabilities.includes("lyrics.search"))
+      .map((p) => p.pluginId);
+    if (providers.length) tabs.push({ key: platform.id, label: platform.name, providers });
+  }
+  if (!track.cloud && settings.system.lyric.enableOnlineTTMLLyric)
+    tabs.push({ key: "ttml", label: TTML_LABEL, providers: [undefined] });
+  return tabs;
+});
 const keyword = ref("");
 const activePlatform = ref<LyricMatchSource>();
 /** 本次弹窗内各来源的搜索结果，切回已搜索的来源时不重复请求 */
@@ -76,9 +80,27 @@ const saving = ref(false);
 let searchToken = 0;
 let previewToken = 0;
 
-/** 判断两个候选是否指向同一首平台歌曲 */
+/**
+ * 仅在补充插件提供候选时附加插件名
+ * @param match - 歌词候选或已保存的手动选择
+ * @returns 用于区分同一平台下不同版本的提供方名称
+ */
+const providerName = (match: LyricManualMatch): string => {
+  const platform = getPlatformAdapter(match.platform);
+  if (!match.pluginId || match.pluginId === platform?.pluginId) return "";
+  return (
+    platform?.extensions.find((item) => item.pluginId === match.pluginId)?.name ?? match.pluginId
+  );
+};
+
+/**
+ * 区分同一平台下不同插件的同名候选
+ * @param left - 当前选中或已保存的候选
+ * @param right - 正在展示的候选
+ * @returns 来源、提供方和歌曲编号是否一致
+ */
 const isSameMatch = (left: LyricManualMatch | null, right: LyricManualMatch): boolean =>
-  left?.platform === right.platform && left.id === right.id;
+  left?.platform === right.platform && left.pluginId === right.pluginId && left.id === right.id;
 
 /**
  * 判断候选是否就是正在使用的歌词
@@ -89,15 +111,17 @@ const isCurrent = (match: LyricSearchCandidate): boolean => {
   if (currentMatch.value) return isSameMatch(currentMatch.value, match);
   const active = media.activeLyric;
   if (active?.source !== "online" || !match.autoMatched) return false;
-  return match.platform === (active.format === "ttml" ? "ttml" : active.platform);
+  if (active.format === "ttml" && !active.pluginId) return match.platform === "ttml";
+  return match.platform === active.platform && match.pluginId === active.pluginId;
 };
 
 /** 当前来源的候选，正在使用的排在最前 */
 const candidates = computed(() => {
   if (!activePlatform.value) return;
   const list = results.value[activePlatform.value];
-  const current = list?.find(isCurrent);
-  return current ? [current, ...list!.filter((match) => match !== current)] : list;
+  if (!list) return;
+  const current = list.find(isCurrent);
+  return current ? [current, ...list.filter((match) => match !== current)] : list;
 });
 
 /** 预览内容是否为正在使用的歌词 */
@@ -112,13 +136,11 @@ const toPreviewLines = (lines: LyricLine[]): PreviewLine[] =>
   lines
     .filter((line) => !line.isBG)
     .map((line) => ({
+      ...line,
       text: line.words
         .map((word) => word.word)
         .join("")
         .trim(),
-      words: line.words,
-      startTime: line.startTime,
-      isDuet: line.isDuet,
     }))
     .filter((line) => line.text);
 
@@ -134,7 +156,7 @@ const { start: startTick, stop: stopTick } = usePlaybackTime((currentMs) => {
   const lines = previewLines.value;
   if (time === lastTime && lines === lastLines) return;
   lastLines = lines;
-  const index = lines.findLastIndex((line) => line.startTime <= time);
+  const index = pickLatestStartedIndex(lines, time);
   // 换行后逐字节点下一帧才渲染出来，留到下一帧再写进度
   if (index !== activeIndex.value) {
     activeIndex.value = index;
@@ -180,26 +202,29 @@ const formatDiff = (diff: number): string => {
   return seconds > 0 ? `+${seconds}s` : `${seconds}s`;
 };
 
-/** 搜索当前来源 */
+/** 在同一个平台标签下并行搜索候选，按主平台和补充插件顺序展示 */
 const runSearch = async (): Promise<void> => {
+  const token = ++searchToken;
   const text = keyword.value.trim();
   const track = target.value;
-  const platform = activePlatform.value;
-  if (!text || !track || !platform) {
+  const tab = sourceTabs.value.find((source) => source.key === activePlatform.value);
+  if (!text || !track || !tab || results.value[tab.key]) {
     searching.value = false;
     return;
   }
-  const token = ++searchToken;
   searching.value = true;
-  const resp = await window.api.lyrics.searchCandidates(platform, text, track);
+  const responses = await Promise.all(
+    tab.providers.map((id) => window.api.lyrics.searchCandidates(tab.key, text, track, id)),
+  );
   if (token !== searchToken) return;
   searching.value = false;
-  if (!resp.ok) {
+  if (!responses.some((resp) => resp.ok)) {
     toast.error(t("player.lyricMatch.searchFailed"));
     return;
   }
-  results.value = { ...results.value, [platform]: resp.data };
-  selected.value ??= resp.data.find(isCurrent) ?? null;
+  const items = responses.flatMap((resp) => (resp.ok ? resp.data : []));
+  results.value = { ...results.value, [tab.key]: items };
+  selected.value ??= items.find(isCurrent) ?? null;
 };
 
 /** 按新关键词重新搜索，其他来源切换时再请求 */
@@ -214,10 +239,8 @@ const handleSearch = (): void => {
  * @param key - 来源
  */
 const switchPlatform = (key: string): void => {
-  const source = sourceTabs.value.find((tab) => tab.key === key);
-  if (!source) return;
-  activePlatform.value = source.key;
-  if (!results.value[source.key]) void runSearch();
+  activePlatform.value = key;
+  void runSearch();
 };
 
 /**
@@ -288,19 +311,22 @@ watch(
     currentMatch.value = null;
     previewLines.value = [];
     previewing.value = false;
-    const track = open ? toRaw(media.track) : null;
+    const track = open && !media.track?.ownerId ? toRaw(media.track) : null;
     target.value = track;
     activePlatform.value = sourceTabs.value[0]?.key;
     searching.value = !!track && !!activePlatform.value;
     if (!track) return;
     keyword.value = [track.title, ...track.artists.map((artist) => artist.name)].join(" ");
     showCurrentLyric();
-    currentMatch.value = await window.api.lyrics.getManualMatch(track);
+    const match = await window.api.lyrics.getManualMatch(track);
     if (target.value !== track) return;
+    currentMatch.value = match;
     const active = media.activeLyric;
     const currentSource =
       currentMatch.value?.platform ??
-      (active?.source === "online" && active.format === "ttml" ? "ttml" : active?.platform);
+      (active?.source === "online" && active.format === "ttml" && !active.pluginId
+        ? "ttml"
+        : active?.platform);
     activePlatform.value =
       sourceTabs.value.find((tab) => tab.key === currentSource)?.key ?? sourceTabs.value[0]?.key;
     void runSearch();
@@ -324,7 +350,7 @@ watch(
 
 /** 切歌后关闭，避免把选择写到下一首 */
 watch(
-  () => media.track?.id,
+  () => media.track && trackKey(media.track),
   () => {
     if (props.open) emit("update:open", false);
   },
@@ -374,7 +400,7 @@ watch(
           </p>
           <SCard
             v-for="match in candidates"
-            :key="match.id"
+            :key="[match.platform, match.pluginId, match.id].join('/')"
             size="small"
             variant="settings"
             :selected="isSameMatch(selected, match)"
@@ -384,6 +410,7 @@ watch(
           >
             <span class="flex items-center gap-1.5 min-w-0">
               <span class="text-sm text-on-surface truncate">{{ match.name }}</span>
+              <STag v-if="providerName(match)" size="tiny">{{ providerName(match) }}</STag>
               <STag v-if="isCurrent(match)" size="tiny" class="shrink-0">
                 {{ t("player.lyricMatch.current") }}
               </STag>
@@ -472,7 +499,7 @@ watch(
             platform:
               currentMatch.platform === "ttml"
                 ? TTML_LABEL
-                : (PLATFORM_SHORT_NAME[currentMatch.platform] ?? currentMatch.platform),
+                : providerName(currentMatch) || getPlatformName(currentMatch.platform),
           })
         }}
       </span>

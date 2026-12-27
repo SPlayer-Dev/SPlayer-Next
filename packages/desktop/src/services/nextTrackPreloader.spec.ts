@@ -1,3 +1,4 @@
+import { registerTestPlatforms } from "../../tests/platforms";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { reactive } from "vue";
@@ -34,7 +35,8 @@ const mocks = vi.hoisted(() => ({
     fmMode: false,
     shuffleMode: "off",
   },
-  candidate: { track: { id: "next", source: "netease" } },
+  candidate: { track: { id: "next", source: "alpha" } },
+  mediaKeys: new Map<string, number>(),
   profile: vi.fn(),
   resolve: vi.fn(),
   prepare: vi.fn(),
@@ -49,7 +51,7 @@ vi.mock("@/stores/status", () => ({ useStatusStore: () => mocks.status }));
 vi.mock("@/stores/account", () => ({ useAccountStore: () => ({ getProfile: mocks.profile }) }));
 vi.mock("@/stores/media", () => ({ useMediaStore: () => ({ track: { id: "current" } }) }));
 vi.mock("@/stores/streaming", () => ({ useStreamingStore: () => ({ activeServerId: "server" }) }));
-vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ list: [] }) }));
+vi.mock("@/stores/plugins", () => ({ usePluginsStore: () => ({ mediaKeys: mocks.mediaKeys }) }));
 vi.mock("@/stores/queue", () => ({ queue: { value: [] } }));
 vi.mock("@/core/player/candidate", () => ({ getNextTrackCandidate: () => mocks.candidate }));
 vi.mock("@/services/audioSource", () => ({ resolveTrackSource: mocks.resolve }));
@@ -59,7 +61,7 @@ vi.mock("@/services/lyric/preload", () => ({
 }));
 
 describe("下一曲真实预载", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
     mocks.resolve.mockReset();
@@ -69,7 +71,8 @@ describe("下一曲真实预载", () => {
     mocks.settings.player.transitionMode = "crossfade";
     mocks.settings.player.transitionPreference = "standard";
     mocks.settings.system.cache.songCache = { enabled: true, cacheStreaming: true };
-    mocks.candidate.track = { id: "next", source: "netease" };
+    mocks.mediaKeys.clear();
+    mocks.candidate.track = { id: "next", source: "alpha" };
     mocks.prepare.mockResolvedValue({ ready: true, autoMixStartMs: 20_000 });
     mocks.cancel.mockResolvedValue(undefined);
     mocks.componentStatus.mockResolvedValue({ state: "missing", models: [] });
@@ -83,11 +86,30 @@ describe("下一曲真实预载", () => {
         },
       },
     });
+    await registerTestPlatforms();
   });
 
   afterEach(async () => {
     const preloader = await import("./nextTrackPreloader");
     preloader.disposeNextTrackPreload();
+  });
+
+  it("切换其他平台保留当前预载，切换本曲提供方才重新取址", async () => {
+    mocks.resolve.mockResolvedValue({
+      source: "C:/cache/next.bin",
+      provider: "cache",
+      fromCache: true,
+    });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    mocks.mediaKeys.set("beta", 2);
+    preloader.scheduleNextTrackPreload();
+    expect(mocks.resolve).toHaveBeenCalledTimes(1);
+    mocks.mediaKeys.set("alpha", 3);
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.resolve).toHaveBeenCalledTimes(2);
   });
 
   it("已下载歌曲直接准备原生预载槽位", async () => {
@@ -111,8 +133,8 @@ describe("下一曲真实预载", () => {
     );
   });
 
-  it("切换 QM 账号后不能交接上个账号已准备的音源", async () => {
-    mocks.candidate.track = { id: "next", source: "qqmusic" };
+  it("切换 账号后不能交接上个账号已准备的音源", async () => {
+    mocks.candidate.track = { id: "next", source: "beta" };
     mocks.profile.mockReturnValue({ userId: "first", isVip: true });
     mocks.resolve.mockResolvedValueOnce({
       source: "C:/cache/song.bin",
@@ -286,7 +308,8 @@ describe("下一曲真实预载", () => {
     );
     mocks.resolve.mockResolvedValueOnce({
       source: "https://music/next",
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
       fromCache: false,
       cacheRequest,
     });
@@ -461,7 +484,8 @@ describe("下一曲真实预载", () => {
     );
     mocks.resolve.mockResolvedValue({
       source: "https://music/next",
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
       fromCache: false,
       cacheRequest,
     });
@@ -495,7 +519,8 @@ describe("下一曲真实预载", () => {
     );
     mocks.resolve.mockResolvedValue({
       source: "https://music/next",
-      provider: "official",
+      provider: "platform",
+      providerKey: "test.alpha/alpha",
       fromCache: false,
       cacheRequest,
     });

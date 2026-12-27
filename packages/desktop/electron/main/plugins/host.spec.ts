@@ -1,61 +1,90 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
+import { dispatchHostCall } from "./host";
+import type { HostCall } from "./protocol";
+import type { PluginGrant } from "@splayer/sdk";
 
 const mocks = vi.hoisted(() => ({
-  sendHostResult: vi.fn(),
-  callNetease: vi.fn(),
+  open: vi.fn(),
+  search: vi.fn(),
+  queue: vi.fn(),
+  current: vi.fn(),
 }));
 vi.mock("electron", () => ({ Notification: vi.fn() }));
-vi.mock("./host-process", () => ({ pluginHost: mocks }));
 vi.mock("./net", () => ({ hostRequest: vi.fn() }));
-vi.mock("./storage", () => ({
-  pluginStorageGet: vi.fn(),
-  pluginStorageKeys: vi.fn(),
-  pluginStorageRemove: vi.fn(),
-  pluginStorageSet: vi.fn(),
-}));
-vi.mock("@main/services/playerControl", () => ({ playerControl: {} }));
-vi.mock("@main/services/nowPlaying", () => ({ lightSnapshot: vi.fn() }));
-vi.mock("@main/apis/netease", () => ({ callNetease: mocks.callNetease }));
-vi.mock("@main/apis/qqmusic", () => ({ callQQMusic: vi.fn() }));
-vi.mock("@main/apis/kugou", () => ({ callKugou: vi.fn() }));
-vi.mock("@main/services/music", () => ({}));
-vi.mock("@main/utils/logger", () => ({ coreLog: { warn: vi.fn() } }));
+vi.mock("./storage", () => ({}));
+vi.mock("@main/services/playerControl", () => ({ playerControl: { getQueue: mocks.queue } }));
+vi.mock("@main/services/nowPlaying", () => ({ lightSnapshot: mocks.current }));
+vi.mock("@main/services/music", () => ({ searchOnline: mocks.search }));
+vi.mock("@main/window/login", () => ({ openLoginWindow: mocks.open }));
 
-import { dispatchHostCall } from "./host";
+/**
+ * 模拟从已绑定插件实例发来的单次宿主请求
+ * @param method - 需要验证的宿主操作
+ * @param grants - 调用期间允许动态撤销的权限
+ * @param platform - 当前请求绑定的平台
+ * @returns 宿主处理结果
+ */
+const invoke = (
+  method: HostCall["method"],
+  grants: Map<PluginGrant, AbortController>,
+  platform?: string,
+) =>
+  dispatchHostCall(
+    {
+      id: "org.demo.music",
+      name: "Demo",
+      platforms: [{ id: "sample", name: "Sample", capabilities: [] }],
+    },
+    grants,
+    { kind: "host", instance: 1, requestId: 2, callId: 3, method, args: [{ platform: "sample" }] },
+    new AbortController().signal,
+    platform,
+  );
 
-describe("插件调用现有平台接口", () => {
-  beforeEach(() => vi.resetAllMocks());
+it("禁止绕过平台归属打开登录窗口", async () => {
+  await expect(invoke("web.login", new Map(), "sample")).rejects.toThrow("grant");
+  await expect(
+    invoke("web.login", new Map([["web", new AbortController()]]), "other"),
+  ).rejects.toThrow("平台归属");
+  expect(mocks.open).not.toHaveBeenCalled();
+});
+it("撤销再重新授权后，原有网页任务仍须关闭并丢弃结果", async () => {
+  const permission = new AbortController();
+  const grants = new Map<PluginGrant, AbortController>([["web", permission]]);
+  const pending = Promise.withResolvers<string>();
+  mocks.open.mockReturnValueOnce(pending.promise);
+  const call = invoke("web.login", grants, "sample");
+  expect(mocks.open).toHaveBeenCalledWith(
+    "org.demo.music/sample",
+    expect.anything(),
+    expect.any(AbortSignal),
+  );
+  permission.abort(new Error("grant revoked"));
+  grants.set("web", new AbortController());
+  expect(mocks.open.mock.calls.at(-1)?.[2].aborted).toBe(true);
+  pending.resolve("data");
+  await expect(call).rejects.toThrow("grant");
+});
+it("在线搜索不递归分发到当前插件提供的平台", async () => {
+  await expect(
+    invoke("music.searchOnline", new Map([["network", new AbortController()]])),
+  ).rejects.toThrow("递归");
+  expect(mocks.search).not.toHaveBeenCalled();
+});
 
-  it.each([
-    "user_playlist",
-    "user_playlist_tracks",
-    "user_playlist_add",
-    "user_playlist_cancel",
-    "user_playlist_update",
-    "user_follow",
-    "user_follow_artist",
-  ])("插件不能借宿主登录读取 KG %s", async (name) => {
-    await dispatchHostCall("plugin", () => ["api"], "call", "api.call", ["kugou", name, {}]);
-    expect(mocks.sendHostResult).toHaveBeenCalledWith(
-      "plugin",
-      "call",
-      false,
-      undefined,
-      expect.objectContaining({ message: "插件不能操作宿主登录或获取凭据" }),
-    );
+it("私人曲目不对插件公开，队列分页保留原位置", async () => {
+  const grants = new Map<PluginGrant, AbortController>([["control", new AbortController()]]);
+  const track = { id: "hidden", ownerId: "owner" };
+  const queue = { tracks: [{ id: "first" }, track], total: 2, currentIndex: 1, offset: 0 };
+  mocks.queue.mockResolvedValueOnce(queue);
+  mocks.current.mockReturnValueOnce({ track, lyricAvailable: true, lyricLineCount: 1 });
+  await expect(invoke("player.getQueue", grants)).resolves.toEqual({
+    ...queue,
+    tracks: [{ id: "first" }, null],
   });
-
-  it.each([
-    ["song_detail", { ids: "1" }],
-    ["playlist_tracks", { op: "add", pid: "1", tracks: "2" }],
-  ])("api.call 转发 %s 的参数并返回结果", async (name, params) => {
-    const result = { status: 200, body: { code: 200 } };
-    mocks.callNetease.mockResolvedValue(result);
-    await dispatchHostCall("plugin", () => ["api"], "call", "api.call", ["netease", name, params]);
-    expect(mocks.callNetease).toHaveBeenCalledWith(name, params);
-    expect(mocks.sendHostResult).toHaveBeenCalledWith("plugin", "call", true, {
-      ok: true,
-      ...result,
-    });
+  await expect(invoke("player.getNowPlaying", grants)).resolves.toMatchObject({
+    track: null,
+    lyricAvailable: false,
+    lyricLineCount: 0,
   });
 });

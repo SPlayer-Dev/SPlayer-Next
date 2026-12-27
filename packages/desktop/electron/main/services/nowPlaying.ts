@@ -3,6 +3,7 @@ import type { PlayerState, Track } from "@splayer/sdk";
 import type { LoadResult } from "@shared/types/player";
 import type { LyricLine } from "lyric-kit";
 import type { LyricData } from "@shared/types/lyrics";
+import { sameTrack, trackKey, type TrackIdentity } from "@shared/utils/track";
 
 import type {
   NowPlayingSnapshot,
@@ -34,19 +35,18 @@ let currentSource: LyricData = null;
 let lastPosition = 0;
 /** lastPosition 真实成立的墙钟时刻（Date.now 毫秒），用于补偿其过期时长 */
 let lastPositionAt = 0;
-let pendingTransition: { trackId: string; anchor: NonNullable<LoadResult["playback"]> } | null =
-  null;
+let pendingTransition: { key: string; anchor: NonNullable<LoadResult["playback"]> } | null = null;
 
 /**
  * 保留新曲的真实锚点，等界面提交对应歌词时一起切换
- * @param trackId - 新曲标识
+ * @param track - 新曲的来源及曲目标识
  * @param anchor - 引擎交接时的位置与状态
  */
 export const prepareTransition = (
-  trackId: string,
+  track: TrackIdentity,
   anchor: NonNullable<LoadResult["playback"]>,
 ): void => {
-  pendingTransition = { trackId, anchor };
+  pendingTransition = { key: trackKey(track), anchor };
 };
 /** 当前是否处于播放态 */
 let playing = false;
@@ -95,11 +95,11 @@ let currentOffsetKey = "";
  * @param source - 当前歌词源
  */
 export const update = (track: Track | null, lyric: LyricLine[], source: LyricData): void => {
-  const trackChanged = (currentTrack?.id ?? null) !== (track?.id ?? null);
+  const trackChanged = track ? !sameTrack(currentTrack, track) : currentTrack !== null;
   currentTrack = track;
   currentLyric = lyric;
   currentSource = source;
-  if (pendingTransition && pendingTransition.trackId === track?.id) {
+  if (pendingTransition && track && pendingTransition.key === trackKey(track)) {
     const { anchor } = pendingTransition;
     lastPosition = anchor.position;
     lastPositionAt = anchor.timestamp;

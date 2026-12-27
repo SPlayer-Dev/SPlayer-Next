@@ -1,28 +1,23 @@
 import { z } from "zod/v4";
+import {
+  isPlatformId,
+  type OnlineSearchOptions,
+  type OnlineSearchResult,
+  type Track,
+} from "@splayer/sdk";
 import { searchTracks } from "@main/database";
-import type { OnlineSearchOptions, OnlineSearchResult, Track } from "@splayer/sdk";
 import { searchOnlineTracks } from "./onlineSearch";
 
 /** 校验播放必需字段，保留路径、平台附加 ID 等 Track 信息 */
-export const trackSchema = z
-  .looseObject({
-    id: z.string().min(1),
-    source: z.enum(["local", "streaming", "plugin", "netease", "qqmusic", "kugou"]),
-    plugin: z
-      .object({
-        pluginId: z.string().min(1),
-        source: z.string().min(1),
-        musicInfo: z.looseObject({ id: z.string().min(1), name: z.string() }),
-      })
-      .optional(),
-    title: z.string(),
-    artists: z.array(z.looseObject({ name: z.string() })),
-    duration: z.number().finite().nonnegative(),
-  })
-  .refine((track) => track.source !== "plugin" || track.plugin !== undefined, {
-    message: "Plugin tracks require their source metadata",
-    path: ["plugin"],
-  }) satisfies z.ZodType<Track>;
+export const trackSchema = z.looseObject({
+  id: z.string().min(1),
+  source: z
+    .string()
+    .refine((value) => ["local", "streaming"].includes(value) || isPlatformId(value)),
+  title: z.string(),
+  artists: z.array(z.looseObject({ name: z.string() })),
+  duration: z.number().finite().nonnegative(),
+}) satisfies z.ZodType<Track>;
 
 export const queueQuerySchema = z.strictObject({
   offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0),
@@ -30,7 +25,7 @@ export const queueQuerySchema = z.strictObject({
 });
 
 export const onlineSearchSchema = z.strictObject({
-  platform: z.enum(["netease", "qqmusic", "kugou"]),
+  platform: z.string().refine(isPlatformId),
   query: z.string().trim().min(1).max(200),
   page: z.number().int().min(1).max(100).default(1),
   limit: z.number().int().min(1).max(50).default(20),
@@ -39,11 +34,15 @@ export const onlineSearchSchema = z.strictObject({
 /**
  * 插件与 MCP 共用的在线搜索入口
  * @param options - 平台与分页搜索参数
+ * @param signal - 外部调用被取消或授权撤销时终止查询
  * @returns 统一歌曲列表
  */
-export const searchOnline = (options: OnlineSearchOptions): Promise<OnlineSearchResult> => {
+export const searchOnline = (
+  options: OnlineSearchOptions,
+  signal?: AbortSignal,
+): Promise<OnlineSearchResult> => {
   const { platform, query, page, limit } = onlineSearchSchema.parse(options);
-  return searchOnlineTracks(platform, query, page, limit);
+  return searchOnlineTracks(platform, query, page, limit, signal);
 };
 
 /**

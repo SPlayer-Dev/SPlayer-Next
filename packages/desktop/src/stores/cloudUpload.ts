@@ -1,8 +1,8 @@
 import i18n from "@/i18n";
 import type { Ref } from "vue";
-import type { CloudUpload } from "@/services/platform/types";
+import type { PlatformAdapter } from "@/services/platform";
 import type { createCloud } from "./account/cloud";
-import type { CloudUploadProgress, CloudUploadResult } from "@splayer/sdk";
+
 import type { PickedSong } from "@shared/types/cloudUpload";
 
 /** 队列项状态 */
@@ -33,26 +33,23 @@ const MAX_RETAINED = 200;
 
 /**
  * 管理当前账号的云盘上传队列
- * @param upload - 平台上传接口
+ * @param adapter - 提供上传能力的平台
  * @param isLoggedIn - 当前账号登录状态
  * @param activeSession - 切换身份时取消的信号
  * @param cloud - 同一账号的云盘容量与刷新入口
  * @returns 任务列表及队列操作
  */
 export const createCloudUpload = (
-  upload: CloudUpload,
+  adapter: PlatformAdapter,
   isLoggedIn: Ref<boolean>,
   activeSession: Ref<AbortSignal>,
   cloud: ReturnType<typeof createCloud>,
 ) => {
   const items = ref<UploadItem[]>([]);
   let running = false;
-  let unsubscribe: (() => void) | undefined;
 
   /** 放弃旧任务，主进程会随凭据切换中止传输 */
   const clearUploads = (): void => {
-    unsubscribe?.();
-    unsubscribe = undefined;
     items.value = [];
     running = false;
   };
@@ -64,24 +61,6 @@ export const createCloudUpload = (
       items.value.filter((item) => ["pending", "reading", "uploading"].includes(item.status))
         .length,
   );
-
-  /** 绑定主进程进度推送(按 uploadId 原地更新) */
-  const bindProgress = (): void => {
-    if (unsubscribe) return;
-    unsubscribe = upload.onUploadProgress((progress: CloudUploadProgress) => {
-      const item = items.value.find((it) => it.id === progress.uploadId);
-      if (!item) return;
-      if (progress.stage === "uploading") {
-        item.status = "uploading";
-        item.progress =
-          progress.total > 0
-            ? Math.min(99, Math.round((progress.loaded / progress.total) * 100))
-            : 0;
-      } else if (progress.stage === "finishing") {
-        item.progress = 99;
-      }
-    });
-  };
 
   /** 队列超上限时,从最旧开始淘汰已结束项(成功/秒传/失败) */
   const evictOldFinished = (): void => {
@@ -114,7 +93,29 @@ export const createCloudUpload = (
         next.status = "reading";
         next.progress = 0;
         try {
-          const res: CloudUploadResult = await upload.uploadSong(next.path, next.id);
+          const res = await adapter.invoke(
+            "cloud.upload",
+            { path: next.path, uploadId: next.id },
+            {
+              signal: session,
+              /**
+               * 只更新当前会话的上传进度
+               * @param event - 对应请求发布的上传进度
+               */
+              onProgress: (event) => {
+                if (event.kind !== "upload") return;
+                const { progress } = event;
+                if (session.aborted || progress.uploadId !== next.id) return;
+                if (progress.stage === "uploading") {
+                  next.status = "uploading";
+                  next.progress =
+                    progress.total > 0
+                      ? Math.min(99, Math.round((progress.loaded / progress.total) * 100))
+                      : 0;
+                } else if (progress.stage === "finishing") next.progress = 99;
+              },
+            },
+          );
           if (session.aborted) return;
           if (res.success) {
             next.status = res.instant ? "instant" : "success";
@@ -149,7 +150,6 @@ export const createCloudUpload = (
    */
   const enqueue = (songs: PickedSong[]): void => {
     if (!isLoggedIn.value) return;
-    bindProgress();
     const remainingBytes = Math.max(0, cloud.cloudMaxSize.value - cloud.cloudSize.value);
     let queuedBytes = items.value
       .filter((item) => ["pending", "reading", "uploading"].includes(item.status))
@@ -173,7 +173,7 @@ export const createCloudUpload = (
   /** 文件选择器入队 */
   const pickAndEnqueue = async (): Promise<void> => {
     const session = activeSession.value;
-    const songs = await window.api.cloud.pickSongs();
+    const songs = await window.api.cloud.pickSongs(adapter.id);
     if (!session.aborted && songs.length > 0) enqueue(songs);
   };
 

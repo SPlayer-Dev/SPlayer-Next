@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { useAccountStore } from "@/stores/account";
-import { isPlatform } from "@shared/types/platform";
-import type { TrackSource } from "@splayer/sdk";
-import type { PlaybackContext } from "@shared/types/player";
+import { isPlatform, getPlatformAdapter } from "@/services/platform";
+import type { PlaybackContext, TrackSource } from "@splayer/sdk";
 import type { Collection, CollectionType } from "@/types/collection";
 import type { SongListSortScope } from "@/types/list";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { loadCollection as loadCollectionService } from "@/services/collection";
-import { getCollectionShareUrl } from "@/utils/format/shareUrl";
+import { shareLink } from "@/services/platform/links";
 import { useCopyText } from "@/composables/useCopyText";
 import { useRouteScrollMemory } from "@/composables/useRouteScrollMemory";
 import { useCollectionSubscribe } from "@/composables/collection/useCollectionSubscribe";
@@ -112,7 +111,7 @@ const loadCollection = async (): Promise<void> => {
 
 /**
  * 乐观过滤本地 tracks
- * @param removedIds 已成功删除的曲目 id 列表
+ * @param removedIds - 已成功删除的曲目 id 列表
  */
 const handleTracksRemoved = (removedIds: string[]): void => {
   if (!collection.value || removedIds.length === 0) return;
@@ -201,7 +200,7 @@ const manage = usePlaylistManage(collection, {
 const editLabel = computed(() => t("collection.edit", { type: typeLabel.value }));
 
 const moreMenuItems = computed<DropdownMenuItem[]>(() => {
-  const isOnline = source !== "local" && source !== "streaming";
+  const canShare = type !== "cloud" && !!getPlatformAdapter(source)?.has("link.share");
   const isLocal = source === "local";
   const list: DropdownMenuItem[] = [
     { key: "batchManage", label: t("songList.batch.manage"), icon: IconLucideListChecks },
@@ -233,7 +232,7 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => {
           key: "copyUrl",
           label: t(`collection.context.${type}.copyUrl`),
           icon: markRaw(IconCopy),
-          show: isOnline && type !== "cloud",
+          show: canShare,
         },
       ],
     },
@@ -241,7 +240,11 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => {
   return list;
 });
 
-const handleMoreMenu = (key: string) => {
+/**
+ * 处理合集操作，复制链接时才请求当前平台
+ * @param key - 菜单操作标识
+ */
+const handleMoreMenu = async (key: string): Promise<void> => {
   switch (key) {
     case "batchManage":
       songListRef.value?.enterBatch();
@@ -259,7 +262,8 @@ const handleMoreMenu = (key: string) => {
       copy(collection.value?.id);
       break;
     case "copyUrl":
-      copy(getCollectionShareUrl(collection.value));
+      if (collection.value && type !== "cloud")
+        await copy(await shareLink(source, { type, id: collection.value.id }));
       break;
   }
 };
@@ -267,11 +271,12 @@ const handleMoreMenu = (key: string) => {
 void loadCollection();
 
 // 歌单可能为私有资源，换号后连同首屏摘要一起清空并按新身份重取
-if (type === "playlist" && isPlatform(source)) {
+if (source !== "local" && source !== "streaming") {
   watch(
     [
+      () => getPlatformAdapter(source)?.instance,
       owner,
-      () => accounts.getLibrary(source)?.session,
+      () => (type === "playlist" ? accounts.getLibrary(source)?.session : undefined),
       () => accountPlaylist.value?.accountRef?.id,
       () => accountPlaylist.value?.accountRef?.revision,
     ],

@@ -75,7 +75,7 @@ const resetLyricOffset = (): void => writeOffset(0);
       variant="ghost"
       circle
       :size="40"
-      :disabled="!hasTrack"
+      :disabled="!hasTrack || !!media.track?.ownerId"
       :title="t('player.lyricMatch.title')"
       @click="matchDialogOpen = true"
     >

@@ -39,7 +39,7 @@ export interface PlaybackStatusSnapshot {
 
 /** 当前曲目及歌词状态的轻量快照，不包含歌词正文 */
 export interface NowPlayingInfo {
-  /** 当前曲目，没有曲目时为 `null` */
+  /** 当前曲目，未播放或正在播放私人曲目时为空 */
   track: Track | null;
   /** 最近一次同步的播放进度，单位为毫秒 */
   position: number;
@@ -83,8 +83,8 @@ export interface PlaybackQueueOptions {
 
 /** 按当前播放顺序读取的队列快照 */
 export interface PlaybackQueueSnapshot {
-  /** 本页曲目，启用随机播放时按打乱后的顺序排列 */
-  tracks: Track[];
+  /** 本页曲目按播放顺序排列，插件不可见的私人曲目以 null 保留队列位置 */
+  tracks: (Track | null)[];
   /** 整个播放队列中的曲目数 */
   total: number;
   /** 当前项在整个队列中的索引，从 0 开始，可能位于本页之外，无当前项时为 -1 */
@@ -136,7 +136,7 @@ export interface PlaybackEventData {
 /** 播放事件订阅、状态查询与控制接口，除 `on` 外均需 `control` 权限 */
 export interface PluginPlayerApi {
   /**
-   * 为已在 `register.events` 中声明的播放事件添加监听器
+   * 为已在插件清单中声明的播放事件添加监听器
    * @typeParam K - 播放事件名，决定回调参数的类型
    * @param kind - 要监听的事件
    * @param handler - 收到该事件时处理对应数据的回调
@@ -206,4 +206,34 @@ export interface PluginPlayerApi {
    * @returns 轻量播放快照，完整歌词行通过 `lyricChange` 事件获取
    */
   getNowPlaying(): Promise<NowPlayingInfo>;
+}
+
+/** 播放来源类型 */
+export type PlaybackOriginType = "track" | "playlist" | "album" | "artist" | "radio" | "page";
+
+/** 本次播放的来源上下文 */
+export interface PlaybackContext {
+  /** 心动模式下本次推荐的来源，仅随队列项保存 */
+  heartMode?: {
+    /** 来源平台定义的推荐类型，播放器随播放记录原样传回 */
+    source: string;
+    /** 平台返回的推荐算法标识 */
+    algorithm?: string;
+  };
+  /** 平台资源所属来源 */
+  provider?: TrackSource;
+  /** 来源资源或页面标识 */
+  originId: string;
+  /** 来源资源类型 */
+  originType: PlaybackOriginType;
+  /** 来源资源名称 */
+  originName?: string;
+}
+
+/** 播放队列项，将曲目元数据与本次播放上下文分离 */
+export interface PlaybackQueueItem {
+  /** 本项播放的曲目 */
+  track: Track;
+  /** 仅随本次播放保存的来源 */
+  context?: PlaybackContext;
 }

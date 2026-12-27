@@ -1,5 +1,5 @@
 import type { SettingCategory } from "@/types/settings-schema";
-import { platformAdapters } from "@/services/platform";
+import { lyricPlatforms } from "@/services/platform";
 import { useSettingsStore } from "@/stores/settings";
 import AmllDbServerConfig from "@/components/settings/custom/AmllDbServerConfig.vue";
 import LocalLyricRepoConfig from "@/components/settings/custom/LocalLyricRepoConfig.vue";
@@ -7,17 +7,6 @@ import PlatformSourceOrderConfig from "@/components/settings/custom/PlatformSour
 import LyricFormatOrderConfig from "@/components/settings/custom/LyricFormatOrderConfig.vue";
 import ExcludeLyricsConfig from "@/components/settings/custom/ExcludeLyricsConfig.vue";
 import IconLucideMic2 from "~icons/lucide/mic-2";
-
-/** 在智能选择与跟随自身之间展示已注册平台 */
-const lyricSourcePreferenceOptions = [
-  { value: "auto", labelKey: "settings.lyricSourcePreference.auto" },
-  ...platformAdapters.map(({ id, name }) => ({
-    value: id,
-    labelKey: "settings.lyricSourcePreference.prefer",
-    params: { name },
-  })),
-  { value: "self", labelKey: "settings.lyricSourcePreference.self" },
-];
 
 /** 当前歌词引擎 */
 const lyricEngine = () => useSettingsStore().lyric.engine;
@@ -32,10 +21,14 @@ const lyricCategory: SettingCategory = {
         {
           key: "lyricSourcePreference",
           type: "select",
-          binding: { store: "settings", path: "lyric.lyricSourcePreference" },
-          options: lyricSourcePreferenceOptions,
+          binding: { store: "settings", path: "activeLyricSource" },
+          /** 按当前插件更新歌词来源 */
+          get options() {
+            return useSettingsStore().lyricSourceOptions;
+          },
           defaultValue: "auto",
-          childrenCondition: () => useSettingsStore().lyric.lyricSourcePreference === "auto",
+          /** 仅在智能选择时提供跨平台格式升级选项 */
+          childrenCondition: () => useSettingsStore().activeLyricSource === "auto",
           children: [
             {
               key: "smartPreferOnline",
@@ -54,7 +47,7 @@ const lyricCategory: SettingCategory = {
         {
           key: "lyricSourceOrder",
           /** 至少两个候选来源才需要排序 */
-          visible: () => platformAdapters.length > 1,
+          visible: () => lyricPlatforms.value.length > 1,
           type: "custom",
           component: PlatformSourceOrderConfig,
         },

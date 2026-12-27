@@ -1,11 +1,16 @@
 # @splayer/sdk
 
-播放器与插件共用的 TypeScript 类型和运行时常量
+SPlayer 播放器和插件共用的媒体类型、平台接口与运行时工具，包含 `definePlugin` 和 `splayer-plugin` 构建命令
 
-编写插件时，可以用 `HostApi` 检查 `splayer` 的调用参数，用 `Track`、`Artist` 和 `Album` 描述媒体数据，也可以通过 `ActionIO` 查询每种插件动作的请求和返回类型
+```ts
+import { definePlugin, type Track } from "@splayer/sdk";
+```
 
-## 文档
+所有公开类型和工具都从包根目录导入。编写插件时，在 `src/index.ts` 中导出插件定义，运行 `pnpm exec splayer-plugin pack` 生成可安装的 `.spkg` 文件
 
-- [SDK 使用指南](https://splayer-next.imsyy.top/plugins/sdk) · 安装、类型示例和常用导出
-- [插件开发](https://splayer-next.imsyy.top/plugins/development) · 编写和调试第一个插件
-- [插件 API 级别](https://splayer-next.imsyy.top/plugins/changelog) · 确认目标播放器版本支持的能力
+- [开发第一个插件](https://splayer-next.imsyy.top/plugins/development) · 创建项目、本地调试和打包
+- [SDK 使用指南](https://splayer-next.imsyy.top/plugins/sdk) · 媒体类型、动作参数和返回值
+- [在线平台](https://splayer-next.imsyy.top/plugins/platform) · 账号、设置、评论与播放能力
+- [补充平台能力](https://splayer-next.imsyy.top/plugins/extension) · 为已有平台提供播放地址、下载、歌词或封面
+- [版本与兼容性](https://splayer-next.imsyy.top/plugins/changelog) · 确认 SDK 与播放器的兼容范围
+- [插件开发 Skill](./SKILL.md) · 供代码助手使用的开发和验收指引

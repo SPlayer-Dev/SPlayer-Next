@@ -1,392 +1,352 @@
-/**
- * 插件 host 进程（主进程侧）
- *
- * 单例，拥有唯一的 utilityProcess（托管所有插件 vm 上下文）：
- * - ensureStarted 懒启动并带 epoch（generation），重启自增
- * - loadPlugin/unloadPlugin 控制单个插件，按 pluginId 收发
- * - 心跳监控整个 host；崩溃/卡死 → handleHostCrash → 回调各插件 onHostLost
- * - 陈旧消息守卫：死进程的迟到消息按 generation 丢弃
- */
-
 import path from "node:path";
 import { utilityProcess, type UtilityProcess, app } from "electron";
-import type { PlaybackEventKind, PluginAction, SourceCapability } from "@splayer/sdk";
-import type {
-  HostCallMethod,
-  PluginErrorPayload,
-  PluginRegistration,
-  PluginUpdateInfo,
-  SandboxIn,
-  SandboxOut,
-} from "@shared/types/plugin";
+import type { PlatformProgress } from "@splayer/sdk";
 import {
   HEARTBEAT_INTERVAL,
   HEARTBEAT_MAX_MISSES,
   PLUGIN_LOAD_TIMEOUT,
   PluginErrorCodes,
 } from "@shared/defaults/plugin-api";
-import { coreLog } from "@main/utils/logger";
+import { pluginLog } from "@main/utils/logger";
+import {
+  publicError,
+  type HostCall,
+  type PluginLoadSpec,
+  type WorkerOperation,
+  type WorkerRequest,
+  type WorkerResponse,
+  type SessionChange,
+} from "./protocol";
 
-/** 单个插件的回调集合（registry 注册） */
-export interface PluginHostCallbacks {
-  onReady: (sources: Record<string, SourceCapability>) => void;
-  onResult: (requestId: string, ok: boolean, data?: unknown, error?: PluginErrorPayload) => void;
-  onHostCall: (callId: string, method: HostCallMethod, args: unknown[]) => void;
-  onLog: (level: "debug" | "info" | "warn" | "error", args: unknown[]) => void;
-  onFatal: (error: PluginErrorPayload) => void;
-  onUpdateAvailable: (info: PluginUpdateInfo) => void;
-  onSourcesUpdate: (sources: Record<string, SourceCapability>) => void;
-  onRegistered?: (reg: PluginRegistration) => void;
-  /** host 进程整体丢失（崩溃/卡死），此插件随之失效，需上层安排整体重启 */
-  onHostLost: () => void;
+export interface CallOptions {
+  signal?: AbortSignal;
+  /**
+   * 接收当前任务的增量结果
+   * @param event - 单次列表或上传进度
+   */
+  progress?: (event: PlatformProgress) => void;
+  /**
+   * 暂存待提交的凭据更新
+   * @param update - 本次操作的会话变更
+   */
+  session?: (update: SessionChange) => void;
 }
 
-/** loadPlugin 入参（即 loadPlugin 消息去掉 kind） */
-export type PluginLoadSpec = Omit<Extract<SandboxIn, { kind: "loadPlugin" }>, "kind">;
+interface Pending extends CallOptions {
+  instance: number;
+  signal: AbortSignal;
+  platform?: string;
+  /**
+   * 结束一次在途操作
+   * @param error - 失败时的错误
+   * @param data - 插件返回的业务数据
+   */
+  finish: (error?: Error, data?: unknown) => void;
+}
 
-const resolveWorkerEntry = (): string =>
-  path.join(app.getAppPath(), "out", "main", "host.worker.js");
+/** 由插件目录绑定插件实例，第三方代码无法通过参数更改归属 */
+export interface HostBinding {
+  id: string;
+  signal: AbortSignal;
+  /**
+   * 执行当前实例可以访问的宿主服务
+   * @param request - 服务请求
+   * @param signal - 所属操作的取消信号
+   * @param platform - 由宿主确认的平台标识
+   * @returns 宿主服务结果
+   */
+  dispatch: (request: HostCall, signal: AbortSignal, platform?: string) => Promise<unknown>;
+}
 
+/**
+ * 用稳定错误码区分超时、取消与进程退出
+ * @param code - 宿主定义的错误码
+ * @param message - 允许交给调用方的提示
+ * @returns 带可判断错误码的异常
+ */
+export const pluginError = (code: string, message: string): Error =>
+  Object.assign(new Error(message), { code });
+
+/** 所有按需激活的插件共享一个 Node 进程和一份等待表 */
 class PluginHost {
-  private child: UtilityProcess | null = null;
-  /** 每次 (re)start 自增；用于丢弃死进程迟到消息 */
+  private child?: UtilityProcess;
+  private starting?: Promise<void>;
+  private ready?: () => void;
+  private failed?: (error: Error) => void;
+  private startupTimer?: NodeJS.Timeout;
+  private heartbeat?: NodeJS.Timeout;
   private generation = 0;
-  private hostReady = false;
-  private startPromise: Promise<void> | null = null;
-  private resolveStart: (() => void) | null = null;
-  private rejectStart: ((err: Error) => void) | null = null;
-  private startTimer: NodeJS.Timeout | null = null;
-  private heartbeatTimer: NodeJS.Timeout | null = null;
-  private heartbeatMisses = 0;
-  private healthyHeartbeats = 0;
+  private seq = 0;
+  private readonly pending = new Map<number, Pending>();
+  private readonly bindings = new Map<number, HostBinding>();
+  onCrash?: () => void;
+  onStable?: () => void;
 
-  private readonly callbacks = new Map<string, PluginHostCallbacks>();
-  /** 已 ready 的插件 id（区别于"已登记 callbacks"） */
-  private readonly readyPlugins = new Set<string>();
-  private readonly pendingLoads = new Map<
-    string,
-    {
-      resolve: (sources: Record<string, SourceCapability>) => void;
-      reject: (err: Error) => void;
-      timer: NodeJS.Timeout;
-    }
-  >();
-
-  /** host 整体丢失时的上层回调（registry 注册，用于安排整体重启） */
-  private onHostLostGlobal: (() => void) | null = null;
-  setOnHostLost(cb: () => void): void {
-    this.onHostLostGlobal = cb;
-  }
-
-  private onHostStableGlobal: (() => void) | null = null;
-
-  /**
-   * 登记宿主稳定运行后的回调
-   * @param cb - 恢复自动重启额度的回调
-   */
-  setOnHostStable(cb: () => void): void {
-    this.onHostStableGlobal = cb;
-  }
-
-  /** 懒启动 host 进程，resolve 于 hostReady */
-  ensureStarted(): Promise<void> {
-    if (this.startPromise) return this.startPromise;
-    this.startPromise = new Promise<void>((resolve, reject) => {
-      this.resolveStart = resolve;
-      this.rejectStart = reject;
-      const generation = ++this.generation;
-      const child = utilityProcess.fork(resolveWorkerEntry(), [], {
-        serviceName: "splayer-plugin-host",
-        stdio: "pipe",
-      });
-      this.child = child;
-      this.hostReady = false;
-      this.heartbeatMisses = 0;
-
-      this.startTimer = setTimeout(() => {
-        if (generation === this.generation && !this.hostReady) {
-          coreLog.error("[plugin-host] host 启动超时");
-          this.handleHostCrash("start-timeout");
-        }
-      }, PLUGIN_LOAD_TIMEOUT);
-
-      child.on("message", (msg: SandboxOut) => {
-        if (generation !== this.generation) return; // 陈旧进程
-        this.onMessage(msg);
-      });
-      child.on("exit", (code) => {
-        if (generation !== this.generation) return;
-        coreLog.warn(`[plugin-host] host 进程退出 code=${code}`);
-        this.handleHostCrash("exit");
-      });
-      child.stdout?.on("data", (chunk: Buffer) =>
-        coreLog.info("[plugin-host]", chunk.toString().trimEnd()),
-      );
-      child.stderr?.on("data", (chunk: Buffer) =>
-        coreLog.error("[plugin-host]", chunk.toString().trimEnd()),
-      );
+  /** 等待首次启动，旧进程迟到的退出和回复直接丢弃 */
+  private start(): Promise<void> {
+    if (this.starting) return this.starting;
+    const gen = ++this.generation;
+    const child = utilityProcess.fork(
+      path.join(app.getAppPath(), "out", "main", "host.worker.js"),
+      [],
+      { serviceName: "splayer-plugin-host", stdio: "pipe" },
+    );
+    this.child = child;
+    this.starting = new Promise((resolve, reject) => {
+      this.ready = resolve;
+      this.failed = reject;
+      this.startupTimer = setTimeout(() => this.reset(true), PLUGIN_LOAD_TIMEOUT);
     });
-    return this.startPromise;
+    child.on("message", (msg: WorkerResponse) => {
+      if (gen === this.generation) this.receive(msg);
+    });
+    child.once("exit", () => {
+      if (gen === this.generation) this.reset(true);
+    });
+    // 原生模块的标准输出可能包含请求正文，宿主只接收显式的插件诊断消息
+    child.stdout?.resume();
+    child.stderr?.resume();
+    return this.starting;
+  }
+
+  /** 健康时维持低频心跳，仅在没有收到回复时快速复核 */
+  private monitor(): void {
+    let missed = 0;
+    let healthy = 0;
+    /** 只保留一个心跳计时器，连续三次无应答才判定进程卡死 */
+    const ping = (): void => {
+      if (missed >= HEARTBEAT_MAX_MISSES) {
+        this.reset(true);
+        return;
+      }
+      if (missed) healthy = 0;
+      missed++;
+      this.send({ kind: "ping" });
+      this.heartbeat = setTimeout(ping, 1500);
+    };
+    /** 恢复正常间隔，前一轮迟到的重复回复不计入稳定次数 */
+    this.pong = () => {
+      if (!missed) return;
+      missed = 0;
+      if (++healthy === HEARTBEAT_MAX_MISSES) this.onStable?.();
+      clearTimeout(this.heartbeat);
+      this.heartbeat = setTimeout(ping, HEARTBEAT_INTERVAL);
+    };
+    this.heartbeat = setTimeout(ping, HEARTBEAT_INTERVAL);
+  }
+  private pong?: () => void;
+
+  /**
+   * 检查是否有不可自动重放的在途操作
+   * @returns 是否需要暂缓版本切换
+   */
+  busy(): boolean {
+    return this.pending.size > 0;
   }
 
   /**
-   * 加载插件并等待就绪
-   * @param spec - 脚本与沙箱初始化参数
-   * @param callbacks - 插件消息处理回调
-   * @returns 插件注册的音源能力
+   * 按代次释放所有请求，下一次真实调用会重新加载模块
+   * @param crashed - 是否由非预期退出或心跳超时触发
    */
-  async loadPlugin(
-    spec: PluginLoadSpec,
-    callbacks: PluginHostCallbacks,
-  ): Promise<Record<string, SourceCapability>> {
-    this.callbacks.set(spec.pluginId, callbacks);
-    await this.ensureStarted();
-    if (this.callbacks.get(spec.pluginId) !== callbacks) {
-      throw Object.assign(new Error("plugin unloaded"), { code: PluginErrorCodes.NOT_READY });
-    }
+  reset(crashed = false): void {
+    this.generation++;
+    const child = this.child;
+    this.child = undefined;
+    this.starting = undefined;
+    clearTimeout(this.startupTimer);
+    clearTimeout(this.heartbeat);
+    const error = pluginError(PluginErrorCodes.WORKER_CRASHED, "插件进程已退出");
+    this.failed?.(error);
+    this.ready = undefined;
+    this.failed = undefined;
+    this.pong = undefined;
+    for (const task of this.pending.values()) task.finish(error);
+    this.bindings.clear();
+    child?.kill();
+    if (crashed) this.onCrash?.();
+  }
+
+  /**
+   * 初始化等待表后发送请求，任何退出路径均移除计时器和取消监听
+   * @param op - 带有目标实例号的操作
+   * @param timeout - 最长等待毫秒数，undefined 表示不启动计时器
+   * @param options - 取消信号、进度与会话变更接收方
+   * @returns 插件返回的业务数据
+   */
+  async request(
+    op: WorkerOperation,
+    timeout: number | undefined,
+    options: CallOptions = {},
+  ): Promise<unknown> {
+    const binding = this.bindings.get(op.instance);
+    if (!binding) throw pluginError(PluginErrorCodes.NOT_READY, "插件实例已失效");
+    const signal = options.signal;
+    signal?.throwIfAborted();
+    const requestId = ++this.seq;
+    const ctrl = new AbortController();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingLoads.delete(spec.pluginId);
-        this.post({ kind: "unloadPlugin", pluginId: spec.pluginId });
-        reject(
-          Object.assign(new Error("plugin load timeout"), { code: PluginErrorCodes.LOAD_TIMEOUT }),
-        );
-      }, PLUGIN_LOAD_TIMEOUT);
-      this.pendingLoads.set(spec.pluginId, { resolve, reject, timer });
-      this.post({ kind: "loadPlugin", ...spec });
+      /**
+       * 移除当前等待项并使其关联的宿主请求失效
+       * @param error - 超时、取消或处理异常
+       * @param data - 插件进程返回的业务数据
+       */
+      const finish = (error?: Error, data?: unknown) => {
+        if (!this.pending.delete(requestId)) return;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        ctrl.abort();
+        if (error) reject(error);
+        else resolve(data);
+      };
+      /**
+       * 同时停止插件任务和调用方等待
+       * @param code - 取消或超时错误码
+       * @param message - 返回给调用方的提示
+       */
+      const cancel = (code: string, message: string) => {
+        if (op.kind === "invoke") this.send({ kind: "cancel", instance: op.instance, requestId });
+        finish(pluginError(code, message));
+      };
+      /** 将调用方中止传递到插件进程 */
+      const abort = () => cancel(PluginErrorCodes.CANCELLED, "插件调用已取消");
+      let timer: NodeJS.Timeout | undefined;
+      if (timeout !== undefined) {
+        const code =
+          op.kind === "activate" ? PluginErrorCodes.LOAD_TIMEOUT : PluginErrorCodes.REQUEST_TIMEOUT;
+        timer = setTimeout(() => cancel(code, "插件调用超时"), timeout);
+      }
+      this.pending.set(requestId, {
+        instance: op.instance,
+        finish,
+        signal: ctrl.signal,
+        progress: options.progress,
+        session: options.session,
+        platform: op.kind === "invoke" ? op.scope?.id : undefined,
+      });
+      signal?.addEventListener("abort", abort, { once: true });
+      try {
+        this.child!.postMessage({ ...op, requestId } satisfies WorkerRequest);
+      } catch {
+        finish(pluginError(PluginErrorCodes.HANDLER_ERROR, "插件请求发送失败"));
+      }
     });
   }
 
-  /** 卸载一个插件（软，host 进程不动） */
-  unloadPlugin(pluginId: string): void {
-    const pending = this.pendingLoads.get(pluginId);
-    if (pending) {
-      clearTimeout(pending.timer);
-      this.pendingLoads.delete(pluginId);
-      // 在途加载必须 settle，否则 start() 里的 await 永久挂起
-      pending.reject(
-        Object.assign(new Error("plugin unloaded"), { code: PluginErrorCodes.NOT_READY }),
-      );
+  /**
+   * 加载过程中若用户停用插件，不向迟到的进程发送入口路径
+   * @param instance - 新激活实例的唯一编号
+   * @param binding - 实例生存期与可反向调用的服务
+   * @param spec - 已校验的本地入口、清单和配置
+   */
+  async activate(instance: number, binding: HostBinding, spec: PluginLoadSpec): Promise<void> {
+    this.bindings.set(instance, binding);
+    await this.start();
+    binding.signal.throwIfAborted();
+    await this.request({ kind: "activate", instance, spec }, PLUGIN_LOAD_TIMEOUT, {
+      signal: binding.signal,
+    });
+  }
+
+  /**
+   * 立即撤销调用权限，限时等待插件清理，最后一个插件退出时释放整个进程
+   * @param instance - 待释放的实例编号
+   */
+  async deactivate(instance: number): Promise<void> {
+    const binding = this.bindings.get(instance);
+    if (!binding) return;
+    for (const [requestId, task] of this.pending) {
+      if (task.instance !== instance) continue;
+      this.send({ kind: "cancel", instance, requestId });
+      task.finish(pluginError(PluginErrorCodes.CANCELLED, "插件已停用"));
     }
-    this.callbacks.delete(pluginId);
-    this.readyPlugins.delete(pluginId);
-    this.post({ kind: "unloadPlugin", pluginId });
+    if (!this.ready && this.child) {
+      try {
+        await this.request({ kind: "deactivate", instance }, 1500);
+      } catch {
+        if (this.bindings.has(instance)) this.reset(true);
+      }
+    }
+    this.bindings.delete(instance);
+    if (!this.bindings.size && this.child) this.reset();
   }
 
-  isReady(pluginId: string): boolean {
-    return this.hostReady && this.readyPlugins.has(pluginId);
+  /**
+   * 无需等待响应的事件只投递给当前插件进程
+   * @param message - 无需请求回执的进程消息
+   */
+  send(message: WorkerRequest): void {
+    try {
+      this.child?.postMessage(message);
+    } catch {
+      pluginLog.warn("插件消息发送失败", message.kind);
+    }
   }
 
-  sendCall(pluginId: string, requestId: string, action: PluginAction, params: unknown): void {
-    if (!this.isReady(pluginId)) {
-      this.callbacks.get(pluginId)?.onResult(requestId, false, undefined, {
-        code: PluginErrorCodes.NOT_READY,
-        message: "plugin is not ready",
-      });
+  /**
+   * 反向服务继承发起请求的取消信号与平台，停用后不再回复
+   * @param binding - 实例绑定的宿主服务
+   * @param message - 由插件发起的反向调用
+   */
+  private async dispatch(binding: HostBinding, message: HostCall): Promise<void> {
+    const { instance, callId, requestId } = message;
+    const task = this.pending.get(requestId);
+    if (requestId !== 0 && task?.instance !== instance) return;
+    const signal = task?.signal ?? binding.signal;
+    try {
+      const data = await binding.dispatch(message, signal, task?.platform);
+      if (!signal.aborted) this.send({ kind: "reply", instance, callId, data });
+    } catch (error) {
+      if (!signal.aborted)
+        this.send({ kind: "reply", instance, callId, error: publicError(error, "宿主服务不可用") });
+    }
+  }
+
+  /**
+   * 核对来源实例后再提交会话或增量数据
+   * @param message - 已通过进程代次检查的返回消息
+   */
+  private receive(message: WorkerResponse): void {
+    if (message.kind === "ready") {
+      if (!this.ready) return;
+      clearTimeout(this.startupTimer);
+      this.monitor();
+      this.ready();
+      this.ready = undefined;
+      this.failed = undefined;
       return;
     }
-    this.post({ kind: "call", pluginId, requestId, action, params });
-  }
-
-  sendCancel(pluginId: string, requestId: string): void {
-    this.post({ kind: "cancel", pluginId, requestId });
-  }
-
-  sendHostResult(
-    pluginId: string,
-    callId: string,
-    ok: boolean,
-    data?: unknown,
-    error?: PluginErrorPayload,
-  ): void {
-    this.post({ kind: "hostResult", pluginId, callId, ok, data, error });
-  }
-
-  sendEvent(pluginId: string, event: PlaybackEventKind, data: unknown): void {
-    if (!this.isReady(pluginId)) return;
-    this.post({ kind: "event", pluginId, event, data });
-  }
-
-  sendSettingsUpdate(pluginId: string, settings: Record<string, unknown>): void {
-    if (!this.isReady(pluginId)) return;
-    this.post({ kind: "settingsUpdate", pluginId, settings });
-  }
-
-  /** 关闭 host（应用退出时） */
-  shutdown(): void {
-    this.generation++;
-    this.stopHeartbeat();
-    if (this.startTimer) {
-      clearTimeout(this.startTimer);
-      this.startTimer = null;
+    if (message.kind === "pong") {
+      this.pong?.();
+      return;
     }
-    const child = this.child;
-    this.child = null;
-    this.hostReady = false;
-    this.startPromise = null;
-    if (child) {
+    if (!("instance" in message)) return;
+    const binding = this.bindings.get(message.instance);
+    if (!binding) return;
+    if (message.kind === "result" || message.kind === "progress") {
+      const task = this.pending.get(message.requestId);
+      if (task?.instance !== message.instance) return;
       try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-
-  private post(msg: SandboxIn): void {
-    if (!this.child) return;
-    try {
-      this.child.postMessage(msg);
-    } catch (err) {
-      coreLog.error(`[plugin-host] postMessage failed kind=${msg.kind}: ${(err as Error).message}`);
-    }
-  }
-
-  /**
-   * 分发宿主进程上报的消息
-   * @param msg - 宿主消息
-   */
-  private onMessage(msg: SandboxOut): void {
-    switch (msg.kind) {
-      case "hostReady": {
-        this.hostReady = true;
-        if (this.startTimer) {
-          clearTimeout(this.startTimer);
-          this.startTimer = null;
+        if (message.kind === "progress") {
+          if (!binding.signal.aborted) task.progress?.(message.event);
+          return;
         }
-        this.startHeartbeat();
-        this.resolveStart?.();
-        return;
+        if (message.session && !binding.signal.aborted) task.session?.(message.session);
+        task.finish(
+          message.error ? pluginError(message.error.code, message.error.message) : undefined,
+          message.data,
+        );
+      } catch (error) {
+        this.send({ kind: "cancel", instance: message.instance, requestId: message.requestId });
+        task.finish(error as Error);
       }
-      case "pong":
-        this.heartbeatMisses = 0;
-        if (
-          this.healthyHeartbeats < HEARTBEAT_MAX_MISSES &&
-          ++this.healthyHeartbeats === HEARTBEAT_MAX_MISSES
-        ) {
-          this.onHostStableGlobal?.();
-        }
-        return;
-      case "ready": {
-        const pending = this.pendingLoads.get(msg.pluginId);
-        if (!pending) return; // 迟到/已取消的 ready：丢弃，避免污染 readyPlugins
-        clearTimeout(pending.timer);
-        this.pendingLoads.delete(msg.pluginId);
-        this.readyPlugins.add(msg.pluginId);
-        pending.resolve(msg.sources);
-        this.callbacks.get(msg.pluginId)?.onReady(msg.sources);
-        return;
-      }
-      case "result":
-        this.callbacks.get(msg.pluginId)?.onResult(msg.requestId, msg.ok, msg.data, msg.error);
-        return;
-      case "hostCall":
-        this.callbacks.get(msg.pluginId)?.onHostCall(msg.callId, msg.method, msg.args);
-        return;
-      case "updateAvailable":
-        this.callbacks.get(msg.pluginId)?.onUpdateAvailable(msg.info);
-        return;
-      case "sourcesUpdate":
-        this.callbacks.get(msg.pluginId)?.onSourcesUpdate(msg.sources);
-        return;
-      case "registered":
-        this.callbacks.get(msg.pluginId)?.onRegistered?.(msg);
-        return;
-      case "log":
-        if (msg.pluginId) this.callbacks.get(msg.pluginId)?.onLog(msg.level, msg.args);
-        else coreLog[msg.level]("[plugin-host]", ...msg.args);
-        return;
-      case "fatal": {
-        this.readyPlugins.delete(msg.pluginId);
-        const pending = this.pendingLoads.get(msg.pluginId);
-        if (pending) {
-          clearTimeout(pending.timer);
-          this.pendingLoads.delete(msg.pluginId);
-          pending.reject(Object.assign(new Error(msg.error.message), { code: msg.error.code }));
-        }
-        this.callbacks.get(msg.pluginId)?.onFatal(msg.error);
-        return;
-      }
+      return;
     }
-  }
-
-  /** host 进程整体丢失：清理、通知各插件，由上层安排整体重启 */
-  private handleHostCrash(reason: string): void {
-    this.generation++; // 让旧进程后续消息全部失效
-    this.stopHeartbeat();
-    if (this.startTimer) {
-      clearTimeout(this.startTimer);
-      this.startTimer = null;
-    }
-    const child = this.child;
-    this.child = null;
-    this.hostReady = false;
-    this.startPromise = null;
-    if (child) {
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }
-    // 启动期就崩：reject 启动 promise，让 await ensureStarted 的 loadPlugin 失败
-    this.rejectStart?.(
-      Object.assign(new Error(`plugin host lost: ${reason}`), {
-        code: PluginErrorCodes.WORKER_CRASHED,
-      }),
-    );
-    this.resolveStart = null;
-    this.rejectStart = null;
-    // 失败所有在途加载
-    for (const pending of this.pendingLoads.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(
-        Object.assign(new Error("plugin host lost"), { code: PluginErrorCodes.WORKER_CRASHED }),
-      );
-    }
-    this.pendingLoads.clear();
-    // 通知各插件失效
-    const lost = [...this.callbacks.values()];
-    this.callbacks.clear();
-    this.readyPlugins.clear();
-    for (const cb of lost) {
-      try {
-        cb.onHostLost();
-      } catch {
-        /* ignore */
-      }
-    }
-    this.onHostLostGlobal?.();
-  }
-
-  /**
-   * 启动心跳检测并清除上一轮健康计数
-   */
-  private startHeartbeat(): void {
-    this.stopHeartbeat();
-    this.heartbeatMisses = 0;
-    this.healthyHeartbeats = 0;
-    this.heartbeatTimer = setInterval(() => {
-      if (!this.child) return;
-      if (this.heartbeatMisses > 0) this.healthyHeartbeats = 0;
-      this.heartbeatMisses++;
-      if (this.heartbeatMisses > HEARTBEAT_MAX_MISSES) {
-        coreLog.warn("[plugin-host] 心跳丢失，重启 host");
-        this.handleHostCrash("heartbeat");
-        return;
-      }
-      try {
-        this.child.postMessage({ kind: "ping" } satisfies SandboxIn);
-      } catch {
-        /* ignore */
-      }
-    }, HEARTBEAT_INTERVAL);
-  }
-
-  private stopHeartbeat(): void {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
+    if (binding.signal.aborted) return;
+    if (message.kind === "host") void this.dispatch(binding, message);
+    else if (message.kind === "log" && !app.isPackaged) {
+      const text = message.args.join(" ");
+      if (!/(?:https?:|cookie|token|authorization|[a-z]:[\\/]|\bsecret\b)/i.test(text))
+        pluginLog[message.level](binding.id, text.slice(0, 512));
     }
   }
 }

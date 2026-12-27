@@ -368,7 +368,7 @@ export interface DownloadSettings {
   dir: string | null;
   /** 下载音质 */
   quality: QualityLevel;
-  /** 模拟播放下载：NCM 用播放接口替代下载接口，避免占用每日下载次数 */
+  /** 支持时优先从播放接口获取下载地址 */
   usePlaybackForDownload: boolean;
   /** 文件名模板，支持 {artist} {title} {album}；不含子目录 */
   fileTemplate: string;
@@ -494,8 +494,6 @@ export interface SystemConfig {
     vocalSeparationEnabled: boolean;
     /** 切歌时保留人声分离效果 */
     keepVocalBalanceOnTrackChange: boolean;
-    /** 注册为 Orpheus 协议处理程序，抢占网页端「用客户端打开」 */
-    registerOrpheusProtocol: boolean;
   };
   /** 窗口几何状态（运行时自动记录，非用户主动配置） */
   windowStates: WindowStates;

@@ -47,7 +47,7 @@ export const defaultCacheDir = path.join(dataRoot, "cache");
 /** 日志根目录：应用日志 + native/ */
 export const logsDir = path.join(dataRoot, "logs");
 
-/** 插件根目录：scripts / data / logs */
+/** 插件安装记录、版本目录与各包的普通数据 */
 export const pluginsDir = path.join(dataRoot, "plugins");
 
 /** 用户手动下载的模型和独立推理运行时 */

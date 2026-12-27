@@ -5,7 +5,6 @@
 import type { ArtistProfile, TrackSource } from "@splayer/sdk";
 import { useLibraryStore } from "@/stores/library";
 import { useStreamingStore } from "@/stores/streaming";
-import { isPlatform } from "@shared/types/platform";
 import { getPlatformAdapter } from "@/services/platform";
 import { albumsToCoverItems } from "@/utils/format/coverItem";
 
@@ -39,10 +38,16 @@ export const loadArtist = async (
     await loadStreaming(id, options);
     return;
   }
-  const adapter = isPlatform(source) ? getPlatformAdapter(source).artist : undefined;
+  const adapter = getPlatformAdapter(source);
   if (options.signal?.aborted) return;
   const artistId = decodeURIComponent(id);
-  const result = await adapter?.load(artistId, options.fallbackName ?? artistId);
+  const result = adapter?.has("resource.artist")
+    ? await adapter.invoke(
+        "resource.artist",
+        { id: artistId, fallbackName: options.fallbackName ?? artistId },
+        { signal: options.signal },
+      )
+    : null;
   if (!options.signal?.aborted) options.onUpdate(result ?? null);
 };
 
@@ -50,16 +55,20 @@ export const loadArtist = async (
  * 按首屏返回的来源和歌手标识追加作品
  * @param current - 已加载的歌手资料
  * @param signal - 当前详情页的加载信号
+ * @returns 追加作品后的歌手信息
  */
 export const loadMoreArtistSongs = async (
   current: ArtistProfile,
   signal: AbortSignal,
 ): Promise<ArtistProfile> => {
-  const load = isPlatform(current.source)
-    ? getPlatformAdapter(current.source).artist?.songs
-    : undefined;
-  if (!load || !current.hasMoreSongs || signal.aborted) return current;
-  const page = await load(current.id, current.tracks.length);
+  const platform = getPlatformAdapter(current.source);
+  if (!platform?.has("resource.artistSongs") || !current.hasMoreSongs || signal.aborted)
+    return current;
+  const page = await platform.invoke(
+    "resource.artistSongs",
+    { id: current.id, offset: current.tracks.length },
+    { signal },
+  );
   if (signal.aborted) return current;
   const tracks = [...current.tracks, ...page.tracks];
   return {

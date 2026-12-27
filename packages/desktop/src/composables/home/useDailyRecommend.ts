@@ -98,6 +98,7 @@ export const useDailyRecommend = () => {
   /** 未登录且平台提供公开推荐时优先展示歌曲，否则按原有来源轮换 */
   const load = async (): Promise<void> => {
     const current = ++generation;
+    slide.value = null;
     loading.value = true;
     const kinds: HeroKind[] = ["local"];
     if (accounts.activeRecommendations?.isLoggedIn) kinds.push("daily");
@@ -114,18 +115,6 @@ export const useDailyRecommend = () => {
     }
     loading.value = false;
   };
-
-  watch(
-    [
-      () => accounts.activeProviderId,
-      () => accounts.activeRecommendations?.session,
-      () => accounts.activeLibrary?.session,
-    ],
-    () => {
-      slide.value = null;
-      void load();
-    },
-  );
 
   /** 立即播放：从代表曲目起播整组 */
   const playAll = async (): Promise<void> => {

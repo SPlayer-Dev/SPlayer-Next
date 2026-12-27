@@ -26,11 +26,20 @@ interface FloorReplyState {
 const PAGE_LIMIT = 20;
 const REPLY_LIMIT = 5;
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const status = useStatusStore();
 
-const sourceTabs = platformAdapters.flatMap(({ id, name, comments }) =>
-  comments ? [{ key: id, label: name, comments }] : [],
+const sourceTabs = computed(() =>
+  platformAdapters.value.flatMap((platform) => {
+    const track = status.commentsTrack;
+    if (
+      !platform.has("comments.list") ||
+      track?.ownerId ||
+      (track?.cloud && track.source !== platform.id)
+    )
+      return [];
+    return [{ key: platform.id, label: platform.name, platform }];
+  }),
 );
 const sourceId = ref("");
 const sortBySource = reactive(new Map<string, CommentSort>());
@@ -47,19 +56,22 @@ const [DefinePagination, CommentPagination] = createReusableTemplate();
 const expandedTranscripts = reactive(new Set<string>());
 const draggingVoice = ref<{ id: string; timeMs: number } | null>(null);
 
-let requestToken = 0;
+let request = new AbortController();
 
 const selectedSource = computed(
-  () => sourceTabs.find((source) => source.key === sourceId.value)?.comments,
+  () => sourceTabs.value.find((source) => source.key === sourceId.value)?.platform,
 );
-
-const currentSort = computed(
-  () => sortBySource.get(sourceId.value) ?? selectedSource.value?.sorts[0],
-);
+const currentSort = computed(() => {
+  const sorts = selectedSource.value?.commentSorts;
+  const current = sortBySource.get(sourceId.value);
+  return current && sorts?.includes(current) ? current : sorts?.[0];
+});
 const sortOptions = computed(() =>
-  (selectedSource.value?.sorts ?? []).map((key) => ({
+  (selectedSource.value?.commentSorts ?? []).map((key) => ({
     value: key,
-    label: t(`comments.sort.${key}`),
+    label: te("comments.sort." + key)
+      ? t("comments.sort." + key)
+      : (selectedSource.value?.commentLabels?.[key] ?? key),
   })),
 );
 
@@ -69,7 +81,8 @@ const resetList = (): void => {
   draggingVoice.value = null;
   expandedTranscripts.clear();
   for (const key of Object.keys(floorReplies)) delete floorReplies[key];
-  requestToken += 1;
+  request.abort();
+  request = new AbortController();
   items.value = [];
   currentPage.value = 0;
   nextCursor.value = undefined;
@@ -130,9 +143,13 @@ const handleVoiceSeek = (item: MusicCommentItem, value: number): void => {
   });
 };
 
-/** 判断评论是否支持展开楼中楼回复 */
+/**
+ * 判断评论是否支持展开楼中楼回复
+ * @param item - 当前评论
+ * @returns 是否可以继续加载回复
+ */
 const canExpandReplies = (item: MusicCommentItem): boolean =>
-  Boolean(selectedSource.value?.getMusicCommentReplies && item.hasMoreReply && item.replyTotal);
+  Boolean(selectedSource.value?.has("comments.replies") && item.hasMoreReply && item.replyTotal);
 
 /**
  * 加载某条评论的楼中楼回复
@@ -142,7 +159,7 @@ const canExpandReplies = (item: MusicCommentItem): boolean =>
 const fetchReplies = async (item: MusicCommentItem, loadMore: boolean): Promise<void> => {
   const track = status.commentsTrack;
   const source = selectedSource.value;
-  if (!track || !source?.getMusicCommentReplies) return;
+  if (!track || !source?.has("comments.replies")) return;
 
   const state = (floorReplies[item.id] ??= reactive<FloorReplyState>({
     list: [],
@@ -156,16 +173,20 @@ const fetchReplies = async (item: MusicCommentItem, loadMore: boolean): Promise<
   if (loadMore) state.loadingMore = true;
   else state.loadingInitial = true;
 
-  const token = requestToken;
+  const { signal } = request;
   try {
-    const data = await source.getMusicCommentReplies({
-      track: toRaw(track),
-      commentId: item.id,
-      threadId: item.threadId,
-      limit: REPLY_LIMIT,
-      cursor: loadMore ? state.nextCursor : undefined,
-    });
-    if (token !== requestToken) return;
+    const data = await source.invoke(
+      "comments.replies",
+      {
+        track: toRaw(track),
+        commentId: item.id,
+        threadId: item.threadId,
+        limit: REPLY_LIMIT,
+        cursor: loadMore ? state.nextCursor : undefined,
+      },
+      { signal },
+    );
+    if (signal.aborted) return;
 
     const seen = new Set(state.list.map((entry) => entry.id));
     for (const reply of data.list) {
@@ -178,7 +199,7 @@ const fetchReplies = async (item: MusicCommentItem, loadMore: boolean): Promise<
     state.nextCursor = data.nextCursor;
     if (!loadMore) state.expanded = state.list.length > 0 || state.hasMore;
   } catch (err) {
-    if (token === requestToken) toast.error(err instanceof Error ? err.message : String(err));
+    if (!signal.aborted) toast.error(err instanceof Error ? err.message : String(err));
   } finally {
     state.loadingInitial = false;
     state.loadingMore = false;
@@ -202,19 +223,23 @@ const fetchPage = async (): Promise<void> => {
   if (!track || !source || !currentSort.value || loading.value) return;
   if (currentPage.value && !hasMore.value) return;
 
-  const token = requestToken;
+  const { signal } = request;
   const page = currentPage.value + 1;
   loading.value = true;
   error.value = "";
   try {
-    const data = await source.getMusicComments({
-      sort: currentSort.value,
-      track: toRaw(track),
-      page,
-      limit: PAGE_LIMIT,
-      cursor: nextCursor.value,
-    });
-    if (token !== requestToken) return;
+    const data = await source.invoke(
+      "comments.list",
+      {
+        sort: currentSort.value,
+        track: toRaw(track),
+        page,
+        limit: PAGE_LIMIT,
+        cursor: nextCursor.value,
+      },
+      { signal },
+    );
+    if (signal.aborted) return;
     const seen = new Set(items.value.map((entry) => entry.id));
     const appended = data.list.filter((entry) => {
       if (seen.has(entry.id)) return false;
@@ -226,11 +251,11 @@ const fetchPage = async (): Promise<void> => {
     nextCursor.value = data.nextCursor;
     hasMore.value = data.hasMore;
   } catch (err) {
-    if (token !== requestToken) return;
+    if (signal.aborted) return;
     error.value = err instanceof Error ? err.message : String(err);
     if (page === 1) toast.error(error.value);
   } finally {
-    if (token === requestToken) loading.value = false;
+    if (!signal.aborted) loading.value = false;
   }
 };
 
@@ -255,7 +280,7 @@ const selectSource = (key: string): void => {
  * @param key - 菜单选中的排序键
  */
 const selectSort = (key: string | number | boolean): void => {
-  const sort = selectedSource.value?.sorts.find((value) => value === key);
+  const sort = selectedSource.value?.commentSorts?.find((value) => value === key);
   if (!sort || sort === currentSort.value) return;
   sortBySource.set(sourceId.value, sort);
   refresh();
@@ -267,22 +292,34 @@ const loadMore = (): void => {
 };
 
 watch(
-  () => (status.commentsOpen ? status.commentsTrack : null),
-  (track) => {
+  [() => (status.commentsOpen ? status.commentsTrack : null), sourceTabs],
+  ([track, tabs], [previous, previousTabs]) => {
     if (!track) {
       sortBySource.clear();
       resetList();
       return;
     }
-    const preferred = sourceTabs.find((source) => source.key === track.source);
-    sourceId.value = preferred?.key ?? (sourceId.value || sourceTabs[0]?.key || "");
+    const prior = tabs.find((tab) => tab.key === sourceId.value);
+    // 只切换其他平台时保留当前分页、展开的回复和语音播放
+    if (
+      track === previous &&
+      prior &&
+      previousTabs?.some(
+        ({ platform }) =>
+          platform.instance === prior.platform.instance && platform.id === prior.key,
+      )
+    )
+      return;
+    const preferred = tabs.find((tab) => tab.key === track.source);
+    sourceId.value =
+      (track === previous ? prior : preferred)?.key ?? prior?.key ?? tabs[0]?.key ?? "";
     refresh();
   },
   { immediate: true },
 );
 
 onBeforeUnmount(() => {
-  requestToken += 1;
+  request.abort();
   transcriptObserver.disconnect();
   stopVoice();
 });

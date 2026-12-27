@@ -39,8 +39,12 @@ export const buildTrackIdentity = (track: Track): string => {
 export const buildFingerprint = (track: Track): string =>
   `${FINGERPRINT_VERSION}|${buildTrackIdentity(track)}`;
 
-/** 解析 extra JSON */
-const parseExtra = (raw: string | null): LyricMatchExtra | undefined => {
+/**
+ * 还原匹配候选的附加标识，损坏的数据不影响按 ID 取词
+ * @param raw - 数据库中的附加信息
+ * @returns 提供方需要的附加标识
+ */
+export const parseLyricExtra = (raw: string | null): LyricMatchExtra | undefined => {
   if (!raw) return undefined;
   try {
     const parsed = JSON.parse(raw);
@@ -50,7 +54,12 @@ const parseExtra = (raw: string | null): LyricMatchExtra | undefined => {
   }
 };
 
-/** 命中且未过期返回记录；过期/未命中返回 null */
+/**
+ * 读取指定提供方的歌词匹配记录
+ * @param fingerprint - 歌名、歌手和时长生成的指纹
+ * @param platform - 包含插件与平台标识的来源键
+ * @returns 未过期的匹配记录，未命中时返回空
+ */
 export const getMatchedId = (fingerprint: string, platform: Platform): MatchedRecord | null => {
   const row = getDb()
     .prepare(
@@ -62,7 +71,7 @@ export const getMatchedId = (fingerprint: string, platform: Platform): MatchedRe
   if (Date.now() - row.matched_at > TTL_MS) return null;
   return {
     platformId: row.platform_id,
-    extra: parseExtra(row.extra),
+    extra: parseLyricExtra(row.extra),
   };
 };
 

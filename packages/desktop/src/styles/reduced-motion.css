@@ -11,7 +11,6 @@ html[data-reduced-motion] {
     [class*="slide-left-"],
     [class*="slide-up-"],
     [class*="scale-switch-"],
-    [class*="plugin-source-"],
     .motion-enter
   ) {
     /* 覆盖 TransitionGroup 重排时写入的内联位移 */

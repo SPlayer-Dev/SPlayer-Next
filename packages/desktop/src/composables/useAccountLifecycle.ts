@@ -1,9 +1,8 @@
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { getPlatformName, platformAdapters, platformIds, isPlatform } from "@/services/platform";
 import type { SessionNotice } from "@shared/types/apis";
-import { ALL_PLATFORMS } from "@shared/types/platform";
 import { cancelPendingTransition, exitHeartMode, stop } from "@/core/player";
 import { scheduleNextTrackPreload } from "@/services/nextTrackPreloader";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { isPrivateTrack } from "@shared/utils/track";
 import { useMediaStore } from "@/stores/media";
 import { useAccountStore } from "@/stores/account";
 import { useStatusStore } from "@/stores/status";
@@ -15,8 +14,13 @@ export const useAccountLifecycle = (): void => {
   const status = useStatusStore();
   const { t } = useI18n();
 
-  /** 登录失效仅清理对应平台，存储故障保留已有资料并提示处理方式 */
-  const handleSessionNotice = ({ platform, reason }: SessionNotice): void => {
+  /**
+   * 登录失效仅清理对应平台，存储故障保留已有资料并提示处理方式
+   * @param notice - 主进程发送的平台和会话变化原因
+   */
+  const handleSessionNotice = (notice: SessionNotice): void => {
+    const { platform, reason } = notice;
+    if (!isPlatform(platform)) return;
     if (reason === "expired" || reason === "changed") {
       accounts.reset(platform);
       if (reason === "changed") {
@@ -25,7 +29,7 @@ export const useAccountLifecycle = (): void => {
       }
     }
     toast.warning(
-      t(`settings.platformLogin.toast.${reason}`, { name: PLATFORM_SHORT_NAME[platform] }),
+      t(`settings.platformLogin.toast.${reason}`, { name: getPlatformName(platform) }),
       {
         duration: 9000,
         closable: true,
@@ -33,30 +37,39 @@ export const useAccountLifecycle = (): void => {
     );
   };
 
-  for (const platform of ALL_PLATFORMS) {
-    watch(
-      () => accounts.getLibrary(platform)?.session,
-      () => {
-        if (status.heartProvider === platform) exitHeartMode();
-        if (platform === "kugou" && isKGCloudTrack(useMediaStore().track)) {
+  // 会话切换或插件停用后，旧的预载地址与私人曲目不再可用
+  watch(
+    () =>
+      new Map(
+        platformAdapters.value.map(({ id, instance }) => {
+          const profile = accounts.getProfile(id);
+          return [id, { instance, userId: profile?.userId, vip: profile?.isVip }];
+        }),
+      ),
+    (current, previous) => {
+      let refresh = false;
+      for (const [id, old] of previous) {
+        const next = current.get(id);
+        const changed = old.userId !== next?.userId || old.instance !== next?.instance;
+        if (!changed && old.vip === next?.vip) continue;
+        cancelPendingTransition(id);
+        refresh = true;
+        if (!changed) continue;
+        if (status.heartProvider === id) exitHeartMode();
+        const track = useMediaStore().track;
+        if (
+          track?.source === id &&
+          isPrivateTrack(track) &&
+          (!next || track.ownerId !== next.userId)
+        ) {
           status.currentSource = null;
           void stop();
         }
-      },
-      { flush: "sync" },
-    );
-  }
-
-  // 换号或会员权益变更后，已预载的 QM 地址可能不再属于当前会话
-  watch(
-    [() => accounts.getProfile("qqmusic")?.userId, () => accounts.getProfile("qqmusic")?.isVip],
-    () => {
-      cancelPendingTransition("qqmusic");
-      queueMicrotask(scheduleNextTrackPreload);
+      }
+      if (refresh) queueMicrotask(scheduleNextTrackPreload);
     },
     { flush: "sync" },
   );
-
   onMounted(async () => {
     accounts.restore();
     const notices = await window.api.apis.getSessionNotices();
@@ -64,9 +77,12 @@ export const useAccountLifecycle = (): void => {
   });
   onScopeDispose(window.api.apis.onSessionNotice(handleSessionNotice));
 
-  /** 聚焦时同步已登录账号，定时校验仅更新登录状态 */
+  /**
+   * 聚焦时同步已登录账号，定时校验仅更新登录状态
+   * @param reloadContent - 是否同时刷新账号的个人曲库
+   */
   const validate = (reloadContent: boolean): void => {
-    for (const platform of ALL_PLATFORMS) {
+    for (const platform of platformIds.value) {
       if (accounts.getProfile(platform)) void accounts.checkStatus(platform, reloadContent);
     }
   };

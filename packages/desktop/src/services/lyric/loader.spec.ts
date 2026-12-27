@@ -1,5 +1,6 @@
+import { registerTestPlatforms } from "../../../tests/platforms";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track, TrackSource } from "@splayer/sdk";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
@@ -21,7 +22,7 @@ vi.mock("@/services/lyric/preload", () => ({
 const mockResolveOnlineByPreference = vi.fn();
 const mockResolveTTMLOverlay = vi.fn();
 const mockResolveUserLyric = vi.fn();
-const mockResolvePluginLyric = vi.fn();
+const mockResolveSupplementalLyric = vi.fn();
 const mockResolveStreamingByPreference = vi.fn();
 
 vi.mock("@/services/lyric/resolve", async (importOriginal) => {
@@ -31,14 +32,14 @@ vi.mock("@/services/lyric/resolve", async (importOriginal) => {
     resolveOnlineByPreference: (...args: unknown[]) => mockResolveOnlineByPreference(...args),
     resolveTTMLOverlay: (...args: unknown[]) => mockResolveTTMLOverlay(...args),
     resolveUserLyric: (...args: unknown[]) => mockResolveUserLyric(...args),
-    resolvePluginLyric: (...args: unknown[]) => mockResolvePluginLyric(...args),
+    resolveSupplementalLyric: (...args: unknown[]) => mockResolveSupplementalLyric(...args),
     resolveStreamingByPreference: (...args: unknown[]) => mockResolveStreamingByPreference(...args),
   };
 });
 
 import { loadForTrack } from "./loader";
 
-const createTrack = (id: string, source: TrackSource = "netease"): Track => ({
+const createTrack = (id: string, source: TrackSource = "alpha"): Track => ({
   id,
   source,
   title: `Song ${id}`,
@@ -73,13 +74,11 @@ const mockWindowApi = {
     updatePlaybackState: vi.fn(),
     updateLyricLine: vi.fn(),
   },
-  plugins: {
-    matchLyric: vi.fn(),
-  },
 };
 
 // @ts-expect-error test mock
 window.api = mockWindowApi;
+beforeAll(() => registerTestPlatforms());
 
 describe("lyric loader", () => {
   beforeEach(() => {
@@ -91,7 +90,7 @@ describe("lyric loader", () => {
     mockResolveOnlineByPreference.mockResolvedValue(null);
     mockResolveTTMLOverlay.mockResolvedValue(null);
     mockResolveUserLyric.mockResolvedValue(null);
-    mockResolvePluginLyric.mockResolvedValue(null);
+    mockResolveSupplementalLyric.mockResolvedValue(null);
     mockResolveStreamingByPreference.mockResolvedValue(null);
 
     // @ts-expect-error test mock
@@ -126,7 +125,7 @@ describe("lyric loader", () => {
     media.track = track;
     const pinned = {
       pinned: true,
-      source: { source: "online", format: "lrc", platform: "kugou" },
+      source: { source: "online", format: "lrc", platform: "gamma" },
       input: { content: "[00:01.00]手动选择的歌词" },
     };
     preloadedResult.hit = true;
@@ -136,7 +135,7 @@ describe("lyric loader", () => {
     await loadForTrack(null);
 
     expect(mockResolveTTMLOverlay).not.toHaveBeenCalled();
-    expect(media.activeLyric).toMatchObject({ platform: "kugou", format: "lrc" });
+    expect(media.activeLyric).toMatchObject({ platform: "gamma", format: "lrc" });
   });
 
   it("在线多平台并发查询时，先到达的候选歌词立即上屏展示", async () => {
@@ -148,7 +147,7 @@ describe("lyric loader", () => {
       async (_track, options: { onCandidate?: (res: unknown) => void }) => {
         // 平台 A 先到并触发 onCandidate
         options.onCandidate?.({
-          source: { source: "online", format: "lrc", platform: "netease" },
+          source: { source: "online", format: "lrc", platform: "alpha" },
           input: { content: "[00:01.00]平台A优先到达的歌词" },
         });
 
@@ -158,7 +157,7 @@ describe("lyric loader", () => {
         expect(media.parsedLyric[0].words[0].word).toContain("平台A优先到达的歌词");
 
         return {
-          source: { source: "online", format: "lrc", platform: "netease" },
+          source: { source: "online", format: "lrc", platform: "alpha" },
           input: { content: "[00:01.00]平台A优先到达的歌词" },
         };
       },
@@ -177,14 +176,14 @@ describe("lyric loader", () => {
       async (_track, options: { onCandidate?: (res: unknown) => void }) => {
         // 优质歌词 QRC 先到
         options.onCandidate?.({
-          source: { source: "online", format: "qrc", platform: "qqmusic" },
+          source: { source: "online", format: "qrc", platform: "beta" },
           input: { content: "[1000,1000]优质逐词歌词(1000,1000)" },
         });
         expect(media.activeLyric?.format).toBe("qrc");
 
         // 迟到的普通 LRC 试图通过 onCandidate 提交
         options.onCandidate?.({
-          source: { source: "online", format: "lrc", platform: "kugou" },
+          source: { source: "online", format: "lrc", platform: "gamma" },
           input: { content: "[00:01.00]迟到的普通LRC" },
         });
 
@@ -192,7 +191,7 @@ describe("lyric loader", () => {
         expect(media.activeLyric?.format).toBe("qrc");
 
         return {
-          source: { source: "online", format: "lrc", platform: "kugou" },
+          source: { source: "online", format: "lrc", platform: "gamma" },
           input: { content: "[00:01.00]迟到的普通LRC" },
         };
       },
@@ -212,20 +211,20 @@ describe("lyric loader", () => {
       async (_track, options: { onCandidate?: (res: unknown) => void }) => {
         // 普通 LRC 先到
         options.onCandidate?.({
-          source: { source: "online", format: "lrc", platform: "netease" },
+          source: { source: "online", format: "lrc", platform: "alpha" },
           input: { content: "[00:01.00]普通LRC" },
         });
         expect(media.activeLyric?.format).toBe("lrc");
 
         // 逐词 QRC 后到
         options.onCandidate?.({
-          source: { source: "online", format: "qrc", platform: "qqmusic" },
+          source: { source: "online", format: "qrc", platform: "beta" },
           input: { content: "[1000,1000]逐词QRC(1000,1000)" },
         });
         expect(media.activeLyric?.format).toBe("qrc");
 
         return {
-          source: { source: "online", format: "qrc", platform: "qqmusic" },
+          source: { source: "online", format: "qrc", platform: "beta" },
           input: { content: "[1000,1000]逐词QRC(1000,1000)" },
         };
       },
@@ -246,7 +245,7 @@ describe("lyric loader", () => {
     });
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "lrc", platform: "netease" },
+      source: { source: "online", format: "lrc", platform: "alpha" },
       input: { content: "[00:01.00]基础在线歌词" },
     });
     mockResolveTTMLOverlay.mockReturnValue(ttmlPromise);
@@ -269,7 +268,7 @@ describe("lyric loader", () => {
 </tt>`;
 
     resolveTTMLPromise({
-      source: { source: "online", format: "ttml", platform: "netease" },
+      source: { source: "online", format: "ttml", platform: "alpha" },
       input: { content: validTTML },
     });
 
@@ -291,7 +290,7 @@ describe("lyric loader", () => {
     });
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "lrc", platform: "netease" },
+      source: { source: "online", format: "lrc", platform: "alpha" },
       input: { content: "[00:01.00]现有有效歌词" },
     });
     mockResolveTTMLOverlay.mockReturnValue(ttmlPromise);
@@ -301,7 +300,7 @@ describe("lyric loader", () => {
 
     // TTML 返回了畸形/空内容
     resolveTTMLPromise({
-      source: { source: "online", format: "ttml", platform: "netease" },
+      source: { source: "online", format: "ttml", platform: "alpha" },
       input: { content: "这是完全无法解析出时间轴的无效内容" },
     });
 
@@ -347,7 +346,7 @@ describe("lyric loader", () => {
     const track = createTrack("song_7");
     media.track = track;
 
-    mockResolvePluginLyric.mockResolvedValue({
+    mockResolveSupplementalLyric.mockResolvedValue({
       source: { source: "online", format: "lrc" },
       input: { content: "[00:01.00]插件极速歌词" },
     });
@@ -369,7 +368,7 @@ describe("lyric loader", () => {
     media.track = createTrack("song_shift");
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "lrc", platform: "qqmusic", timeShiftMs: -3000 },
+      source: { source: "online", format: "lrc", platform: "beta", timeShiftMs: -3000 },
       input: { content: "[00:05.00]偏晚的歌词" },
     });
 
@@ -395,7 +394,7 @@ describe("lyric loader", () => {
 
     await loadForTrack(null);
 
-    expect(mockResolvePluginLyric).not.toHaveBeenCalled();
+    expect(mockResolveSupplementalLyric).not.toHaveBeenCalled();
     expect(media.parsedLyric[0].words[0].word).toContain("服务端歌词");
   });
 
@@ -407,12 +406,12 @@ describe("lyric loader", () => {
       async (_track, options: { onCandidate?: (res: unknown) => void }) => {
         // 候选 LRC 先到并上屏，触发一次 TTML
         options.onCandidate?.({
-          source: { source: "online", format: "lrc", platform: "netease" },
+          source: { source: "online", format: "lrc", platform: "alpha" },
           input: { content: "[00:01.00]先到的LRC" },
         });
         // 最终结果 QRC 更优，再次走到 TTML 触发点
         return {
-          source: { source: "online", format: "qrc", platform: "qqmusic" },
+          source: { source: "online", format: "qrc", platform: "beta" },
           input: { content: "[1000,1000]更优的QRC(1000,1000)" },
         };
       },
@@ -431,12 +430,12 @@ describe("lyric loader", () => {
     const media = useMediaStore();
     media.track = createTrack("song_9");
 
-    mockResolvePluginLyric.mockResolvedValue({
+    mockResolveSupplementalLyric.mockResolvedValue({
       source: { source: "online", format: "qrc" },
       input: { content: "[1000,1000]插件优质QRC(1000,1000)" },
     });
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "lrc", platform: "netease" },
+      source: { source: "online", format: "lrc", platform: "alpha" },
       input: { content: "[00:01.00]内置普通LRC" },
     });
 
@@ -453,12 +452,12 @@ describe("lyric loader", () => {
     const media = useMediaStore();
     media.track = createTrack("song_10");
 
-    mockResolvePluginLyric.mockResolvedValue({
+    mockResolveSupplementalLyric.mockResolvedValue({
       source: { source: "online", format: "lrc" },
       input: { content: "[00:01.00]插件普通LRC" },
     });
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "qrc", platform: "qqmusic" },
+      source: { source: "online", format: "qrc", platform: "beta" },
       input: { content: "[1000,1000]内置优质QRC(1000,1000)" },
     });
 
@@ -481,7 +480,7 @@ describe("lyric loader", () => {
         return promiseA;
       }
       return {
-        source: { source: "online", format: "lrc", platform: "netease" },
+        source: { source: "online", format: "lrc", platform: "alpha" },
         input: { content: "[00:01.00]歌曲B的歌词" },
       };
     });
@@ -497,7 +496,7 @@ describe("lyric loader", () => {
 
     // 此时歌曲 A 迟到了很久才返回
     resolveSongA({
-      source: { source: "online", format: "qrc", platform: "qqmusic" },
+      source: { source: "online", format: "qrc", platform: "beta" },
       input: { content: "[1000,1000]歌曲A迟到的歌词(1000,1000)" },
     });
     await loadPromiseA;
@@ -506,7 +505,7 @@ describe("lyric loader", () => {
     expect(media.parsedLyric[0].words[0].word).toContain("歌曲B的歌词");
   });
 
-  it("偏好指定平台：当前展示高优先级 QRC 时，切换偏好为KG (KRC) 必须成功替换展示", async () => {
+  it("偏好指定平台：当前展示高优先级 QRC 时，切换偏好为(KRC) 必须成功替换展示", async () => {
     const settings = useSettingsStore();
     const media = useMediaStore();
     const track = createTrack("song_pref_switch");
@@ -514,24 +513,24 @@ describe("lyric loader", () => {
 
     // 先加载 QM的 QRC
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "qrc", platform: "qqmusic" },
+      source: { source: "online", format: "qrc", platform: "beta" },
       input: { content: "[1000,1000]QMQRC歌词(1000,1000)" },
     });
     await loadForTrack(null);
     expect(media.activeLyric?.format).toBe("qrc");
-    expect(media.activeLyric?.platform).toBe("qqmusic");
+    expect(media.activeLyric?.platform).toBe("beta");
 
-    // 用户在播放器中点击切换偏好为KG (KRC)
+    // 用户在播放器中点击切换偏好为(KRC)
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "krc", platform: "kugou" },
+      source: { source: "online", format: "krc", platform: "gamma" },
       input: { content: "[00:01.000]<0,1000>KGKRC歌词" },
     });
-    settings.lyric.lyricSourcePreference = "kugou";
+    settings.lyric.lyricSourcePreference = "gamma";
 
     await vi.waitFor(() => {
       expect(media.activeLyric?.format).toBe("krc");
     });
-    expect(media.activeLyric?.platform).toBe("kugou");
+    expect(media.activeLyric?.platform).toBe("gamma");
     expect(media.parsedLyric[0].words[0].word).toContain("KGKRC歌词");
   });
 
@@ -542,22 +541,22 @@ describe("lyric loader", () => {
     media.track = track;
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "qrc", platform: "qqmusic" },
+      source: { source: "online", format: "qrc", platform: "beta" },
       input: { content: "[1000,1000]原优质QRC(1000,1000)" },
     });
     await loadForTrack(null);
     expect(media.activeLyric?.format).toBe("qrc");
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "lrc", platform: "netease" },
+      source: { source: "online", format: "lrc", platform: "alpha" },
       input: { content: "[00:01.00]NCM普通LRC歌词" },
     });
-    settings.lyric.lyricSourcePreference = "netease";
+    settings.lyric.lyricSourcePreference = "alpha";
 
     await vi.waitFor(() => {
       expect(media.activeLyric?.format).toBe("lrc");
     });
-    expect(media.activeLyric?.platform).toBe("netease");
+    expect(media.activeLyric?.platform).toBe("alpha");
     expect(media.parsedLyric[0].words[0].word).toContain("NCM普通LRC歌词");
   });
 
@@ -568,14 +567,14 @@ describe("lyric loader", () => {
     media.track = track;
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "qrc", platform: "qqmusic" },
+      source: { source: "online", format: "qrc", platform: "beta" },
       input: { content: "[1000,1000]他站优质QRC(1000,1000)" },
     });
     await loadForTrack(null);
     expect(media.activeLyric?.format).toBe("qrc");
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "lrc", platform: "netease" },
+      source: { source: "online", format: "lrc", platform: "alpha" },
       input: { content: "[00:01.00]自身平台普通LRC歌词" },
     });
     settings.lyric.lyricSourcePreference = "self";
@@ -583,7 +582,7 @@ describe("lyric loader", () => {
     await vi.waitFor(() => {
       expect(media.activeLyric?.format).toBe("lrc");
     });
-    expect(media.activeLyric?.platform).toBe("netease");
+    expect(media.activeLyric?.platform).toBe("alpha");
     expect(media.parsedLyric[0].words[0].word).toContain("自身平台普通LRC歌词");
   });
   it("切回智能匹配：切换前的旧歌词不参与格式比较，新结果直接替换", async () => {
@@ -592,15 +591,15 @@ describe("lyric loader", () => {
     media.track = createTrack("song_back_to_auto");
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "qrc", platform: "qqmusic" },
+      source: { source: "online", format: "qrc", platform: "beta" },
       input: { content: "[1000,1000]QM优先QRC(1000,1000)" },
     });
     await loadForTrack(null);
-    settings.lyric.lyricSourcePreference = "qqmusic";
+    settings.lyric.lyricSourcePreference = "beta";
     await vi.waitFor(() => expect(mockResolveOnlineByPreference).toHaveBeenCalledTimes(2));
 
     mockResolveOnlineByPreference.mockResolvedValue({
-      source: { source: "online", format: "lrc", platform: "netease" },
+      source: { source: "online", format: "lrc", platform: "alpha" },
       input: { content: "[00:01.00]智能匹配LRC" },
     });
     settings.lyric.lyricSourcePreference = "auto";
@@ -608,6 +607,6 @@ describe("lyric loader", () => {
     await vi.waitFor(() => {
       expect(media.activeLyric?.format).toBe("lrc");
     });
-    expect(media.activeLyric?.platform).toBe("netease");
+    expect(media.activeLyric?.platform).toBe("alpha");
   });
 });

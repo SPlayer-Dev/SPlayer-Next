@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { trackKey, sameTrack } from "@/utils/track";
-import type { Artist, Track, TrackSource } from "@splayer/sdk";
-import type { PlaybackContext } from "@shared/types/player";
+import { TrackFee, type PlaybackContext, type Track, type TrackSource } from "@splayer/sdk";
+import { hasTrackSource } from "@/core/player/candidate";
+import { trackKey, sameTrack } from "@shared/utils/track";
 import type { CollectionType } from "@/types/collection";
 import type {
   SongListSortScope,
@@ -23,7 +23,12 @@ import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
 import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
-import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
+import {
+  albumTarget,
+  artistTarget,
+  canNavigateToResource,
+  navigateToResource,
+} from "@/utils/navigate";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
 import * as player from "@/core/player";
 
@@ -97,54 +102,6 @@ const textCollator = new Intl.Collator(undefined, {
 
 /** 同 ID 的其他平台曲目不应高亮或触发暂停 */
 const isCurrentTrack = (item: Track): boolean => sameTrack(media.track, item);
-
-/**
- * 判断曲目的专辑是否可跳转详情
- * @param item - 列表中的曲目
- * @returns 是否提供专辑链接
- */
-const isAlbumLinkable = (item: Track): boolean => {
-  if (!item.album?.name || item.source === "plugin") return false;
-  return item.source === "local" || !!item.album.id;
-};
-
-/**
- * 判断曲目的歌手是否可跳转详情
- * @param item - 列表中的曲目
- * @param artist - 待展示的歌手
- * @returns 是否提供歌手链接
- */
-const isArtistLinkable = (item: Track, artist: Artist): boolean => {
-  if (!artist.name || item.source === "plugin") return false;
-  return item.source === "local" || !!artist.id;
-};
-
-/**
- * 打开曲目所属来源的歌手详情
- * @param item - 列表中的曲目
- * @param artist - 要打开的歌手
- */
-const goArtist = (item: Track, artist: Artist): void => {
-  if (!isArtistLinkable(item, artist)) return;
-  navigateToArtist(artist.name, {
-    source: item.source,
-    artistId: artist.id,
-    serverId: item.serverId,
-  });
-};
-
-/**
- * 打开曲目所属来源的专辑详情
- * @param item - 列表中的曲目
- */
-const goAlbum = (item: Track): void => {
-  if (!isAlbumLinkable(item)) return;
-  navigateToAlbum(item.album?.name, {
-    source: item.source,
-    albumId: item.album?.id,
-    serverId: item.serverId,
-  });
-};
 
 /** 未指定作用域时的组件内排序偏好 */
 const localSortPreference = ref<SongListSortPreference>({ field: "none", order: "asc" });
@@ -572,7 +529,7 @@ defineExpose({
         :item-fixed="!discLayout"
         :exact-item-heights="discItemHeights"
         :padding-bottom="isFloatingPlayerBar ? PLAYER_BAR_GAP : 80"
-        :get-item-key="(item: Track, index: number) => `${item.id}:${index}`"
+        :get-item-key="(item: Track, index: number) => `${trackKey(item)}:${index}`"
         height="100%"
         @scroll="onScroll"
         @reach-bottom="emit('reachBottom')"
@@ -630,12 +587,7 @@ defineExpose({
                 <span>{{ t("songList.batch.addToQueue") }}</span>
               </SButton>
               <SButton
-                v-if="
-                  source !== 'local' &&
-                  source !== 'plugin' &&
-                  !batch.hasPrivateFiles.value &&
-                  settings.system.download.enabled
-                "
+                v-if="batch.canDownload.value"
                 variant="ghost"
                 size="small"
                 :disabled="batch.selectedCount.value === 0"
@@ -905,6 +857,9 @@ defineExpose({
                     >
                       {{ item.title }}
                     </span>
+                    <span v-if="!hasTrackSource(item)" class="shrink-0 text-xs opacity-60">
+                      {{ t("playlist.sourceUnavailable") }}
+                    </span>
                     <IconSpExplicit
                       v-if="item.explicit && !settings.preset.hideExplicitTag"
                       :aria-label="t('songList.explicitTagLabel')"
@@ -958,7 +913,7 @@ defineExpose({
                       {{ getQualityLabel(item.quality) }}
                     </STag>
                     <STag
-                      v-if="item.fee === 1 && !settings.preset.hideVipTag"
+                      v-if="item.fee === TrackFee.Premium && !settings.preset.hideVipTag"
                       type="error"
                       variant="outline"
                       size="tiny"
@@ -967,7 +922,7 @@ defineExpose({
                       VIP
                     </STag>
                     <STag
-                      v-else-if="item.fee === 4 && !settings.preset.hideVipTag"
+                      v-else-if="item.fee === TrackFee.Purchase && !settings.preset.hideVipTag"
                       type="error"
                       variant="outline"
                       size="tiny"
@@ -980,11 +935,11 @@ defineExpose({
                         <span
                           class="transition-opacity"
                           :class="
-                            isArtistLinkable(item, artist)
+                            canNavigateToResource(artistTarget(item, artist))
                               ? 'cursor-pointer hover:opacity-70'
                               : 'opacity-50'
                           "
-                          @click.stop="goArtist(item, artist)"
+                          @click.stop="navigateToResource(artistTarget(item, artist))"
                         >
                           {{ artist.name }}
                         </span>
@@ -1005,8 +960,12 @@ defineExpose({
               >
                 <span
                   class="transition-opacity"
-                  :class="isAlbumLinkable(item) ? 'cursor-pointer hover:opacity-70' : 'opacity-50'"
-                  @click.stop="goAlbum(item)"
+                  :class="
+                    canNavigateToResource(albumTarget(item))
+                      ? 'cursor-pointer hover:opacity-70'
+                      : 'opacity-50'
+                  "
+                  @click.stop="navigateToResource(albumTarget(item))"
                 >
                   {{ item.album?.name || t("collection.unknownAlbum") }}
                 </span>

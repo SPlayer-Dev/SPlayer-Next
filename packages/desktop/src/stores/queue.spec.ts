@@ -1,5 +1,5 @@
+import type { PlaybackContext, PlaybackQueueItem } from "@splayer/sdk";
 import type { Track } from "@splayer/sdk";
-import type { PlaybackContext, PlaybackQueueItem } from "@shared/types/player";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const storage = vi.hoisted(() => ({

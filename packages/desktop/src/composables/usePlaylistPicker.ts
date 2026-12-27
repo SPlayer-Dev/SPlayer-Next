@@ -1,6 +1,6 @@
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { getPlatformName } from "@/services/platform";
 import type { Track } from "@splayer/sdk";
-import { isKGCloudTrack } from "@shared/utils/platform/kugou";
+import { isPrivateTrack } from "@shared/utils/track";
 import type { ContentScope } from "@/types/collection";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
@@ -29,13 +29,13 @@ export const usePlaylistPicker = () => {
     const source = items[0].source;
     if (
       !accounts.supportsPlaylistAdd(source) ||
-      items.some((item) => item.source !== source || isKGCloudTrack(item))
+      items.some((item) => item.source !== source || isPrivateTrack(item))
     )
       return;
     const scope: ContentScope = source === "local" ? "local" : "online";
     const library = accounts.getLibrary(source);
     if (scope === "online" && library && !library.isLoggedIn) {
-      toast.warning(t("liked.toast.needLogin", { name: PLATFORM_SHORT_NAME[library.provider] }));
+      toast.warning(t("liked.toast.needLogin", { name: getPlatformName(library.provider) }));
       return;
     }
     tracks.value = items;

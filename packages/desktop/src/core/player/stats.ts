@@ -9,7 +9,7 @@
  * 墙钟用 Date.now() 差值,不依赖定时器与 position 事件,窗口隐藏时也准确。
  */
 
-import { trackKey } from "@/utils/track";
+import { trackKey } from "@shared/utils/track";
 import type { Track } from "@splayer/sdk";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";

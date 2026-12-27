@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import {
+  audioMatchPlatforms,
+  getPlatformName,
+  lyricPlatforms,
+  platformOrder,
+} from "@/services/platform";
 import type { Platform } from "@splayer/sdk";
-import { ALL_PLATFORMS } from "@shared/types/platform";
 import { useSortable } from "@vueuse/integrations/useSortable";
 
 import { useSettingsStore } from "@/stores/settings";
@@ -17,11 +21,13 @@ const open = ref(false);
 const list = ref<Platform[]>([]);
 const listEl = ref<HTMLElement | null>(null);
 
-watch(open, (val) => {
-  if (val)
-    list.value = [
-      ...(props.audio ? settings.player.audioSourceOrder : settings.lyric.lyricSourceOrder),
-    ];
+const available = computed(() => (props.audio ? audioMatchPlatforms.value : lyricPlatforms.value));
+watch([open, available], ([visible, platforms]) => {
+  if (visible)
+    list.value = platformOrder(
+      platforms,
+      props.audio ? settings.player.audioSourceOrder : settings.lyric.lyricSourceOrder,
+    );
 });
 
 useSortable(listEl, list, {
@@ -30,9 +36,6 @@ useSortable(listEl, list, {
   watchElement: true,
   fallbackClass: "sortable-ghost",
 });
-
-/** 获取平台简称 */
-const labelOf = (v: Platform): string => PLATFORM_SHORT_NAME[v] ?? v;
 
 /** 保存当前配置项的顺序 */
 const handleConfirm = () => {
@@ -43,7 +46,7 @@ const handleConfirm = () => {
 
 /** 恢复默认平台顺序 */
 const handleReset = () => {
-  list.value = [...ALL_PLATFORMS];
+  list.value = available.value.map((platform) => platform.id);
 };
 </script>
 
@@ -75,7 +78,7 @@ const handleReset = () => {
         <span class="w-5 text-center text-xs text-on-surface-variant/60 font-medium">
           {{ idx + 1 }}
         </span>
-        <span class="text-sm flex-1">{{ labelOf(item) }}</span>
+        <span class="text-sm flex-1">{{ getPlatformName(item) }}</span>
         <IconLucideGripVertical class="text-on-surface-variant/40" />
       </SCard>
     </div>

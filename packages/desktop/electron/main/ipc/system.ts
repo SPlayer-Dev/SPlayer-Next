@@ -12,7 +12,8 @@ import { getThumbar } from "@main/services/thumbar";
 import { getMainWindow, focusMainWindow } from "@main/window";
 import { fetchBytes } from "@main/utils/fetchBytes";
 import { logsDir } from "@main/utils/paths";
-import { consumePendingOrpheusUrl } from "@main/services/orpheus";
+import { consumePendingPlatformUrl } from "@main/services/platformLinks";
+import { pluginRegistry } from "@main/plugins/registry";
 import { consumePendingAudioFiles } from "@main/services/externalFile";
 import { testNetworkProxy } from "@main/utils/proxy";
 import { store } from "@main/store";
@@ -24,8 +25,25 @@ import { lookupDownloadedFile } from "@main/services/downloadManager";
 export const registerSystemIpc = (): void => {
   ipcMain.on("ping", () => systemLog.debug("pong"));
 
-  // 渲染层拉取冷启动暂存的 orpheus 唤起 URL
-  ipcMain.handle("system:consumePendingProtocolUrl", () => consumePendingOrpheusUrl());
+  ipcMain.handle("system:consumePendingProtocolUrl", () => consumePendingPlatformUrl());
+  // 仅由主窗口设置页的显式操作改变系统关联，插件无法调用此接口
+  ipcMain.handle(
+    "system:platformProtocol",
+    (event, id: string, scheme: string, enabled?: boolean) => {
+      const contents = getMainWindow()?.webContents;
+      if (
+        !contents ||
+        event.sender !== contents ||
+        event.senderFrame !== contents.mainFrame ||
+        !pluginRegistry.platform(id)?.protocols?.includes(scheme)
+      )
+        throw new Error("无效的协议设置");
+      if (enabled === true) app.setAsDefaultProtocolClient(scheme);
+      if (enabled === false && app.isDefaultProtocolClient(scheme))
+        app.removeAsDefaultProtocolClient(scheme);
+      return app.isDefaultProtocolClient(scheme);
+    },
+  );
 
   // 渲染层拉取冷启动暂存的外部音频文件列表
   ipcMain.handle("system:consumePendingAudioFiles", () => consumePendingAudioFiles());

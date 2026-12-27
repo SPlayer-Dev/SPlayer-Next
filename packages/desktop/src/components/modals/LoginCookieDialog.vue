@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PLATFORM_SHORT_NAME } from "@/services/platform";
+import { getPlatformName } from "@/services/platform";
 import type { Platform } from "@splayer/sdk";
 
 const props = defineProps<{
@@ -39,7 +39,7 @@ const submit = async (): Promise<void> => {
 <template>
   <SDialog
     :open="open"
-    :title="t('settings.platformLogin.cookieTitle', { name: PLATFORM_SHORT_NAME[platform] })"
+    :title="t('settings.platformLogin.cookieTitle', { name: getPlatformName(platform) })"
     width="420px"
     @update:open="emit('update:open', $event)"
   >
