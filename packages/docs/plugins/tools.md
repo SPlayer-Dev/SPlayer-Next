@@ -5,7 +5,7 @@
 每个示例都是独立的 `src/index.ts`。用对应的插件 ID 创建项目
 
 ```bash
-pnpm dlx @splayer/sdk create org.example.copy
+pnpm dlx @splayer/sdk@next create org.example.copy
 cd org.example.copy
 pnpm install
 ```

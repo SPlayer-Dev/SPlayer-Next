@@ -8,7 +8,9 @@ on:
     paths:
       - "packages/desktop/**"
       - "packages/docs/agreement.md"
-      - "packages/sdk/**"
+      - "packages/sdk/src/**"
+      - "packages/sdk/package.json"
+      - "packages/sdk/tsconfig.json"
       - "native/**"
       - "Cargo.toml"
       - "Cargo.lock"

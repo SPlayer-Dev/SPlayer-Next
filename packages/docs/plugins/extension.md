@@ -5,7 +5,7 @@
 ## 创建封面插件 {#artwork}
 
 ```bash
-pnpm dlx @splayer/sdk create org.example.artwork
+pnpm dlx @splayer/sdk@next create org.example.artwork
 cd org.example.artwork
 pnpm install
 ```

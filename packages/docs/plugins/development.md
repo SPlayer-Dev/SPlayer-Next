@@ -18,15 +18,15 @@
 
 ## 创建项目 {#create}
 
-示例使用 Node.js 24 和 pnpm 12。将 `org.example.music` 换成你的插件 ID
+示例使用 Node.js 24、pnpm 12 和预发布版 SDK。将 `org.example.music` 换成你的插件 ID。使用稳定版时将 `@next` 换成 `@latest`
 
 ```bash
-pnpm dlx @splayer/sdk create org.example.music
+pnpm dlx @splayer/sdk@next create org.example.music
 cd org.example.music
 pnpm install
 ```
 
-模板已配置 TypeScript、Vite 和 `@splayer/sdk`，并在 `src/index.ts` 中提供一个搜索示例。开发工具插件时可以直接替换整个入口
+模板已配置 TypeScript、Vite 和 `@splayer/sdk`，并在 `src/index.ts` 中提供一个搜索示例。开发工具插件时可以直接替换整个入口。使用编程助手时可启用 SDK 附带的 [插件开发 Skill](#skill)
 
 ## 目录结构 {#structure}
 
@@ -83,3 +83,19 @@ pnpm run pack
 `.spkg` 最大 16 MiB，最多 512 个条目，解压后合计不超过 48 MiB，单个文件不超过 16 MiB，清单不超过 256 KiB
 
 发布更新时保留插件 ID 和平台 ID，递增 `version`。需要在线更新时，将 `updateUrl` 设为最新版 `.spkg` 的固定 HTTPS 直链，在 `changelog` 中填写本次更新说明
+
+## 插件开发 Skill {#skill}
+
+SDK 自带 `splayer-plugin`，可以让编程助手根据项目安装的 SDK 编写处理器、检查授权、排查清单错误和打包插件
+
+在插件目录运行 `pnpm approve`，选中 `@splayer/sdk` 的 `skills` 项并确认。用 `pnpm permissions list` 查看授权结果。以 Codex 为例，在项目内打开会话，输入 `$splayer-plugin` 和具体需求
+
+> $splayer-plugin 给本地歌曲加一个右键菜单，按歌名搜索 demo 平台，复制第一条结果的歌名。查不到时显示提示
+
+运行 `pnpm up @splayer/sdk@next` 升级预发布版，已授权的 Skill 链接会随包更新。提交 `package.json`、`pnpm-workspace.yaml` 和锁文件后，其他开发者可用 `pnpm install` 恢复
+
+::: details 没有找到 Skill
+使用支持 [Agent Skills](https://pnpm.io/agent-skills) 的 pnpm 版本，本文用 12.15.0 验证。Codex 从项目的 `.agents/skills/` 读取，Claude Code 使用 `.claude/skills/`。如果 pnpm 没有识别到目标目录，创建该目录后再执行 `pnpm install`
+
+也可以从 `node_modules/@splayer/sdk/skills/` 复制整个 `splayer-plugin` 目录到编程助手的技能目录。手动安装的副本需要在升级后重新复制
+:::

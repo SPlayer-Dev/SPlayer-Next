@@ -73,16 +73,48 @@ pnpm build:native     # 仅构建 Rust 原生模块（加 `--dev` 为 debug 构�
 ## 项目结构
 
 ```
-packages/desktop/       Electron 桌面端与打包配置
+packages/desktop/   Electron 桌面端与打包配置
   electron/         主进程与预加载
   src/              Vue 渲染层
   windows/          桌面歌词、灵动岛和任务栏歌词等独立窗口
   shared/           跨进程的内部类型与默认配置
-packages/docs/          VitePress 文档站
-packages/sdk/       播放器与插件共用的公开类型和常量
+packages/docs/      VitePress 文档站
+packages/sdk/       公开类型、平台接口、插件构建工具和开发 Skill
 native/             Rust 工作区成员
 scripts/            原生模块构建与版本发布工具
 ```
+
+## SDK 与 Skill 发版 {#sdk-release}
+
+`@splayer/sdk` 的版本取自 `packages/sdk/package.json`。`packages/sdk/skills/splayer-plugin/` 随 npm 包一起发布。只改 Skill 时也要提升 SDK 版本，播放器版本独立维护
+
+播放器用 `packages/sdk/src/definition.ts` 的 `PLUGIN_API_VERSION` 校验插件兼容性。新增或变更插件接口时更新这个版本、[插件 API](/plugins/api) 和对应的 Skill 说明。只改 CLI 或 Skill 时保留原接口版本。安装和使用步骤见 [插件开发 Skill](/plugins/development#skill)
+
+### 验证与发布
+
+1. 在 GitHub Actions 手动运行 **SDK and plugin skill**。工作流使用打好的 SDK 创建独立项目，检查类型、构建插件并验证 pnpm 能链接 Skill
+2. 下载 `splayer-sdk` 产物。用其中的 `.tgz` 验证 npm 安装，用 `splayer-plugin.zip` 检查独立安装。手动运行只预演发布
+3. 在验证过的提交上创建并推送 `sdk-v<版本号>` 标签。标签与包版本不一致时，工作流会在发布前失败
+
+```bash
+version=$(node -p "require('./packages/sdk/package.json').version")
+git tag "sdk-v$version"
+git push origin "sdk-v$version"
+```
+
+预发布版使用 npm 的 `next` 标签，正式版使用 `latest`。发布后用 `npm view @splayer/sdk dist-tags` 核对。播放器的 `v*` 标签不会触发 SDK 发布
+
+::: details 首次配置 npm 发布
+在 GitHub 创建 `npm` 环境，限制可部署的标签为 `sdk-v*`。在 npm 的 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/) 中选择 GitHub Actions，仓库填 `SPlayer-Dev/SPlayer-Next`，工作流填 `sdk.yml`，环境填 `npm`，允许直接发布。工作流使用 OIDC 获取短期凭据
+
+首次发布需要 `@splayer` 的发布权限。若 npm 上尚无此包，先下载并解压预演产物，在产物目录发布实际生成的归档。以 `0.1.0-alpha.1` 为例
+
+```bash
+npm publish ./splayer-sdk-0.1.0-alpha.1.tgz --access public --tag next --registry https://registry.npmjs.org
+```
+
+首次发布成功后配置 Trusted Publisher，从下一个版本开始推送发布标签。npm 不允许重复发布同一版本
+:::
 
 ## 代码约定
 

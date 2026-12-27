@@ -60,16 +60,48 @@ pnpm build:native --dev
 ## Project structure
 
 ```text
-packages/desktop/       Electron app and packaging configuration
+packages/desktop/   Electron app and packaging configuration
   electron/         Main process and preload
   src/              Vue renderer
   windows/          Lyric and Dynamic Island windows
   shared/           Internal types and defaults shared across processes
-packages/docs/          VitePress documentation
-packages/sdk/       Public types and constants for the app and plugins
+packages/docs/      VitePress documentation
+packages/sdk/       Public types, platform APIs, plugin CLI and development skill
 native/             Rust workspace members
 scripts/            Native builds and release tools
 ```
+
+## Releasing the SDK and skill {#sdk-release}
+
+`packages/sdk/package.json` defines the version of `@splayer/sdk`. The npm package includes `packages/sdk/skills/splayer-plugin/`. Bump the SDK version even for a skill-only release. The desktop app has its own version.
+
+The player checks plugin compatibility against `PLUGIN_API_VERSION` in `packages/sdk/src/definition.ts`. Update it together with the [plugin API reference](/en/plugins/api) and the relevant skill instructions when the API changes. Keep it unchanged for CLI or skill updates alone. Plugin authors can follow the [skill setup guide](/en/plugins/development#skill).
+
+### Verify and publish
+
+1. Run **SDK and plugin skill** manually in GitHub Actions. It installs the packed SDK in a new project, checks types, builds a plugin and verifies that pnpm links the skill.
+2. Download the `splayer-sdk` artifact. Test the npm package with the `.tgz` file and the standalone skill with `splayer-plugin.zip`. Manual runs only perform a dry run.
+3. Create and push an `sdk-v<version>` tag on the verified commit. A version mismatch stops the workflow before publication.
+
+```bash
+version=$(node -p "require('./packages/sdk/package.json').version")
+git tag "sdk-v$version"
+git push origin "sdk-v$version"
+```
+
+Prereleases use the npm dist-tag `next`. Stable releases use `latest`. Check both with `npm view @splayer/sdk dist-tags`. Desktop `v*` tags do not trigger SDK publication.
+
+::: details Configure npm publishing
+Create a GitHub environment named `npm` and restrict deployments to tags matching `sdk-v*`. In the npm [trusted publisher settings](https://docs.npmjs.com/trusted-publishers/), choose GitHub Actions, enter `SPlayer-Dev/SPlayer-Next`, workflow `sdk.yml` and environment `npm`, and allow direct publishing. The workflow uses short-lived OIDC credentials.
+
+If the package does not exist yet, a maintainer with publish access to `@splayer` must download and extract the dry-run artifact, then publish the generated tarball. For example, to publish `0.1.0-alpha.1`, run this from the extracted directory.
+
+```bash
+npm publish ./splayer-sdk-0.1.0-alpha.1.tgz --access public --tag next --registry https://registry.npmjs.org
+```
+
+Configure the trusted publisher after the first publish. Start pushing release tags with the next version because npm versions are immutable.
+:::
 
 ## Conventions
 

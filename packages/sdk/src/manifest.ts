@@ -3,7 +3,7 @@ import { z } from "zod";
 import { platformCapabilities } from "./inputs.js";
 import type { PlatformCapability } from "./capabilities.js";
 import type { PackageManifest } from "./definition.js";
-import { SDK_VERSION } from "./definition.js";
+import { PLUGIN_API_VERSION } from "./definition.js";
 import { EXTENSION_CAPABILITIES } from "./platform.js";
 import { PLUGIN_GRANTS } from "./plugin.js";
 import { QUALITY_LEVELS } from "./source.js";
@@ -180,8 +180,8 @@ const createSchema = () => {
     name: label,
     version: label.refine((v) => !!semver.valid(v)),
     sdk: label.refine(
-      (v) => semver.satisfies(SDK_VERSION, v, { includePrerelease: true }),
-      "SDK 版本不兼容",
+      (v) => semver.satisfies(PLUGIN_API_VERSION, v, { includePrerelease: true }),
+      "插件接口版本不兼容",
     ),
     formatVersion: z.literal(2),
     entry: z

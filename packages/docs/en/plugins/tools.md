@@ -5,7 +5,7 @@ Add track menu actions, respond to track changes or edit the play queue. Utility
 Each example is a separate `src/index.ts`. Create the project with its plugin ID.
 
 ```bash
-pnpm dlx @splayer/sdk create org.example.copy
+pnpm dlx @splayer/sdk@next create org.example.copy
 cd org.example.copy
 pnpm install
 ```

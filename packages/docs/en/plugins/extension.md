@@ -5,7 +5,7 @@ Extend an existing platform with playback URLs, downloads, lyrics or artwork usi
 ## Add artwork {#artwork}
 
 ```bash
-pnpm dlx @splayer/sdk create org.example.artwork
+pnpm dlx @splayer/sdk@next create org.example.artwork
 cd org.example.artwork
 pnpm install
 ```

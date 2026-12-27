@@ -9,8 +9,8 @@ import type { PluginGrant, PluginMenuItem, MenuClickReq, MenuClickRes } from "./
 import type { PluginContext } from "./runtime.js";
 import type { PluginSettingItem } from "./settings.js";
 
-/** 当前宿主和构建工具实现的 SDK 契约版本 */
-export const SDK_VERSION = "0.1.0-alpha.1";
+/** 播放器与插件的接口版本，仅更新 CLI 或 Skill 时保持不变 */
+export const PLUGIN_API_VERSION = "0.1.0-alpha.1";
 
 /** 包的基本信息和声明式扩展 */
 export interface PluginMetadata {
@@ -68,7 +68,7 @@ export interface PackageManifest extends PluginMetadata {
   formatVersion: 2;
   /** 插件自身版本 */
   version: string;
-  /** 所需 SDK 版本范围 */
+  /** 兼容的插件接口版本范围 */
   sdk: string;
   /** 包根目录内的原生 ESM 入口 */
   entry: string;
@@ -101,14 +101,14 @@ const methods = <T extends object>(handlers: T): (keyof T)[] => {
  * 构建和加载时复用同一套清单提取规则
  * @param definition - ESM 默认导出
  * @param version - 发行版本
- * @param sdk - 所需 SDK 版本范围
+ * @param sdk - 兼容的插件接口版本范围
  * @param entry - 清单内的入口文件名
  * @returns 不含处理函数的插件清单
  */
 export const describePlugin = (
   definition: PluginDefinition,
   version: string,
-  sdk = "^" + SDK_VERSION,
+  sdk = "^" + PLUGIN_API_VERSION,
   entry = "index.mjs",
 ): PackageManifest => {
   const { platforms = [], activate, deactivate, menuClick, grant = [], ...meta } = definition;

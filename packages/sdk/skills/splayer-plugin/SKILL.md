@@ -1,0 +1,49 @@
+---
+name: splayer-plugin
+description: 使用 @splayer/sdk 开发、调试或打包 SPlayer 插件。适用于在线音源、已有平台的取址或歌词扩展、歌曲菜单和播放事件，以及 .spkg 安装、能力识别和更新故障
+---
+
+# SPlayer 插件开发
+
+先确认用户要改的是哪个插件、在哪个播放器版本使用。打开项目的 `package.json` 和默认导出 `definePlugin(...)` 的入口。已有项目沿用包管理器、构建脚本和插件 ID，优先查项目安装的 `@splayer/sdk` 类型
+
+## 选择入口
+
+- **新增平台**　在 `platforms` 中声明 `id`、`name` 和 `handlers`。仅提供搜索的独立服务也可以注册平台
+- **扩展已有平台**　在 `platforms` 中声明 `target` 和 `handlers`。先核对 SDK 的 `EXTENSION_CAPABILITIES`，避免重复注册主平台
+- **工具插件**　用 `menus`、`menuClick` 或 `events`、`activate`。不需要平台时省略 `platforms`，删除模板中的示例平台
+
+涉及平台或扩展时，按需读 [平台接入与排查](references/platforms.md)。工具插件从 `PluginDefinition` 和 `PluginContext` 查起。菜单参数和返回值见 `MenuClickReq`、`MenuClickRes`，跨平台搜索见 `OnlineSearchOptions`、`OnlineSearchResult`，播放控制和事件见 `PluginPlayerApi`
+
+## 创建与维护
+
+从空目录创建时，在父目录运行以下命令。将 `org.example.music` 换成实际 ID，使用与目标播放器匹配的 SDK 版本。以下示例使用预发布渠道
+
+```bash
+pnpm dlx @splayer/sdk@next create org.example.music
+cd org.example.music
+pnpm install
+```
+
+从 `@splayer/sdk` 根入口导入类型和函数。模板采用 NodeNext，本地 TypeScript 模块的导入路径写 `.js`。SDK 构建时会执行入口以生成清单，模块顶层只做声明，连接、定时器和订阅放在生命周期或首次调用中
+
+## 调用播放器
+
+仅在 `grant` 中声明实际使用的服务。用户可在运行中撤销权限，异步调用失败时不要返回成功提示
+
+- `ui`　声明菜单和发送通知。按 `menuId` 区分菜单，按需返回 `copyText`、`openUrl` 或 `toast`
+- `control`　查询或控制播放、修改队列。只订阅事件时在 `events` 声明事件名，在 `activate` 内用 `context.player.on` 订阅即可
+- `library`　用 `context.music.searchLibrary` 搜索本地曲库
+- `search`　用 `context.music.searchOnline` 搜索其他插件提供的平台。自己实现 `search.tracks` 无需此权限
+- `web`　主平台通过 `context.web` 打开登录窗口或执行独立网页任务
+
+HTTP 请求直接用 Node.js，传入本次调用的 `context.signal`，按需用 `context.proxy` 配置客户端。插件共享一个 Node.js 进程，在 `deactivate` 里关闭自建连接、文件监听和定时器
+
+## 检查与交付
+
+1. 用项目脚本检查类型并打包。模板执行 `pnpm check` 和 `pnpm run pack`，生成 `<id>-<version>.spkg`
+2. 检查 `dist/manifest.json` 中的插件 ID、版本、SDK 范围、权限和声明的能力。修正源文件后重新构建，不手改产物
+3. 在播放器的 **设置 → 插件管理 → 本地导入** 中验证实际入口。开发目录修改后重新构建并点 **重新加载开发包**。验证更新时保留插件和平台 ID，提升插件版本
+4. 交付时列出安装包路径和已验证的调用。无法运行桌面端或缺少服务凭据时，说明哪些行为只做了构建或模拟验证
+
+[入口与生命周期](https://splayer-next.imsyy.top/plugins/api) · [宿主服务](https://splayer-next.imsyy.top/plugins/host) · [工具插件示例](https://splayer-next.imsyy.top/plugins/tools)

@@ -7,12 +7,12 @@ import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 import { ZipFile } from "yazl";
+import metadata from "../package.json" with { type: "json" };
 import {
   describePlugin,
   isPlatformId,
   isPluginId,
   parsePluginManifest,
-  SDK_VERSION,
   type PackageManifest,
 } from "./index.js";
 
@@ -41,7 +41,8 @@ const create = async (id: string): Promise<void> => {
       pack: "splayer-plugin pack",
     },
     devDependencies: {
-      "@splayer/sdk": "^" + SDK_VERSION,
+      // 预发布版的兼容范围也可能匹配正式版，模板与本次脚手架保持同一版本
+      "@splayer/sdk": metadata.version,
       vite: "^8.0.0",
       typescript: "^6.0.0",
       "@types/node": "^24.0.0",
@@ -58,6 +59,7 @@ const create = async (id: string): Promise<void> => {
     include: ["src"],
   };
   await writeFile(join(folder, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+  await writeFile(join(folder, ".gitignore"), "node_modules/\ndist/\n*.spkg\n");
   await writeFile(join(folder, "tsconfig.json"), JSON.stringify(config, null, 2) + "\n");
   await writeFile(
     join(folder, "src/index.ts"),

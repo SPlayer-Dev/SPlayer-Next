@@ -48,7 +48,7 @@ The SDK writes `dist/manifest.json` (`PackageManifest`) with these generated fie
 
 - `formatVersion` Package format version, currently `2`.
 - `version` Semantic version from `package.json`.
-- `sdk` Compatible SDK range from `splayer.sdk` in `package.json`. Defaults to `^` followed by the current SDK version.
+- `sdk` Compatible plugin API range from `splayer.sdk` in `package.json`. Defaults to `^` followed by `PLUGIN_API_VERSION`. CLI or skill updates alone leave the API version unchanged.
 - `entry` ESM entry in the package root, `index.mjs` by default.
 - `platforms[].capabilities` Sorted method names from each platform’s `handlers`.
 

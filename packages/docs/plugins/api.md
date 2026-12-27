@@ -48,7 +48,7 @@ SDK 将插件声明写入 `dist/manifest.json`（`PackageManifest`），构建�
 
 - `formatVersion`　插件包格式版本，当前为 `2`
 - `version`　`package.json` 的 `version`，使用语义化版本号
-- `sdk`　兼容范围，取自 `package.json` 的 `splayer.sdk`，默认是 `^` 加当前 SDK 版本
+- `sdk`　兼容的插件接口版本范围，取自 `package.json` 的 `splayer.sdk`，默认是 `^` 加 `PLUGIN_API_VERSION`。仅更新脚手架或 Skill 时，接口版本保持不变
 - `entry`　包根目录下的 ESM 入口，默认 `index.mjs`
 - `platforms[].capabilities`　从各平台的 `handlers` 提取的方法名，按名称排序
 

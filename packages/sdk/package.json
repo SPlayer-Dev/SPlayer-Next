@@ -1,7 +1,7 @@
 {
   "name": "@splayer/sdk",
   "version": "0.1.0-alpha.1",
-  "description": "SPlayer 播放器与插件共用的媒体模型、接口、枚举和常量",
+  "description": "SPlayer 插件开发工具、播放器接口、媒体类型和开发 Skill",
   "license": "AGPL-3.0",
   "type": "module",
   "types": "./src/index.ts",
@@ -10,7 +10,7 @@
   },
   "files": [
     "dist",
-    "SKILL.md"
+    "skills"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

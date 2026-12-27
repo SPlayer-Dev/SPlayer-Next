@@ -18,15 +18,15 @@ Long synchronous operations block other plugins. Use `node:fs/promises` for file
 
 ## Create a project {#create}
 
-This example uses Node.js 24 and pnpm 12. Replace `org.example.music` with your plugin ID.
+These examples use Node.js 24, pnpm 12 and the prerelease SDK. Replace `org.example.music` with your plugin ID. For a stable release, replace `@next` with `@latest`.
 
 ```bash
-pnpm dlx @splayer/sdk create org.example.music
+pnpm dlx @splayer/sdk@next create org.example.music
 cd org.example.music
 pnpm install
 ```
 
-The template includes TypeScript, Vite, `@splayer/sdk` and a search handler in `src/index.ts`. For a utility plugin, replace the entire entry point.
+The template includes TypeScript, Vite, `@splayer/sdk` and a search handler in `src/index.ts`. For a utility plugin, replace the entire entry point. If you use a coding agent, you can enable the bundled [plugin development skill](#skill).
 
 ## Project layout {#structure}
 
@@ -83,3 +83,19 @@ pnpm run pack
 A package can contain up to 512 entries. The archive and each individual file are limited to 16 MiB, the extracted total to 48 MiB and the manifest to 256 KiB.
 
 Keep the plugin and platform IDs stable and increment `version` for each update. For online updates, set `updateUrl` to a stable HTTPS link to the latest `.spkg` and put release notes in `changelog`.
+
+## Plugin development skill {#skill}
+
+The SDK includes `splayer-plugin`. A coding agent can use the installed SDK to implement handlers, check grants, diagnose manifest errors and package the plugin.
+
+Run `pnpm approve` in the plugin project and approve the `skills` entry for `@splayer/sdk`. Check the result with `pnpm permissions list`. In Codex, open the project and mention `$splayer-plugin` in your prompt.
+
+> $splayer-plugin Add a menu item for local tracks. Search the demo platform by title, copy the title of the first match and show a message if no tracks match.
+
+Run `pnpm up @splayer/sdk@next` to upgrade to the latest prerelease. pnpm updates the approved skill link with the package. Commit `package.json`, `pnpm-workspace.yaml` and the lockfile so other contributors can restore the setup with `pnpm install`.
+
+::: details The skill is missing
+Use a pnpm release with [Agent Skills](https://pnpm.io/agent-skills) support. These instructions were tested with 12.15.0. Codex reads `.agents/skills/` in the project and Claude Code uses `.claude/skills/`. If pnpm did not detect the directory, create it and run `pnpm install` again.
+
+For a manual install, copy the entire `splayer-plugin` directory from `node_modules/@splayer/sdk/skills/` to your agent's skills directory. Replace that copy after each upgrade.
+:::

@@ -33,8 +33,5 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Pack SDK
-        run: pnpm --filter @splayer/sdk pack --pack-destination "$RUNNER_TEMP"
-
       - name: Build docs
         run: pnpm docs:build

@@ -1,0 +1,88 @@
+name: SDK and plugin skill
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ["sdk-v*"]
+    paths: ["packages/sdk/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/sdk.yml"]
+  pull_request:
+    paths: ["packages/sdk/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/sdk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.pack.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm --filter @splayer/sdk install --frozen-lockfile --ignore-scripts
+
+      - name: Check tag and pack SDK
+        id: pack
+        run: |
+          version=$(node -p "require('./packages/sdk/package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "sdk-v$version" ]]; then
+            echo "::error::Expected sdk-v$version, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+          channel=latest
+          if [[ "$version" == *-* ]]; then channel=next; fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/sdk"
+          pnpm --filter @splayer/sdk pack --pack-destination "$RUNNER_TEMP/sdk"
+          cd "$RUNNER_TEMP/sdk"
+          npm publish "splayer-sdk-$version.tgz" --dry-run --access public --tag "$channel" --registry https://registry.npmjs.org
+
+      - name: Build a plugin and verify the bundled skill
+        run: |
+          cd "$RUNNER_TEMP"
+          node "$GITHUB_WORKSPACE/packages/sdk/dist/cli.js" create org.example.music
+          cd org.example.music
+          version=$(node -p "require('./package.json').devDependencies['@splayer/sdk']")
+          tarball="splayer-sdk-$version.tgz"
+          pnpm add -D --ignore-scripts "../sdk/$tarball"
+          pnpm check
+          pnpm run pack
+          mkdir -p .agents/skills
+          pnpm approve "@splayer/sdk@file:../sdk/$tarball"
+          diff -r "$GITHUB_WORKSPACE/packages/sdk/skills/splayer-plugin" .agents/skills/*splayer-plugin
+          cd node_modules/@splayer/sdk/skills
+          zip -qr "$RUNNER_TEMP/sdk/splayer-plugin.zip" splayer-plugin
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: splayer-sdk
+          path: ${{ runner.temp }}/sdk/
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sdk-v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    concurrency: splayer-sdk-publish
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: splayer-sdk
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish the verified SDK tarball
+        run: npm publish *.tgz --access public --provenance --tag "${{ needs.pack.outputs.channel }}"
