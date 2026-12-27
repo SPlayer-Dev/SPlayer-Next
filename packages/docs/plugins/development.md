@@ -18,22 +18,41 @@
 
 ## 创建项目 {#create}
 
-示例使用 Node.js 24、pnpm 12 和预发布版 SDK。将 `org.example.music` 换成你的插件 ID。使用稳定版时将 `@next` 换成 `@latest`
+使用 Node.js 24 或更新版本。运行以下命令，按提示创建插件项目
 
-```bash
-pnpm dlx @splayer/sdk@next create org.example.music
-cd org.example.music
-pnpm install
+::: code-group
+
+```bash [pnpm]
+pnpm create @splayer/plugin
 ```
 
-模板已配置 TypeScript、Vite 和 `@splayer/sdk`，并在 `src/index.ts` 中提供一个搜索示例。开发工具插件时可以直接替换整个入口。使用编程助手时可安装 [插件开发 Skill](#skill)
+```bash [npm]
+npm create @splayer/plugin
+```
+
+:::
+
+| 模板        | 示例内容                                                       |
+| ----------- | -------------------------------------------------------------- |
+| `platform`  | [在线音源](/plugins/platform)，空的平台列表和带注释的声明示例  |
+| `extension` | [扩展平台能力](/plugins/extension)，目标平台和处理器的声明注释 |
+| `tool`      | [工具插件](/plugins/tools)，包含歌曲菜单、插件设置和切歌通知   |
+| `minimal`   | 空白插件，仅声明插件 ID 和名称                                 |
+
+指定 `--template` 可跳过交互，创建后自行安装依赖。插件 ID 默认使用项目名，也可以通过 `--id` 单独指定
+
+```bash
+pnpm create @splayer/plugin my-plugin --template platform --id org.example.music
+cd my-plugin
+pnpm install
+```
 
 ## 目录结构 {#structure}
 
 小型插件只需一个 `src/index.ts`。下面是 [在线音源示例](/plugins/platform) 拆分后的目录，`dist/` 由构建命令生成
 
 ```text
-org.example.music/
+my-plugin/
 ├─ package.json
 ├─ tsconfig.json
 ├─ src/
@@ -70,7 +89,7 @@ pnpm build
 
 `pnpm check` 只检查 TypeScript 类型。`pnpm build` 校验入口和清单，在项目根目录同时生成 `dist/` 和 `<插件 ID>-<版本号>.spkg`。依赖打包进 ESM 产物，Node.js 内置模块由运行环境提供
 
-使用播放器开发版时，在 **设置 → 插件管理 → 开发目录** 选择 `dist/`。修改代码并重新构建后，点击 **重新加载开发包**
+在 **设置 → 插件管理 → 本地导入** 中选择生成的 `.spkg` 文件。修改代码后，重新构建并导入安装包
 
 ::: tip 检查清单
 如果某项功能没有出现，打开 `dist/manifest.json` 核对 `platforms[].capabilities`、`menus`、`events` 和 `grant`。在源码里修改声明，重新构建会覆盖 `dist/` 中的文件
@@ -78,7 +97,7 @@ pnpm build
 
 ## 打包与更新 {#pack}
 
-例如 `id` 为 `org.example.music`，`package.json` 的 `version` 为 `1.0.0`，生成的文件就是 `org.example.music-1.0.0.spkg`。发行版播放器通过 [本地导入](/plugins/#install) 安装
+例如 `id` 为 `org.example.music`，`package.json` 的 `version` 为 `1.0.0`，生成的文件就是 `org.example.music-1.0.0.spkg`。播放器通过 [本地导入](/plugins/#install) 安装
 
 `.spkg` 最大 16 MiB，最多 512 个条目，解压后合计不超过 48 MiB，单个文件不超过 16 MiB，清单不超过 256 KiB
 

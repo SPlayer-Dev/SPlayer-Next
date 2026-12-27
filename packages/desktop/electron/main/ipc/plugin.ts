@@ -1,4 +1,4 @@
-import { app, ipcMain, dialog } from "electron";
+import { ipcMain, dialog } from "electron";
 import type { PluginGrant } from "@splayer/sdk";
 import type {
   PluginInfo,
@@ -41,7 +41,6 @@ export const registerPluginIpc = (): void => {
   );
   ipcMain.handle("plugin:list", () => pluginRegistry.listInfo());
   ipcMain.handle("plugin:platforms", () => pluginRegistry.snapshot());
-  ipcMain.handle("plugin:reload", (_event, id: string) => install(() => pluginManager.reload(id)));
   ipcMain.handle(
     "plugin:platformSetting",
     (_event, id: string, instance: number, key: string, value: unknown) => {
@@ -54,15 +53,11 @@ export const registerPluginIpc = (): void => {
   );
 
   // 无边框主窗口作为模态父窗口时可能阻塞 Windows 文件选择器
-  ipcMain.handle("plugin:pickAndInstall", async (_event, directory = false) => {
-    const res = await dialog.showOpenDialog(
-      directory && !app.isPackaged
-        ? { properties: ["openDirectory"] }
-        : {
-            filters: [{ name: "SPlayer", extensions: ["spkg"] }],
-            properties: ["openFile"],
-          },
-    );
+  ipcMain.handle("plugin:pickAndInstall", async () => {
+    const res = await dialog.showOpenDialog({
+      filters: [{ name: "SPlayer", extensions: ["spkg"] }],
+      properties: ["openFile"],
+    });
     if (res.canceled || !res.filePaths[0]) return { ok: false, cancelled: true };
     return install(() => pluginManager.install(res.filePaths[0]));
   });

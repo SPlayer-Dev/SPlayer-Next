@@ -18,22 +18,43 @@ Long synchronous operations block other plugins. Use `node:fs/promises` for file
 
 ## Create a project {#create}
 
-These examples use Node.js 24, pnpm 12 and the prerelease SDK. Replace `org.example.music` with your plugin ID. For a stable release, replace `@next` with `@latest`.
+Use Node.js 24 or later. Run the command and follow the prompts to create a plugin.
+
+::: code-group
+
+```bash [pnpm]
+pnpm create @splayer/plugin
+```
+
+```bash [npm]
+npm create @splayer/plugin
+```
+
+:::
+
+| Template    | Included examples                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| `platform`  | [Music source](/en/plugins/platform) with an empty platform list and a commented declaration   |
+| `extension` | [Platform extension](/en/plugins/extension) with a commented target and handlers               |
+| `tool`      | [Utility plugin](/en/plugins/tools) with a track menu, settings and track change notifications |
+| `minimal`   | A `definePlugin` entry with no handlers or permissions                                         |
+
+Pass `--template` to skip prompts and install dependencies yourself. The plugin ID defaults to the project name. Use `--id` to set a different plugin ID.
 
 ```bash
-pnpm dlx @splayer/sdk@next create org.example.music
-cd org.example.music
+pnpm create @splayer/plugin my-plugin --template platform --id org.example.music
+cd my-plugin
 pnpm install
 ```
 
-The template includes TypeScript, Vite, `@splayer/sdk` and a search handler in `src/index.ts`. For a utility plugin, replace the entire entry point. If you use a coding agent, you can install the [plugin development skill](#skill).
+Install the [plugin development skill](#skill) to use a coding agent.
 
 ## Project layout {#structure}
 
 A small plugin can live in `src/index.ts`. The [online music source](/en/plugins/platform) splits the service into two modules. The build creates `dist/`.
 
 ```text
-org.example.music/
+my-plugin/
 ├─ package.json
 ├─ tsconfig.json
 ├─ src/
@@ -70,7 +91,7 @@ pnpm build
 
 `pnpm check` runs the TypeScript checker without writing files. `pnpm build` validates the entry point and manifest, then creates both `dist/` and an installable `<plugin-id>-<version>.spkg` in the project root. Dependencies are bundled as ESM. Node.js built-ins are resolved at runtime.
 
-In a development build of the player, select `dist/` under **Settings → Plugin Manager → Dev folder**. Rebuild after changes and click **Reload dev build**.
+Choose the generated `.spkg` file under **Settings → Plugin Manager → Local**. After editing the plugin, rebuild and import the package again.
 
 ::: tip Inspect the manifest
 If a feature is missing, check `platforms[].capabilities`, `menus`, `events` and `grant` in `dist/manifest.json`. Edit the source definition. The next build overwrites `dist/`.

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod/v4";
-import { app, dialog } from "electron";
+import { dialog } from "electron";
 import { writeFileSync } from "atomically";
 import { isPluginId, type PackageManifest, type PlatformDescriptor } from "@splayer/sdk";
 import type { PluginManifest } from "@shared/types/plugin";
@@ -13,13 +13,12 @@ import { packageDir, readManifest } from "./loader";
 import { forgetPreferences } from "./preferences";
 import { pluginStorageDrop } from "./storage";
 
-/** 安装时不保留发行包路径，开发目录仅供明确的重载操作使用 */
+/** 安装记录只保存版本摘要和来源，不保留本地安装包路径 */
 export interface Installation {
   hash: string;
   installedAt: number;
   updatedAt?: number;
   installSource: PluginManifest["installSource"];
-  directory?: string;
   previous?: Installation;
   /** 安装记录已切换，旧身份的数据清理完成前不得加载新包 */
   resetData?: boolean;
@@ -36,8 +35,6 @@ let damagedIndex = false;
  * @returns 校验通过的清单
  */
 const installedManifest = async (id: string, record: Installation): Promise<PackageManifest> => {
-  if (app.isPackaged && record.installSource === "development")
-    throw new Error("发行版不加载开发目录");
   const manifest = await readManifest(packageDir(record.hash));
   if (id !== manifest.id) throw new Error("插件身份与安装记录不一致");
   return manifest;
@@ -65,8 +62,7 @@ export const readPackages = async (): Promise<Map<string, PackageManifest>> => {
     hash: z.string().regex(/^[a-f0-9]{64}$/),
     installedAt: z.number(),
     updatedAt: z.number().optional(),
-    installSource: z.enum(["manual", "development", "market"]),
-    directory: z.string().optional(),
+    installSource: z.enum(["manual", "market"]),
   });
   const record = version.extend({
     previous: version.optional(),
@@ -82,7 +78,6 @@ export const readPackages = async (): Promise<Map<string, PackageManifest>> => {
   }
   // 恢复中断的身份切换会重写整个索引，必须先读完其他插件的记录
   for (const [id, current] of installs) {
-    if (app.isPackaged && current.installSource === "development") continue;
     try {
       const manifest = await installedManifest(id, current);
       if (current.resetData) await resetInstallationData(manifest, current);

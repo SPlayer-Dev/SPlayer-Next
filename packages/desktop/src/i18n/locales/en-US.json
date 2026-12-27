@@ -2253,7 +2253,7 @@
     },
     "plugins": {
       "securityWarningTitle": "Mind the security risks before installing",
-      "securityWarning": "Plugins can use Node.js to read and write local files, access the network and run code. Permission switches only control services provided by the player. Install plugins you trust.",
+      "securityWarning": "Plugins run third-party code. Malicious plugins may access your data or perform harmful actions. Only install plugins from trusted sources.",
       "hint": "Install from local file or URL",
       "hintDetail": "Extend the app with plugins. See the",
       "docs": "plugin docs",
@@ -2303,10 +2303,8 @@
         "contributes": "Capabilities",
         "info": "Info",
         "noDescription": "No description",
-        "grantNone": "This plugin declares no permissions",
+        "grantNone": "This plugin requests no player permissions",
         "events": "Events",
-        "controls": "Playback control",
-        "controlsYes": "Yes",
         "settingsCount": "Settings",
         "menus": "Menu items",
         "id": "ID",
@@ -2341,14 +2339,11 @@
           "desc": "Open a sign-in window or use a temporary web page to process requests"
         }
       },
-      "importDirectory": "Dev folder",
-      "reload": "Reload dev build",
-      "reloadSuccess": "Dev build reloaded",
       "keepData": "Keep plugin preferences and data"
     },
     "pluginManager": {
       "label": "Plugin Manager",
-      "description": "Install, manage or remove plugins"
+      "description": "Import, enable, or uninstall plugins"
     },
     "enableLocalLyricOverride": {
       "label": "Enable Local Lyrics Library",

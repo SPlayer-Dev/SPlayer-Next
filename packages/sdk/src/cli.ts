@@ -1,99 +1,20 @@
 #!/usr/bin/env node
 import { createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { isBuiltin } from "node:module";
-import { resolve, relative, join } from "node:path";
+import { relative, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 import { ZipFile } from "yazl";
-import metadata from "../package.json" with { type: "json" };
-import {
-  describePlugin,
-  isPlatformId,
-  isPluginId,
-  parsePluginManifest,
-  type PackageManifest,
-} from "./index.js";
+import { describePlugin, parsePluginManifest, type PackageManifest } from "./index.js";
 
 const root = process.cwd();
 const output = join(root, "dist");
-const [command, name] = process.argv.slice(2);
+const command = process.argv[2];
 
 /**
- * 在独立项目中创建可直接构建的最小平台
- * @param id - 项目目录名及默认插件标识
- */
-const create = async (id: string): Promise<void> => {
-  if (!isPluginId(id)) throw new Error("请提供小写插件标识，如 org.example.music");
-  if (!isPlatformId(id + ".demo")) throw new Error("插件标识需为示例平台预留 .demo 后缀");
-  const folder = resolve(root, id);
-  await mkdir(folder);
-  await mkdir(join(folder, "src"));
-  const pkg = {
-    name: id,
-    version: "1.0.0",
-    private: true,
-    type: "module",
-    scripts: {
-      check: "tsc --noEmit",
-      build: "splayer-plugin build",
-    },
-    devDependencies: {
-      // 预发布版的兼容范围也可能匹配正式版，模板与本次脚手架保持同一版本
-      "@splayer/sdk": metadata.version,
-      vite: "^8.0.0",
-      typescript: "^6.0.0",
-      "@types/node": "^24.0.0",
-    },
-  };
-  const config = {
-    compilerOptions: {
-      target: "ES2022",
-      module: "NodeNext",
-      strict: true,
-      skipLibCheck: true,
-      types: ["node"],
-    },
-    include: ["src"],
-  };
-  await writeFile(join(folder, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
-  await writeFile(join(folder, ".gitignore"), "node_modules/\ndist/\n*.spkg\n");
-  await writeFile(join(folder, "tsconfig.json"), JSON.stringify(config, null, 2) + "\n");
-  await writeFile(
-    join(folder, "src/index.ts"),
-    `import { definePlugin } from "@splayer/sdk";
-
-export default definePlugin({
-  id: "${id}",
-  name: "示例音乐",
-  platforms: [{
-    id: "${id}.demo",
-    name: "示例平台",
-    handlers: {
-      /**
-       * 返回一页搜索结果，接入实际服务时将 signal 传给网络请求
-       * @param query - 关键词和分页位置
-       * @param context - 请求信号和当前平台标识
-       * @returns 首次查询的示例曲目或后续空页
-       */
-      "search.tracks"({ keyword, offset }, { signal, platformId }) {
-        signal.throwIfAborted();
-        const items = offset ? [] : [{
-          source: platformId, id: "demo", title: keyword, artists: [], duration: 0,
-        }];
-        return { items, total: 1, nextOffset: 1, hasMore: false };
-      },
-    },
-  }],
-});
-`,
-  );
-  console.log(folder);
-};
-
-/**
- * 构建插件入口，校验清单并从同一份开发目录生成安装包
+ * 构建插件入口，校验清单并从同一份构建目录生成安装包
  */
 const build = async (): Promise<void> => {
   const { build } = await import("vite");
@@ -164,10 +85,9 @@ const writeArchive = async (manifest: PackageManifest): Promise<void> => {
 };
 
 try {
-  if (command === "create") await create(name);
-  else if (command === "build") await build();
+  if (command === "build") await build();
   else {
-    console.log("splayer-plugin create <id> | build");
+    console.log("splayer-plugin build");
     process.exitCode = command ? 1 : 0;
   }
 } catch (error) {

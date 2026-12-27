@@ -80,12 +80,13 @@ packages/desktop/   Electron 桌面端与打包配置
   shared/           跨进程的内部类型与默认配置
 packages/docs/      VitePress 文档站
 packages/sdk/       公开类型、平台接口、插件构建工具
+packages/create-plugin/  插件脚手架和模板
 skills/             插件开发 Skill
 native/             Rust 工作区成员
 scripts/            原生模块构建与版本发布工具
 ```
 
-## SDK 与 Skill 发版 {#sdk-release}
+## SDK、脚手架与 Skill 发版 {#sdk-release}
 
 `@splayer/sdk` 的版本取自 `packages/sdk/package.json`
 
@@ -95,27 +96,25 @@ SDK 将 `packages/sdk/src/definition.ts` 的整数 `PLUGIN_API_VERSION` 写入�
 
 `skills/splayer-plugin/` 的改动合入 `dev` 后即可安装或更新，无需发布 SDK。**Plugin skill** 工作流验证 Codex 和 Claude Code 的安装结果
 
-### 发布 SDK
+### 发布 SDK 和脚手架
 
-1. 在 GitHub Actions 手动运行 **SDK**，工作流会在独立项目中安装 SDK 归档、检查类型并构建插件
-2. 下载 `splayer-sdk` 产物，用其中的 `.tgz` 验证本地安装。手动运行只预演发布
-3. 在验证过的提交上创建并推送 `sdk-v<版本号>` 标签。标签与包版本不一致时，工作流会在发布前失败
+手动运行 **SDK and create-plugin** 可预演发布。工作流会安装打包后的脚手架，用四个模板分别创建项目，搭配本次 SDK 归档检查类型、清单和 `.spkg` 安装包。两个 npm 归档均可从 `plugin-tools` 下载
 
-```bash
-version=$(node -p "require('./packages/sdk/package.json').version")
-git tag "sdk-v$version"
-git push origin "sdk-v$version"
-```
+| npm 包                   | 版本来源                              | Git 标签                  |
+| ------------------------ | ------------------------------------- | ------------------------- |
+| `@splayer/sdk`           | `packages/sdk/package.json`           | `sdk-v<版本号>`           |
+| `@splayer/create-plugin` | `packages/create-plugin/package.json` | `create-plugin-v<版本号>` |
 
-预发布版使用 npm 的 `next` 标签，正式版使用 `latest`。发布后用 `npm view @splayer/sdk dist-tags` 核对。播放器的 `v*` 标签不会触发 SDK 发布
+每个标签只发布对应的包。脚手架会把构建时的 SDK 版本写入新项目，请先发布对应版本的 SDK。只改模板时，单独更新脚手架版本即可
 
 ::: details 首次配置 npm 发布
-在 GitHub 创建 `npm` 环境，限制可部署的标签为 `sdk-v*`。在 npm 的 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/) 中选择 GitHub Actions，仓库填 `SPlayer-Dev/SPlayer-Next`，工作流填 `sdk.yml`，环境填 `npm`，允许直接发布。工作流使用 OIDC 获取短期凭据
+在 GitHub 创建 `npm` 环境，限制可部署的标签为 `sdk-v*` 和 `create-plugin-v*`。为两个包分别在 npm 的 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/) 中选择 GitHub Actions，仓库填 `SPlayer-Dev/SPlayer-Next`，工作流填 `sdk.yml`，环境填 `npm`，允许直接发布。工作流使用 OIDC 获取短期凭据
 
-首次发布需要 `@splayer` 的发布权限。若 npm 上尚无此包，先下载并解压预演产物，在产物目录发布实际生成的归档。以 `0.1.0-alpha.1` 为例
+首次发布需要 `@splayer` 的发布权限。若 npm 上尚无此包，先下载并解压预演产物，在产物目录发布实际生成的归档。以 `0.1.0` 为例
 
 ```bash
-npm publish ./splayer-sdk-0.1.0-alpha.1.tgz --access public --tag next --registry https://registry.npmjs.org
+npm publish ./splayer-sdk-0.1.0.tgz --access public --registry https://registry.npmjs.org
+npm publish ./splayer-create-plugin-0.1.0.tgz --access public --registry https://registry.npmjs.org
 ```
 
 首次发布成功后配置 Trusted Publisher，从下一个版本开始推送发布标签。npm 不允许重复发布同一版本

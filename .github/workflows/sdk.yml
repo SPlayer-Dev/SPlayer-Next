@@ -1,12 +1,26 @@
-name: SDK
+name: SDK and create-plugin
 
 on:
   push:
     branches: [main, dev]
-    tags: ["sdk-v*"]
-    paths: ["packages/sdk/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/sdk.yml"]
+    tags: ["sdk-v*", "create-plugin-v*"]
+    paths:
+      [
+        "packages/sdk/**",
+        "packages/create-plugin/**",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        ".github/workflows/sdk.yml",
+      ]
   pull_request:
-    paths: ["packages/sdk/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/sdk.yml"]
+    paths:
+      [
+        "packages/sdk/**",
+        "packages/create-plugin/**",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        ".github/workflows/sdk.yml",
+      ]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +30,8 @@ jobs:
   pack:
     runs-on: ubuntu-latest
     outputs:
-      channel: ${{ steps.pack.outputs.channel }}
+      sdk: ${{ steps.pack.outputs.sdk }}
+      tarball: ${{ steps.pack.outputs.tarball }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,53 +42,71 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - run: pnpm --filter @splayer/sdk install --frozen-lockfile --ignore-scripts
+      - run: pnpm --filter @splayer/create-plugin... install --frozen-lockfile --ignore-scripts
 
-      - name: Check tag and pack SDK
+      - name: Pack SDK and scaffolder
         id: pack
         run: |
-          version=$(node -p "require('./packages/sdk/package.json').version")
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "sdk-v$version" ]]; then
-            echo "::error::Expected sdk-v$version, got $GITHUB_REF_NAME"
+          dir="$RUNNER_TEMP/packages"
+          mkdir -p "$dir"
+          for package in sdk create-plugin; do
+            version=$(node -p "require('./packages/$package/package.json').version")
+            if [[ "$package" == sdk ]]; then echo "sdk=$version" >> "$GITHUB_OUTPUT"; fi
+            pnpm --filter "@splayer/$package" pack --pack-destination "$dir"
+            tarball="splayer-$package-$version.tgz"
+            npm publish "$dir/$tarball" --dry-run --access public --registry https://registry.npmjs.org
+            if [[ "$GITHUB_REF_NAME" == "$package-v$version" ]]; then
+              echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          if [[ "$GITHUB_REF_TYPE" == tag ]] && ! grep -q '^tarball=' "$GITHUB_OUTPUT"; then
+            echo "::error::Release tag must match the package version"
             exit 1
           fi
-          channel=latest
-          if [[ "$version" == *-* ]]; then channel=next; fi
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/sdk"
-          pnpm --filter @splayer/sdk pack --pack-destination "$RUNNER_TEMP/sdk"
-          cd "$RUNNER_TEMP/sdk"
-          npm publish "splayer-sdk-$version.tgz" --dry-run --access public --tag "$channel" --registry https://registry.npmjs.org
 
-      - name: Build a plugin with the packed SDK
+      - name: Generate and build all plugin templates
+        working-directory: ${{ runner.temp }}
         run: |
-          cd "$RUNNER_TEMP"
-          node "$GITHUB_WORKSPACE/packages/sdk/dist/cli.js" create org.example.music
-          cd org.example.music
-          version=$(node -p "require('./package.json').devDependencies['@splayer/sdk']")
-          tarball="splayer-sdk-$version.tgz"
-          pnpm add -D --ignore-scripts "../sdk/$tarball"
-          pnpm check
-          pnpm build
-          node --input-type=module <<'JS'
+          mkdir smoke
+          cd smoke
+          sdk="${{ steps.pack.outputs.sdk }}"
+          echo '{"private":true}' > package.json
+          cat > pnpm-workspace.yaml <<EOF
+          packages: ["examples/*"]
+          overrides:
+            "@splayer/sdk": file:../packages/splayer-sdk-$sdk.tgz
+          EOF
+          pnpm add --ignore-scripts ../packages/splayer-create-plugin-*.tgz
+          mkdir examples
+          for template in platform extension tool minimal; do
+            (cd examples && ../node_modules/.bin/create-plugin "$template" --id "org.example.$template" --template "$template")
+          done
+          pnpm install --ignore-scripts --no-frozen-lockfile
+          pnpm -r check
+          pnpm -r build
+          for example in examples/*; do
+            (cd "$example" && node --input-type=module - "$sdk") <<'JS'
           import assert from "node:assert/strict";
           import { statSync } from "node:fs";
           import { PLUGIN_API_VERSION } from "@splayer/sdk";
           import manifest from "./dist/manifest.json" with { type: "json" };
-          assert.ok(Number.isSafeInteger(PLUGIN_API_VERSION) && PLUGIN_API_VERSION > 0);
+          import pkg from "./package.json" with { type: "json" };
+          assert.equal(pkg.devDependencies["@splayer/sdk"], process.argv[2]);
+          assert.equal(manifest.id, "org.example." + pkg.name);
           assert.equal(manifest.apiVersion, PLUGIN_API_VERSION);
           assert.ok(statSync(`${manifest.id}-${manifest.version}.spkg`).size > 0);
           JS
+          done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: splayer-sdk
-          path: ${{ runner.temp }}/sdk/
+          name: plugin-tools
+          path: ${{ runner.temp }}/packages/
           if-no-files-found: error
 
   publish:
     needs: pack
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sdk-v')
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.pack.outputs.tarball != ''
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -83,10 +116,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: splayer-sdk
+          name: plugin-tools
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Publish the verified SDK tarball
-        run: npm publish *.tgz --access public --provenance --tag "${{ needs.pack.outputs.channel }}"
+      - name: Check the SDK dependency before publishing the scaffolder
+        if: startsWith(github.ref_name, 'create-plugin-v')
+        run: npm view "@splayer/sdk@${{ needs.pack.outputs.sdk }}" version
+      - name: Publish the tagged package
+        run: npm publish "${{ needs.pack.outputs.tarball }}" --access public --provenance

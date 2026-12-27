@@ -39,23 +39,6 @@ const handleToggleEnabled = async (id: string, currentlyEnabled: boolean): Promi
 };
 
 /**
- * 重新读取同一开发目录的构建结果
- * @param id - 当前开发包的插件标识
- */
-const handleReload = async (id: string): Promise<void> => {
-  checkingId.value = id;
-  try {
-    const result = await window.api.plugins.reload(id);
-    if (result.ok) toast.success(t("settings.plugins.reloadSuccess"));
-    else if (!result.cancelled) toast.error(result.error ?? t("settings.plugins.updateFailed"));
-  } catch (error) {
-    toast.error(error instanceof Error ? error.message : String(error));
-  } finally {
-    checkingId.value = null;
-  }
-};
-
-/**
  * 读取对应安装渠道的候选包并检查版本
  * @param id - 插件 ID
  */
@@ -247,7 +230,6 @@ const refreshMarket = async (): Promise<void> => {
           @uninstall="openUninstallConfirm"
           @configure="openSettingsDialog"
           @check="handleCheckUpdate"
-          @reload="handleReload"
           @view-update="openUpdateDialog"
           @detail="openDetailDialog"
         />

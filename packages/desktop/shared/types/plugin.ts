@@ -15,7 +15,7 @@ export interface PluginManifest extends PackageManifest {
   /** 发行内容的 SHA-256 摘要 */
   hash: string;
   /** 用户确认的安装途径 */
-  installSource: "market" | "manual" | "development";
+  installSource: "market" | "manual";
   /** 首次安装时间戳 */
   installedAt: number;
   /** 上一次升级时间戳 */
@@ -145,11 +145,10 @@ export interface PluginsApi {
    */
   list: () => Promise<PluginInfo[]>;
   /**
-   * 选择本地发行包或开发构建目录
-   * @param directory - 开发模式下是否选择构建目录
+   * 选择并安装本地插件包
    * @returns 安装结果或用户取消状态
    */
-  pickAndInstall: (directory?: boolean) => Promise<PluginInstallResult>;
+  pickAndInstall: () => Promise<PluginInstallResult>;
   /**
    * 从链接下载安装包
    * @param url - 用户选定的发行包地址
@@ -176,12 +175,6 @@ export interface PluginsApi {
    * @param enabled - 是否启用
    */
   setEnabled: (id: string, enabled: boolean) => Promise<void>;
-  /**
-   * 从已选开发目录重新加载构建产物
-   * @param id - 开发包标识
-   * @returns 重载结果，取消切换时保留当前版本
-   */
-  reload: (id: string) => Promise<PluginInstallResult>;
   /**
    * 读取可用平台
    * @returns 当前可用平台及目录版本

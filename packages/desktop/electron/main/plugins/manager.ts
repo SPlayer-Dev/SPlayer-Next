@@ -1,6 +1,4 @@
-import { lstat } from "node:fs/promises";
 import path from "node:path";
-import { app } from "electron";
 import semver from "semver";
 import type { MarketPlugin, PluginInfo, PluginManifest } from "@shared/types/plugin";
 import { store } from "@main/store";
@@ -24,19 +22,17 @@ import { pluginRegistry, type PluginRuntime } from "./registry";
 class PluginManager {
   /**
    * 确认后切换版本，只有作者和渠道未变的更新才允许回退
-   * @param source - 构建目录、发行包路径或已下载的包内容
+   * @param source - 发行包路径或已下载的包内容
    * @param channel - 发行包安装渠道
    * @param origin - 向用户展示的来源
-   * @param expected - 市场版本、更新或重载时必须匹配的身份与摘要
-   * @param reload - 是否由用户请求重新加载开发目录
+   * @param expected - 市场安装或更新时必须匹配的身份与摘要
    * @returns 切换完成后的插件信息
    */
   private installPackage(
     source: string | Buffer,
     channel: PluginManifest["installSource"],
     origin: string,
-    expected?: { id: string; version?: string; hash?: string },
-    reload = false,
+    expected?: { id: string; version: string; hash?: string },
   ): Promise<PluginInfo> {
     return pluginRegistry.modify(() =>
       withPackage(source, async (candidate, commit) => {
@@ -45,7 +41,7 @@ class PluginManager {
         if (
           expected &&
           (id !== expected.id ||
-            (expected.version && expected.version !== manifest.version) ||
+            expected.version !== manifest.version ||
             (expected.hash && expected.hash !== hash))
         )
           throw new Error("候选包内容已变更，请重新检查");
@@ -57,21 +53,13 @@ class PluginManager {
         const conflicts = enabled
           ? pluginRegistry.conflicts(manifest, identityChanged ? undefined : old?.definition)
           : [];
-        if (
-          conflicts.length ||
-          !reload ||
-          identityChanged ||
-          old?.manifest.grant.some((grant) => !manifest.grant.includes(grant)) ||
-          manifest.grant.some((grant) => !old?.manifest.grant.includes(grant))
-        ) {
-          const accepted = await confirmPackage(manifest, conflicts, {
-            source: origin,
-            hash,
-            identityChanged,
-            old: old?.manifest,
-          });
-          if (!accepted) throw Object.assign(new Error("已取消安装"), { code: "CANCELLED" });
-        }
+        const accepted = await confirmPackage(manifest, conflicts, {
+          source: origin,
+          hash,
+          identityChanged,
+          old: old?.manifest,
+        });
+        if (!accepted) throw Object.assign(new Error("已取消安装"), { code: "CANCELLED" });
         if (pluginRegistry.closing) throw new Error("应用正在退出");
         if (pluginRegistry.getRuntime(id) !== old)
           throw new Error("已安装版本发生变化，请重新确认");
@@ -79,13 +67,7 @@ class PluginManager {
           throw new Error("更新信息已变化，请重新检查");
         await commit();
         const record = installation(id);
-        if (
-          record?.hash === hash &&
-          old &&
-          old.status.state !== "error" &&
-          !reload &&
-          !identityChanged
-        )
+        if (record?.hash === hash && old && old.status.state !== "error" && !identityChanged)
           return pluginRegistry.infoOf(old);
         const fallback = record?.previous ?? record;
         const previous = old && !identityChanged && fallback?.hash !== hash ? fallback : undefined;
@@ -94,7 +76,6 @@ class PluginManager {
           installSource: channel,
           installedAt: record?.installedAt ?? Date.now(),
           updatedAt: old ? Date.now() : undefined,
-          directory: channel === "development" ? origin : undefined,
           previous,
           resetData: identityChanged || undefined,
         };
@@ -130,26 +111,13 @@ class PluginManager {
   }
 
   /**
-   * 发行版只接受归档，开发模式允许明确选择本地构建目录
+   * 安装用户选择的本地发行包
    * @param file - 用户明确选择的绝对路径
    * @returns 已安装的插件信息
    */
   async install(file: string): Promise<PluginInfo> {
     if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("请选择本地插件包");
-    const directory = (await lstat(file)).isDirectory();
-    if (directory && app.isPackaged) throw new Error("发行版不加载开发目录");
-    return this.installPackage(file, directory ? "development" : "manual", file);
-  }
-
-  /**
-   * 从已确认的开发目录重载，不能变更原包 ID
-   * @param id - 当前开发目录对应的插件标识
-   * @returns 重新安装后的开发包信息
-   */
-  async reload(id: string): Promise<PluginInfo> {
-    const folder = installation(id)?.directory;
-    if (app.isPackaged || !folder) throw new Error("当前插件不支持开发重载");
-    return this.installPackage(folder, "development", folder, { id }, true);
+    return this.installPackage(file, "manual", file);
   }
 
   /**
@@ -195,11 +163,7 @@ class PluginManager {
       : undefined;
     const url = market ? entry?.updateUrl : rt.manifest.updateUrl;
     let update: PluginRuntime["update"];
-    if (
-      url &&
-      rt.manifest.installSource !== "development" &&
-      (!entry || semver.gt(entry.version, rt.manifest.version))
-    ) {
+    if (url && (!entry || semver.gt(entry.version, rt.manifest.version))) {
       await withPackage(
         await fetchPackage(url, market ? "error" : "follow"),
         async ({ manifest, hash }) => {

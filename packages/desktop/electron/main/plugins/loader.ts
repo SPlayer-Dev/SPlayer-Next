@@ -31,7 +31,7 @@ export const packageDir = (hash: string): string => {
 };
 
 /**
- * 仅删除宿主管理的指定版本，不删除用户选择的开发目录
+ * 仅删除宿主管理的指定版本
  * @param hash - 待删除版本的内容摘要
  */
 export const removeVersion = async (hash: string): Promise<void> => {
@@ -79,8 +79,8 @@ const checkSize = (name: string, size: number, total: number): void => {
 };
 
 /**
- * 开发目录和发行包采用相同的文件名、文件数和容量限制
- * @param dir - 用户选中的构建目录或受管版本目录
+ * 校验受管目录的文件名、文件数和容量限制
+ * @param dir - 受管版本目录
  * @returns 稳定排序的相对文件路径
  */
 const listFiles = async (dir: string): Promise<string[]> => {
@@ -176,7 +176,7 @@ export const packageHash = async (dir: string): Promise<string> => {
 
 /**
  * 确认前只写临时目录，拒绝或校验失败时在同一作用域清理
- * @param source - 用户选定的开发目录、发行包路径或下载内容
+ * @param source - 本地发行包路径或下载内容
  * @param use - 对候选包执行预检，通过后调用 commit 保存
  * @returns 调用方完成预检和安装的结果
  */
@@ -190,18 +190,7 @@ export const withPackage = async <T>(
   try {
     if (typeof source === "string") {
       const stat = await lstat(source);
-      if (stat.isDirectory()) {
-        const rel = path.relative(source, temp);
-        if (!rel.startsWith("..") && !path.isAbsolute(rel)) throw new Error("请选择独立的构建目录");
-        for (const name of await listFiles(source)) {
-          const file = path.join(temp, name);
-          await mkdir(path.dirname(file), { recursive: true });
-          await pipeline(
-            createReadStream(path.join(source, name)),
-            createWriteStream(file, { flags: "wx" }),
-          );
-        }
-      } else if (stat.isFile() && /\.spkg$/i.test(source) && stat.size <= INSTALL_URL_MAX_SIZE) {
+      if (stat.isFile() && /\.spkg$/i.test(source) && stat.size <= INSTALL_URL_MAX_SIZE) {
         await unpack(await readFile(source), temp);
       } else throw new Error("请选择有效的 .spkg 插件包");
     } else await unpack(source, temp);

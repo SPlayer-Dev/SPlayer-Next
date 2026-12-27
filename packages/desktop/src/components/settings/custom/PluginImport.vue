@@ -9,20 +9,18 @@ const DOCS_URL = "https://splayer-next.imsyy.top/plugins/";
 
 const { t } = useI18n();
 
-const development = import.meta.env.DEV;
 const importing = ref(false);
 const urlDialogOpen = ref(false);
 const urlInput = ref("");
 const urlSubmitting = ref(false);
 
 /**
- * 使用原生选择器读取本地发行包或开发目录
- * @param directory - 是否选择开发构建目录
+ * 使用原生选择器导入本地插件包
  */
-const handleImportLocal = async (directory = false): Promise<void> => {
+const handleImportLocal = async (): Promise<void> => {
   importing.value = true;
   try {
-    const res = await window.api.plugins.pickAndInstall(directory);
+    const res = await window.api.plugins.pickAndInstall();
     if (res.cancelled) return;
     if (res.ok) toast.success(t("settings.plugins.importSuccess"));
     else toast.error(res.error ?? t("settings.plugins.importFailed"));
@@ -84,16 +82,7 @@ const handleImportFromUrl = async (): Promise<void> => {
         </div>
       </div>
       <div class="flex items-center flex-wrap gap-2">
-        <SButton
-          v-if="development"
-          variant="secondary"
-          size="small"
-          :disabled="importing"
-          @click="handleImportLocal(true)"
-        >
-          {{ t("settings.plugins.importDirectory") }}
-        </SButton>
-        <SButton variant="secondary" size="small" :loading="importing" @click="handleImportLocal()">
+        <SButton variant="secondary" size="small" :loading="importing" @click="handleImportLocal">
           <template #icon>
             <IconLucideFolderOpen class="size-4" />
           </template>

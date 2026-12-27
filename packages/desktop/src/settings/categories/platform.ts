@@ -2,7 +2,6 @@ import i18n from "@/i18n";
 import { useAccountStore } from "@/stores/account";
 import type { SettingCategory, SettingItem, SettingSection } from "@/types/settings-schema";
 import { platformAdapters, type PlatformAdapter } from "@/services/platform";
-import PlatformUnavailable from "@/components/layout/PlatformUnavailable.vue";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
 import IconLucideUserRoundCog from "~icons/lucide/user-round-cog";
 
@@ -107,10 +106,6 @@ const sections = computed<SettingSection[]>(() => {
 const platformCategory: SettingCategory = {
   id: "platformConfig",
   icon: IconLucideUserRoundCog,
-  /** 平台只提供公开能力时也可能没有可配置项 */
-  get component() {
-    return sections.value.length ? undefined : PlatformUnavailable;
-  },
   /** 让设置页和设置搜索共享同一份最新声明 */
   get sections() {
     return sections.value;

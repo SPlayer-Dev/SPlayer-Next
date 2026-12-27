@@ -20,6 +20,6 @@
 
 1. 对照 `dist/manifest.json` 的 `platforms` 与入口导出，确认被打包的是目标平台、能力名和配套声明
 2. 在插件详情检查当前平台由哪个插件提供、扩展目标是否启用、需要的宿主权限是否被关闭
-3. 重新加载开发目录或导入本次生成的安装包。用同一个资源 ID 重试，分别检查原始响应、映射结果和播放器收到的数据
+3. 导入本次生成的安装包。用同一个资源 ID 重试，分别检查原始响应、映射结果和播放器收到的数据
 
 [在线音源](https://splayer-next.imsyy.top/plugins/platform) · [扩展平台能力](https://splayer-next.imsyy.top/plugins/extension) · [音频、歌词与评论](https://splayer-next.imsyy.top/plugins/media) · [账号](https://splayer-next.imsyy.top/plugins/account)

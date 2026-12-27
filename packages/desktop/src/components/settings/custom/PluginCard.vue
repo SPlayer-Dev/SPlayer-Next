@@ -12,7 +12,6 @@ const emit = defineEmits<{
   (event: "toggle", id: string, enabled: boolean): void;
   (event: "uninstall", id: string): void;
   (event: "configure", id: string): void;
-  (event: "reload", id: string): void;
   (event: "check", id: string): void;
   (event: "viewUpdate", id: string): void;
   (event: "detail", id: string): void;
@@ -29,21 +28,11 @@ const statusTag = computed<{ type: TagType; key: string }>(() => {
   return enabled ? { type: "success", key: "ready" } : { type: "default", key: "disabled" };
 });
 
-const development = computed(() => props.info.manifest.installSource === "development");
 const canCheckUpdate = computed(
-  () =>
-    props.info.manifest.installSource === "market" ||
-    (!development.value && !!props.info.manifest.updateUrl),
+  () => props.info.manifest.installSource === "market" || !!props.info.manifest.updateUrl,
 );
 
 const menuItems = computed<DropdownMenuItem[]>(() => [
-  {
-    key: "reload",
-    label: t("settings.plugins.reload"),
-    icon: markRaw(IconRefreshCw),
-    show: development.value,
-    disabled: props.checking,
-  },
   {
     key: "check",
     label: t("settings.plugins.checkUpdate"),
@@ -55,7 +44,7 @@ const menuItems = computed<DropdownMenuItem[]>(() => [
     key: "uninstall",
     label: t("settings.plugins.uninstall"),
     icon: markRaw(IconTrash2),
-    separator: canCheckUpdate.value || development.value,
+    separator: canCheckUpdate.value,
   },
 ]);
 
@@ -65,8 +54,7 @@ const menuItems = computed<DropdownMenuItem[]>(() => [
  */
 const onMenuSelect = (key: string): void => {
   const id = props.info.manifest.id;
-  if (key === "reload") emit("reload", id);
-  else if (key === "check") emit("check", id);
+  if (key === "check") emit("check", id);
   else if (key === "uninstall") emit("uninstall", id);
 };
 </script>

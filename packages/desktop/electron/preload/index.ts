@@ -528,15 +528,9 @@ const api = {
     list: () => ipcRenderer.invoke("plugin:list"),
     /**
      * 打开原生文件选择器并确认安装
-     * @param directory - 开发模式是否选择构建目录
      * @returns 选择取消或安装结果
      */
-    pickAndInstall: (directory) => ipcRenderer.invoke("plugin:pickAndInstall", directory),
-    /**
-     * 重新读取开发构建
-     * @param id - 已安装的开发插件标识
-     */
-    reload: (id) => ipcRenderer.invoke("plugin:reload", id),
+    pickAndInstall: () => ipcRenderer.invoke("plugin:pickAndInstall"),
     /**
      * 读取已启用的平台目录
      * @returns 带版本号的当前快照

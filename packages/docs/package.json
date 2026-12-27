@@ -6,13 +6,14 @@
     "dev": "vitepress dev",
     "build": "vitepress build",
     "preview": "vitepress preview",
-    "typecheck": "vue-tsc --noEmit -p .vitepress/tsconfig.json",
+    "typecheck": "vue-tsc --noEmit",
     "test": "vitest run .vitepress"
   },
   "devDependencies": {
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@iconify-json/lucide": "^1.2.150",
     "@iconify-json/material-symbols": "^1.2.97",
+    "@splayer/sdk": "workspace:*",
     "@types/node": "^24.19.2",
     "@vueuse/core": "^14.4.0",
     "markdown-it-mathjax3": "^4.3.2",

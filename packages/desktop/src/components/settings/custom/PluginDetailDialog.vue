@@ -71,7 +71,6 @@ const grantRows = computed(() =>
 );
 
 const events = computed(() => props.info?.manifest.events ?? []);
-const hasControls = computed(() => props.info?.manifest.grant.includes("control"));
 const settingsCount = computed(() => props.info?.manifest.settings?.length ?? 0);
 const menusCount = computed(() => props.info?.manifest.menus?.length ?? 0);
 
@@ -163,7 +162,10 @@ const setOpen = (value: boolean): void => emit("update:open", value);
       </section>
 
       <!-- 能力 -->
-      <section class="flex flex-col gap-1.5">
+      <section
+        v-if="info.manifest.platforms.length || events.length || settingsCount || menusCount"
+        class="flex flex-col gap-1.5"
+      >
         <h4 class="text-xs font-medium text-on-surface-variant/60">
           {{ t("settings.plugins.detail.contributes") }}
         </h4>
@@ -198,12 +200,6 @@ const setOpen = (value: boolean): void => emit("update:open", value);
               {{ t("settings.plugins.detail.events") }}
             </span>
             <span>{{ events.join(", ") }}</span>
-          </div>
-          <div v-if="hasControls" class="flex gap-2">
-            <span class="text-on-surface-variant/60">
-              {{ t("settings.plugins.detail.controls") }}
-            </span>
-            <span>{{ t("settings.plugins.detail.controlsYes") }}</span>
           </div>
           <div v-if="settingsCount" class="flex gap-2">
             <span class="text-on-surface-variant/60">

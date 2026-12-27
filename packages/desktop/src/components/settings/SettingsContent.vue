@@ -17,7 +17,10 @@ const highlightKey = ref(initialHighlight.value);
 const scrollRef = ref<HTMLElement>();
 const isSearchActive = ref(false);
 
-const activeCategory = computed(() => settingsSchema.find((c) => c.id === activeId.value));
+const categories = computed(() =>
+  settingsSchema.filter((category) => category.component || category.sections?.length),
+);
+const activeCategory = computed(() => categories.value.find((c) => c.id === activeId.value));
 
 /** 计算每个 section 的全局起始索引 */
 const sectionStartIndices = computed(() => {
@@ -30,12 +33,22 @@ const sectionStartIndices = computed(() => {
   return indices;
 });
 
+/** 切换设置分类并重置滚动位置 */
 const onCategorySelect = (id: string) => {
   activeId.value = id;
   highlightKey.value = undefined;
   rememberCategory(id);
   nextTick(() => scrollRef.value?.scrollTo({ top: 0 }));
 };
+
+// 上次打开的分类可能已随插件停用而消失
+watch(
+  activeCategory,
+  (category) => {
+    if (!category) onCategorySelect("general");
+  },
+  { immediate: true },
+);
 
 /**
  * 定位设置项，子项收起时定位最近的父项
@@ -63,7 +76,7 @@ const onSearchSelect = (categoryId: string, itemKey: string, parentKeys: string[
 };
 
 onMounted(() => {
-  if (initialHighlight.value) {
+  if (initialHighlight.value && initialCategory.value === activeId.value) {
     onSearchSelect(initialCategory.value, initialHighlight.value, initialParentKeys.value);
   }
 });
@@ -89,11 +102,7 @@ onMounted(() => {
           v-show="!isSearchActive"
           class="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] -mr-5 pr-5"
         >
-          <SettingsMenu
-            :categories="settingsSchema"
-            :active-id="activeId"
-            @select="onCategorySelect"
-          />
+          <SettingsMenu :categories="categories" :active-id="activeId" @select="onCategorySelect" />
         </div>
       </Transition>
 

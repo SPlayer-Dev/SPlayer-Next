@@ -2253,7 +2253,7 @@
     },
     "plugins": {
       "securityWarningTitle": "安装前请注意安全风险",
-      "securityWarning": "插件可通过 Node.js 读写本地文件、联网和运行代码。权限开关只控制播放器提供的服务，请仅安装来源可信的插件",
+      "securityWarning": "插件为第三方代码，恶意插件可能访问你的数据或执行危险操作。请仅安装来自可信来源的插件",
       "hint": "从本地或在线安装",
       "hintDetail": "通过插件扩展软件功能，详见",
       "docs": "插件文档",
@@ -2303,10 +2303,8 @@
         "contributes": "能力",
         "info": "信息",
         "noDescription": "暂无简介",
-        "grantNone": "该插件未声明任何权限",
+        "grantNone": "该插件未申请播放器权限",
         "events": "事件",
-        "controls": "反向控制",
-        "controlsYes": "是",
         "settingsCount": "设置项",
         "menus": "菜单项",
         "id": "ID",
@@ -2341,14 +2339,11 @@
           "desc": "打开登录窗口或使用临时网页处理平台请求"
         }
       },
-      "importDirectory": "开发目录",
-      "reload": "重新加载开发包",
-      "reloadSuccess": "开发包已重新加载",
-      "keepData": "保留插件设置和普通数据"
+      "keepData": "保留插件设置和数据"
     },
     "pluginManager": {
       "label": "插件管理",
-      "description": "安装、管理或卸载插件"
+      "description": "导入、启用或卸载插件"
     },
     "enableLocalLyricOverride": {
       "label": "启用本地歌词库",
