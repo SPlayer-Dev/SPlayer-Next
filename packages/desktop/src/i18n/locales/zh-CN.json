@@ -2320,9 +2320,9 @@
         "extension": "补充 {name} · {count} 项能力"
       },
       "grant": {
-        "network": {
-          "label": "联网",
-          "desc": "通过播放器的网络服务发起请求"
+        "search": {
+          "label": "在线搜索",
+          "desc": "在其他插件提供的在线平台搜索歌曲"
         },
         "control": {
           "label": "控制",

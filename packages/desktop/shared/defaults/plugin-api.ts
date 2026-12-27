@@ -1,11 +1,5 @@
 import type { PluginsConfig } from "../types/plugin";
 
-/** 网络请求最大超时 */
-export const REQUEST_MAX_TIMEOUT = 60_000;
-
-/** 网络请求默认超时 */
-export const REQUEST_DEFAULT_TIMEOUT = 15_000;
-
 /** 插件加载超时（从 fork 到收到 ready） */
 export const PLUGIN_LOAD_TIMEOUT = 10_000;
 
@@ -42,14 +36,10 @@ export const PluginErrorCodes = {
   LOAD_TIMEOUT: "PLUGIN_LOAD_TIMEOUT",
   /** 插件执行错误 */
   SCRIPT_ERROR: "PLUGIN_SCRIPT_ERROR",
-  /** 请求超时 */
+  /** 插件调用超时 */
   REQUEST_TIMEOUT: "PLUGIN_REQUEST_TIMEOUT",
   /** 请求被取消 */
   CANCELLED: "PLUGIN_CANCELLED",
-  /** 网络错误 */
-  NETWORK_ERROR: "PLUGIN_NETWORK_ERROR",
-  /** URL 协议不允许 */
-  URL_NOT_ALLOWED: "PLUGIN_URL_NOT_ALLOWED",
   /** 处理器抛出异常 */
   HANDLER_ERROR: "PLUGIN_HANDLER_ERROR",
   /** 子进程崩溃 */

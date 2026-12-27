@@ -1,30 +1,6 @@
 import type { PluginPlayerApi } from "./player.js";
 import type { LibrarySearchResult, OnlineSearchOptions, OnlineSearchResult } from "./search.js";
 
-/** 插件委托宿主发送 HTTP 请求时可指定的选项 */
-export interface HostRequestOptions {
-  /** `GET` 读取资源（默认），`POST` 提交请求体 */
-  method?: "GET" | "POST";
-  /** 插件显式提供的请求头，宿主不会自动附带应用会话凭据 */
-  headers?: Record<string, string>;
-  /** POST 请求的文本或二进制正文，JSON 数据需先序列化为字符串 */
-  body?: string | ArrayBuffer | Uint8Array;
-  /** 请求超时时间，单位为毫秒，默认 15000，宿主限制在 1000 至 60000 之间 */
-  timeout?: number;
-  /** `text` 返回文本（默认），`json` 尝试解析 JSON，`arraybuffer` 返回 Uint8Array */
-  responseType?: "text" | "json" | "arraybuffer";
-}
-
-/** 宿主收到的 HTTP 响应，业务处理前应检查状态码 */
-export interface HostRequestResult {
-  /** HTTP 状态码，包含服务端返回的错误状态 */
-  status: number;
-  /** 以响应头名称为键的字符串映射 */
-  headers: Record<string, string>;
-  /** 按 `responseType` 处理的正文，JSON 解析失败时保留原始文本 */
-  body: unknown;
-}
-
 /** 将插件日志按级别写入宿主日志系统 */
 export interface HostLogger {
   /**
@@ -85,14 +61,6 @@ export interface HostApi {
   /** 当前播放器的版本号 */
   readonly appVersion: string;
 
-  /**
-   * 通过宿主发起网络请求，需要 `network` 权限
-   * @param url - 完整的 HTTP 或 HTTPS 地址
-   * @param opts - 请求方法、请求头、正文、超时和响应格式
-   * @returns HTTP 响应，网络错误或超时时请求被拒绝
-   */
-  request: (url: string, opts?: HostRequestOptions) => Promise<HostRequestResult>;
-
   /** 向宿主写入带插件标识的日志 */
   log: HostLogger;
 
@@ -113,7 +81,7 @@ export interface HostApi {
   /** 在宿主提供的在线曲库或本地曲库中搜索歌曲 */
   music: {
     /**
-     * 在指定在线平台搜索歌曲，需要 `network` 权限
+     * 在其他插件提供的在线平台搜索歌曲，需要 `search` 权限
      * @param options - 目标平台、关键词和分页参数
      * @returns 包含完整曲目的分页搜索结果
      */

@@ -9,6 +9,7 @@ import { isExternalUrl, openExternal } from "@/utils/url";
 import IconGlobe from "~icons/lucide/globe";
 import IconGamepad from "~icons/lucide/gamepad-2";
 import IconMenu from "~icons/lucide/menu";
+import IconSearch from "~icons/lucide/search";
 
 const props = defineProps<{
   open: boolean;
@@ -58,7 +59,7 @@ const platformLabel = ({ id, name, capabilities }: PlatformDescriptor): string =
 
 /** 权限图标 */
 const GRANT_ICONS: Record<PluginGrant, Component> = {
-  network: IconGlobe,
+  search: IconSearch,
   control: IconGamepad,
   ui: IconMenu,
   library: IconMenu,

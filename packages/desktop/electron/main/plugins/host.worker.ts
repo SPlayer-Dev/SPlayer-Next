@@ -148,13 +148,6 @@ class Instance {
       signal,
       proxy,
       /**
-       * 委托宿主发送受授权的请求
-       * @param url - 请求地址
-       * @param opts - 方法、超时及响应选项
-       * @returns 不含宿主凭据的响应
-       */
-      request: (url, opts) => call("request", url, opts),
-      /**
        * 通过播放器显示系统通知
        * @param message - 通知正文
        */
@@ -185,7 +178,7 @@ class Instance {
       },
       music: {
         /**
-         * 查询其他已启用平台
+         * 在其他插件提供的在线平台搜索歌曲
          * @param options - 来源、关键词和分页条件
          * @returns 目标平台返回的曲目页
          */

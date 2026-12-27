@@ -2320,9 +2320,9 @@
         "extension": "Extends {name} · {count} capabilities"
       },
       "grant": {
-        "network": {
-          "label": "Network",
-          "desc": "Use the player’s network service"
+        "search": {
+          "label": "Online search",
+          "desc": "Search for tracks on platforms provided by other plugins"
         },
         "control": {
           "label": "Control",

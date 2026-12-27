@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   current: vi.fn(),
 }));
 vi.mock("electron", () => ({ Notification: vi.fn() }));
-vi.mock("./net", () => ({ hostRequest: vi.fn() }));
 vi.mock("./storage", () => ({}));
 vi.mock("@main/services/playerControl", () => ({ playerControl: { getQueue: mocks.queue } }));
 vi.mock("@main/services/nowPlaying", () => ({ lightSnapshot: mocks.current }));
@@ -65,9 +64,10 @@ it("撤销再重新授权后，原有网页任务仍须关闭并丢弃结果", a
   pending.resolve("data");
   await expect(call).rejects.toThrow("grant");
 });
-it("在线搜索不递归分发到当前插件提供的平台", async () => {
+it("在线搜索需要 search 权限，且不能递归调用自身平台", async () => {
+  await expect(invoke("music.searchOnline", new Map())).rejects.toThrow("grant");
   await expect(
-    invoke("music.searchOnline", new Map([["network", new AbortController()]])),
+    invoke("music.searchOnline", new Map([["search", new AbortController()]])),
   ).rejects.toThrow("递归");
   expect(mocks.search).not.toHaveBeenCalled();
 });

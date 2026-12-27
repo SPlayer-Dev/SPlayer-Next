@@ -1,13 +1,14 @@
 import type { Track } from "./media.js";
+
 /**
  * 插件声明的宿主权限，不限制 Node 自身的文件和网络访问
- * - `network` 使用宿主网络服务发起请求
  * - `control` 查询和控制播放器、管理播放队列
- * - `ui` 显示系统通知、提供并执行歌曲菜单
  * - `library` 搜索本地曲库
+ * - `search` 在其他插件提供的在线平台搜索歌曲
+ * - `ui` 显示系统通知、提供并执行歌曲菜单
  * - `web` 使用独立网页任务和网页登录窗口
  */
-export const PLUGIN_GRANTS = ["network", "control", "ui", "library", "web"] as const;
+export const PLUGIN_GRANTS = ["control", "library", "search", "ui", "web"] as const;
 
 /** 单项插件权限，取值与用途见 {@link PLUGIN_GRANTS} */
 export type PluginGrant = (typeof PLUGIN_GRANTS)[number];

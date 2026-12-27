@@ -10,7 +10,6 @@ import type { PluginErrorPayload } from "@shared/types/plugin";
 
 /** 仅用于主进程与插件进程之间的反向调用 */
 export type HostCallMethod =
-  | "request"
   | "storage.get"
   | "storage.set"
   | "storage.remove"

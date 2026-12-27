@@ -1,5 +1,4 @@
 import { PluginErrorCodes } from "@shared/defaults/plugin-api";
-import { hostRequest } from "./net";
 import {
   pluginStorageGet,
   pluginStorageKeys,
@@ -12,7 +11,6 @@ import { searchOnline, searchLibrary, trackSchema } from "@main/services/music";
 import { Notification } from "electron";
 import * as nowPlaying from "@main/services/nowPlaying";
 import type {
-  HostRequestOptions,
   OnlineSearchOptions,
   PlaybackQueueOptions,
   PackageManifest,
@@ -42,7 +40,7 @@ export const dispatchHostCall = async (
   const { method, args } = call;
   signal.throwIfAborted();
   let requiredGrant: PluginGrant | undefined;
-  if (method === "request" || method === "music.searchOnline") requiredGrant = "network";
+  if (method === "music.searchOnline") requiredGrant = "search";
   else if (method === "music.searchLibrary") requiredGrant = "library";
   else if (method.startsWith("web.")) requiredGrant = "web";
   else if (method === "notify") requiredGrant = "ui";
@@ -56,9 +54,6 @@ export const dispatchHostCall = async (
   const active = permission ? AbortSignal.any([signal, permission.signal]) : signal;
   let data: unknown;
   switch (method) {
-    case "request":
-      data = await hostRequest(args[0] as string, (args[1] ?? {}) as HostRequestOptions, active);
-      break;
     case "storage.get":
       data = await pluginStorageGet(pluginId, args[0] as string);
       break;
