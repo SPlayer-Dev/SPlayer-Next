@@ -1,44 +1,85 @@
-# Build your first plugin
+# Plugin development
 
-Start with an offline platform that turns a search term into a result. Use Node.js 24, pnpm 12 and a checkout of SPlayer-Next with dependencies installed via `pnpm install`.
+Export [`definePlugin(...)`](/en/plugins/api#define-plugin) as the default export of `src/index.ts`. One plugin can declare platforms, menus and events.
 
-## Create a project
+- [Online music source](/en/plugins/platform) registers a platform with search, playback and lyrics.
+- [Extending a platform](/en/plugins/extension) adds audio, downloads, lyrics or artwork for existing track IDs.
+- [Utility plugins](/en/plugins/tools) add track menu items, subscribe to playback events or manage the queue without registering a platform.
 
-Run these commands from the player repository root. They create an SDK archive and an independent project next to the checkout. Substitute the archive name if your SDK version differs.
+## How plugins load {#runtime}
+
+At build time the SDK reads the definition and lists the methods in `handlers` in `manifest.json`. The player reads menus, settings, permissions and platform capabilities from this file. It loads `index.mjs` on first use, or on enablement for plugins that declare playback events.
+
+All plugins share a separate Node.js process and can import built-in modules and npm packages.
+
+::: warning Blocking other plugins
+Long synchronous operations block other plugins. Use `node:fs/promises` for file I/O and worker threads for CPU-intensive tasks.
+:::
+
+## Create a project {#create}
+
+This example uses Node.js 24 and pnpm 12. Replace `org.example.music` with your plugin ID.
 
 ```bash
-cd packages/sdk
-pnpm pack --pack-destination ../../..
-cd ../../..
-node SPlayer-Next/packages/sdk/dist/cli.js create org.example.music
+pnpm dlx @splayer/sdk create org.example.music
 cd org.example.music
-pnpm add -D ../splayer-sdk-0.1.0-alpha.1.tgz
+pnpm install
+```
+
+The template includes TypeScript, Vite, `@splayer/sdk` and a search handler in `src/index.ts`. For a utility plugin, replace the entire entry point.
+
+## Project layout {#structure}
+
+A small plugin can live in `src/index.ts`. The [online music source](/en/plugins/platform) splits the service into two modules. The build creates `dist/`.
+
+```text
+org.example.music/
+├─ package.json
+├─ tsconfig.json
+├─ src/
+│  ├─ index.ts
+│  └─ demo/
+│     ├─ index.ts
+│     └─ api.ts
+└─ dist/
+   ├─ manifest.json
+   └─ index.mjs
+```
+
+- `package.json` defines the version, dependencies and scripts. `tsconfig.json` configures type checking.
+- `src/index.ts` defines the plugin and combines platforms, menus and event handlers.
+- `src/demo/index.ts` registers the platform, implements its handlers and maps data to SDK types such as `Track`.
+- `src/demo/api.ts` owns the service URL, request parameters and raw responses. Pass the current `signal` to network calls.
+
+Add a sibling folder under `src/` for each additional platform and register its export in `platforms`. Move code into a shared module when multiple platforms use it.
+
+The template uses `NodeNext`. In TypeScript, import local modules with a `.js` extension, for example `import { demo } from "./demo/index.js"`. Import SDK types with `import type { Track } from "@splayer/sdk"`.
+
+## Declare capabilities {#capabilities}
+
+The player invokes platform `handlers` and the plugin's `menuClick`. Plugins use `context` to call player services such as [reading the queue](/en/plugins/player#get-queue) or [searching the local library](/en/plugins/host#search-library).
+
+The player waits for [`activate(context)`](/en/plugins/api#activate) before dispatching requests. Initialize subscriptions, connections and timers there. Release resources in `deactivate()`. The build evaluates the entry module, so keep top-level code free of side effects.
+
+## Build and debug {#build}
+
+- `pnpm check` runs TypeScript checks and builds once to validate the manifest and entry point.
+- `pnpm build` regenerates `dist/`. Dependencies are bundled as ESM. Node.js built-ins are resolved at runtime.
+- In a development build of the player, select `dist/` under **Settings → Plugin Manager → Dev folder**. Rebuild after changes and click **Reload dev build**.
+
+::: tip Inspect the manifest
+If a feature is missing, check `platforms[].capabilities`, `menus`, `events` and `grant` in `dist/manifest.json`. Edit the source definition. The next build overwrites `dist/`.
+:::
+
+## Package and update {#pack}
+
+```bash
 pnpm check
 pnpm run pack
 ```
 
-If you already have the SDK in a tools project, run `pnpm exec splayer-plugin create org.example.music` there. Install the same SDK version and template dependencies in the new directory.
+`pnpm run pack` rebuilds the plugin and creates `<plugin-id>-<version>.spkg`. A plugin with ID `org.example.music` and `version` set to `1.0.0` in `package.json` produces `org.example.music-1.0.0.spkg`. In a release build, use [local import](/en/plugins/#install).
 
-## Install and search
+A package can contain up to 512 entries. The archive and each individual file are limited to 16 MiB, the extracted total to 48 MiB and the manifest to 256 KiB.
 
-1. Open **Settings → Plugin Manager → Local** and select `org.example.music-1.0.0.spkg`.
-2. Verify the package ID, platform ID and origin, then confirm and enable the plugin.
-3. Select the demo platform and search for any term. The first page contains one example track named after your query.
-
-The template implements only `search.tracks` and works as a search-only platform. [Add settings and comments](/en/plugins/platform) or build a separate plugin to [add lyrics to it](/en/plugins/extension).
-
-## Iterate locally
-
-| Command         | Output                                                                                                                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check`    | Run TypeScript checks, build the entry module and validate the manifest                                                      |
-| `pnpm build`    | Generate `dist/index.mjs`, `dist/manifest.json` and dependency chunks                                                        |
-| `pnpm run pack` | Rebuild and archive the contents of `dist` as a `.spkg` file. Keep `run` in the command. `pnpm pack` creates an npm archive. |
-
-When running the player with `pnpm dev`, choose **Dev folder** in Plugin Manager and select the plugin’s built `dist` folder. After rebuilding, click **Reload dev build**. Use packages with release builds.
-
-The build tool imports the compiled module to extract the manifest. Start networking, timers and subscriptions in handlers or `activate`. Keep module initialization free of side effects and only build trusted projects.
-
-## Verify your changes
-
-Use an empty profile to check first install, results, empty pages, cancellation, disable, restart and uninstall. After upgrading, verify that queued tracks resolve to the same source and preferences survive as expected. The SDK includes a `SKILL.md` guide for coding assistants.
+Keep the plugin and platform IDs stable and increment `version` for each update. For online updates, set `updateUrl` to a stable HTTPS link to the latest `.spkg` and put release notes in `changelog`.

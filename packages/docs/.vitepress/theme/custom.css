@@ -25,6 +25,51 @@ summary {
   cursor: pointer;
 }
 
+@media (max-width: 640px) {
+  .sdk-reference .vp-doc td {
+    min-width: 9em;
+  }
+}
+
+.plugin-api .vp-doc table {
+  display: table;
+  width: 100%;
+}
+
+.plugin-api .vp-doc th {
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .plugin-api .vp-doc table {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .plugin-api .vp-doc :is(thead, tbody) {
+    display: contents;
+  }
+
+  .plugin-api .vp-doc tr {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .plugin-api .vp-doc :is(td, th) {
+    padding: 6px 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .plugin-api .vp-doc th:last-child {
+    display: none;
+  }
+
+  .plugin-api .vp-doc td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .VPHomeHero.VPHero .image {
   margin: -20px -8px 26px;
 }

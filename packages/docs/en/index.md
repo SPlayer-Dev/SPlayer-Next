@@ -33,6 +33,8 @@ features:
     title: Adaptive themes
     details: Cover-driven colors, Light, Dark, and Auto modes, spectrum visualization, and carefully polished details.
   - icon: 🧩
-    title: Extensible by design
-    details: Built-in plugins and external HTTP and WebSocket APIs let you add music sources or control playback remotely.
+    title: Plugins
+    details: Search an online service, find lyrics and artwork, or add an action to a track’s context menu.
+    link: /en/plugins/
+    linkText: Using plugins
 ---

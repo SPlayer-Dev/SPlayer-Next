@@ -1,88 +1,138 @@
-# Online platforms
+# Online music source
 
-A platform converts a service protocol into data the player understands. Keep the platform `id` stable and use `name` for its display name. The build tool derives `capabilities` from the methods present in `handlers`.
+Connect a music service to the player. The `demo` platform supports track search, audio playback and LRC lyrics.
 
-A search-only catalog or a standalone lyric service can register its own platform. Use [`target`](/en/plugins/extension) to add media handlers to an existing platform while preserving its resource IDs.
+## Service endpoints {#service}
 
-## Add a setting and comments to search
+`src/demo/api.ts` uses three endpoints at `http://127.0.0.1:8765`.
 
-Replace `src/index.ts` in the [starter project](/en/plugins/development), then rebuild and install. Search once, toggle the demo author setting and search for a new term to see the artist credit change. Open the track’s comments to switch between popular and recent entries.
+- `GET /search?keyword=Rain&offset=0&limit=20` returns a page of search results as shown below.
+- `GET /audio/42.mp3` returns the full audio file with HTTP range support.
+- `GET /lyrics/42.lrc` returns LRC text or HTTP 404 if no lyrics exist.
 
-```ts
+```json
+{
+  "songs": [{ "id": "42", "title": "Rain", "artist": "The Lake", "duration": 18 }],
+  "total": 1
+}
+```
+
+## Source files {#source}
+
+[Create a project](/en/plugins/development#create) and save each tab to its named file. The entry point registers the platform, `demo/index.ts` implements SDK methods and `demo/api.ts` handles HTTP.
+
+::: code-group
+
+```ts [src/index.ts]
 import { definePlugin } from "@splayer/sdk";
+import { demo } from "./demo/index.js";
 
 export default definePlugin({
   id: "org.example.music",
-  name: "Example Music",
-  platforms: [
-    {
-      id: "org.example.music.demo",
-      name: "Demo",
-      settings: [
-        { key: "includeAuthor", type: "switch", label: "Show demo author", default: true },
-      ],
-      commentSorts: ["hot", "new"],
-      handlers: {
-        /** Return a page of demo tracks */
-        "search.tracks"({ keyword, offset }, context) {
-          context.signal.throwIfAborted();
-          const artists = context.settings.get("includeAuthor") ? [{ name: "Demo" }] : [];
-          const items = offset
-            ? []
-            : [{ id: "demo", source: context.platformId, title: keyword, artists, duration: 0 }];
-          return { items, total: 1, nextOffset: 1, hasMore: false };
-        },
-        /** Limit comments to this platform’s demo track */
-        "comments.list"({ track, sort, page }, { platformId }) {
-          const matched = track.source === platformId && track.id === "demo";
-          const list =
-            matched && page === 1
-              ? [{ id: "hello", userName: "Demo", text: "Demo · " + sort }]
-              : [];
-          return { list, total: matched ? 1 : 0, hasMore: false };
-        },
-      },
-    },
-  ],
+  name: "Example music",
+  platforms: [demo],
 });
 ```
 
-Declare platform switches and selectors in `settings` with a required `default`. A `parent` must refer to an earlier top-level switch. `context.settings.get(key)` returns the current value, falling back to the declared default.
+```ts [src/demo/index.ts]
+import type { PlatformDefinition, Track } from "@splayer/sdk";
+import { audioUrl, getLyrics, search } from "./api.js";
 
-## Responsibilities
+export const demo: PlatformDefinition = {
+  id: "demo",
+  name: "Demo",
+  lyricFormats: ["lrc"],
+  handlers: {
+    /** Convert track durations from seconds to milliseconds. */
+    async "search.tracks"(query, { platformId, signal }) {
+      const { songs, total } = await search(query, signal);
+      const items = songs.map<Track>((song) => ({
+        source: platformId,
+        id: song.id,
+        title: song.title,
+        artists: [{ name: song.artist }],
+        duration: song.duration * 1000,
+      }));
+      const nextOffset = query.offset + items.length;
+      return { items, total, nextOffset, hasMore: nextOffset < total };
+    },
 
-| Area                   | Plugin                                                                                                    | Player                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Search and details     | `search.*` and `resource.*` normalize IDs, page positions and resource models                             | Categories, navigation and list state                             |
-| Comments               | `comments.list` and optional `comments.replies` return explicit `hasMore` and cursors                     | Sorting, pagination and rendering text, images and voice comments |
-| Accounts and library   | `auth.*`, `account.*`, `library.*` and `cloud.*` handle remote data                                       | Sign-in UI, session storage, file selection and state updates     |
-| Playback and downloads | `playback.resolve` returns a URL, quality and trial information. `playback.download` returns file details | Queue, preload, decoding, output and download management          |
-| Lyrics and artwork     | `lyrics.get` with `lyricFormats`, optional `lyrics.search`, `cover.get` and `cover.motion`                | Candidate scoring, parsing, sync, display and AM preferences      |
-| Discovery              | `discover.*` and `recommend.*` supply lists and optional modes                                            | Layout, selection and queue management                            |
-| Links and recognition  | `link.parse` with exact `hosts` or `protocols`, plus `recognition.match` for matching fingerprints        | Routing, navigation and local fingerprint extraction              |
+    /** This service provides full audio by track ID. */
+    "playback.resolve"({ track }) {
+      return { url: audioUrl(track.id), isTrial: false };
+    },
 
-The player translates shared labels. For example, implement `library.artists` and choose either `library.followArtist` or `library.subscribeArtist` for the relationship a service supports. The player supplies the button text.
+    /** Allow another match if no lyrics exist. */
+    async "lyrics.get"({ id }, { platformId, signal }) {
+      const content = await getLyrics(id, signal);
+      if (!content) return null;
+      return { platform: platformId, format: "lrc", content };
+    },
+  },
+};
+```
 
-List supported sorts in `commentSorts`, with the default first. The player translates `recommended`, `hot` and `new`. Use `commentLabels` for custom sorts. See [comment types](/en/types#platform-comments).
+```ts [src/demo/api.ts]
+import type { SearchQuery } from "@splayer/sdk";
 
-## Accounts and privacy
+const base = "http://127.0.0.1:8765";
 
-Declare `auth.userIdLabel` and `auth.status`. Add manual sign-in with `auth.login`, web authorization with `auth.web` or QR sign-in. QR sign-in requires `auth.qrCreate`, `auth.qrCheck` and `auth.qrCommit`. Commit only the confirmed current QR transaction. Web services require the `web` grant.
+interface Song {
+  /** Service track ID. */
+  id: string;
+  /** Title. */
+  title: string;
+  /** Artist name. */
+  artist: string;
+  /** Duration in seconds. */
+  duration: number;
+}
 
-For every platform, `auth.qrCreate` returns a `key` and nonempty `content`. The player can encode text as a QR code or display an image URL directly. Switching providers invalidates the previous QR transaction.
+/** Fetch one page by offset. */
+export async function search(query: SearchQuery, signal: AbortSignal) {
+  const params = new URLSearchParams({
+    keyword: query.keyword,
+    offset: String(query.offset),
+    limit: String(query.limit),
+  });
+  const res = await fetch(`${base}/search?${params}`, { signal });
+  if (!res.ok) throw new Error(`Search failed, HTTP ${res.status}`);
+  const page: { songs: Song[]; total: number } = await res.json();
+  return page;
+}
 
-The player sets no additional timeout on `auth.*` calls. Handle network timeouts according to the platform's rules and respect cancellation through `context.signal`.
+/** Encode the track ID as a single path segment. */
+export function audioUrl(id: string) {
+  return `${base}/audio/${encodeURIComponent(id)}.mp3`;
+}
 
-`context.web.login` opens a separate window. Once the page is ready, the player checks the cookies for `cookieUrl` once a second. When all names in `required` have nonempty values, the window closes and the call returns the credentials. If the user closes the window, the call returns `null`.
+/** Distinguish missing lyrics from a failed request. */
+export async function getLyrics(id: string, signal: AbortSignal) {
+  const url = `${base}/lyrics/${encodeURIComponent(id)}.lrc`;
+  const res = await fetch(url, { signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Lyrics request failed, HTTP ${res.status}`);
+  return res.text();
+}
+```
 
-The player waits 1.5 seconds after each response before calling `auth.qrCheck` again. Only one check runs at a time. Your plugin determines when the code expires. Return `expired` to invalidate the current key and let the player request a new code. After returning `success`, keep the pending credentials available for `auth.qrCommit`. You can implement `auth.qrCancel` to discard temporary data for the specified key when the user closes the dialog or requests a new code.
+:::
 
-Read `context.session.credentials`. After verification, call `context.session.replace(credentials, "login")` with the entire session. The host checks that the request and session are still valid. For renewal, supply the full replacement and omit the second argument. The host clears the local session before calling optional `auth.logout`.
+## How the player uses the results {#flow}
 
-Include `ownerId` for private cloud tracks. Only the owning account may explicitly play them on the original platform. Exclude them from public matching, other sources, preloading and downloads. Keep credentials out of results, logs, ordinary plugin storage and errors.
+1. [`search.tracks`](/en/plugins/catalog#search-tracks) maps `Song` to `Track`. The player identifies the track by `source: "demo"` and `id: "42"`. A duration of 18 seconds becomes `duration: 18000`.
+2. [`playback.resolve`](/en/plugins/media#playback-resolve) receives the selected `track` and returns a direct URL. Set `isTrial: true` for previews.
+3. [`lyrics.get`](/en/plugins/media#lyrics-get) receives a lyric ID. The example uses the same ID for tracks and lyrics and declares `lyricFormats: ["lrc"]`.
 
-## Stream progress
+Every row maps to a track here. If you filter invalid rows, advance `nextOffset` by the number of raw records consumed to avoid requesting the same results again.
 
-For `resource.playlist`, send `meta`, optional `ids` and ordered `tracks` batches with `context.emit`. Use `upload` for upload progress. Observe `context.signal` to stop requests and progress after cancellation or a source change.
+## Package and test {#pack}
 
-See `PlatformActions` in the [SDK](/en/plugins/sdk) for all signatures. Omit unsupported methods.
+```bash
+pnpm check
+pnpm run pack
+```
+
+[Install](/en/plugins/#install) `org.example.music-1.0.0.spkg` and search Demo for “Rain”. The result should show “The Lake” and `0:18`. Double-click the track and check that the lyrics advance during playback.
+
+To include another platform, export a `PlatformDefinition` with its own ID from `src/other/index.ts`. Import it in the entry point and use `platforms: [demo, other]`. To add artwork to Demo, see [Extending a platform](/en/plugins/extension).

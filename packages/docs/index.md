@@ -34,6 +34,8 @@ features:
     title: 自适应主题
     details: 封面取色驱动全站着色，Light / Dark / Auto 自动切换，音乐频谱可视化，细节处处打磨
   - icon: 🧩
-    title: 可扩展能力
-    details: 内置插件系统与外部 API（HTTP + WebSocket），可编写脚本扩展音源，或通过接口远程控制播放
+    title: 插件
+    details: 安装音源插件后可在线搜索和播放歌曲，也可以单独添加歌词、封面或右键菜单
+    link: /plugins/
+    linkText: 插件使用
 ---

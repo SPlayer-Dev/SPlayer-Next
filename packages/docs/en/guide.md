@@ -1,63 +1,68 @@
-# User Guide
-
-This page covers the basics of SPlayer-Next. See [Download](/en/download) for installation packages.
-
-## Playing music
-
-- **Search and play:** Install a [platform plugin](/en/plugins-usage) with search support to use the top search box. You can play available tracks or add them to the queue.
-- **Queue:** Use sequential, shuffle, and repeat-one modes, and drag tracks to reorder them.
-- **Quality and effects:** Select audio quality and enable fades, loudness normalization, the equalizer, playback speed, and pitch controls in Settings.
+# User guide
 
 ## Local music
 
-1. Open **Settings → Local Music** or the library page and add folders to scan.
-2. After scanning, browse the library by track, album, or artist.
-3. Local track tags and cover art can be edited in the metadata editor.
+1. Go to **Settings → Local & Cache** and select **Manage** next to **Music folders**.
+2. Select **Add Folder** and choose the folder that contains your music.
+3. Once the scan finishes, open **Library** to browse by track, artist or album.
+
+Type a title in the search box. Local matches appear first in the suggestions. Select a title to play it. To edit tags or artwork, right-click a track in the library.
+
+## Online music {#plugins}
+
+[Install a plugin](/en/plugins/) to search and play music from an online service.
+
+Enter a title in the search box and press Enter. Select a platform at the top of the results page to view its matches. To sign in or change the default platform, go to **Settings → Platform Config**.
 
 ## Streaming
 
-Connect self-hosted Subsonic, Navidrome, Jellyfin, or Emby servers. See [Streaming Services](/en/streaming).
+Connect a self-hosted Subsonic, Navidrome, Jellyfin or Emby server. See [Streaming services](/en/streaming).
+
+## Playing music
+
+Use the playback bar to switch between sequential play, shuffle and repeat-one. Open the queue and drag tracks to reorder them.
+
+Under **Settings → Player**, choose the audio quality for online tracks and adjust fades and loudness normalization. Available qualities depend on your account and the audio source.
 
 ## Lyrics
 
-SPlayer-Next supports LRC, QRC, YRC, and TTML, including word-by-word highlighting, translations, and romanization. Online lyrics are matched according to **Settings → Lyrics → Source preference**, source order, and format preference.
+### Lyric sources
 
-### Online TTML lyrics
+Choose a matching method under **Settings → Lyrics → Lyric Source Preference**.
 
-[AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db) is a community-maintained database of high-quality word-timed lyrics, often including translations and romanization.
+- **Smart** prioritizes the track's own platform. Automatic format upgrades are on by default.
+- **Prefer** followed by a platform name tries that service first and checks others if no lyrics are found.
+- **Follow Self** limits online lyrics to the track's own platform.
 
-- Enable **Settings → Lyrics → Online TTML lyrics** (Beta).
-- Configure the AMLL TTML DB URL template. It must contain `%p` for platform and `%s` for song ID.
-- When a match is found, its timed words, translation, and romanization are used.
+In **Smart** mode, **Auto-Upgrade Lyric Format** checks other platforms in parallel. If the content matches, the player uses **Lyric Format Priority** to choose a format. With upgrades off, the player checks the original platform first, then tries other sources in order. **Lyric source priority** appears when two or more sources are available.
+
+By default, the player asks supplemental plugins for lyrics when other sources have no match. Turn on **Prefer supplemental lyrics** to include these plugins when comparing formats.
 
 ### Local lyrics library
 
-If you maintain your own lyric files, register one or more local folders as a lyrics library:
+1. Under **Settings → Lyrics → Lyric Extensions**, turn on **Enable Local Lyrics Library**.
+2. Under **Library Folders**, select **Add Folder**. The player also scans subfolders.
 
-- Enable **Settings → Lyrics → Lyric Extensions → Local lyrics library** (Beta).
-- Add folders containing lyric files. `.ttml`, `.lrc`, `.lys`, `.ass`, and `.srt` are supported, and folders are scanned recursively.
-- Tracks are matched by metadata (TTML `<amll:meta>`, LRC / LyS `[ti:]` / `[ar:]`) or by the numeric song ID in the file name (`songID.ext` or `any-prefix.songID.ext`; supported for NetEase Cloud Music and QQ Music).
-- For equally good matches, the configured lyric format order applies. Earlier folders take priority within the same format.
-- A local match takes precedence over online lyrics.
+Supported formats are `.ttml`, `.lrc`, `.lys`, `.ass` and `.srt`. The player matches the title and artist inside the file or a numeric track ID in the file name. For example, if the track ID is `12345`, name the file `12345.lrc` or `title.12345.lrc`.
+
+A local match takes priority over online lyrics. For equally good matches, **Lyric Format Priority** breaks the tie. If the formats match, the first folder wins.
+
+### Online TTML lyrics
+
+Turn on **Enable Online TTML Lyrics** under **Settings → Lyrics → Lyric Extensions**. [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db) provides word timing and, for some songs, translations and romanization.
+
+Leave **AMLL TTML DB Server** blank to use the official service. A mirror address must include `%s` for the track ID. The platform directory, `%p`, is optional.
 
 ### Lyrics windows
 
-- **Desktop lyrics:** A configurable floating window with positioning, typography, colors, alignment, translations, word timing, locking, and click-through.
-- **Dynamic Island:** A compact lyric strip centered at the top of the screen.
-- **Taskbar lyrics (Windows):** Displays the current line in the Windows taskbar.
-
-Toggle these windows from the player or tray menu and configure their styles independently.
+- **Desktop Lyrics** lets you change the position, font size, colors and alignment. You can lock the window and click through it.
+- **Dynamic Island** shows lyrics at the top center of the screen.
+- **Taskbar Lyrics** displays the current line in the Windows taskbar.
 
 ## System integration
 
-- **System media controls:** Windows SMTC, Linux MPRIS, and macOS Now Playing provide lock-screen, notification, and media-key control.
-- **Discord status:** Optionally show the current track in Discord.
-- **Global shortcuts:** Bind global playback shortcuts in Settings.
-
-## Plugins
-
-The plugin system provides online platforms, additional media providers and playback control. See [Using Plugins](/en/plugins-usage) and [Plugin Development](/en/plugins/).
+Use system playback controls, media keys or global shortcuts. You can also show the current track on your Discord profile.
 
 ## External control
 
-Optional HTTP and WebSocket APIs and a separate local MCP service let other programs or AI clients inspect and control playback. See the [HTTP API](/en/api), [WebSocket API](/en/socket), and [MCP interface](/en/mcp).
+Other programs can read playback status and control playback through the [HTTP API](/en/api), [WebSocket API](/en/socket) or [MCP interface](/en/mcp).

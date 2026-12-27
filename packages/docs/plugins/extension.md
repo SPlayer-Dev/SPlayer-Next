@@ -1,36 +1,36 @@
-# 补充平台能力
+# 扩展平台能力
 
-假设用户已经安装了 NCM，另一个插件只想给 NCM 提供歌词。在 `platforms` 里写 `target: "netease"`，并在 `handlers` 里实现 `lyrics.get`。播放器仍将歌曲归到 NCM，队列、历史、评论和账号归属都不变
+平台扩展沿用已有平台的歌曲 ID，可以单独提供播放地址、下载、歌词或封面
 
-如果你有自己的搜索结果和歌曲 ID，使用 [`id` 和 `name` 注册平台](/plugins/platform)。只实现 `search.tracks` 也可以。搜索页按平台名称显示，分类取决于实际提供的方法
+## 创建封面插件 {#artwork}
 
-## 给示例平台添加歌词
+```bash
+pnpm dlx @splayer/sdk create org.example.artwork
+cd org.example.artwork
+pnpm install
+```
 
-1. 按[开发第一个插件](/plugins/development)构建并启用 `org.example.music`，保留它的示例平台 `org.example.music.demo`
-2. 用相同的创建命令另建 `org.example.lyrics`，用下面的代码替换新项目的 `src/index.ts`
-3. 安装同一版 SDK，执行 `pnpm check` 和 `pnpm run pack`，再导入 `org.example.lyrics-1.0.0.spkg`
+在 `src/index.ts` 中指定 `target: "demo"` 并实现 [`cover.get`](/plugins/media#cover-get)。给 [Demo 音源](/plugins/platform) 增加 `/covers/42.jpg` 接口，`HEAD` 检查文件是否存在，`GET` 返回图片
 
 ```ts
 import { definePlugin } from "@splayer/sdk";
 
 export default definePlugin({
-  id: "org.example.lyrics",
-  name: "Demo Lyrics",
+  id: "org.example.artwork",
+  name: "Demo 封面",
   platforms: [
     {
-      target: "org.example.music.demo",
-      lyricFormats: ["lrc"],
+      target: "demo",
       handlers: {
-        /**
-         * 按示例平台的曲目标识返回一条测试字幕
-         * @param query - 歌词标识和原始曲目信息
-         * @param context - 目标平台和取消信号
-         * @returns 匹配的歌词或空结果
-         */
-        "lyrics.get"({ id }, { platformId, signal }) {
-          signal.throwIfAborted();
-          if (id !== "demo") return null;
-          return { platform: platformId, format: "lrc", content: "[00:00.00]Demo Lyrics" };
+        /** 检查同平台歌曲是否有对应封面 */
+        async "cover.get"({ track }, { platformId, signal }) {
+          if (track.source !== platformId || !track.id) return null;
+          const id = encodeURIComponent(track.id);
+          const url = `http://127.0.0.1:8765/covers/${id}.jpg`;
+          const res = await fetch(url, { method: "HEAD", signal });
+          if (res.status === 404) return null;
+          if (!res.ok) throw new Error(`封面请求失败 HTTP ${res.status}`);
+          return url;
         },
       },
     },
@@ -38,31 +38,26 @@ export default definePlugin({
 });
 ```
 
-在插件详情里确认 `lyrics.get` 已列在示例平台下。搜索时仍只有一个示例平台。模板只返回搜索结果，没有可播放的音频。要在播放页验证歌词，可将目标改为你已启用且可正常播放的平台，并用自己的测试曲目标识替换 `demo`
+`target` 填目标平台的 ID，与该平台歌曲的 `source` 一致。声明了 `target` 的这一项不能再填 `id`、`name` 或 `auth`
 
-## 可以补充哪些方法
+```bash
+pnpm check
+pnpm run pack
+```
 
-| 方法                | 调用时机与返回值                                                                                                                             |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `playback.resolve`  | 主平台没有完整地址时，按注册顺序尝试补充实现。返回 `{ url, isTrial, level?, refreshAt? }` 或 `{ reason: "unavailable" }`                     |
-| `playback.download` | 返回下载信息或 `null`。专用下载方法收到 `usePlayback`。没有专用方法时，只有用户允许使用播放源下载才会请求 `playback.resolve`，并排除试听地址 |
-| `lyrics.get`        | 按 `id` 取词，声明 `lyricFormats`。返回含 `platform`、`format`、`content` 的结果或 `null`                                                    |
-| `lyrics.search`     | 搭配 `lyrics.get` 使用。返回候选数组，每个候选至少包含 `name`、`artist`、`extra.id`。无命中返回空数组                                        |
-| `cover.get`         | 曲目缺少封面时返回图片地址或 `null`                                                                                                          |
-| `cover.motion`      | 用户允许在线平台提供动态封面时，返回视频地址或 `null`。AM 的使用策略由播放器处理                                                             |
+目标平台启用后，播放器才会调用扩展。歌曲 `42` 缺少封面时，插件请求 `HEAD /covers/42.jpg`，收到 `404` 就返回 `null`
 
-主平台与补充实现使用相同的请求与返回类型。构建工具从处理器提取能力，允许补充的方法以 SDK 导出的 `EXTENSION_CAPABILITIES` 为准。一个包可以写多个不同的 `target`，也可以同时注册自己的平台。一个平台 ID 在同一个包中只能出现一次
+## 支持的方法 {#extensions}
 
-## 播放器如何选择
+- [`playback.resolve`](/plugins/media#playback-resolve) 提供播放地址。播放器先尝试主平台，未取得完整音频时再尝试补充插件。只提供试听片段时按实际情况返回 `isTrial: true`
+- [`playback.download`](/plugins/media#playback-download) 提供下载地址。两种音频能力都可用 `qualities` 声明音质
+- [`lyrics.get`](/plugins/media#lyrics-get) 按 ID 取词，必须声明 `lyricFormats`。需要按歌曲信息匹配时再实现 [`lyrics.search`](/plugins/media#lyrics-search)
+- [`cover.get`](/plugins/media#cover-get) 返回静态封面，[`cover.motion`](/plugins/media#cover-motion) 返回动态封面。没有匹配时返回 `null`
 
-- 播放时先找原平台和它的补充实现。都没有完整地址时，才根据多音源开关和平台顺序尝试其他平台。试听受原有设置控制
-- 同平台歌曲使用 `track.lyricId ?? track.id` 取词。本地、流媒体或其他平台的曲目通过 `lyrics.search` 匹配。播放器负责评分，随后把选中的 `extra.id` 作为 `id`、其余标识作为 `extra` 发回同一提供方
-- 手动选择和本地歌词库优先。常规匹配保留自身平台、指定平台、平台排序和智能格式升级规则。默认在没有可用歌词时尝试补充歌词。开启“优先使用补充歌词”后并行请求，按格式偏好择优
-- 手动搜索的候选按平台归组，补充结果显示插件名。缓存和手动选择区分插件与平台，即使两个插件返回相同 ID 也不会串用
-- 目标平台未启用时，补充能力等待该平台启用。多个插件可补充同一目标。只有重复注册主平台才会触发[占用提示](/plugins/update)
+同一平台可以同时启用多个补充插件。要为多个平台提供服务，在 `platforms` 中为每个目标分别写一项。同一包内每个平台 ID 只能出现一次，不能同时作为 `id` 和 `target`
 
-## 上下文和数据范围
+## 数据范围 {#context}
 
-补充处理器接收 `ExtensionContext`。用 `context.platformId` 读取目标 ID，用 `context.getSetting` 和 `context.storage` 管理插件自己的配置与数据。将 `context.signal` 传给网络请求
+处理器接收 `ExtensionContext`，通过 `context.platformId` 读取目标 ID，通过 `context.getSetting()` 读取插件自己的设置。主平台的账号、平台设置、网页任务和进度通道不对补充插件开放
 
-播放器仅提供匹配需要的公开曲目信息。跨平台匹配不提供原始歌曲 ID、本地路径或服务器标识。云盘和账号私有曲目不参与补充匹配。补充处理器没有主平台的账号凭据、平台设置、网页任务和进度通道。插件依然能直接使用 Node.js，只安装可信代码
+同平台曲目保留歌曲 ID。跨平台匹配时，`track.id` 为空字符串，仍有标题、歌手、专辑名和时长。示例仅按 Demo ID 查封面，因此直接跳过其他来源。云盘和私有曲目不会交给补充插件

@@ -1,44 +1,85 @@
-# 开发第一个插件
+# 插件开发
 
-用一个不联网的示例平台验证从代码到搜索结果的完整流程。准备 Node.js 24、pnpm 12 和已经执行过 `pnpm install` 的 SPlayer-Next 源码
+插件入口 `src/index.ts` 默认导出 [`definePlugin(...)`](/plugins/api#define-plugin)，可同时声明平台、菜单和事件
 
-## 创建项目
+- [在线音源](/plugins/platform)　注册平台，提供搜索、播放、歌词等方法
+- [扩展平台能力](/plugins/extension)　沿用已有歌曲 ID，单独提供播放地址、下载、歌词或封面
+- [工具插件](/plugins/tools)　添加歌曲右键菜单、监听播放事件、操作播放队列，无需注册平台
 
-从播放器仓库根目录执行。命令会在仓库的上一级目录生成 SDK 归档和独立插件项目。使用其他 SDK 版本时，请替换归档文件名
+## 工作原理 {#runtime}
+
+构建时，SDK 读取插件声明，按 `handlers` 中实际实现的方法生成 `manifest.json`。播放器从清单中读取菜单、设置、权限和平台能力，首次调用时才加载 `index.mjs`。声明了播放事件的插件会在启用后提前加载
+
+所有插件共用一个独立的 Node.js 进程，可以直接导入 Node.js 内置模块和 npm 包
+
+::: warning 避免阻塞其他插件
+长时间的同步操作会阻塞其他插件。文件读写优先使用 `node:fs/promises`，耗时计算可交给工作线程
+:::
+
+## 创建项目 {#create}
+
+示例使用 Node.js 24 和 pnpm 12。将 `org.example.music` 换成你的插件 ID
 
 ```bash
-cd packages/sdk
-pnpm pack --pack-destination ../../..
-cd ../../..
-node SPlayer-Next/packages/sdk/dist/cli.js create org.example.music
+pnpm dlx @splayer/sdk create org.example.music
 cd org.example.music
-pnpm add -D ../splayer-sdk-0.1.0-alpha.1.tgz
+pnpm install
+```
+
+模板已配置 TypeScript、Vite 和 `@splayer/sdk`，并在 `src/index.ts` 中提供一个搜索示例。开发工具插件时可以直接替换整个入口
+
+## 目录结构 {#structure}
+
+小型插件只需一个 `src/index.ts`。下面是 [在线音源示例](/plugins/platform) 拆分后的目录，`dist/` 由构建命令生成
+
+```text
+org.example.music/
+├─ package.json
+├─ tsconfig.json
+├─ src/
+│  ├─ index.ts
+│  └─ demo/
+│     ├─ index.ts
+│     └─ api.ts
+└─ dist/
+   ├─ manifest.json
+   └─ index.mjs
+```
+
+- `package.json` 定义插件版本、依赖和构建脚本，`tsconfig.json` 配置类型检查
+- `src/index.ts` 声明插件信息，导入并组合平台、菜单和事件处理器
+- `src/demo/index.ts` 声明平台 ID 和能力，把接口数据转换成 SDK 的 `Track` 等类型
+- `src/demo/api.ts` 处理服务地址、请求参数和原始响应。把本次调用的 `signal` 传给网络请求
+
+增加第二个平台时，在 `src/` 下增加同级目录，分别导出平台定义，在入口的 `platforms` 数组中注册。只有多个模块确实共用一段逻辑时，再把它提到上层
+
+模板使用 `NodeNext`。在 `.ts` 文件里导入本地模块时写 `import { demo } from "./demo/index.js"`，从 SDK 引入类型时写 `import type { Track } from "@splayer/sdk"`
+
+## 声明能力 {#capabilities}
+
+播放器调用平台的 `handlers` 和插件的 `menuClick`。插件通过 `context` 调用播放器提供的服务，例如从 [播放队列](/plugins/player#get-queue) 读取曲目，或 [搜索本地曲库](/plugins/host#search-library)
+
+首次加载时，播放器等待 [`activate(context)`](/plugins/api#activate) 完成，再分发请求。事件订阅、连接和定时器在此初始化，在 `deactivate()` 中释放。构建工具也会执行模块顶层代码，顶层只放声明和无副作用的初始化
+
+## 构建与调试 {#build}
+
+- `pnpm check` 运行 TypeScript 检查并构建一次，校验清单和入口
+- `pnpm build` 重新生成 `dist/`。依赖打包进 ESM 产物，Node.js 内置模块由运行环境提供
+- 使用播放器开发版时，在 **设置 → 插件管理 → 开发目录** 选择 `dist/`。修改代码并重新构建后，点击 **重新加载开发包**
+
+::: tip 检查清单
+如果某项功能没有出现，打开 `dist/manifest.json` 核对 `platforms[].capabilities`、`menus`、`events` 和 `grant`。在源码里修改声明，重新构建会覆盖 `dist/` 中的文件
+:::
+
+## 打包与更新 {#pack}
+
+```bash
 pnpm check
 pnpm run pack
 ```
 
-如果已在自己的工具项目中安装 SDK，可直接运行 `pnpm exec splayer-plugin create org.example.music`，再到新目录安装相同版本的 SDK 和模板依赖
+`pnpm run pack` 重新构建并生成 `<插件 ID>-<版本号>.spkg`。例如 `id` 为 `org.example.music`，`package.json` 的 `version` 为 `1.0.0`，生成的文件就是 `org.example.music-1.0.0.spkg`。发行版播放器通过 [本地导入](/plugins/#install) 安装
 
-## 导入并搜索
+`.spkg` 最大 16 MiB，最多 512 个条目，解压后合计不超过 48 MiB，单个文件不超过 16 MiB，清单不超过 256 KiB
 
-1. 在播放器的 **设置 → 插件管理 → 本地导入** 中选择 `org.example.music-1.0.0.spkg`
-2. 核对包 ID、平台 ID 和来源，确认并启用插件
-3. 切到示例平台，搜索任意关键词。第一页只返回一首以关键词为标题的示例曲目
-
-模板只实现 `search.tracks`，已能作为独立搜索平台使用。继续[添加设置和评论](/plugins/platform)，或另建一个插件为示例平台[补充歌词](/plugins/extension)
-
-## 本地迭代
-
-| 命令            | 结果                                                                            |
-| --------------- | ------------------------------------------------------------------------------- |
-| `pnpm check`    | 先做 TypeScript 检查，再构建入口并校验清单                                      |
-| `pnpm build`    | 生成 `dist/index.mjs`、`dist/manifest.json` 和依赖分块                          |
-| `pnpm run pack` | 重新构建并把 `dist` 的内容打成 `.spkg`。注意保留 `run`，`pnpm pack` 用于 npm 包 |
-
-用 `pnpm dev` 启动的播放器可在插件管理中选择开发目录。选择插件构建后的 `dist`，每次重新构建后点 **重新加载开发包**。发行版通过安装包更新
-
-构建工具会导入编译后的入口来提取清单。把联网、定时器和订阅放在处理器或 `activate` 中，避免模块顶层产生副作用。只在可信项目上运行构建命令
-
-## 验收
-
-在空配置下验证首次安装、成功和空结果、切换查询、停用、重启和卸载。更新时检查旧队列能否找到原来源、设置是否按预期保留。SDK 包内的 `SKILL.md` 可供代码助手读取
+发布更新时保留插件 ID 和平台 ID，递增 `version`。需要在线更新时，将 `updateUrl` 设为最新版 `.spkg` 的固定 HTTPS 直链，在 `changelog` 中填写本次更新说明

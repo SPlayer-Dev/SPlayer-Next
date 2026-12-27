@@ -12,17 +12,17 @@ const zhTheme: DefaultTheme.Config = {
     { text: "首页", link: "/" },
     { text: "下载", link: "/download" },
     { text: "使用指南", link: "/guide" },
-    { text: "插件", link: "/plugins/" },
     {
       text: "开发",
       items: [
+        { text: "插件开发", link: "/plugins/development" },
         { text: "原生模块", link: "/native" },
+        { text: "类型参考", link: "/types" },
         { text: "外部 API", link: "/api" },
         { text: "MCP 接口", link: "/mcp" },
         { text: "贡献指南", link: "/contributing" },
       ],
     },
-    { text: "类型参考", link: "/types" },
     {
       text: "关于",
       items: [
@@ -39,29 +39,34 @@ const zhTheme: DefaultTheme.Config = {
         { text: "下载", link: "/download" },
         { text: "使用指南", link: "/guide" },
         { text: "流媒体服务", link: "/streaming" },
+        { text: "插件使用", link: "/plugins/" },
         { text: "用户协议", link: "/agreement" },
         { text: "隐私策略", link: "/privacy" },
       ],
     },
     {
-      text: "插件",
+      text: "插件开发",
+      collapsed: true,
       items: [
-        { text: "总览与架构", link: "/plugins/" },
-        { text: "插件使用", link: "/plugins-usage" },
-        {
-          text: "插件开发",
-          link: "/plugins/development",
-          collapsed: false,
-          items: [
-            { text: "TypeScript SDK", link: "/plugins/sdk" },
-            { text: "版本与兼容性", link: "/plugins/changelog" },
-            { text: "宿主服务", link: "/plugins/api" },
-            { text: "在线平台", link: "/plugins/platform" },
-            { text: "补充平台能力", link: "/plugins/extension" },
-            { text: "播放控制", link: "/plugins/control" },
-            { text: "插件更新", link: "/plugins/update" },
-          ],
-        },
+        { text: "开发与打包", link: "/plugins/development" },
+        { text: "在线音源", link: "/plugins/platform" },
+        { text: "扩展平台能力", link: "/plugins/extension" },
+        { text: "工具插件", link: "/plugins/tools" },
+      ],
+    },
+    {
+      text: "插件 API",
+      collapsed: true,
+      items: [
+        { text: "声明与生命周期", link: "/plugins/api" },
+        { text: "宿主服务", link: "/plugins/host" },
+        { text: "播放控制与事件", link: "/plugins/player" },
+        { text: "搜索、资源与链接", link: "/plugins/catalog" },
+        { text: "音频、歌词与评论", link: "/plugins/media" },
+        { text: "登录与签到", link: "/plugins/account" },
+        { text: "个人曲库", link: "/plugins/library" },
+        { text: "云盘与上传", link: "/plugins/cloud" },
+        { text: "发现与推荐", link: "/plugins/discovery" },
       ],
     },
     {
@@ -90,6 +95,7 @@ const zhTheme: DefaultTheme.Config = {
     {
       text: "故障排查",
       items: [
+        { text: "插件常见问题", link: "/troubleshooting/plugins" },
         { text: "调试模式与错误排查", link: "/troubleshooting/debug" },
         { text: "macOS 常见问题", link: "/troubleshooting/macos" },
         { text: "Mac 应用显示已损坏", link: "/troubleshooting/macos-damaged" },
@@ -100,6 +106,9 @@ const zhTheme: DefaultTheme.Config = {
     },
   ],
   outline: { level: [2, 3], label: "文章目录" },
+  docFooter: { prev: "上一页", next: "下一页" },
+  sidebarMenuLabel: "菜单",
+  returnToTopLabel: "返回顶部",
   footer: {
     message:
       '基于 AGPL-3.0 许可发布 | <a href="/agreement">用户协议</a> | <a href="/privacy">隐私策略</a>',
@@ -120,17 +129,17 @@ const enTheme: DefaultTheme.Config = {
     { text: "Home", link: "/en/" },
     { text: "Download", link: "/en/download" },
     { text: "User Guide", link: "/en/guide" },
-    { text: "Plugins", link: "/en/plugins/" },
     {
       text: "Development",
       items: [
+        { text: "Plugin Development", link: "/en/plugins/development" },
         { text: "Native Modules", link: "/en/native" },
+        { text: "Type Reference", link: "/en/types" },
         { text: "External API", link: "/en/api" },
         { text: "MCP", link: "/en/mcp" },
         { text: "Contributing", link: "/en/contributing" },
       ],
     },
-    { text: "Type Reference", link: "/en/types" },
     {
       text: "About",
       items: [
@@ -147,29 +156,34 @@ const enTheme: DefaultTheme.Config = {
         { text: "Download", link: "/en/download" },
         { text: "User Guide", link: "/en/guide" },
         { text: "Streaming Services", link: "/en/streaming" },
+        { text: "Using Plugins", link: "/en/plugins/" },
         { text: "User Agreement", link: "/en/agreement" },
         { text: "Privacy Policy", link: "/en/privacy" },
       ],
     },
     {
-      text: "Plugins",
+      text: "Plugin Development",
+      collapsed: true,
       items: [
-        { text: "Overview and Architecture", link: "/en/plugins/" },
-        { text: "Using Plugins", link: "/en/plugins-usage" },
-        {
-          text: "Plugin Development",
-          link: "/en/plugins/development",
-          collapsed: false,
-          items: [
-            { text: "TypeScript SDK", link: "/en/plugins/sdk" },
-            { text: "Versions and Compatibility", link: "/en/plugins/changelog" },
-            { text: "Host Services", link: "/en/plugins/api" },
-            { text: "Online Platforms", link: "/en/plugins/platform" },
-            { text: "Extend a Platform", link: "/en/plugins/extension" },
-            { text: "Playback Control", link: "/en/plugins/control" },
-            { text: "Plugin Updates", link: "/en/plugins/update" },
-          ],
-        },
+        { text: "Development and packaging", link: "/en/plugins/development" },
+        { text: "Online music source", link: "/en/plugins/platform" },
+        { text: "Extending a platform", link: "/en/plugins/extension" },
+        { text: "Utility plugins", link: "/en/plugins/tools" },
+      ],
+    },
+    {
+      text: "Plugin API",
+      collapsed: true,
+      items: [
+        { text: "Definition and lifecycle", link: "/en/plugins/api" },
+        { text: "Host services", link: "/en/plugins/host" },
+        { text: "Player and events", link: "/en/plugins/player" },
+        { text: "Search, resources and links", link: "/en/plugins/catalog" },
+        { text: "Audio, lyrics and comments", link: "/en/plugins/media" },
+        { text: "Login and check-in", link: "/en/plugins/account" },
+        { text: "Personal library", link: "/en/plugins/library" },
+        { text: "Cloud storage", link: "/en/plugins/cloud" },
+        { text: "Discovery and recommendations", link: "/en/plugins/discovery" },
       ],
     },
     {
@@ -191,6 +205,7 @@ const enTheme: DefaultTheme.Config = {
     {
       text: "Troubleshooting",
       items: [
+        { text: "Plugin FAQ", link: "/en/troubleshooting/plugins" },
         { text: "Debug Mode and Errors", link: "/en/troubleshooting/debug" },
         { text: "Common macOS Issues", link: "/en/troubleshooting/macos" },
         { text: "macOS Reports a Damaged App", link: "/en/troubleshooting/macos-damaged" },
