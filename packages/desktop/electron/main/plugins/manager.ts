@@ -1,12 +1,18 @@
 import path from "node:path";
+import type { PackageManifest } from "@splayer/sdk";
 import semver from "semver";
-import type { MarketPlugin, PluginInfo, PluginManifest } from "@shared/types/plugin";
+import type {
+  MarketPlugin,
+  PluginInfo,
+  PluginManifest,
+  PluginActionResult,
+} from "@shared/types/plugin";
 import { store } from "@main/store";
 import { pluginLog } from "@main/utils/logger";
 import { dropPluginSessions } from "@main/services/platformSessions";
 import { removeVersion, withPackage } from "./loader";
 import {
-  confirmPackage,
+  type PlatformConflict,
   installation,
   resetInstallationData,
   saveInstallation,
@@ -18,22 +24,63 @@ import { forgetPreferences } from "./preferences";
 import { pluginStorageDrop } from "./storage";
 import { pluginRegistry, type PluginRuntime } from "./registry";
 
+/**
+ * 只有本次操作与用户看到的包和平台归属完全一致时才接受确认
+ * @param manifest - 待安装或启用的插件清单
+ * @param hash - 候选包摘要
+ * @param conflicts - 会被接管的平台
+ * @param resetData - 是否会删除旧数据
+ * @param confirmed - 前端已确认的变更快照
+ * @returns 需要用户作出选择时返回变更详情
+ */
+const checkChanges = (
+  manifest: PackageManifest,
+  hash: string,
+  conflicts: PlatformConflict[],
+  resetData: boolean,
+  confirmed?: string,
+): PluginActionResult | undefined => {
+  if (!confirmed && !resetData && !conflicts.length) return;
+  const snapshot = JSON.stringify([
+    hash,
+    installation(manifest.id)?.hash,
+    resetData,
+    conflicts.map(({ platform, provider }) => [platform.id, provider.id, provider.version]),
+  ]);
+  if (confirmed) {
+    if (confirmed !== snapshot) throw new Error("插件或平台归属已变化，请重新操作");
+    return;
+  }
+  return {
+    ok: false,
+    confirmation: {
+      snapshot,
+      name: manifest.name,
+      resetData,
+      conflicts: conflicts.map(({ platform, provider }) => ({
+        platform: platform.name,
+        provider: provider.name,
+      })),
+    },
+  };
+};
+
 /** 仅负责用户发起的安装、启停、更新和卸载，运行时分发由插件目录负责 */
 class PluginManager {
   /**
-   * 确认后切换版本，只有作者和渠道未变的更新才允许回退
+   * 校验后切换版本，只有作者和渠道未变的更新才允许回退
    * @param source - 发行包路径或已下载的包内容
    * @param channel - 发行包安装渠道
-   * @param origin - 向用户展示的来源
+   * @param confirmed - 已确认的变更快照
    * @param expected - 市场安装或更新时必须匹配的身份与摘要
-   * @returns 切换完成后的插件信息
+   * @returns 安装结果或需要确认的变更
    */
   private installPackage(
     source: string | Buffer,
     channel: PluginManifest["installSource"],
-    origin: string,
+    confirmed?: string,
     expected?: { id: string; version: string; hash?: string },
-  ): Promise<PluginInfo> {
+  ): Promise<PluginActionResult> {
     return pluginRegistry.modify(() =>
       withPackage(source, async (candidate, commit) => {
         const { manifest, hash } = candidate;
@@ -53,22 +100,15 @@ class PluginManager {
         const conflicts = enabled
           ? pluginRegistry.conflicts(manifest, identityChanged ? undefined : old?.definition)
           : [];
-        const accepted = await confirmPackage(manifest, conflicts, {
-          source: origin,
-          hash,
-          identityChanged,
-          old: old?.manifest,
-        });
-        if (!accepted) throw Object.assign(new Error("已取消安装"), { code: "CANCELLED" });
+        const pending = checkChanges(manifest, hash, conflicts, identityChanged, confirmed);
+        if (pending) return pending;
         if (pluginRegistry.closing) throw new Error("应用正在退出");
-        if (pluginRegistry.getRuntime(id) !== old)
-          throw new Error("已安装版本发生变化，请重新确认");
         if (expected?.hash && old?.update?.hash !== expected.hash)
           throw new Error("更新信息已变化，请重新检查");
         await commit();
         const record = installation(id);
         if (record?.hash === hash && old && old.status.state !== "error" && !identityChanged)
-          return pluginRegistry.infoOf(old);
+          return { ok: true, id };
         const fallback = record?.previous ?? record;
         const previous = old && !identityChanged && fallback?.hash !== hash ? fallback : undefined;
         const next: Installation = {
@@ -100,12 +140,12 @@ class PluginManager {
             throw error;
           }
         }
-        const info = pluginRegistry.attach(manifest, next, enabled, conflicts);
+        pluginRegistry.attach(manifest, next, enabled, conflicts);
         for (const unused of [record?.hash, record?.previous?.hash]) {
           if (unused && unused !== hash && unused !== previous?.hash)
             await removeVersion(unused).catch(() => pluginLog.warn("旧插件版本清理失败", id));
         }
-        return info;
+        return { ok: true, id };
       }),
     );
   }
@@ -113,37 +153,42 @@ class PluginManager {
   /**
    * 安装用户选择的本地发行包
    * @param file - 用户明确选择的绝对路径
-   * @returns 已安装的插件信息
+   * @param confirmed - 已确认的变更快照
+   * @returns 操作结果或需要确认的变更
    */
-  async install(file: string): Promise<PluginInfo> {
+  async install(file: string, confirmed?: string): Promise<PluginActionResult> {
     if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("请选择本地插件包");
-    return this.installPackage(file, "manual", file);
+    return this.installPackage(file, "manual", confirmed);
   }
 
   /**
-   * URL 安装与本地安装执行同样的包校验和信任确认
+   * URL 安装与本地安装执行同样的包校验
    * @param url - 用户提供的发行包地址
-   * @returns 已确认的安装结果
+   * @param confirmed - 已确认的变更快照
+   * @returns 操作结果或需要确认的变更
    */
-  async installFromUrl(url: string): Promise<PluginInfo> {
-    return this.installPackage(await fetchPackage(url), "manual", url);
+  async installFromUrl(url: string, confirmed?: string): Promise<PluginActionResult> {
+    return this.installPackage(await fetchPackage(url), "manual", confirmed);
   }
 
   /**
    * 市场仅提供索引，不接受渲染端指定的任意下载地址
    * @param id - 市场中的插件标识
    * @param version - 用户选定的版本
-   * @returns 已安装的插件信息
+   * @param confirmed - 已确认的变更快照
+   * @returns 操作结果或需要确认的变更
    */
-  async installFromMarket(id: string, version: string): Promise<PluginInfo> {
+  async installFromMarket(
+    id: string,
+    version: string,
+    confirmed?: string,
+  ): Promise<PluginActionResult> {
     const entry = (await fetchMarket()).find((item) => item.id === id);
     if (!entry || entry.version !== version) throw new Error("市场版本已变化，请刷新");
-    return this.installPackage(
-      await fetchPackage(entry.updateUrl, "error"),
-      "market",
-      entry.updateUrl,
-      { id, version },
-    );
+    return this.installPackage(await fetchPackage(entry.updateUrl, "error"), "market", confirmed, {
+      id,
+      version,
+    });
   }
 
   /**
@@ -210,9 +255,10 @@ class PluginManager {
   /**
    * 只安装与已检查版本摘要一致的更新
    * @param id - 已经检查更新的插件标识
-   * @returns 升级后的插件信息
+   * @param confirmed - 已确认的变更快照
+   * @returns 操作结果或需要确认的变更
    */
-  async applyUpdate(id: string): Promise<PluginInfo> {
+  async applyUpdate(id: string, confirmed?: string): Promise<PluginActionResult> {
     const rt = pluginRegistry.require(id);
     const update = rt.update;
     if (!update) throw new Error("请先检查更新");
@@ -226,28 +272,31 @@ class PluginManager {
     const bytes = await fetchPackage(updateUrl, source === "market" ? "error" : "follow");
     if (pluginRegistry.getRuntime(id) !== rt || rt.update !== update)
       throw new Error("更新信息已变化，请重新检查");
-    return this.installPackage(bytes, source, updateUrl, { id, version, hash: update.hash });
+    return this.installPackage(bytes, source, confirmed, { id, version, hash: update.hash });
   }
 
   /**
    * 停用时先撤销分发，再释放对应实例
    * @param id - 目标插件标识
    * @param enabled - 是否接受新请求
+   * @param confirmed - 已确认的变更快照
    */
-  async setEnabled(id: string, enabled: boolean): Promise<void> {
-    await pluginRegistry.modify(async () => {
+  async setEnabled(id: string, enabled: boolean, confirmed?: string): Promise<PluginActionResult> {
+    return pluginRegistry.modify(async () => {
       const rt = pluginRegistry.require(id);
       if (typeof enabled !== "boolean") throw new Error("无效的启用状态");
-      if (rt.enabled === enabled && rt.status.state !== "error") return;
+      if (rt.enabled === enabled && rt.status.state !== "error") return { ok: true, id };
       if (enabled) {
         const conflicts = pluginRegistry.conflicts(rt.definition);
-        if (!(await confirmPackage(rt.definition, conflicts))) return;
+        const pending = checkChanges(rt.manifest, rt.manifest.hash, conflicts, false, confirmed);
+        if (pending) return pending;
         if (pluginRegistry.closing) throw new Error("应用正在退出");
         pluginRegistry.attach(rt.definition, installation(id)!, true, conflicts);
       } else {
         store.setAndFlush("plugins.enabled", { ...store.get("plugins.enabled"), [id]: false });
         await pluginRegistry.detach(rt);
       }
+      return { ok: true, id };
     });
   }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePluginAction } from "@/composables/usePluginAction";
 import { usePluginsStore } from "@/stores/plugins";
 import { toast } from "@/composables/useToast";
 import { isExternalUrl, openExternal } from "@/utils/url";
@@ -6,6 +7,7 @@ import { isExternalUrl, openExternal } from "@/utils/url";
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
+const { run: runPluginAction } = usePluginAction();
 const pluginsStore = usePluginsStore();
 const { list, loaded } = storeToRefs(pluginsStore);
 
@@ -31,11 +33,10 @@ onMounted(() => {
  * @param currentlyEnabled - 当前是否已启用
  */
 const handleToggleEnabled = async (id: string, currentlyEnabled: boolean): Promise<void> => {
-  try {
-    await window.api.plugins.setEnabled(id, !currentlyEnabled);
-  } catch (error) {
-    toast.error(error instanceof Error ? error.message : String(error));
-  }
+  const result = await runPluginAction((confirmed) =>
+    window.api.plugins.setEnabled(id, !currentlyEnabled, confirmed),
+  );
+  if (result?.error) toast.error(result.error);
 };
 
 /**
@@ -62,11 +63,14 @@ const handleCheckUpdate = async (id: string): Promise<void> => {
 const handleUpdate = async (id: string): Promise<void> => {
   updatingId.value = id;
   try {
-    const res = await window.api.plugins.applyUpdate(id);
-    if (res.ok) {
+    const result = await runPluginAction((confirmed) =>
+      window.api.plugins.applyUpdate(id, confirmed),
+    );
+    if (!result) return;
+    if (result.ok) {
       toast.success(t("settings.plugins.updateSuccess"));
       updateDialogOpen.value = false;
-    } else if (!res.cancelled) {
+    } else {
       toast.error(t("settings.plugins.updateFailed"));
     }
   } finally {

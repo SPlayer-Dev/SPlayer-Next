@@ -13,7 +13,6 @@ You can install plugins in three ways:
 - **Local**:
   1. Go to **Settings → Plugin Manager** and select **Local**.
   2. Select the downloaded `.spkg` file (**leave it zipped**).
-  3. Check the plugin name, author and permissions. If you trust the source, select **Trust and install**.
 - **From URL**: Choose **From URL** and paste a direct HTTPS link to a `.spkg` file.
 - **Plugin Market**: Pick a plugin directly in **Plugin Market** and click **Install**.
 

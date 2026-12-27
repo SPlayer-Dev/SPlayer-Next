@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { Component } from "vue";
-import type { PlatformDescriptor, PluginGrant } from "@splayer/sdk";
+import type { PluginGrant } from "@splayer/sdk";
 import type { PluginInfo } from "@shared/types/plugin";
-import { getPlatformAdapter, getPlatformName } from "@/services/platform";
-import { usePluginsStore } from "@/stores/plugins";
+import { getPlatformName } from "@/services/platform";
 import { toast } from "@/composables/useToast";
 import { isExternalUrl, openExternal } from "@/utils/url";
 import IconGlobe from "~icons/lucide/globe";
@@ -20,7 +19,6 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const plugins = usePluginsStore();
 const savingGrant = ref<PluginGrant | null>(null);
 
 /**
@@ -38,23 +36,6 @@ const setPermission = async (grant: PluginGrant, enabled: boolean): Promise<void
   } finally {
     savingGrant.value = null;
   }
-};
-
-/**
- * 在仍启用的聚合插件中标明已经切换给其他插件的平台
- * @param platform - 当前插件声明的主平台
- * @returns 平台能力数量或实际提供方
- */
-const platformLabel = ({ id, name, capabilities }: PlatformDescriptor): string => {
-  const owner = getPlatformAdapter(id)?.pluginId;
-  if (props.info?.enabled && owner && owner !== props.info.manifest.id) {
-    const provider = plugins.list.find(({ manifest }) => manifest.id === owner);
-    return t("settings.plugins.detail.otherProvider", {
-      name,
-      owner: provider?.manifest.name ?? owner,
-    });
-  }
-  return t("settings.plugins.detail.platform", { name, count: capabilities.length });
 };
 
 /** 权限图标 */
@@ -81,8 +62,6 @@ const menusCount = computed(() => props.info?.manifest.menus?.length ?? 0);
  */
 const fmtDate = (ms?: number): string =>
   typeof ms === "number" ? new Date(ms).toLocaleDateString() : "—";
-
-const setOpen = (value: boolean): void => emit("update:open", value);
 </script>
 
 <template>
@@ -90,13 +69,14 @@ const setOpen = (value: boolean): void => emit("update:open", value);
     :open="open"
     :title="t('settings.plugins.detail.title')"
     width="540px"
-    @update:open="setOpen"
+    @update:open="emit('update:open', $event)"
   >
     <div v-if="info" class="flex flex-col gap-5">
-      <!-- 头部 -->
-      <div class="flex flex-col gap-2">
+      <div class="flex flex-col gap-1.5">
         <div class="flex items-center gap-2">
-          <span class="text-base font-semibold text-on-surface">{{ info.manifest.name }}</span>
+          <span class="min-w-0 wrap-anywhere text-base font-semibold text-on-surface">
+            {{ info.manifest.name }}
+          </span>
           <STag size="small" round type="default" variant="soft">v{{ info.manifest.version }}</STag>
           <SButton
             v-if="isExternalUrl(info.manifest.homepage)"
@@ -104,32 +84,21 @@ const setOpen = (value: boolean): void => emit("update:open", value);
             circle
             size="tiny"
             variant="text"
-            :title="info.manifest.homepage"
+            :aria-label="t('settings.plugins.detail.homepage')"
             @click="openExternal(info.manifest.homepage)"
           >
             <template #icon><IconLucideExternalLink /></template>
           </SButton>
         </div>
-      </div>
-
-      <!-- 简介 -->
-      <section class="flex flex-col gap-1.5">
-        <h4 class="text-xs font-medium text-on-surface-variant/60">
-          {{ t("settings.plugins.detail.intro") }}
-        </h4>
-        <p
-          class="m-0 text-sm leading-relaxed"
-          :class="
-            info.manifest.description ? 'text-on-surface-variant' : 'text-on-surface-variant/50'
-          "
-        >
+        <p class="m-0 text-sm leading-relaxed text-on-surface-variant wrap-anywhere">
           {{ info.manifest.description || t("settings.plugins.detail.noDescription") }}
         </p>
-      </section>
+      </div>
 
       <!-- 权限 -->
-      <section class="flex flex-col gap-1.5">
-        <h4 class="text-xs font-medium text-on-surface-variant/60">
+      <section class="flex flex-col gap-2">
+        <h4 class="flex items-center gap-1.5 text-sm font-semibold text-on-surface tracking-wide">
+          <span class="w-1 h-3 rounded-full bg-primary" />
           {{ t("settings.plugins.detail.grants") }}
         </h4>
         <div class="flex flex-col gap-1.5">
@@ -143,7 +112,7 @@ const setOpen = (value: boolean): void => emit("update:open", value);
               <label :for="`plugin-permission-${info.manifest.id}-${row.key}`" class="font-medium">
                 {{ t(`settings.plugins.grant.${row.key}.label`) }}
               </label>
-              <p class="m-0 text-xs leading-relaxed text-on-surface-variant/60">
+              <p class="m-0 text-xs leading-relaxed text-on-surface-variant">
                 {{ t(`settings.plugins.grant.${row.key}.desc`) }}
               </p>
             </div>
@@ -155,7 +124,7 @@ const setOpen = (value: boolean): void => emit("update:open", value);
               @update:model-value="setPermission(row.key, $event)"
             />
           </div>
-          <p v-if="!grantRows.length" class="m-0 text-xs text-on-surface-variant/50">
+          <p v-if="!grantRows.length" class="m-0 text-sm text-on-surface-variant">
             {{ t("settings.plugins.detail.grantNone") }}
           </p>
         </div>
@@ -164,51 +133,43 @@ const setOpen = (value: boolean): void => emit("update:open", value);
       <!-- 能力 -->
       <section
         v-if="info.manifest.platforms.length || events.length || settingsCount || menusCount"
-        class="flex flex-col gap-1.5"
+        class="flex flex-col gap-2"
       >
-        <h4 class="text-xs font-medium text-on-surface-variant/60">
+        <h4 class="flex items-center gap-1.5 text-sm font-semibold text-on-surface tracking-wide">
+          <span class="w-1 h-3 rounded-full bg-primary" />
           {{ t("settings.plugins.detail.contributes") }}
         </h4>
-        <div class="flex flex-col gap-1 text-sm text-on-surface-variant">
-          <details
-            v-for="provider in info.manifest.platforms"
-            :key="'target' in provider ? provider.target : provider.id"
-          >
-            <summary class="cursor-pointer">
-              {{
-                "target" in provider
-                  ? t("settings.plugins.detail.extension", {
-                      name: getPlatformName(provider.target),
-                      count: provider.capabilities.length,
-                    })
-                  : platformLabel(provider)
-              }}
-            </summary>
-            <div class="mt-1 flex flex-wrap gap-1">
-              <STag
-                v-for="action in provider.capabilities"
-                :key="action"
-                size="tiny"
-                variant="soft"
-              >
-                {{ action }}
-              </STag>
-            </div>
-          </details>
+        <div class="flex flex-col gap-2 text-sm text-on-surface">
+          <div v-if="info.manifest.platforms.length" class="flex items-center gap-2 flex-wrap">
+            <span class="shrink-0 text-on-surface-variant">
+              {{ t("settings.plugins.detail.platforms") }}
+            </span>
+            <STag
+              v-for="provider in info.manifest.platforms"
+              :key="'target' in provider ? provider.target : provider.id"
+              size="tiny"
+              variant="soft"
+              type="primary"
+              class="gap-1"
+            >
+              <IconLucideDatabase class="size-3" />
+              {{ "target" in provider ? getPlatformName(provider.target) : provider.name }}
+            </STag>
+          </div>
           <div v-if="events.length" class="flex gap-2">
-            <span class="text-on-surface-variant/60">
+            <span class="shrink-0 text-on-surface-variant">
               {{ t("settings.plugins.detail.events") }}
             </span>
-            <span>{{ events.join(", ") }}</span>
+            <span class="min-w-0 wrap-anywhere">{{ events.join(", ") }}</span>
           </div>
           <div v-if="settingsCount" class="flex gap-2">
-            <span class="text-on-surface-variant/60">
+            <span class="shrink-0 text-on-surface-variant">
               {{ t("settings.plugins.detail.settingsCount") }}
             </span>
             <span>{{ settingsCount }}</span>
           </div>
           <div v-if="menusCount" class="flex gap-2">
-            <span class="text-on-surface-variant/60">
+            <span class="shrink-0 text-on-surface-variant">
               {{ t("settings.plugins.detail.menus") }}
             </span>
             <span>{{ menusCount }}</span>
@@ -217,35 +178,38 @@ const setOpen = (value: boolean): void => emit("update:open", value);
       </section>
 
       <!-- 信息 -->
-      <section class="flex flex-col gap-1">
-        <h4 class="text-xs font-medium text-on-surface-variant/60">
+      <section class="flex flex-col gap-2">
+        <h4 class="flex items-center gap-1.5 text-sm font-semibold text-on-surface tracking-wide">
+          <span class="w-1 h-3 rounded-full bg-primary" />
           {{ t("settings.plugins.detail.info") }}
         </h4>
-        <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-on-surface-variant">
-          <div class="flex gap-2">
-            <span class="text-on-surface-variant/50">{{ t("settings.plugins.detail.id") }}</span>
+        <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm text-on-surface">
+          <div class="col-span-2 flex gap-2">
+            <span class="shrink-0 text-on-surface-variant">
+              {{ t("settings.plugins.detail.id") }}
+            </span>
             <span class="font-mono break-all">{{ info.manifest.id }}</span>
           </div>
           <div class="flex gap-2 min-w-0">
-            <span class="shrink-0 text-on-surface-variant/50">
+            <span class="shrink-0 text-on-surface-variant">
               {{ t("settings.plugins.detail.author") }}
             </span>
-            <span class="truncate">{{ info.manifest.author || "—" }}</span>
+            <span class="min-w-0 wrap-anywhere">{{ info.manifest.author || "—" }}</span>
           </div>
           <div class="flex gap-2">
-            <span class="text-on-surface-variant/50">
+            <span class="shrink-0 text-on-surface-variant">
               {{ t("settings.plugins.detail.apiVersion") }}
             </span>
             <span>{{ info.manifest.apiVersion }}</span>
           </div>
           <div class="flex gap-2">
-            <span class="text-on-surface-variant/50">
+            <span class="shrink-0 text-on-surface-variant">
               {{ t("settings.plugins.detail.installed") }}
             </span>
             <span>{{ fmtDate(info.manifest.installedAt) }}</span>
           </div>
           <div class="flex gap-2">
-            <span class="text-on-surface-variant/50">
+            <span class="shrink-0 text-on-surface-variant">
               {{ t("settings.plugins.detail.updated") }}
             </span>
             <span>{{ fmtDate(info.manifest.updatedAt) }}</span>

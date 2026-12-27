@@ -69,8 +69,9 @@ export type PluginStatus =
 /** 插件状态增量，卸载后只传递已移除的标识 */
 export type PluginChange = PluginInfo | { removed: string };
 
-/** 统一的安装结果，用户取消时无需提示错误 */
-export interface PluginInstallResult {
+/** 安装、更新和启停的操作结果 */
+export interface PluginActionResult {
+  confirmation?: PluginConfirmation;
   ok: boolean;
   id?: string;
   error?: string;
@@ -135,6 +136,15 @@ export interface MarketPlugin {
   updateUrl: string;
 }
 
+/** 切换平台或清除旧插件数据前的确认信息 */
+export interface PluginConfirmation {
+  /** 绑定候选包、被替换的版本和发生冲突的平台提供方 */
+  snapshot: string;
+  name: string;
+  resetData: boolean;
+  conflicts: { platform: string; provider: string }[];
+}
+
 /** 渲染端插件 API */
 export interface PluginsApi {
   /** 修改单个声明权限，即时生效 */
@@ -146,22 +156,29 @@ export interface PluginsApi {
   list: () => Promise<PluginInfo[]>;
   /**
    * 选择并安装本地插件包
+   * @param confirmed - 用户已确认的变更快照，首次调用时省略
    * @returns 安装结果或用户取消状态
    */
-  pickAndInstall: () => Promise<PluginInstallResult>;
+  pickAndInstall: (confirmed?: string) => Promise<PluginActionResult>;
   /**
    * 从链接下载安装包
    * @param url - 用户选定的发行包地址
+   * @param confirmed - 用户已确认的变更快照，首次调用时省略
    * @returns 检查和确认后的安装结果
    */
-  installFromUrl: (url: string) => Promise<PluginInstallResult>;
+  installFromUrl: (url: string, confirmed?: string) => Promise<PluginActionResult>;
   /**
    * 按市场索引中的标识与所选版本安装
    * @param id - 对应的市场插件标识
    * @param version - 用户选中的版本
+   * @param confirmed - 用户已确认的变更快照，首次调用时省略
    * @returns 核对索引后的安装结果
    */
-  installFromMarket: (id: string, version: string) => Promise<PluginInstallResult>;
+  installFromMarket: (
+    id: string,
+    version: string,
+    confirmed?: string,
+  ) => Promise<PluginActionResult>;
   /**
    * 卸载，按选择保留普通设置和数据
    * @param id - 待卸载的插件标识
@@ -173,8 +190,9 @@ export interface PluginsApi {
    * 切换插件状态，同一平台已被占用时先提示用户
    * @param id - 目标插件标识
    * @param enabled - 是否启用
+   * @param confirmed - 用户已确认的变更快照，首次调用时省略
    */
-  setEnabled: (id: string, enabled: boolean) => Promise<void>;
+  setEnabled: (id: string, enabled: boolean, confirmed?: string) => Promise<PluginActionResult>;
   /**
    * 读取可用平台
    * @returns 当前可用平台及目录版本
@@ -212,9 +230,10 @@ export interface PluginsApi {
   /**
    * 安装已核对版本和摘要的更新包
    * @param id - 需要更新的插件标识
+   * @param confirmed - 用户已确认的变更快照，首次调用时省略
    * @returns 安装、取消或失败结果
    */
-  applyUpdate: (id: string) => Promise<PluginInstallResult>;
+  applyUpdate: (id: string, confirmed?: string) => Promise<PluginActionResult>;
   /** 触发某插件的自定义菜单项 */
   invokeMenu: (args: PluginInvokeMenuArgs) => Promise<PluginInvokeMenuResult>;
   /** 拉取插件市场列表 */

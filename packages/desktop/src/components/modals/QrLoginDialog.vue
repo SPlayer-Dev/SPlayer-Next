@@ -26,6 +26,7 @@ const nickname = ref("");
 const avatarUrl = ref("");
 let attempt: AbortController | undefined;
 let checking = false;
+const committing = ref(false);
 
 const hasError = computed(() => state.value === "load-error" || state.value === "poll-error");
 const tip = computed(() => {
@@ -113,6 +114,7 @@ const poll = async (): Promise<void> => {
     const result = await adapter.invoke("auth.qrCheck", query, { signal: current.signal });
     if (attempt !== current || !props.open || props.paused) return;
     if (result.state === "success") {
+      committing.value = true;
       const profile = await adapter.invoke("auth.qrCommit", query, { signal: current.signal });
       if (attempt !== current || !props.open || props.paused) return;
       state.value = "success";
@@ -129,6 +131,7 @@ const poll = async (): Promise<void> => {
     qrUrl.value = "";
     state.value = "poll-error";
   } finally {
+    committing.value = false;
     checking = false;
     schedulePoll();
   }
@@ -144,12 +147,6 @@ const updateOpen = (open: boolean): void => {
   emit("update:open", open);
 };
 
-/** 切到 Cookie 登录前作废扫码 */
-const openCookieLogin = (): void => {
-  stopAttempt();
-  props.cookieLogin?.();
-};
-
 watch(
   [() => props.open, () => props.paused, () => props.adapter.instance, () => props.methodKey],
   ([open, paused, instance, method], [, , oldInstance, oldMethod]) => {
@@ -161,13 +158,6 @@ watch(
     if (!open) return;
     if (paused) {
       stopPolling();
-      if (state.value !== "success") {
-        stopAttempt();
-        if (!hasError.value) {
-          qrUrl.value = "";
-          state.value = "loading";
-        }
-      }
     } else if (!attempt && !hasError.value && state.value !== "success") {
       void refresh();
     } else {
@@ -179,7 +169,7 @@ watch(
 
 onBeforeUnmount(stopAttempt);
 
-defineExpose({ refresh });
+defineExpose({ refresh, stopAttempt });
 </script>
 
 <template>
@@ -230,7 +220,7 @@ defineExpose({ refresh });
                     variant="secondary"
                     type="primary"
                     size="small"
-                    :disabled="paused"
+                    :disabled="paused || committing"
                     @click="refresh"
                   >
                     <template #icon><IconLucideRefreshCw /></template>
@@ -290,7 +280,7 @@ defineExpose({ refresh });
           variant="ghost"
           size="small"
           block
-          :disabled="paused"
+          :disabled="paused || committing"
           @click="autoFetch"
         >
           <template #icon><IconLucideScanLine /></template>
@@ -301,8 +291,8 @@ defineExpose({ refresh });
           variant="ghost"
           size="small"
           block
-          :disabled="paused"
-          @click="openCookieLogin"
+          :disabled="paused || committing"
+          @click="cookieLogin()"
         >
           <template #icon><IconLucideKeyRound /></template>
           {{ t("settings.platformLogin.manualCookie") }}

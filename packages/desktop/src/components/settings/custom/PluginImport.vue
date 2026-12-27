@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePluginAction } from "@/composables/usePluginAction";
 import { toast } from "@/composables/useToast";
 import { isExternalUrl, openExternal } from "@/utils/url";
 
@@ -9,6 +10,7 @@ const DOCS_URL = "https://splayer-next.imsyy.top/plugins/";
 
 const { t } = useI18n();
 
+const { install } = usePluginAction();
 const importing = ref(false);
 const urlDialogOpen = ref(false);
 const urlInput = ref("");
@@ -20,10 +22,7 @@ const urlSubmitting = ref(false);
 const handleImportLocal = async (): Promise<void> => {
   importing.value = true;
   try {
-    const res = await window.api.plugins.pickAndInstall();
-    if (res.cancelled) return;
-    if (res.ok) toast.success(t("settings.plugins.importSuccess"));
-    else toast.error(res.error ?? t("settings.plugins.importFailed"));
+    await install(window.api.plugins.pickAndInstall);
   } finally {
     importing.value = false;
   }
@@ -44,14 +43,10 @@ const handleImportFromUrl = async (): Promise<void> => {
   }
   urlSubmitting.value = true;
   try {
-    const res = await window.api.plugins.installFromUrl(url);
-    if (res.cancelled) return;
-    if (res.ok) {
-      toast.success(t("settings.plugins.importSuccess"));
-      urlDialogOpen.value = false;
-    } else {
-      toast.error(res.error ?? t("settings.plugins.importFailed"));
-    }
+    const installed = await install((confirmed) =>
+      window.api.plugins.installFromUrl(url, confirmed),
+    );
+    if (installed) urlDialogOpen.value = false;
   } finally {
     urlSubmitting.value = false;
   }

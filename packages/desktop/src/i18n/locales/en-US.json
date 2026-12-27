@@ -2252,6 +2252,10 @@
       "label": "Installed Plugins"
     },
     "plugins": {
+      "switchTitle": "Switch platform provider",
+      "switchProvider": "{platform} will switch from {provider} to {name}.",
+      "resetTitle": "Clear previous plugin data?",
+      "resetData": "The author or installation source of {name} has changed. Continuing will clear the previous sign-ins, permissions, settings and data.",
       "securityWarningTitle": "Mind the security risks before installing",
       "securityWarning": "Plugins run third-party code. Malicious plugins may access your data or perform harmful actions. Only install plugins from trusted sources.",
       "hint": "Install from local file or URL",
@@ -2298,7 +2302,6 @@
       },
       "detail": {
         "title": "Plugin Details",
-        "intro": "About",
         "grants": "Player permissions",
         "contributes": "Capabilities",
         "info": "Info",
@@ -2313,9 +2316,7 @@
         "updated": "Updated",
         "homepage": "Homepage",
         "apiVersion": "Plugin API version",
-        "platform": "{name} · {count} platform capabilities",
-        "otherProvider": "{name} · Currently provided by {owner}",
-        "extension": "Extends {name} · {count} capabilities"
+        "platforms": "Platforms"
       },
       "grant": {
         "search": {

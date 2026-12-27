@@ -1,12 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod/v4";
-import { dialog } from "electron";
 import { writeFileSync } from "atomically";
 import { isPluginId, type PackageManifest, type PlatformDescriptor } from "@splayer/sdk";
 import type { PluginManifest } from "@shared/types/plugin";
 import { pluginsDir } from "@main/utils/paths";
-import { getLocale } from "@main/utils/i18n";
 import { pluginLog } from "@main/utils/logger";
 import { dropPluginSessions } from "@main/services/platformSessions";
 import { packageDir, readManifest } from "./loader";
@@ -147,79 +145,3 @@ export interface PlatformConflict {
   platform: PlatformDescriptor;
   provider: PackageManifest;
 }
-
-/**
- * 安装时一并说明占用情况，单独启用时只确认有冲突的平台
- * @param manifest - 即将安装或启用的插件
- * @param conflicts - 当前被其他插件占用的平台
- * @param install - 安装或更新需要展示的来源与版本信息
- * @returns 用户是否同意安装或切换平台
- */
-export const confirmPackage = async (
-  manifest: PackageManifest,
-  conflicts: PlatformConflict[],
-  install?: { source: string; hash: string; identityChanged: boolean; old?: PluginManifest },
-): Promise<boolean> => {
-  if (!install && !conflicts.length) return true;
-  const zh = getLocale() === "zh-CN";
-  const old = install?.old;
-  const occupied = conflicts.map(({ platform, provider }) =>
-    zh
-      ? `${platform.name} (${platform.id}) 当前由 ${provider.name} (${provider.id}) 提供`
-      : `${platform.name} (${platform.id}) is currently provided by ${provider.name} (${provider.id})`,
-  );
-  const details = install
-    ? [
-        zh
-          ? "此插件可使用 Node.js 读写文件、访问网络并运行本地代码。仅安装你信任的插件"
-          : "This plugin can use Node.js to read and write files, use the network and run local code. Install only plugins you trust.",
-        install.identityChanged &&
-          (zh
-            ? "作者或安装渠道已变更。继续安装将清除原插件的登录、授权、设置和普通数据"
-            : "The author or installation channel changed. Installing will clear the previous sessions, permissions, settings and plugin data."),
-        damagedIndex &&
-          (zh
-            ? "原安装记录损坏，安装时会另存原文件并重建插件目录"
-            : "The installation index is damaged. Installing will preserve the original file and rebuild the index."),
-        manifest.id,
-        manifest.author ?? (zh ? "未声明作者" : "No author declared"),
-        install.source,
-        manifest.platforms
-          .map((p) =>
-            "target" in p ? (zh ? "补充 " : "Extends ") + p.target : p.name + " (" + p.id + ")",
-          )
-          .join(", "),
-        manifest.grant.join(", "),
-        manifest.changelog?.slice(0, 512),
-        "SHA-256  " + install.hash,
-      ]
-    : [];
-  const { response } = await dialog.showMessageBox({
-    type: "warning",
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    buttons: zh
-      ? ["取消", install ? "信任并安装" : "切换提供方"]
-      : ["Cancel", install ? "Trust and install" : "Switch provider"],
-    title: conflicts.length
-      ? zh
-        ? "平台已被占用"
-        : "Platform already in use"
-      : zh
-        ? "安装插件"
-        : "Install plugin",
-    message: manifest.name + "  " + (old ? old.version + " → " : "") + manifest.version,
-    detail: [
-      ...occupied,
-      conflicts.length > 0 &&
-        (zh
-          ? "仅切换上述平台，其他平台不受影响。停用或卸载新插件后，将恢复上一个可用的提供方。各插件的账号和设置相互独立"
-          : "Only the listed platforms will switch. Disabling or uninstalling this plugin restores the previous available provider. Each plugin keeps its own accounts and settings."),
-      ...details,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  });
-  return response === 1;
-};

@@ -2252,6 +2252,10 @@
       "label": "已安装插件"
     },
     "plugins": {
+      "switchTitle": "切换平台提供方",
+      "switchProvider": "「{platform}」将从「{provider}」切换到「{name}」",
+      "resetTitle": "确认清除原插件数据",
+      "resetData": "「{name}」的作者或安装渠道已变更。继续安装将清除原插件的登录信息、授权、设置和数据",
       "securityWarningTitle": "安装前请注意安全风险",
       "securityWarning": "插件为第三方代码，恶意插件可能访问你的数据或执行危险操作。请仅安装来自可信来源的插件",
       "hint": "从本地或在线安装",
@@ -2298,7 +2302,6 @@
       },
       "detail": {
         "title": "插件详情",
-        "intro": "简介",
         "grants": "播放器权限",
         "contributes": "能力",
         "info": "信息",
@@ -2313,9 +2316,7 @@
         "updated": "更新",
         "homepage": "主页",
         "apiVersion": "插件接口版本",
-        "platform": "{name} · {count} 项平台能力",
-        "otherProvider": "{name} · 当前由 {owner} 提供",
-        "extension": "补充 {name} · {count} 项能力"
+        "platforms": "平台"
       },
       "grant": {
         "search": {

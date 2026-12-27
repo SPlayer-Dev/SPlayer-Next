@@ -527,10 +527,11 @@ const api = {
      */
     list: () => ipcRenderer.invoke("plugin:list"),
     /**
-     * 打开原生文件选择器并确认安装
+     * 选择并安装本地插件包
+     * @param confirmed - 用户已确认的变更快照，首次调用时省略
      * @returns 选择取消或安装结果
      */
-    pickAndInstall: () => ipcRenderer.invoke("plugin:pickAndInstall"),
+    pickAndInstall: (confirmed) => ipcRenderer.invoke("plugin:pickAndInstall", confirmed),
     /**
      * 读取已启用的平台目录
      * @returns 带版本号的当前快照
@@ -552,18 +553,21 @@ const api = {
     setPlatformSetting: (platform, instance, key, value) =>
       ipcRenderer.invoke("plugin:platformSetting", platform, instance, key, value),
     /**
-     * 下载并确认安装插件
+     * 下载并校验插件包
      * @param url - 插件包地址
+     * @param confirmed - 用户已确认的变更快照，首次调用时省略
      * @returns 安装结果
      */
-    installFromUrl: (url) => ipcRenderer.invoke("plugin:installFromUrl", url),
+    installFromUrl: (url, confirmed) => ipcRenderer.invoke("plugin:installFromUrl", url, confirmed),
     /**
      * 从市场安装选定版本
      * @param id - 市场插件标识
      * @param version - 用户确认的版本
+     * @param confirmed - 用户已确认的变更快照，首次调用时省略
      * @returns 安装结果
      */
-    installFromMarket: (id, version) => ipcRenderer.invoke("plugin:installFromMarket", id, version),
+    installFromMarket: (id, version, confirmed) =>
+      ipcRenderer.invoke("plugin:installFromMarket", id, version, confirmed),
     /**
      * 卸载插件并清理其会话
      * @param id - 待卸载的插件标识
@@ -575,8 +579,10 @@ const api = {
      * 修改插件的可用状态
      * @param id - 插件标识
      * @param enabled - 是否启用
+     * @param confirmed - 用户已确认的变更快照，首次调用时省略
      */
-    setEnabled: (id, enabled) => ipcRenderer.invoke("plugin:setEnabled", id, enabled),
+    setEnabled: (id, enabled, confirmed) =>
+      ipcRenderer.invoke("plugin:setEnabled", id, enabled, confirmed),
     /**
      * 更新插件级偏好
      * @param id - 插件标识
@@ -593,9 +599,10 @@ const api = {
     /**
      * 安装已校验的候选版本
      * @param id - 需要更新的插件标识
+     * @param confirmed - 用户已确认的变更快照，首次调用时省略
      * @returns 版本切换结果
      */
-    applyUpdate: (id) => ipcRenderer.invoke("plugin:applyUpdate", id),
+    applyUpdate: (id, confirmed) => ipcRenderer.invoke("plugin:applyUpdate", id, confirmed),
     /**
      * 执行所属插件提供的菜单操作
      * @param args - 菜单标识和选中歌曲

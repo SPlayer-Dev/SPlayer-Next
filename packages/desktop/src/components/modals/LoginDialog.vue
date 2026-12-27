@@ -64,9 +64,10 @@ const startAutoFetch = async (): Promise<void> => {
       type: "warning",
     });
     if (!ok || !props.open || adapter.instance !== provider.value?.instance) return;
+    qrDialogRef.value?.stopAttempt();
     login = new AbortController();
     if (await adapter.invoke("auth.web", undefined, { signal: login.signal })) {
-      if (!(await finishLogin())) void qrDialogRef.value?.refresh();
+      await finishLogin();
     }
   } catch {
     if (!login?.signal.aborted) toast.error(t("login.failed"));
@@ -90,6 +91,7 @@ const submitCookie = async (value: string): Promise<boolean> => {
   try {
     const adapter = provider.value;
     if (!adapter?.has("auth.login")) return false;
+    qrDialogRef.value?.stopAttempt();
     login = new AbortController();
     if (!(await adapter.invoke("auth.login", { value }, { signal: login.signal }))) {
       toast.error(t("settings.platformLogin.toast.cookieInvalid"));

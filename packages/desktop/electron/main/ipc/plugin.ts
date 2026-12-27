@@ -1,11 +1,6 @@
 import { ipcMain, dialog } from "electron";
 import type { PluginGrant } from "@splayer/sdk";
-import type {
-  PluginInfo,
-  PluginChange,
-  PluginInstallResult,
-  PlatformSnapshot,
-} from "@shared/types/plugin";
+import type { PluginChange, PluginActionResult, PlatformSnapshot } from "@shared/types/plugin";
 import { pluginManager } from "@main/plugins/manager";
 import { pluginRegistry } from "@main/plugins/registry";
 import { invokeMenu } from "@main/plugins/menu";
@@ -14,17 +9,16 @@ import { broadcast } from "@main/utils/broadcast";
 import { coreLog } from "@main/utils/logger";
 
 /**
- * 统一返回各安装渠道的成功、取消或失败结果
- * @param execute - 已确定来源的安装操作
+ * 将插件管理操作的异常转为界面可显示的错误
+ * @param execute - 当前插件操作
  * @returns 供管理页反馈的状态
  */
-const install = async (execute: () => Promise<PluginInfo>): Promise<PluginInstallResult> => {
+const runAction = async (
+  execute: () => Promise<PluginActionResult>,
+): Promise<PluginActionResult> => {
   try {
-    const { manifest } = await execute();
-    return { ok: true, id: manifest.id };
+    return await execute();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code === "CANCELLED")
-      return { ok: false, cancelled: true };
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 };
@@ -52,14 +46,25 @@ export const registerPluginIpc = (): void => {
     broadcast("plugin:platformsChanged", snapshot),
   );
 
-  // 无边框主窗口作为模态父窗口时可能阻塞 Windows 文件选择器
-  ipcMain.handle("plugin:pickAndInstall", async () => {
+  // 仅复用最近一次由用户选中的路径，不接受渲染端传入任意文件路径
+  let selection: { file: string; snapshot: string } | undefined;
+  ipcMain.handle("plugin:pickAndInstall", async (_event, confirmed?: string) => {
+    if (confirmed) {
+      if (selection?.snapshot !== confirmed) return { ok: false, cancelled: true };
+      const { file } = selection;
+      selection = undefined;
+      return runAction(() => pluginManager.install(file, confirmed));
+    }
+    // 无边框主窗口作为模态父窗口时可能阻塞 Windows 文件选择器
     const res = await dialog.showOpenDialog({
       filters: [{ name: "SPlayer", extensions: ["spkg"] }],
       properties: ["openFile"],
     });
     if (res.canceled || !res.filePaths[0]) return { ok: false, cancelled: true };
-    return install(() => pluginManager.install(res.filePaths[0]));
+    const result = await runAction(() => pluginManager.install(res.filePaths[0]));
+    if (result.confirmation)
+      selection = { file: res.filePaths[0], snapshot: result.confirmation.snapshot };
+    return result;
   });
 
   // 拉取插件市场索引
@@ -72,12 +77,14 @@ export const registerPluginIpc = (): void => {
     }
   });
 
-  ipcMain.handle("plugin:installFromUrl", (_event, url: string) =>
-    install(() => pluginManager.installFromUrl(url)),
+  ipcMain.handle("plugin:installFromUrl", (_event, url: string, confirmed?: string) =>
+    runAction(() => pluginManager.installFromUrl(url, confirmed)),
   );
   // 市场下载地址由主进程按官方索引确定
-  ipcMain.handle("plugin:installFromMarket", (_event, id: string, version: string) =>
-    install(() => pluginManager.installFromMarket(id, version)),
+  ipcMain.handle(
+    "plugin:installFromMarket",
+    (_event, id: string, version: string, confirmed?: string) =>
+      runAction(() => pluginManager.installFromMarket(id, version, confirmed)),
   );
 
   ipcMain.handle("plugin:uninstall", async (_evt, id: string, keepData = false) => {
@@ -92,9 +99,9 @@ export const registerPluginIpc = (): void => {
     }
   });
 
-  ipcMain.handle("plugin:setEnabled", async (_evt, id: string, enabled: boolean) => {
-    await pluginManager.setEnabled(id, enabled);
-  });
+  ipcMain.handle("plugin:setEnabled", (_evt, id: string, enabled: boolean, confirmed?: string) =>
+    runAction(() => pluginManager.setEnabled(id, enabled, confirmed)),
+  );
 
   ipcMain.handle("plugin:setSetting", async (_event, id: string, key: string, value: unknown) => {
     await pluginRegistry.setSetting(id, key, value);
@@ -114,8 +121,8 @@ export const registerPluginIpc = (): void => {
     }
   });
 
-  ipcMain.handle("plugin:applyUpdate", (_event, id: string) =>
-    install(() => pluginManager.applyUpdate(id)),
+  ipcMain.handle("plugin:applyUpdate", (_event, id: string, confirmed?: string) =>
+    runAction(() => pluginManager.applyUpdate(id, confirmed)),
   );
 
   ipcMain.handle("plugin:invokeMenu", async (_evt, args) => {

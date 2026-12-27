@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { usePluginAction } from "@/composables/usePluginAction";
 import gt from "semver/functions/gt";
 import type { MarketPlugin } from "@shared/types/plugin";
 import { usePluginsStore } from "@/stores/plugins";
-import { toast } from "@/composables/useToast";
 
 const { t } = useI18n();
+const { install } = usePluginAction();
 const pluginsStore = usePluginsStore();
 const { marketPlugins, list } = storeToRefs(pluginsStore);
 
@@ -48,10 +49,9 @@ defineExpose({ refresh });
 const handleInstall = async (plugin: MarketPlugin): Promise<void> => {
   installingId.value = plugin.id;
   try {
-    const res = await window.api.plugins.installFromMarket(plugin.id, plugin.version);
-    if (res.cancelled) return;
-    if (res.ok) toast.success(t("settings.plugins.importSuccess"));
-    else toast.error(res.error ?? t("settings.plugins.importFailed"));
+    await install((confirmed) =>
+      window.api.plugins.installFromMarket(plugin.id, plugin.version, confirmed),
+    );
   } finally {
     installingId.value = null;
   }
