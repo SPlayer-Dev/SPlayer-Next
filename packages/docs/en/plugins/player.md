@@ -4,30 +4,55 @@ pageClass: plugin-api
 
 # Player and events
 
-Control playback, volume and the queue. Subscribe to track, playback state and lyric changes. Times are in milliseconds.
+Control playback, volume and the queue, or subscribe to track, state and lyric changes. All time and duration values are in **milliseconds**.
 
 ## Event subscriptions {#events}
 
 ### Subscribe to events {#on}
 
-`context.player.on("trackChange", onTrackChange)`
+Listen to playback updates with `context.player.on`. Subscribing does **not** require `control`, but you must declare the event names in top-level `events` and register listeners inside [`activate`](/en/plugins/api#activate).
 
-Declare the event in `events` and subscribe during [`activate`](/en/plugins/api#activate). No `control` grant is needed.
+```ts
+import { definePlugin } from "@splayer/sdk";
+
+export default definePlugin({
+  id: "org.example.log",
+  name: "Track log",
+  events: ["trackChange"],
+
+  /** Subscribe to track changes when the plugin loads */
+  activate(context) {
+    context.player.on("trackChange", ({ track }) => {
+      if (track) context.log.info("Now playing:", track.title);
+    });
+  },
+});
+```
 
 | Parameter | Type                | Required | Description                                |
 | --------- | ------------------- | :------: | ------------------------------------------ |
 | `kind`    | `PlaybackEventKind` |   Yes    | One of the four event names below.         |
 | `handler` | `(data) => void`    |   Yes    | Receives `PlaybackEventData[typeof kind]`. |
 
-**Returns** `void` Subscriptions are cleared on deactivation. See [Track notifications](/en/plugins/tools#notifications).
+**Returns** `void` — Subscriptions are automatically removed on deactivation. See [Track notifications](/en/plugins/tools#notifications).
 
-On activation the player sends the current track, lyrics and playback state, plus the current line if one is active. Treat the initial snapshot as initialization when counting plays.
+Note: Right after activation, the player emits an initial snapshot of the current track, lyrics, playback state and active lyric line. Treat this first wave as initial state synchronization rather than a new play event.
 
 ### Track change {#track-change}
 
 **Event** `trackChange`
 
-Fires when the current track changes or is cleared.
+Fires when the current track changes or the queue becomes empty.
+
+```ts
+context.player.on("trackChange", ({ track }) => {
+  if (!track) {
+    context.log.debug("No active track or playing a private track");
+    return;
+  }
+  context.log.debug("Track:", track.title);
+});
+```
 
 | Field   | Type            | Description                                                     |
 | ------- | --------------- | --------------------------------------------------------------- |
@@ -37,18 +62,33 @@ Fires when the current track changes or is cleared.
 
 **Event** `playStateChange`
 
-Fires on play, pause and stop.
+Fires when playback starts, pauses or stops.
+
+```ts
+context.player.on("playStateChange", ({ state, position }) => {
+  context.log.debug(`State: ${state} at ${position}ms`);
+});
+```
 
 | Field      | Type                                 | Description                                                                  |
 | ---------- | ------------------------------------ | ---------------------------------------------------------------------------- |
 | `state`    | `"playing" \| "paused" \| "stopped"` | Simplified event state. Use [`getStatus`](#get-status) to check for loading. |
-| `position` | `number`                             | Playback position at the transition.                                         |
+| `position` | `number`                             | Playback position (ms) at the transition.                                    |
 
 ### Lyrics change {#lyric-change}
 
 **Event** `lyricChange`
 
-Fires when lyrics load, change or clear.
+Fires when lyrics for the current track are loaded, replaced or cleared.
+
+```ts
+let currentLines: LyricLine[] = [];
+
+context.player.on("lyricChange", ({ lines }) => {
+  currentLines = lines;
+  context.log.debug("Loaded lyric lines:", lines.length);
+});
+```
 
 | Field   | Type          | Description                                                                                     |
 | ------- | ------------- | ----------------------------------------------------------------------------------------------- |
@@ -58,7 +98,14 @@ Fires when lyrics load, change or clear.
 
 **Event** `lineChange`
 
-Fires when the position or lyric offset changes the active line. Read `lines[index]` from the latest `lyricChange`.
+Fires when playback progress or a lyric offset shift changes the active line. Combine with the `lines` cached from `lyricChange` to read `lines[index]`.
+
+```ts
+context.player.on("lineChange", ({ index, position }) => {
+  const line = index >= 0 ? currentLines[index] : undefined;
+  context.log.debug(`Line ${index} (${position}ms):`, line?.text ?? "");
+});
+```
 
 | Field      | Type     | Description                                        |
 | ---------- | -------- | -------------------------------------------------- |
@@ -67,128 +114,152 @@ Fires when the position or lyric offset changes the active line. Read `lines[ind
 
 ## Transport {#controls}
 
-Playback, queue and status methods require `control`. Methods returning `void` only dispatch commands. Use [events](#events) or [`getStatus`](#get-status) to check the result.
+All transport, queue and status methods below require `control` in `grant`. Methods returning `void` only dispatch commands—observe [events](#events) or call [`getStatus`](#get-status) to confirm the resulting state.
 
 ### Resume playback {#play}
 
-`context.player.play()`
+Resume the current track.
 
-**Parameters** None.
+```ts
+context.player.play();
+```
 
 **Returns** `void`
 
 ### Pause playback {#pause}
 
-`context.player.pause()`
+Pause playback while preserving the current position.
 
-Keeps the current position.
-
-**Parameters** None.
+```ts
+context.player.pause();
+```
 
 **Returns** `void`
 
 ### Stop playback {#stop}
 
-`await context.player.stop()`
+Stop playback and release the current audio source.
 
-Releases the current audio source.
-
-**Parameters** None.
+```ts
+await context.player.stop();
+```
 
 **Returns** `Promise<void>`
 
 ### Previous track {#prev}
 
-`context.player.prev()`
+Skip to the previous track in the queue.
 
-**Parameters** None.
+```ts
+context.player.prev();
+```
 
 **Returns** `void`
 
 ### Next track {#next}
 
-`context.player.next()`
+Skip to the next track in the queue.
 
-**Parameters** None.
+```ts
+context.player.next();
+```
 
 **Returns** `void`
 
 ### Seek to a position {#seek}
 
-`context.player.seek(90000)`
+Jump to an absolute position in milliseconds.
 
-The position is absolute, in milliseconds.
+```ts
+// Seek to 1m 30s
+context.player.seek(90_000);
+```
 
-| Parameter    | Type     | Required | Description                                  |
-| ------------ | -------- | :------: | -------------------------------------------- |
-| `positionMs` | `number` |   Yes    | Finite nonnegative position in milliseconds. |
-
-**Returns** `void`
-
-### Set the volume {#set-volume}
-
-`context.player.setVolume(0.5)`
-
-| Parameter | Type     | Required | Description                              |
-| --------- | -------- | :------: | ---------------------------------------- |
-| `volume`  | `number` |   Yes    | 0–1, where 0 is silent and `0.5` is 50%. |
+| Parameter    | Type     | Required | Description                      |
+| ------------ | -------- | :------: | -------------------------------- |
+| `positionMs` | `number` |   Yes    | Nonnegative finite milliseconds. |
 
 **Returns** `void`
 
-### Set the play mode {#set-play-mode}
+### Set volume {#set-volume}
 
-`await context.player.setPlayMode({ repeat: "list", shuffle: "on" })`
+Set output volume between `0` (muted) and `1` (100%).
 
-Change repeat or shuffle. Supply at least one field. Omitted fields remain unchanged.
+```ts
+context.player.setVolume(0.5);
+```
 
-| Parameter      | Type              | Required | Description                   |
-| -------------- | ----------------- | :------: | ----------------------------- |
-| `mode.repeat`  | `"list" \| "one"` |    No    | Repeat the list or one track. |
-| `mode.shuffle` | `"on" \| "off"`   |    No    | Enable or disable shuffle.    |
+| Parameter | Type     | Required | Description                               |
+| --------- | -------- | :------: | ----------------------------------------- |
+| `volume`  | `number` |   Yes    | Range `0`–`1` (`0.5` corresponds to 50%). |
+
+**Returns** `void`
+
+### Set playback mode {#set-play-mode}
+
+Update repeat and/or shuffle mode. Specify at least one field; omitted fields keep their current value.
+
+```ts
+await context.player.setPlayMode({ repeat: "list", shuffle: "on" });
+```
+
+| Parameter      | Type              | Required | Description                          |
+| -------------- | ----------------- | :------: | ------------------------------------ |
+| `mode.repeat`  | `"list" \| "one"` |    No    | Repeat entire queue or single track. |
+| `mode.shuffle` | `"on" \| "off"`   |    No    | Enable or disable shuffle.           |
 
 **Returns** `Promise<void>`
 
-## Playback queue {#queue}
+## Queue {#queue}
 
 ### Play a track {#play-track}
 
-`const result = await context.player.playTrack(track)`
+Start playing a specific `Track` immediately, such as one returned by [library search](/en/plugins/host#search-library) or online search.
 
-Accepts a track from [library search](/en/plugins/host#search-library).
+```ts
+const result = await context.player.playTrack(track);
+context.log.info("Playing track:", result.id);
+```
 
-| Parameter | Type    | Required | Description                                                                                             |
-| --------- | ------- | :------: | ------------------------------------------------------------------------------------------------------- |
-| `track`   | `Track` |   Yes    | Supply `id`, `source`, `title`, `artists` and `duration`. Keep the local path or platform resource IDs. |
+| Parameter | Type    | Required | Description                                                                                       |
+| --------- | ------- | :------: | ------------------------------------------------------------------------------------------------- |
+| `track`   | `Track` |   Yes    | Must include `id`, `source`, `title`, `artists` and `duration`, keeping any platform identifiers. |
 
-**Returns** `Promise<PlayTrackResult>` The request was accepted. Check [`playStateChange`](#play-state-change) for the actual playback state.
+**Returns** `Promise<PlayTrackResult>` — Indicates the request was accepted; listen to [`playStateChange`](#play-state-change) for actual playback status:
 
-| Field    | Type     | Description   |
-| -------- | -------- | ------------- |
-| `id`     | `string` | Track ID.     |
-| `source` | `string` | Track source. |
+| Field    | Type     | Description      |
+| -------- | -------- | ---------------- |
+| `id`     | `string` | Track ID.        |
+| `source` | `string` | Track source ID. |
 
-### Queue tracks {#add-to-queue}
+### Add tracks to the queue {#add-to-queue}
 
-`await context.player.addToQueue([track], "next")`
+Insert one or more tracks into the queue without interrupting the current track. See [Queue another track](/en/plugins/tools#queue).
 
-Queue tracks while playback continues. See [Queue another track](/en/plugins/tools#queue).
+```ts
+const { count } = await context.player.addToQueue([track], "next");
+context.log.info(`Queued ${count} track(s) next`);
+```
 
-| Parameter  | Type              | Required | Description                                                             |
-| ---------- | ----------------- | :------: | ----------------------------------------------------------------------- |
-| `tracks`   | `Track[]`         |   Yes    | 1–50 tracks in array order.                                             |
-| `position` | `"next" \| "end"` |    No    | Defaults to `next` after the current track. `end` appends to the queue. |
+| Parameter  | Type              | Required | Description                                                       |
+| ---------- | ----------------- | :------: | ----------------------------------------------------------------- |
+| `tracks`   | `Track[]`         |   Yes    | 1–50 tracks per call, inserted in array order.                    |
+| `position` | `"next" \| "end"` |    No    | Defaults to `next` (after current track); `end` appends to queue. |
 
 **Returns** `Promise<AddToQueueResult>`
 
-| Field   | Type     | Description                 |
-| ------- | -------- | --------------------------- |
-| `count` | `number` | Number of tracks submitted. |
+| Field   | Type     | Description              |
+| ------- | -------- | ------------------------ |
+| `count` | `number` | Number of tracks queued. |
 
 ### Read the queue {#get-queue}
 
-`const page = await context.player.getQueue({ offset: 0, limit: 20 })`
+Read a page of the current queue in playback order. Calling `await context.player.getQueue()` with no arguments returns the first 50 items.
 
-Read a page in playback order. `await context.player.getQueue()` requests the first 50 items.
+```ts
+const page = await context.player.getQueue({ offset: 0, limit: 20 });
+const currentTrack = page.currentIndex >= 0 ? page.tracks[page.currentIndex] : null;
+```
 
 **Parameters** `PlaybackQueueOptions`
 
@@ -199,60 +270,70 @@ Read a page in playback order. `await context.player.getQueue()` requests the fi
 
 **Returns** `Promise<PlaybackQueueSnapshot>`
 
-| Field          | Type                | Description                                                       |
-| -------------- | ------------------- | ----------------------------------------------------------------- |
-| `tracks`       | `(Track \| null)[]` | Tracks on this page, with `null` placeholders for private tracks. |
-| `total`        | `number`            | Length of the full queue.                                         |
-| `offset`       | `number`            | Start index of this page.                                         |
-| `currentIndex` | `number`            | Index in the full queue, or `-1` if no track is selected.         |
+| Field          | Type                | Description                                                          |
+| -------------- | ------------------- | -------------------------------------------------------------------- |
+| `tracks`       | `(Track \| null)[]` | Tracks on this page; private tracks appear as `null`.                |
+| `total`        | `number`            | Total tracks in the full queue.                                      |
+| `offset`       | `number`            | Starting index of this page.                                         |
+| `currentIndex` | `number`            | Index of the active track in the full queue, or `-1` if none active. |
 
 ## State queries {#state}
 
-### Get the position {#get-position}
+### Get playback position {#get-position}
 
-`const positionMs = await context.player.getPosition()`
+Return the current playback position in milliseconds from the start of the track.
 
-**Parameters** None.
+```ts
+const positionMs = await context.player.getPosition();
+```
 
-**Returns** `Promise<number>` Milliseconds from the start of the track.
+**Returns** `Promise<number>`
 
 ### Get playback status {#get-status}
 
-`const status = await context.player.getStatus()`
+Return a full snapshot of the player's state, position, volume and playback modes.
 
-**Parameters** None.
+```ts
+const status = await context.player.getStatus();
+if (status.state === "playing") {
+  context.log.debug(`Playing at ${status.positionMs}/${status.durationMs}ms`);
+}
+```
 
 **Returns** `Promise<PlaybackStatusSnapshot>`
 
-| Field          | Type          | Description                                                  |
-| -------------- | ------------- | ------------------------------------------------------------ |
-| `state`        | `PlayerState` | `idle`, `loading`, `playing`, `paused` or `stopped`.         |
-| `positionMs`   | `number`      | Current position in milliseconds.                            |
-| `durationMs`   | `number`      | Track duration in milliseconds.                              |
-| `volume`       | `number`      | Volume from 0 to 1.                                          |
-| `isFinished`   | `boolean`     | Whether the track has finished.                              |
-| `currentIndex` | `number`      | Zero-based queue index or `-1` for none.                     |
-| `repeat`       | `RepeatMode`  | `list` repeats the queue, `one` repeats the track.           |
-| `shuffle`      | `ShuffleMode` | `on` shuffles the queue, `off` preserves the original order. |
+| Field          | Type          | Description                                               |
+| -------------- | ------------- | --------------------------------------------------------- |
+| `state`        | `PlayerState` | `idle`, `loading`, `playing`, `paused` or `stopped`.      |
+| `positionMs`   | `number`      | Current playback position in milliseconds.                |
+| `durationMs`   | `number`      | Total track duration in milliseconds.                     |
+| `volume`       | `number`      | Volume from 0 to 1.                                       |
+| `isFinished`   | `boolean`     | Whether playback of the current track has finished.       |
+| `currentIndex` | `number`      | Zero-based queue index, or `-1` when nothing is selected. |
+| `repeat`       | `RepeatMode`  | `list` or `one`.                                          |
+| `shuffle`      | `ShuffleMode` | `on` or `off`.                                            |
 
-### Get the current track {#get-now-playing}
+### Get now playing {#get-now-playing}
 
-`const current = await context.player.getNowPlaying()`
+Read the current track, playback speed and lyric availability in one call. Subscribe to [`lyricChange`](#lyric-change) if you need the lyric text itself.
 
-Read the current track, playback and lyric status. Subscribe to [`lyricChange`](#lyric-change) for text.
-
-**Parameters** None.
+```ts
+const current = await context.player.getNowPlaying();
+if (current.track && current.lyricAvailable) {
+  context.log.debug(`${current.track.title} has ${current.lyricLineCount} lyric lines`);
+}
+```
 
 **Returns** `Promise<NowPlayingInfo>`
 
-| Field            | Type            | Description                                       |
-| ---------------- | --------------- | ------------------------------------------------- |
-| `track`          | `Track \| null` | Null for private or missing tracks.               |
-| `state`          | `PlayerState`   | Same states as `getStatus`.                       |
-| `playing`        | `boolean`       | Whether playback is active.                       |
-| `position`       | `number`        | Most recently synchronized position.              |
-| `speed`          | `number`        | Playback speed, 1 at normal speed.                |
-| `sendTimestamp`  | `number`        | Sample time in Unix milliseconds.                 |
-| `lyricOffsetMs`  | `number`        | Lyric offset. Positive values advance the lyrics. |
-| `lyricAvailable` | `boolean`       | Whether lyrics are loaded.                        |
-| `lyricLineCount` | `number`        | Number of lyric lines.                            |
+| Field            | Type            | Description                                            |
+| ---------------- | --------------- | ------------------------------------------------------ |
+| `track`          | `Track \| null` | Active track, or `null` when empty or private.         |
+| `state`          | `PlayerState`   | Matches `getStatus().state`.                           |
+| `playing`        | `boolean`       | Whether audio is currently playing.                    |
+| `position`       | `number`        | Latest synchronized position in milliseconds.          |
+| `speed`          | `number`        | Playback speed (`1` is normal speed).                  |
+| `sendTimestamp`  | `number`        | Unix millisecond timestamp of the snapshot.            |
+| `lyricOffsetMs`  | `number`        | Lyric offset in milliseconds (positive means earlier). |
+| `lyricAvailable` | `boolean`       | Whether lyrics are loaded for the current track.       |
+| `lyricLineCount` | `number`        | Total number of loaded lyric lines.                    |

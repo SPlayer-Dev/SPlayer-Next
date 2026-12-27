@@ -40,8 +40,6 @@ const zhTheme: DefaultTheme.Config = {
         { text: "使用指南", link: "/guide" },
         { text: "流媒体服务", link: "/streaming" },
         { text: "插件使用", link: "/plugins/" },
-        { text: "用户协议", link: "/agreement" },
-        { text: "隐私策略", link: "/privacy" },
       ],
     },
     {
@@ -157,8 +155,6 @@ const enTheme: DefaultTheme.Config = {
         { text: "User Guide", link: "/en/guide" },
         { text: "Streaming Services", link: "/en/streaming" },
         { text: "Using Plugins", link: "/en/plugins/" },
-        { text: "User Agreement", link: "/en/agreement" },
-        { text: "Privacy Policy", link: "/en/privacy" },
       ],
     },
     {

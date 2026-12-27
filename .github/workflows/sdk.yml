@@ -1,4 +1,4 @@
-name: SDK and plugin skill
+name: SDK
 
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
           cd "$RUNNER_TEMP/sdk"
           npm publish "splayer-sdk-$version.tgz" --dry-run --access public --tag "$channel" --registry https://registry.npmjs.org
 
-      - name: Build a plugin and verify the bundled skill
+      - name: Build a plugin with the packed SDK
         run: |
           cd "$RUNNER_TEMP"
           node "$GITHUB_WORKSPACE/packages/sdk/dist/cli.js" create org.example.music
@@ -54,12 +54,16 @@ jobs:
           tarball="splayer-sdk-$version.tgz"
           pnpm add -D --ignore-scripts "../sdk/$tarball"
           pnpm check
-          pnpm run pack
-          mkdir -p .agents/skills
-          pnpm approve "@splayer/sdk@file:../sdk/$tarball"
-          diff -r "$GITHUB_WORKSPACE/packages/sdk/skills/splayer-plugin" .agents/skills/*splayer-plugin
-          cd node_modules/@splayer/sdk/skills
-          zip -qr "$RUNNER_TEMP/sdk/splayer-plugin.zip" splayer-plugin
+          pnpm build
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { statSync } from "node:fs";
+          import { PLUGIN_API_VERSION } from "@splayer/sdk";
+          import manifest from "./dist/manifest.json" with { type: "json" };
+          assert.ok(Number.isSafeInteger(PLUGIN_API_VERSION) && PLUGIN_API_VERSION > 0);
+          assert.equal(manifest.apiVersion, PLUGIN_API_VERSION);
+          assert.ok(statSync(`${manifest.id}-${manifest.version}.spkg`).size > 0);
+          JS
 
       - uses: actions/upload-artifact@v7
         with:

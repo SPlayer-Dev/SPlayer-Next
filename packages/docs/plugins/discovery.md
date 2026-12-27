@@ -4,13 +4,15 @@ pageClass: plugin-api
 
 # 发现与推荐
 
-发现页展示歌单、歌手和新专辑。每日推荐、私人电台和心动模式提供可直接播放的歌曲
+为发现页提供歌单、歌手与新碟卡片，并接入每日推荐、访客推荐、私人电台与心动模式等可直接播放的推荐流。
+
+下面的示例均假设你已经封装好了请求平台接口的客户端 `api`，`handlers` 的注册方式见 [实现处理器](/plugins/api#handlers)。
 
 ## 发现页 {#discovery}
 
 ### 资源卡片 {#cover-item}
 
-四个发现接口都返回 `CoverItem[]`。没有内容时返回 `[]`，每张卡片包含以下字段
+以下四个发现页接口统一返回 `CoverItem[]`，暂无内容时返回 `[]`。播放器会根据 `resource.kind` 决定点击卡片后跳转到歌单、歌手还是专辑详情页：
 
 | 字段         | 类型                                           | 说明                                                                          |
 | ------------ | ---------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -23,84 +25,166 @@ pageClass: plugin-api
 
 ### 推荐歌单 {#discover-playlists}
 
-**能力**　`discover.playlists`
+**能力** `discover.playlists`
 
-可根据登录状态选择公开或个性化内容
+获取发现页的推荐歌单卡片，可根据 `loggedIn` 区分返回公共推荐还是登录后的个性化内容。点击卡片时会调用 [`resource.playlist`](/plugins/catalog#resource-playlist)。
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "discover.playlists"({ loggedIn }, { platformId, signal }) {
+    const rows = await api.playlists(loggedIn, signal);
+    return rows.map((row) => ({
+      id: String(row.id),
+      title: row.name,
+      cover: row.cover,
+      trackCount: row.count ?? 0,
+      resource: { source: platformId, kind: "playlist" as const },
+    }));
+  },
+};
+```
 
 | 参数       | 类型      | 必填 | 说明               |
 | ---------- | --------- | :--: | ------------------ |
 | `loggedIn` | `boolean` |  是  | 当前账号是否已登录 |
 
-**返回**　`CoverItem[]` 歌单卡片，`resource.kind` 为 `playlist`。点击后使用 [`resource.playlist`](/plugins/catalog#resource-playlist)
+**返回值** `CoverItem[]`（`resource.kind` 设为 `"playlist"`）
 
 ### 个性化歌单 {#discover-radar}
 
-**能力**　`discover.radar`
+**能力** `discover.radar`
 
-仅在用户登录后调用
+获取仅在用户登录后展示的个性化雷达/专属歌单卡片（未登录时播放器不会调用此接口）。
 
-**参数**　无
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "discover.radar"(_, { platformId, signal }) {
+    const rows = await api.radar(signal);
+    return rows.map((row) => ({
+      id: String(row.id),
+      title: row.name,
+      cover: row.cover,
+      trackCount: row.count ?? 0,
+      resource: { source: platformId, kind: "playlist" as const },
+    }));
+  },
+};
+```
 
-**返回**　`CoverItem[]` 按展示顺序返回个性化歌单卡片
+**返回值** `CoverItem[]` — 按展示顺序返回个性化歌单卡片。
 
 ### 热门歌手 {#discover-artists}
 
-**能力**　`discover.artists`
+**能力** `discover.artists`
 
-**参数**　无
+获取发现页的热门歌手卡片，`cover` 可传歌手头像；点击卡片时会调用 [`resource.artist`](/plugins/catalog#resource-artist)。
 
-**返回**　`CoverItem[]` 歌手卡片，`resource.kind` 为 `artist`，`cover` 可使用头像。详情见 [`resource.artist`](/plugins/catalog#resource-artist)
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "discover.artists"(_, { platformId, signal }) {
+    const rows = await api.artists(signal);
+    return rows.map((row) => ({
+      id: String(row.id),
+      title: row.name,
+      cover: row.avatar,
+      trackCount: 0,
+      resource: { source: platformId, kind: "artist" as const },
+    }));
+  },
+};
+```
+
+**返回值** `CoverItem[]`（`resource.kind` 设为 `"artist"`）
 
 ### 新碟上架 {#discover-albums}
 
-**能力**　`discover.albums`
+**能力** `discover.albums`
 
-**参数**　无
+获取发现页的新碟上架卡片，`subtitle` 可展示歌手名；点击卡片时会调用 [`resource.album`](/plugins/catalog#resource-album)。
 
-**返回**　`CoverItem[]` 专辑卡片，`resource.kind` 为 `album`，`subtitle` 可显示歌手名。详情见 [`resource.album`](/plugins/catalog#resource-album)
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "discover.albums"(_, { platformId, signal }) {
+    const rows = await api.albums(signal);
+    return rows.map((row) => ({
+      id: String(row.id),
+      title: row.name,
+      subtitle: row.artistName,
+      cover: row.cover,
+      trackCount: row.count ?? 0,
+      resource: { source: platformId, kind: "album" as const },
+    }));
+  },
+};
+```
+
+**返回值** `CoverItem[]`（`resource.kind` 设为 `"album"`）
 
 ## 每日推荐与访客推荐 {#recommendations}
 
 ### 每日推荐 {#recommend-daily}
 
-**能力**　`recommend.daily`
+**能力** `recommend.daily`
 
-读取已登录账号当天的推荐歌曲。播放器按账号和平台日期缓存
+获取已登录账号当天的每日推荐歌曲，播放器会按账号与平台日期自动缓存。
 
-**参数**　无
+如果平台的日推刷新时间与用户本地零点不同，可在平台对象上配置 `utcOffset?: number`（相对 UTC 的分钟数，−720 至 840）和 `dailyHour?: number`（0 至 23，默认 0）。例如 `utcOffset: 480, dailyHour: 6` 表示按北京时间每天早上 6 点刷新缓存。
 
-**返回**　`Track[]` 按推荐顺序返回该平台的 [曲目](/types#track)，无结果返回 `[]`
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "recommend.daily"(_, { signal }) {
+    const { tracks } = await api.daily(signal);
+    return tracks ?? [];
+  },
+};
+```
 
-平台可声明 `utcOffset?: number`（相对 UTC 的分钟数，整数 −720 至 840，默认用户当地时区）和 `dailyHour?: number`（整数 0 至 23，默认 0）。例如 `utcOffset: 480, dailyHour: 6` 表示 UTC+8 每天 6 点刷新
+**返回值** `Track[]` — 按推荐顺序返回该平台的 [曲目](/types#track)，无结果时返回 `[]`。
 
 ### 访客推荐 {#recommend-guest}
 
-**能力**　`recommend.guest`
+**能力** `recommend.guest`
 
-为未登录用户获取可播放的推荐歌曲，可单独实现
+为未登录状态的用户提供可播放的公共推荐歌曲（可与 `recommend.daily` 独立实现）。
 
-**参数**　无
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "recommend.guest"(_, { signal }) {
+    const page = await api.publicSongs(signal);
+    return page.tracks ?? [];
+  },
+};
+```
 
-**返回**　`Track[]` 访客可用的歌曲，暂无内容时返回 `[]`
+**返回值** `Track[]` — 访客可用的歌曲，暂无内容时返回 `[]`。
 
 ## 私人电台 {#radio}
 
 ### 获取电台歌曲 {#recommend-radio}
 
-**能力**　`recommend.radio`
+**能力** `recommend.radio`
 
-进入电台或需要续播时调用。声明了 `radioModes` 就必须实现本方法。没有模式时播放器传入 `{}`
+进入私人电台或需要续播下一批曲目时调用。注意：只要在平台对象上声明了 `radioModes`，就必须实现此方法；如果平台未配置任何模式，播放器会传入 `{}`。
 
-**参数**　`RadioOptions`
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "recommend.radio"({ mode, subMode }, { signal }) {
+    const page = await api.radio({ mode, scene: subMode }, signal);
+    return page.tracks ?? [];
+  },
+};
+```
+
+**参数** `RadioOptions`
 
 | 参数      | 类型     | 必填 | 说明                     |
 | --------- | -------- | :--: | ------------------------ |
 | `mode`    | `string` |  否  | 当前模式的 `value`       |
 | `subMode` | `string` |  否  | 当前模式中场景的 `value` |
 
-**返回**　`Track[]` 下一批曲目。播放器按平台和歌曲 ID 去重，尽量避免返回上一批已经出现的歌曲
+**返回值** `Track[]` — 下一批电台曲目。播放器会按平台和歌曲 ID 自动去重，插件也应尽量避免返回上一批刚推过的歌曲。
 
-`radioModes` 最多 32 项。每项包含 `label` 和唯一的 `value`，可加 `description` 以及最多 256 个 `scenes`。场景同样包含 `label` 和 `value`，可用 `group` 指定分组
+平台 `radioModes` 最多可配置 32 项：每项包含 `label`、唯一的 `value`，可选 `description` 及最多 256 个 `scenes`（每个场景同样包含 `label` 和 `value`，并可用 `group` 分组）。例如：
 
 ```json
 {
@@ -114,30 +198,48 @@ pageClass: plugin-api
 }
 ```
 
-选择「轻松」后，`recommend.radio` 收到 `{ mode: "mood", subMode: "relax" }`
+当用户选择「轻松」后，`recommend.radio` 会收到 `{ mode: "mood", subMode: "relax" }`。
 
 ### 减少相似推荐 {#recommend-skip}
 
-**能力**　`recommend.skip`
+**能力** `recommend.skip`
 
-用户在电台中选择减少类似推荐时调用。提供反馈入口时配合 `recommend.radio` 使用
+用户在私人电台点击“不喜欢 / 减少相似推荐”时调用，只负责向平台上报负反馈，切歌动作由播放器自己完成。
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "recommend.skip"({ id, playedMs }, { signal }) {
+    await api.skip(id, Math.floor((playedMs ?? 0) / 1000), signal);
+  },
+};
+```
 
 | 参数       | 类型     | 必填 | 说明                     |
 | ---------- | -------- | :--: | ------------------------ |
 | `id`       | `string` |  是  | 当前歌曲 ID              |
 | `playedMs` | `number` |  否  | 已播放的有效毫秒数，非负 |
 
-**返回**　`void` 仅提交反馈，切换下一首由播放器完成
+**返回值** `void`
 
 ## 心动模式 {#heart}
 
 ### 获取心动模式歌曲 {#recommend-heart}
 
-**能力**　`recommend.heart`
+**能力** `recommend.heart`
 
-生成首批推荐或为当前队列续推。播放器需要已登录的账号、喜欢歌单 ID 和可用的种子歌曲
+根据用户的喜欢歌单与种子歌曲生成首批推荐或为当前队列续推。触发此能力需要账号已登录、存在喜欢歌单 ID 且有可用的种子歌曲。
 
-**参数**　`HeartModeRequest`
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "recommend.heart"({ playlistId, seedId, count, queueIds }, { signal }) {
+    const tracks = await api.mix(playlistId, seedId, count, signal);
+    // 过滤掉已在队列中的歌曲，避免重复插入
+    return tracks.filter((track) => !queueIds?.includes(track.id)).map((track) => ({ track }));
+  },
+};
+```
+
+**参数** `HeartModeRequest`
 
 | 参数           | 类型               | 必填 | 说明                                                        |
 | -------------- | ------------------ | :--: | ----------------------------------------------------------- |
@@ -149,7 +251,7 @@ pageClass: plugin-api
 | `fromPlaylist` | `boolean`          |  是  | 从歌单发起或继续推荐时为 `true`，从指定歌曲发起时为 `false` |
 | `queueIds`     | `string[]`         |  否  | 续推时已在队列中的歌曲 ID，最多 100000 项                   |
 
-**返回**　`PlaybackQueueItem[]` 没有合适的推荐时返回 `[]`
+**返回值** `PlaybackQueueItem[]` — 没有合适推荐时返回 `[]`：
 
 | 字段       | 类型              | 说明                                                                                                         |
 | ---------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |

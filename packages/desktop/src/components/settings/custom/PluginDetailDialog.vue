@@ -238,9 +238,9 @@ const setOpen = (value: boolean): void => emit("update:open", value);
           </div>
           <div class="flex gap-2">
             <span class="text-on-surface-variant/50">
-              {{ t("settings.plugins.detail.sdk") }}
+              {{ t("settings.plugins.detail.apiVersion") }}
             </span>
-            <span>{{ info.manifest.sdk }}</span>
+            <span>{{ info.manifest.apiVersion }}</span>
           </div>
           <div class="flex gap-2">
             <span class="text-on-surface-variant/50">

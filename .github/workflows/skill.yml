@@ -1,0 +1,30 @@
+name: Plugin skill
+
+on:
+  push:
+    branches: [dev]
+    paths: ["skills/**", ".github/workflows/skill.yml"]
+  pull_request:
+    paths: ["skills/**", ".github/workflows/skill.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify project installation
+        working-directory: ${{ runner.temp }}
+        run: |
+          npx --yes skills@1.12.2 add "$GITHUB_WORKSPACE" --agent codex claude-code --yes
+          test -s .agents/skills/splayer-plugin/references/platforms.md
+          diff -r "$GITHUB_WORKSPACE/skills/splayer-plugin" .agents/skills/splayer-plugin
+          diff -r .agents/skills/splayer-plugin .claude/skills/splayer-plugin

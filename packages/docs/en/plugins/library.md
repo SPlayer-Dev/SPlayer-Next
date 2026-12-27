@@ -4,31 +4,42 @@ pageClass: plugin-api
 
 # Personal library
 
-Read the account’s playlists, saved albums and artists. Manage liked tracks and edit the user’s own playlists.
+Read the signed-in user's playlists, saved albums and followed artists, and manage liked tracks and custom playlists.
+
+The examples below assume you have wrapped your platform's HTTP endpoints in an `api` client. See [Implementing handlers](/en/plugins/api#handlers) for how `handlers` are wired up.
 
 ## Account playlists {#account-playlist}
 
-`AccountPlaylist` extends [`Playlist`](/en/types#playlist) with ownership and permissions. Include `id` and `name` for playlists that can be opened, edited or saved. Populate the following fields where applicable.
+`AccountPlaylist` extends [`Playlist`](/en/types#playlist) with fields for ownership, liked-playlist identification and edit permissions:
 
-| Field             | Type                 | Description                                                                                                            |
-| ----------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `subscribed?`     | `boolean`            | Whether the user has saved this playlist.                                                                              |
-| `subscriptionId?` | `string`             | Saved-entry ID, which may differ from the public playlist ID when removing it.                                         |
-| `editable?`       | `boolean`            | Whether the account may edit the playlist.                                                                             |
-| `liked?`          | `boolean`            | Whether this is the account’s liked-tracks playlist.                                                                   |
-| `accountRef?`     | `AccountPlaylistRef` | `{ userId: string, id: string, revision?: number }`. The ID is account-specific and revision is a nonnegative integer. |
+| Field             | Type                 | Description                                                                                       |
+| ----------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| `subscribed?`     | `boolean`            | Whether the current account subscribed to this playlist.                                          |
+| `subscriptionId?` | `string`             | Subscription record ID if unsubscribing uses a different ID from the public playlist ID.          |
+| `editable?`       | `boolean`            | Whether the current account can edit this playlist.                                               |
+| `liked?`          | `boolean`            | Whether this is the account's Liked Songs playlist.                                               |
+| `accountRef?`     | `AccountPlaylistRef` | `{ userId: string, id: string, revision?: number }` with account-scoped playlist ID and revision. |
 
-## Lists and statistics {#lists}
+## Lists and counts {#lists}
 
-::: tip Combined or separate requests
-Use `library.collections` for a single playlist and album snapshot. For separate requests implement `library.playlists` or `library.albums` as needed. Declaring both approaches on one platform fails manifest validation.
+::: tip Combined vs. separate endpoints
+If one API endpoint returns both playlists and saved albums, implement `library.collections`. If your service uses separate endpoints, implement `library.playlists` and `library.albums` instead. Declaring both modes on the same platform fails manifest validation.
 :::
 
-### Get both collections {#library-collections}
+### Get playlists and saved albums {#library-collections}
 
 **Capability** `library.collections`
 
-Mutually exclusive with `library.playlists` and `library.albums`.
+Fetch playlists and saved albums together for the signed-in account. Mutually exclusive with `library.playlists` and `library.albums`.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.collections"({ userId }, { signal }) {
+    const { playlists, albums, version } = await api.collections(userId, signal);
+    return { playlists, albums, version };
+  },
+};
+```
 
 **Parameters** `UserQuery`
 
@@ -38,227 +49,350 @@ Mutually exclusive with `library.playlists` and `library.albums`.
 
 **Returns** `AccountCollections`
 
-| Field       | Type                | Description                                              |
-| ----------- | ------------------- | -------------------------------------------------------- |
-| `playlists` | `AccountPlaylist[]` | Created, liked and saved [playlists](#account-playlist). |
-| `albums`    | `AccountAlbum[]`    | Saved albums with an optional `subscriptionId`.          |
-| `version?`  | `number`            | Snapshot version.                                        |
+| Field       | Type                | Description                                                   |
+| ----------- | ------------------- | ------------------------------------------------------------- |
+| `playlists` | `AccountPlaylist[]` | Created, liked and subscribed [playlists](#account-playlist). |
+| `albums`    | `AccountAlbum[]`    | Saved albums (may include `subscriptionId`).                  |
+| `version?`  | `number`            | Snapshot version number.                                      |
 
-### List playlists {#library-playlists}
+### Get account playlists {#library-playlists}
 
 **Capability** `library.playlists`
 
-Mutually exclusive with `library.collections`.
+Fetch the account's created, liked and subscribed playlists. Mutually exclusive with `library.collections`.
 
-**Parameters** `UserQuery`
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.playlists"({ userId }, { signal }) {
+    const page = await api.playlists(userId, signal);
+    // Mark liked / editable / subscribed flags on each playlist
+    return page.playlists ?? [];
+  },
+};
+```
 
-| Parameter | Type     | Required | Description        |
-| --------- | -------- | :------: | ------------------ |
-| `userId`  | `string` |   Yes    | Active account ID. |
+**Parameters** `UserQuery` (same as `library.collections`)
 
-**Returns** `AccountPlaylist[]` Set liked, saved and edit flags on each [account playlist](#account-playlist). Return `[]` for an empty list.
+**Returns** `AccountPlaylist[]` — Mark ownership and permissions using [Account playlists](#account-playlist); return `[]` if none.
 
-### List saved albums {#library-albums}
+### Get saved albums {#library-albums}
 
 **Capability** `library.albums`
 
-Mutually exclusive with `library.collections`.
+Fetch the user's saved albums. Mutually exclusive with `library.collections`.
 
-**Parameters** None.
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.albums"(_, { signal }) {
+    const page = await api.savedAlbums(signal);
+    return page.albums ?? [];
+  },
+};
+```
 
-**Returns** `Album[]` Return [albums](/en/types#album) in saved order with IDs for opening details.
+**Returns** `Album[]` — Return [`Album`](/en/types#album) entries in saved order, keeping the album ID needed to open details.
 
-### List saved artists {#library-artists}
+### Get saved or followed artists {#library-artists}
 
 **Capability** `library.artists`
 
-Read saved or followed artists. Required for either artist relationship action.
+Fetch saved or followed artists. Required if the plugin supports subscribing to or following artists.
 
-**Parameters** `UserQuery`
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.artists"({ userId }, { signal }) {
+    const page = await api.artists(userId, signal);
+    return page.artists ?? [];
+  },
+};
+```
 
-| Parameter | Type     | Required | Description        |
-| --------- | -------- | :------: | ------------------ |
-| `userId`  | `string` |   Yes    | Active account ID. |
+**Parameters** `UserQuery` (same as `library.collections`)
 
-**Returns** `Artist[]` Supply each artist’s name and service ID. See [`Artist`](/en/types#artist) for optional data.
+**Returns** `Artist[]` — Include artist names and platform IDs (see [`Artist`](/en/types#artist)).
 
 ### Get library counts {#library-counts}
 
 **Capability** `library.counts`
 
-Read account totals without fetching every item.
+Quickly return playlist and artist counts before full lists finish loading.
 
-**Parameters** None.
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.counts"(_, { signal }) {
+    const { created, saved, artists } = await api.counts(signal);
+    return {
+      createdPlaylistCount: created,
+      subPlaylistCount: saved,
+      artistCount: artists,
+    };
+  },
+};
+```
 
-**Returns** `LibraryCounts` All counts are nonnegative integers.
+**Returns** `LibraryCounts` — All three counts are nonnegative integers:
 
-| Field                  | Type     | Description                |
-| ---------------------- | -------- | -------------------------- |
-| `createdPlaylistCount` | `number` | Created playlists.         |
-| `subPlaylistCount`     | `number` | Saved playlists.           |
-| `artistCount`          | `number` | Saved or followed artists. |
+| Field                  | Type     | Description                       |
+| ---------------------- | -------- | --------------------------------- |
+| `createdPlaylistCount` | `number` | Number of user-created playlists. |
+| `subPlaylistCount`     | `number` | Number of subscribed playlists.   |
+| `artistCount`          | `number` | Number of saved/followed artists. |
 
 ### Get account level {#library-level}
 
 **Capability** `library.level`
 
-**Parameters** None.
+Return the user's platform account level for display in the account view.
 
-**Returns** `number | undefined` A nonnegative integer, or `undefined` when unavailable.
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.level"(_, { signal }) {
+    const profile = await api.profile(signal);
+    return typeof profile.level === "number" ? profile.level : undefined;
+  },
+};
+```
+
+**Returns** `number | undefined` — Nonnegative integer, or `undefined` if unavailable.
 
 ## Liked tracks {#likes}
 
-### List liked track IDs {#library-likes}
+### Get liked track IDs {#library-likes}
 
 **Capability** `library.likes`
 
-Load the IDs used to mark liked tracks. Required for `library.like`.
+Return all liked track IDs so the player can highlight heart icons across lists and the player bar. Required when implementing `library.like`.
 
-**Parameters** `UserQuery`
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.likes"({ userId }, { signal }) {
+    const ids = await api.likedIds(userId, signal);
+    // Normalize IDs to strings (up to 100,000 items)
+    return ids.map(String);
+  },
+};
+```
 
-| Parameter | Type     | Required | Description        |
-| --------- | -------- | :------: | ------------------ |
-| `userId`  | `string` |   Yes    | Active account ID. |
+**Parameters** `UserQuery` (same as `library.collections`)
 
-**Returns** `string[]` Up to 100,000 nonempty IDs. Return `[]` when the list is empty.
+**Returns** `string[]` — Nonempty track ID strings (up to 100,000), or `[]` if none.
 
-### List liked tracks {#library-liked-tracks}
+### Get liked tracks {#library-liked-tracks}
 
 **Capability** `library.likedTracks`
 
-Load liked tracks in batches within 120 seconds. Without this method, the player can load a playlist marked `liked` through `resource.playlist`.
+Stream Liked Songs in batches with a 120-second timeout. If omitted, the player falls back to loading the playlist marked `liked: true` via `resource.playlist`.
 
-**Parameters** `UserQuery`
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.likedTracks"({ userId }, { emit, signal }) {
+    const ids = await api.likedIds(userId, signal);
+    emit({ kind: "ids", ids: ids.map(String) });
 
-| Parameter | Type     | Required | Description        |
-| --------- | -------- | :------: | ------------------ |
-| `userId`  | `string` |   Yes    | Active account ID. |
+    for await (const tracks of api.batches(ids, signal)) {
+      if (signal.aborted) return;
+      emit({ kind: "tracks", tracks });
+    }
+  },
+};
+```
 
-**Returns** `void` Send ordered `{ kind: "tracks", tracks }` events through [`context.emit`](/en/plugins/host#emit). Optional `meta` and `ids` events can precede them. See the [playlist example](/en/plugins/catalog#resource-playlist).
+**Parameters** `UserQuery` (same as `library.collections`)
+
+**Returns** `void` — Stream `{ kind: "tracks", tracks }` via [`context.emit`](/en/plugins/host#emit) (optionally preceded by `meta` and `ids`, as in [the playlist example](/en/plugins/catalog#resource-playlist)).
 
 ### Like or unlike a track {#library-like}
 
 **Capability** `library.like`
 
-Requires `library.likes`.
+Toggle heart status for a track. Depends on `library.likes`.
 
-| Parameter | Type      | Required | Description                                    |
-| --------- | --------- | :------: | ---------------------------------------------- |
-| `userId`  | `string`  |   Yes    | Active account ID.                             |
-| `id`      | `string`  |   Yes    | Track ID.                                      |
-| `like`    | `boolean` |   Yes    | `true` likes the track and `false` removes it. |
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.like"({ userId, id, like }, { signal }) {
+    if (like) {
+      await api.likeSong(userId, id, signal);
+    } else {
+      await api.unlikeSong(userId, id, signal);
+    }
+  },
+};
+```
+
+| Parameter | Type      | Required | Description                        |
+| --------- | --------- | :------: | ---------------------------------- |
+| `userId`  | `string`  |   Yes    | Active account ID.                 |
+| `id`      | `string`  |   Yes    | Track ID on this platform.         |
+| `like`    | `boolean` |   Yes    | `true` to like; `false` to unlike. |
 
 **Returns** `void`
 
 ## Subscriptions and follows {#subscriptions}
 
-### Save or unsave a playlist {#library-subscribe-playlist}
+The four handlers below share `SubscriptionChange`:
+
+| Parameter        | Type      | Required | Description                                                 |
+| ---------------- | --------- | :------: | ----------------------------------------------------------- |
+| `userId`         | `string`  |   Yes    | Active account ID.                                          |
+| `id`             | `string`  |   Yes    | Public resource ID.                                         |
+| `subscriptionId` | `string`  |    No    | Account-scoped relation ID for unsubscribing if needed.     |
+| `subscribed`     | `boolean` |   Yes    | Target state (`true` to subscribe/follow, `false` to undo). |
+
+### Subscribe or unsubscribe a playlist {#library-subscribe-playlist}
 
 **Capability** `library.subscribePlaylist`
 
-Requires `library.collections` or `library.playlists`.
+Subscribe to or unsubscribe from someone else's playlist. Depends on `library.collections` or `library.playlists`. Use `subscriptionId` when the platform requires it for removal, falling back to `id`.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.subscribePlaylist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+    if (subscribed) {
+      await api.subscribePlaylist(userId, id, signal);
+    } else {
+      await api.unsubscribePlaylist(userId, subscriptionId ?? id, signal);
+    }
+  },
+};
+```
 
 **Parameters** `SubscriptionChange`
 
-| Parameter        | Type      | Required | Description                                                         |
-| ---------------- | --------- | :------: | ------------------------------------------------------------------- |
-| `userId`         | `string`  |   Yes    | Active account ID.                                                  |
-| `id`             | `string`  |   Yes    | Public playlist ID.                                                 |
-| `subscriptionId` | `string`  |    No    | Account-specific relationship ID, if needed for removal.            |
-| `subscribed`     | `boolean` |   Yes    | Desired state. `true` adds the relationship and `false` removes it. |
-
 **Returns** `void`
 
-### Save or unsave an album {#library-subscribe-album}
+### Save or remove an album {#library-subscribe-album}
 
 **Capability** `library.subscribeAlbum`
 
-Requires `library.collections` or `library.albums`.
+Save or remove an album from the user's library. Depends on `library.collections` or `library.albums`.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.subscribeAlbum"({ userId, id, subscriptionId, subscribed }, { signal }) {
+    if (subscribed) {
+      await api.subscribeAlbum(userId, id, signal);
+    } else {
+      await api.unsubscribeAlbum(userId, subscriptionId ?? id, signal);
+    }
+  },
+};
+```
 
 **Parameters** `SubscriptionChange`
 
-| Parameter        | Type      | Required | Description                                                         |
-| ---------------- | --------- | :------: | ------------------------------------------------------------------- |
-| `userId`         | `string`  |   Yes    | Active account ID.                                                  |
-| `id`             | `string`  |   Yes    | Public album ID.                                                    |
-| `subscriptionId` | `string`  |    No    | Account-specific relationship ID, if needed for removal.            |
-| `subscribed`     | `boolean` |   Yes    | Desired state. `true` adds the relationship and `false` removes it. |
-
 **Returns** `void`
 
-### Save or unsave an artist {#library-subscribe-artist}
+### Save or remove an artist {#library-subscribe-artist}
 
 **Capability** `library.subscribeArtist`
 
-Requires `library.artists`. Mutually exclusive with `library.followArtist`.
+Save or remove an artist. Depends on `library.artists` and is mutually exclusive with `library.followArtist`.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.subscribeArtist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+    if (subscribed) {
+      await api.subscribeArtist(userId, id, signal);
+    } else {
+      await api.unsubscribeArtist(userId, subscriptionId ?? id, signal);
+    }
+  },
+};
+```
 
 **Parameters** `SubscriptionChange`
 
-| Parameter        | Type      | Required | Description                                                         |
-| ---------------- | --------- | :------: | ------------------------------------------------------------------- |
-| `userId`         | `string`  |   Yes    | Active account ID.                                                  |
-| `id`             | `string`  |   Yes    | Public artist ID.                                                   |
-| `subscriptionId` | `string`  |    No    | Account-specific relationship ID, if needed for removal.            |
-| `subscribed`     | `boolean` |   Yes    | Desired state. `true` adds the relationship and `false` removes it. |
-
 **Returns** `void`
 
-### Follow an artist {#library-follow-artist}
+### Follow or unfollow an artist {#library-follow-artist}
 
 **Capability** `library.followArtist`
 
-Requires `library.artists`. Mutually exclusive with `library.subscribeArtist`.
+Follow or unfollow an artist. Depends on `library.artists` and is mutually exclusive with `library.subscribeArtist`.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.followArtist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+    if (subscribed) {
+      await api.followArtist(userId, id, signal);
+    } else {
+      await api.unfollowArtist(userId, subscriptionId ?? id, signal);
+    }
+  },
+};
+```
 
 **Parameters** `SubscriptionChange`
 
-| Parameter        | Type      | Required | Description                                                         |
-| ---------------- | --------- | :------: | ------------------------------------------------------------------- |
-| `userId`         | `string`  |   Yes    | Active account ID.                                                  |
-| `id`             | `string`  |   Yes    | Public artist ID.                                                   |
-| `subscriptionId` | `string`  |    No    | Account-specific relationship ID, if needed for removal.            |
-| `subscribed`     | `boolean` |   Yes    | Desired state. `true` adds the relationship and `false` removes it. |
-
 **Returns** `void`
 
-## Managing playlists {#playlists}
+## Manage playlists {#playlists}
 
-The player exposes creation, editing, deletion and track changes when `library.collections` or `library.playlists` is available. The next list refresh should reflect any successful write.
+Playlist management requires `library.collections` or `library.playlists`. After any write operation, the player refreshes the playlist list automatically.
 
 ### Create a playlist {#library-create}
 
 **Capability** `library.create`
 
-| Parameter     | Type      | Required | Description                            |
-| ------------- | --------- | :------: | -------------------------------------- |
-| `userId`      | `string`  |   Yes    | Active account ID.                     |
-| `name`        | `string`  |   Yes    | Name, 1–256 characters after trimming. |
-| `privateList` | `boolean` |   Yes    | `true` makes the playlist private.     |
+Create a new playlist. The player matches the created playlist against `accountRef.id ?? id` in the refreshed list, so make sure the returned `id` matches.
 
-**Returns** `Playlist` Return the new playlist’s `name` and `id`. Match `accountRef.id ?? id` on the corresponding owned playlist in the refreshed list.
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.create"({ userId, name, privateList }, { signal }) {
+    const playlist = await api.createPlaylist(userId, name, privateList, signal);
+    return playlist;
+  },
+};
+```
 
-### Read playlist metadata {#library-info}
+| Parameter     | Type      | Required | Description                              |
+| ------------- | --------- | :------: | ---------------------------------------- |
+| `userId`      | `string`  |   Yes    | Active account ID.                       |
+| `name`        | `string`  |   Yes    | Trimmed playlist name, 1–256 characters. |
+| `privateList` | `boolean` |   Yes    | `true` for a private playlist.           |
+
+**Returns** `Playlist` — Return at least `name` and `id`.
+
+### Get playlist title and description {#library-info}
 
 **Capability** `library.info`
 
-Verify the name and description after editing. If omitted, the player uses the refreshed list entry.
+Fetch fresh playlist metadata when opening the edit dialog or verifying changes. When omitted, the player reuses metadata from the playlist list.
 
-| Parameter  | Type              | Required | Description                                                                                    |
-| ---------- | ----------------- | :------: | ---------------------------------------------------------------------------------------------- |
-| `playlist` | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist). Check the owner and playlist ID in `accountRef`. |
+```ts
+const handlers: Partial<PlatformActions> = {
+  "library.info"({ playlist }, { signal }) {
+    return api.playlistInfo(playlist.accountRef?.id ?? playlist.id, signal);
+  },
+};
+```
 
-**Returns** `Playlist` Return metadata such as name, cover, description and count. Use `resource.playlist` to stream tracks.
+| Parameter  | Type              | Required | Description                                                                        |
+| ---------- | ----------------- | :------: | ---------------------------------------------------------------------------------- |
+| `playlist` | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist); check `accountRef` for ownership/ID. |
 
-### Edit playlist details {#library-edit}
+**Returns** `Playlist` — Metadata such as title, cover, description and count (use `resource.playlist` to load tracks).
+
+### Edit a playlist {#library-edit}
 
 **Capability** `library.edit`
 
-Preserve fields omitted from the request.
+Update a playlist's title or description. Preserve omitted (`undefined`) fields, and distinguish `undefined` from an explicit empty string `""` (clearing the description).
 
-| Parameter     | Type              | Required | Description                                                                                    |
-| ------------- | ----------------- | :------: | ---------------------------------------------------------------------------------------------- |
-| `playlist`    | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist). Check the owner and playlist ID in `accountRef`. |
-| `name`        | `string`          |    No    | New name, 1–256 characters after trimming.                                                     |
-| `description` | `string`          |    No    | New description. An empty string is distinct from omission.                                    |
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.edit"({ playlist, name, description }, { signal }) {
+    const targetId = playlist.accountRef?.id ?? playlist.id;
+    await api.editPlaylist(targetId, { name, description }, signal);
+  },
+};
+```
+
+| Parameter     | Type              | Required | Description                                                                        |
+| ------------- | ----------------- | :------: | ---------------------------------------------------------------------------------- |
+| `playlist`    | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist); check `accountRef` for ownership/ID. |
+| `name`        | `string`          |    No    | New trimmed title, 1–256 characters.                                               |
+| `description` | `string`          |    No    | New description; distinguish `""` from `undefined`.                                |
 
 **Returns** `void`
 
@@ -266,34 +400,61 @@ Preserve fields omitted from the request.
 
 **Capability** `library.delete`
 
-Delete an owned playlist. Use [`library.subscribePlaylist`](#library-subscribe-playlist) to unsave someone else’s playlist.
+Delete one of the user's own playlists (use [`library.subscribePlaylist`](#library-subscribe-playlist) to unfollow someone else's playlist).
 
-| Parameter  | Type              | Required | Description                                                                                    |
-| ---------- | ----------------- | :------: | ---------------------------------------------------------------------------------------------- |
-| `playlist` | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist). Check the owner and playlist ID in `accountRef`. |
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.delete"({ playlist }, { signal }) {
+    await api.deletePlaylist(playlist.accountRef?.id ?? playlist.id, signal);
+  },
+};
+```
+
+| Parameter  | Type              | Required | Description                                                                        |
+| ---------- | ----------------- | :------: | ---------------------------------------------------------------------------------- |
+| `playlist` | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist); check `accountRef` for ownership/ID. |
 
 **Returns** `void`
 
-### Edit playlist tracks {#library-change}
+### Add or remove playlist tracks {#library-change}
 
 **Capability** `library.change`
 
-Add or remove tracks in a playlist. Verify edit access before writing.
+Batch-add or remove tracks in an editable playlist. Verify edit permissions before mutating.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "library.change"({ playlist, tracks, add }, { signal }) {
+    const ids = tracks.map((track) => track.id);
+    const result = await api.changePlaylist(
+      playlist.accountRef?.id ?? playlist.id,
+      ids,
+      add,
+      signal,
+    );
+    return {
+      changed: result.changed,
+      count: result.total,
+      revision: result.revision,
+    };
+  },
+};
+```
 
 **Parameters** `PlaylistChange`
 
-| Parameter      | Type              | Required | Description                                                                                    |
-| -------------- | ----------------- | :------: | ---------------------------------------------------------------------------------------------- |
-| `playlist`     | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist). Check the owner and playlist ID in `accountRef`. |
-| `tracks`       | `Track[]`         |   Yes    | At least one track from this platform.                                                         |
-| `add`          | `boolean`         |   Yes    | `true` adds, `false` removes.                                                                  |
-| `cachedTracks` | `Track[]`         |    No    | Loaded tracks for resolving service-specific IDs.                                              |
+| Parameter      | Type              | Required | Description                                                                        |
+| -------------- | ----------------- | :------: | ---------------------------------------------------------------------------------- |
+| `playlist`     | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist); check `accountRef` for ownership/ID. |
+| `tracks`       | `Track[]`         |   Yes    | At least one track belonging to this platform.                                     |
+| `add`          | `boolean`         |   Yes    | `true` to add, `false` to remove.                                                  |
+| `cachedTracks` | `Track[]`         |    No    | Loaded track list for resolving platform-specific entry IDs.                       |
 
-**Returns** `PlaylistChangeResult` Report the actual write result.
+**Returns** `PlaylistChangeResult`
 
-| Field       | Type      | Description                                                        |
-| ----------- | --------- | ------------------------------------------------------------------ |
-| `changed`   | `number`  | Number of tracks changed, a nonnegative integer.                   |
-| `count?`    | `number`  | New total track count.                                             |
-| `revision?` | `number`  | New playlist revision.                                             |
-| `tracks?`   | `Track[]` | Complete updated list in order. Omit if only a delta is available. |
+| Field       | Type      | Description                                                       |
+| ----------- | --------- | ----------------------------------------------------------------- |
+| `changed`   | `number`  | Nonnegative count of tracks actually modified.                    |
+| `count?`    | `number`  | Updated total track count.                                        |
+| `revision?` | `number`  | Updated playlist revision number.                                 |
+| `tracks?`   | `Track[]` | Full ordered track list after update; omit if only diff is known. |

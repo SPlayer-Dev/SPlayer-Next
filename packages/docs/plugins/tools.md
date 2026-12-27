@@ -41,7 +41,7 @@ export default definePlugin({
 });
 ```
 
-每次点击都读取 [`getSetting`](/plugins/host#get-setting) 的当前值，无需为这个开关注册监听器。提供多个菜单时，用 `menuClick` 第一个参数中的 `menuId` 区分操作
+只在点击时使用的设置，直接调用 [`getSetting`](/plugins/host#get-setting) 读取即可，无需监听变化
 
 ## 切歌通知 {#notifications}
 
@@ -105,7 +105,7 @@ export default definePlugin({
 
 ```bash
 pnpm check
-pnpm run pack
+pnpm build
 ```
 
 [安装生成的 `.spkg`](/plugins/#install) 后，在 **插件详情 → 播放器权限** 中检查示例所需的权限。多个功能也可以合并到一个 `definePlugin` 中，共用一份 `grant`、一个 `activate` 和一个 `menuClick`

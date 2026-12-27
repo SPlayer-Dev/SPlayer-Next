@@ -79,21 +79,26 @@ packages/desktop/   Electron 桌面端与打包配置
   windows/          桌面歌词、灵动岛和任务栏歌词等独立窗口
   shared/           跨进程的内部类型与默认配置
 packages/docs/      VitePress 文档站
-packages/sdk/       公开类型、平台接口、插件构建工具和开发 Skill
+packages/sdk/       公开类型、平台接口、插件构建工具
+skills/             插件开发 Skill
 native/             Rust 工作区成员
 scripts/            原生模块构建与版本发布工具
 ```
 
 ## SDK 与 Skill 发版 {#sdk-release}
 
-`@splayer/sdk` 的版本取自 `packages/sdk/package.json`。`packages/sdk/skills/splayer-plugin/` 随 npm 包一起发布。只改 Skill 时也要提升 SDK 版本，播放器版本独立维护
+`@splayer/sdk` 的版本取自 `packages/sdk/package.json`
 
-播放器用 `packages/sdk/src/definition.ts` 的 `PLUGIN_API_VERSION` 校验插件兼容性。新增或变更插件接口时更新这个版本、[插件 API](/plugins/api) 和对应的 Skill 说明。只改 CLI 或 Skill 时保留原接口版本。安装和使用步骤见 [插件开发 Skill](/plugins/development#skill)
+SDK 将 `packages/sdk/src/definition.ts` 的整数 `PLUGIN_API_VERSION` 写入清单的 `apiVersion`，播放器按相同的值校验。只有不兼容的接口变更才递增此值，并同步更新播放器和插件。接口调整时更新 [插件 API](/plugins/api) 和对应的 Skill 说明。安装和使用步骤见 [插件开发 Skill](/plugins/development#skill)
 
-### 验证与发布
+### 更新 Skill
 
-1. 在 GitHub Actions 手动运行 **SDK and plugin skill**。工作流使用打好的 SDK 创建独立项目，检查类型、构建插件并验证 pnpm 能链接 Skill
-2. 下载 `splayer-sdk` 产物。用其中的 `.tgz` 验证 npm 安装，用 `splayer-plugin.zip` 检查独立安装。手动运行只预演发布
+`skills/splayer-plugin/` 的改动合入 `dev` 后即可安装或更新，无需发布 SDK。**Plugin skill** 工作流验证 Codex 和 Claude Code 的安装结果
+
+### 发布 SDK
+
+1. 在 GitHub Actions 手动运行 **SDK**，工作流会在独立项目中安装 SDK 归档、检查类型并构建插件
+2. 下载 `splayer-sdk` 产物，用其中的 `.tgz` 验证本地安装。手动运行只预演发布
 3. 在验证过的提交上创建并推送 `sdk-v<版本号>` 标签。标签与包版本不一致时，工作流会在发布前失败
 
 ```bash

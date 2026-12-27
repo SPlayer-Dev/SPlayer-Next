@@ -36,9 +36,8 @@ const create = async (id: string): Promise<void> => {
     private: true,
     type: "module",
     scripts: {
-      check: "tsc --noEmit && splayer-plugin check",
+      check: "tsc --noEmit",
       build: "splayer-plugin build",
-      pack: "splayer-plugin pack",
     },
     devDependencies: {
       // 预发布版的兼容范围也可能匹配正式版，模板与本次脚手架保持同一版本
@@ -94,10 +93,9 @@ export default definePlugin({
 };
 
 /**
- * 构建自带依赖的 Node ESM 入口并检查静态声明
- * @returns 可直接写入发行包的清单
+ * 构建插件入口，校验清单并从同一份开发目录生成安装包
  */
-const build = async (): Promise<PackageManifest> => {
+const build = async (): Promise<void> => {
   const { build } = await import("vite");
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   const result = await build({
@@ -130,7 +128,7 @@ const build = async (): Promise<PackageManifest> => {
     }
   }
   const { default: plugin } = await import(pathToFileURL(join(output, "index.mjs")).href);
-  const descriptor = describePlugin(plugin, pkg.version, pkg.splayer?.sdk);
+  const descriptor = describePlugin(plugin, pkg.version);
   const manifest = parsePluginManifest(descriptor);
   const json = JSON.stringify(manifest, null, 2);
   if (!isDeepStrictEqual(descriptor, JSON.parse(json)))
@@ -143,14 +141,14 @@ const build = async (): Promise<PackageManifest> => {
       .map((p) => ("target" in p ? "→ " + p.target : p.id) + " (" + p.capabilities.length + ")")
       .join(", "),
   );
-  return manifest;
+  await writeArchive(manifest);
 };
 
 /**
  * 只收集构建目录的普通文件，保留分块相对路径
  * @param manifest - 本次构建生成的清单，文件名使用其中的标识和版本
  */
-const pack = async (manifest: PackageManifest): Promise<void> => {
+const writeArchive = async (manifest: PackageManifest): Promise<void> => {
   const zip = new ZipFile();
   const file = join(root, manifest.id + "-" + manifest.version + ".spkg");
   for (const entry of await readdir(output, { recursive: true, withFileTypes: true })) {
@@ -167,11 +165,9 @@ const pack = async (manifest: PackageManifest): Promise<void> => {
 
 try {
   if (command === "create") await create(name);
-  else if (["check", "build", "pack"].includes(command)) {
-    const manifest = await build();
-    if (command === "pack") await pack(manifest);
-  } else {
-    console.log("splayer-plugin create <id> | check | build | pack");
+  else if (command === "build") await build();
+  else {
+    console.log("splayer-plugin create <id> | build");
     process.exitCode = command ? 1 : 0;
   }
 } catch (error) {

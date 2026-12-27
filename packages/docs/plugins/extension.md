@@ -42,7 +42,7 @@ export default definePlugin({
 
 ```bash
 pnpm check
-pnpm run pack
+pnpm build
 ```
 
 目标平台启用后，播放器才会调用扩展。歌曲 `42` 缺少封面时，插件请求 `HEAD /covers/42.jpg`，收到 `404` 就返回 `null`

@@ -1,25 +1,18 @@
 # 在线音源
 
-将音乐服务注册为在线音源。示例平台 `demo` 支持单曲搜索、在线播放和 LRC 歌词
+在线音源插件负责把第三方或自建音乐服务的接口，适配成播放器能识别的 `PlatformDefinition`。本页以一个名为 `demo` 的示例平台为例，演示一个支持**单曲搜索、在线播放和 LRC 歌词**的音源插件大致应该怎么写。
 
-## 服务接口 {#service}
+## 接入思路 {#service}
 
-`src/demo/api.ts` 请求 `http://127.0.0.1:8765` 上的三个接口
+实现一个基础音源插件，通常只需要在 `handlers` 中对接三件事：
 
-- `GET /search?keyword=雨后&offset=0&limit=20` 按偏移量搜索，返回下方 JSON
-- `GET /audio/42.mp3` 返回支持 HTTP Range 的完整音频
-- `GET /lyrics/42.lrc` 返回 LRC 文本，没有歌词时返回 HTTP 404
+1. **搜索歌曲（`search.tracks`）**：根据关键词和分页参数请求平台接口，把返回的歌曲列表转成播放器的 [`Track`](/types#track) 结构（注意时长统一用**毫秒**）。
+2. **解析播放地址（`playback.resolve`）**：用户点击播放时，播放器把之前返回的 `track` 传给你，插件根据 `track.id` 获取并返回可播放的音频直链（如果是试听片段，标记 `isTrial: true`）。
+3. **获取歌词（`lyrics.get`）**：在平台声明 `lyricFormats: ["lrc"]`，根据歌曲 ID 返回歌词文本；没有歌词时返回 `null`，让播放器继续尝试其他歌词来源。
 
-```json
-{
-  "songs": [{ "id": "42", "title": "雨后", "artist": "湖边乐队", "duration": 18 }],
-  "total": 1
-}
-```
+## 源码结构 {#source}
 
-## 源码 {#source}
-
-[创建项目](/plugins/development#create) 后，按下面三个文件名分别保存。入口注册平台，`demo/index.ts` 实现 SDK 方法，`demo/api.ts` 负责 HTTP 请求
+[创建项目](/plugins/development#create) 后，建议按职责拆分为三个文件：入口文件注册平台，`demo/index.ts` 实现 SDK 约定的 `handlers`，`demo/api.ts` 封装具体的接口请求与数据转换。
 
 ::: code-group
 
@@ -36,33 +29,36 @@ export default definePlugin({
 
 ```ts [src/demo/index.ts]
 import type { PlatformDefinition, Track } from "@splayer/sdk";
-import { audioUrl, getLyrics, search } from "./api.js";
+import { getAudioUrl, getLyrics, searchSongs } from "./api.js";
 
 export const demo: PlatformDefinition = {
   id: "demo",
   name: "Demo",
   lyricFormats: ["lrc"],
   handlers: {
-    /** 搜索单曲，将接口返回的秒数转换为毫秒 */
+    /** 1. 搜索单曲，将平台返回的歌曲字段映射为 Track */
     async "search.tracks"(query, { platformId, signal }) {
-      const { songs, total } = await search(query, signal);
+      const { songs, total } = await searchSongs(query, signal);
       const items = songs.map<Track>((song) => ({
         source: platformId,
         id: song.id,
         title: song.title,
         artists: [{ name: song.artist }],
+        // 播放器内时长统一为毫秒，如果接口返回秒数需要乘以 1000
         duration: song.duration * 1000,
       }));
-      const nextOffset = query.offset + items.length;
+      const nextOffset = query.offset + songs.length;
       return { items, total, nextOffset, hasMore: nextOffset < total };
     },
 
-    /** 该服务按歌曲 ID 提供完整音频 */
-    "playback.resolve"({ track }) {
-      return { url: audioUrl(track.id), isTrial: false };
+    /** 2. 根据歌曲 ID 返回音频播放直链 */
+    async "playback.resolve"({ track }, { signal }) {
+      const audio = await getAudioUrl(track.id, signal);
+      if (!audio) return { reason: "unavailable" };
+      return { url: audio.url, isTrial: audio.isTrial };
     },
 
-    /** 没有歌词时让播放器继续匹配 */
+    /** 3. 获取歌词，没有歌词时返回 null 让播放器继续匹配其他来源 */
     async "lyrics.get"({ id }, { platformId, signal }) {
       const content = await getLyrics(id, signal);
       if (!content) return null;
@@ -75,64 +71,68 @@ export const demo: PlatformDefinition = {
 ```ts [src/demo/api.ts]
 import type { SearchQuery } from "@splayer/sdk";
 
-const base = "http://127.0.0.1:8765";
-
-interface Song {
-  /** 服务端歌曲 ID */
+interface PlatformSong {
   id: string;
-  /** 歌名 */
   title: string;
-  /** 歌手名 */
   artist: string;
-  /** 音频时长，单位为秒 */
+  /** 音频时长（秒） */
   duration: number;
 }
 
-/** 按偏移量读取一页原始搜索结果 */
-export async function search(query: SearchQuery, signal: AbortSignal) {
-  const params = new URLSearchParams({
-    keyword: query.keyword,
-    offset: String(query.offset),
-    limit: String(query.limit),
-  });
-  const res = await fetch(`${base}/search?${params}`, { signal });
-  if (!res.ok) throw new Error(`搜索失败 HTTP ${res.status}`);
-  const page: { songs: Song[]; total: number } = await res.json();
-  return page;
+/**
+ * 搜索歌曲接口示例
+ * 实际开发时替换为目标平台的 HTTP 请求与字段解析
+ */
+export async function searchSongs(
+  query: SearchQuery,
+  signal: AbortSignal,
+): Promise<{ songs: PlatformSong[]; total: number }> {
+  // 例如：const res = await fetch(`https://api.example.org/search?q=${encodeURIComponent(query.keyword)}`, { signal });
+  void signal;
+  const mockSongs: PlatformSong[] = [
+    { id: "186016", title: "晴天", artist: "周杰伦", duration: 269 },
+  ];
+  const songs = mockSongs.filter((s) => s.title.includes(query.keyword));
+  return { songs: songs.slice(query.offset, query.offset + query.limit), total: songs.length };
 }
 
-/** 将歌曲 ID 编码为单个路径段 */
-export function audioUrl(id: string) {
-  return `${base}/audio/${encodeURIComponent(id)}.mp3`;
+/** 获取音频播放地址（替换为实际取流接口） */
+export async function getAudioUrl(
+  id: string,
+  signal: AbortSignal,
+): Promise<{ url: string; isTrial: boolean } | null> {
+  void signal;
+  return {
+    url: `https://music.example.org/audio/${encodeURIComponent(id)}.mp3`,
+    isTrial: false,
+  };
 }
 
-/** 区分没有歌词和请求失败 */
-export async function getLyrics(id: string, signal: AbortSignal) {
-  const url = `${base}/lyrics/${encodeURIComponent(id)}.lrc`;
-  const res = await fetch(url, { signal });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`歌词请求失败 HTTP ${res.status}`);
-  return res.text();
+/** 获取 LRC 歌词文本，无歌词返回 null */
+export async function getLyrics(id: string, signal: AbortSignal): Promise<string | null> {
+  void signal;
+  if (id !== "186016") return null;
+  return "[00:00.00]故事的小黄花\n[00:04.00]从出生那年就飘着";
 }
 ```
 
 :::
 
-## 数据如何传递 {#flow}
+## 数据如何流转 {#flow}
 
-1. [`search.tracks`](/plugins/catalog#search-tracks) 把 `Song` 转成 `Track`。播放器用 `source: "demo"` 和 `id: "42"` 标识歌曲，接口的 18 秒对应 `duration: 18000`
-2. [`playback.resolve`](/plugins/media#playback-resolve) 接收选中的 `track`，返回音频直链。这个服务没有试听限制，若实际返回片段，应设置 `isTrial: true`
-3. [`lyrics.get`](/plugins/media#lyrics-get) 接收歌词 ID。示例中歌词和歌曲共用 ID，平台必须同时声明 `lyricFormats: ["lrc"]`
+1. [`search.tracks`](/plugins/catalog#search-tracks) 返回映射后的 `Track`。播放器会用 `source: "demo"` 和 `id: "186016"` 记住这首歌；接口里的 `269` 秒在转换后会变成 `duration: 269000`（`04:29`）。
+2. [`playback.resolve`](/plugins/media#playback-resolve) 收到选中的 `track` 后返回音频直链。如果当前只能拿到试听片段，务必设置 `isTrial: true`。
+3. [`lyrics.get`](/plugins/media#lyrics-get) 接收歌曲 ID 返回原始歌词文本，同时平台必须声明对应的 `lyricFormats`（如 `["lrc"]`）。
 
-这里每条原始记录都能转换成曲目。如果需要过滤无效记录，用原始页消费的条数推进 `nextOffset`，避免下一页重复请求
+如果搜索结果中过滤掉了部分无效记录，`nextOffset` 仍应按接口返回的原始条数（如 `songs.length`）递增，避免下一页请求出现重复或漏项。
 
 ## 打包与验证 {#pack}
 
 ```bash
 pnpm check
-pnpm run pack
+pnpm build
 ```
 
-[安装](/plugins/#install) 生成的 `org.example.music-1.0.0.spkg`，在 Demo 搜索「雨后」。结果应显示「湖边乐队」和 `0:18`。双击播放，检查歌词是否随播放进度切换
+执行后会在项目根目录生成 `org.example.music-1.0.0.spkg`。通过播放器的 [本地导入](/plugins/#install) 安装后，在 Demo 平台搜索「晴天」，即可看到歌曲「晴天 - 周杰伦（04:29）」并验证后续能力。
 
-要在同一个包里再提供一个平台，新增 `src/other/index.ts`，导出另一个具有独立 ID 的 `PlatformDefinition`，在入口中导入并改为 `platforms: [demo, other]`。只想给 Demo 增加封面时，见 [扩展平台能力](/plugins/extension)
+如果需要在同一个插件包里同时接入多个平台，可以在 `src/other/index.ts` 中导出另一个独立 ID 的 `PlatformDefinition`，并在 `src/index.ts` 中改为 `platforms: [demo, other]`。如果只是想为已有平台补充封面或歌词，请使用 [扩展平台能力](/plugins/extension)。

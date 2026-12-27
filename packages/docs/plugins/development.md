@@ -26,7 +26,7 @@ cd org.example.music
 pnpm install
 ```
 
-模板已配置 TypeScript、Vite 和 `@splayer/sdk`，并在 `src/index.ts` 中提供一个搜索示例。开发工具插件时可以直接替换整个入口。使用编程助手时可启用 SDK 附带的 [插件开发 Skill](#skill)
+模板已配置 TypeScript、Vite 和 `@splayer/sdk`，并在 `src/index.ts` 中提供一个搜索示例。开发工具插件时可以直接替换整个入口。使用编程助手时可安装 [插件开发 Skill](#skill)
 
 ## 目录结构 {#structure}
 
@@ -63,9 +63,14 @@ org.example.music/
 
 ## 构建与调试 {#build}
 
-- `pnpm check` 运行 TypeScript 检查并构建一次，校验清单和入口
-- `pnpm build` 重新生成 `dist/`。依赖打包进 ESM 产物，Node.js 内置模块由运行环境提供
-- 使用播放器开发版时，在 **设置 → 插件管理 → 开发目录** 选择 `dist/`。修改代码并重新构建后，点击 **重新加载开发包**
+```bash
+pnpm check
+pnpm build
+```
+
+`pnpm check` 只检查 TypeScript 类型。`pnpm build` 校验入口和清单，在项目根目录同时生成 `dist/` 和 `<插件 ID>-<版本号>.spkg`。依赖打包进 ESM 产物，Node.js 内置模块由运行环境提供
+
+使用播放器开发版时，在 **设置 → 插件管理 → 开发目录** 选择 `dist/`。修改代码并重新构建后，点击 **重新加载开发包**
 
 ::: tip 检查清单
 如果某项功能没有出现，打开 `dist/manifest.json` 核对 `platforms[].capabilities`、`menus`、`events` 和 `grant`。在源码里修改声明，重新构建会覆盖 `dist/` 中的文件
@@ -73,29 +78,41 @@ org.example.music/
 
 ## 打包与更新 {#pack}
 
-```bash
-pnpm check
-pnpm run pack
-```
-
-`pnpm run pack` 重新构建并生成 `<插件 ID>-<版本号>.spkg`。例如 `id` 为 `org.example.music`，`package.json` 的 `version` 为 `1.0.0`，生成的文件就是 `org.example.music-1.0.0.spkg`。发行版播放器通过 [本地导入](/plugins/#install) 安装
+例如 `id` 为 `org.example.music`，`package.json` 的 `version` 为 `1.0.0`，生成的文件就是 `org.example.music-1.0.0.spkg`。发行版播放器通过 [本地导入](/plugins/#install) 安装
 
 `.spkg` 最大 16 MiB，最多 512 个条目，解压后合计不超过 48 MiB，单个文件不超过 16 MiB，清单不超过 256 KiB
 
 发布更新时保留插件 ID 和平台 ID，递增 `version`。需要在线更新时，将 `updateUrl` 设为最新版 `.spkg` 的固定 HTTPS 直链，在 `changelog` 中填写本次更新说明
 
-## 插件开发 Skill {#skill}
+## 使用 Agent Skill 开发 {#skill}
 
-SDK 自带 `splayer-plugin`，可以让编程助手根据项目安装的 SDK 编写处理器、检查授权、排查清单错误和打包插件
+在插件项目中运行以下命令，按终端提示选择你使用的 AI Agent（如 Claude Code、Codex、Cursor、Antigravity 等）：
 
-在插件目录运行 `pnpm approve`，选中 `@splayer/sdk` 的 `skills` 项并确认。用 `pnpm permissions list` 查看授权结果。以 Codex 为例，在项目内打开会话，输入 `$splayer-plugin` 和具体需求
+::: code-group
 
-> $splayer-plugin 给本地歌曲加一个右键菜单，按歌名搜索 demo 平台，复制第一条结果的歌名。查不到时显示提示
+```bash [npx]
+npx skills add SPlayer-Dev/SPlayer-Next
+```
 
-运行 `pnpm up @splayer/sdk@next` 升级预发布版，已授权的 Skill 链接会随包更新。提交 `package.json`、`pnpm-workspace.yaml` 和锁文件后，其他开发者可用 `pnpm install` 恢复
+```bash [pnpm]
+pnpm dlx skills add SPlayer-Dev/SPlayer-Next
+```
 
-::: details 没有找到 Skill
-使用支持 [Agent Skills](https://pnpm.io/agent-skills) 的 pnpm 版本，本文用 12.15.0 验证。Codex 从项目的 `.agents/skills/` 读取，Claude Code 使用 `.claude/skills/`。如果 pnpm 没有识别到目标目录，创建该目录后再执行 `pnpm install`
-
-也可以从 `node_modules/@splayer/sdk/skills/` 复制整个 `splayer-plugin` 目录到编程助手的技能目录。手动安装的副本需要在升级后重新复制
 :::
+
+更新 Skill 时运行 `npx skills update splayer-plugin`。
+
+### 提示词示例
+
+安装好 Skill 后，在插件项目目录打开 AI Agent 会话，直接说明要接入的平台和需要实现的能力即可（不同 Agent 触发方式略有不同，例如 Codex 使用 `$splayer-plugin`，Claude Code / Cursor / Antigravity 可使用 `/splayer-plugin` 或在对话中直接提及 `splayer-plugin` 技能）：
+
+```text
+请使用 splayer-plugin 技能，帮我基于 @splayer/sdk 开发一个在线音源插件，平台 ID 为 demo：
+
+- 参考「在线音源」文档的插件结构，拆分为入口、handlers 和 api 请求模块
+- 实现 search.tracks 单曲搜索，把平台返回的秒数时长转换为毫秒
+- 实现 playback.resolve 解析音频播放地址，试听片段标记 isTrial: true
+- 实现 lyrics.get 返回 LRC 歌词，并在平台声明中设置 lyricFormats: ["lrc"]
+
+写完后运行 pnpm check 和 pnpm build，核对 dist/manifest.json 和生成的 .spkg 文件
+```

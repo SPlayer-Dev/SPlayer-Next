@@ -105,7 +105,7 @@ The handler checks the first 50 results for an exact match on the first artistâ€
 
 ```bash
 pnpm check
-pnpm run pack
+pnpm build
 ```
 
 [Install the resulting `.spkg`](/en/plugins/#install) and check the required permissions in the plugin details. To combine features, use one `definePlugin` with a shared `grant` list, one `activate` and one `menuClick` handler.

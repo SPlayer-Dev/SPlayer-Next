@@ -66,21 +66,26 @@ packages/desktop/   Electron app and packaging configuration
   windows/          Lyric and Dynamic Island windows
   shared/           Internal types and defaults shared across processes
 packages/docs/      VitePress documentation
-packages/sdk/       Public types, platform APIs, plugin CLI and development skill
+packages/sdk/       Public types, platform APIs, plugin CLI
+skills/             Plugin development skill
 native/             Rust workspace members
 scripts/            Native builds and release tools
 ```
 
 ## Releasing the SDK and skill {#sdk-release}
 
-`packages/sdk/package.json` defines the version of `@splayer/sdk`. The npm package includes `packages/sdk/skills/splayer-plugin/`. Bump the SDK version even for a skill-only release. The desktop app has its own version.
+`packages/sdk/package.json` defines the version of `@splayer/sdk`.
 
-The player checks plugin compatibility against `PLUGIN_API_VERSION` in `packages/sdk/src/definition.ts`. Update it together with the [plugin API reference](/en/plugins/api) and the relevant skill instructions when the API changes. Keep it unchanged for CLI or skill updates alone. Plugin authors can follow the [skill setup guide](/en/plugins/development#skill).
+The SDK writes the integer `PLUGIN_API_VERSION` from `packages/sdk/src/definition.ts` to the manifest as `apiVersion`. The player requires an exact match. Increment it only for breaking changes and update the player and plugins together. Keep the [plugin API reference](/en/plugins/api) and skill instructions in sync with API changes. Plugin authors can follow the [skill setup guide](/en/plugins/development#skill).
 
-### Verify and publish
+### Skill updates
 
-1. Run **SDK and plugin skill** manually in GitHub Actions. It installs the packed SDK in a new project, checks types, builds a plugin and verifies that pnpm links the skill.
-2. Download the `splayer-sdk` artifact. Test the npm package with the `.tgz` file and the standalone skill with `splayer-plugin.zip`. Manual runs only perform a dry run.
+Changes to `skills/splayer-plugin/` are available as soon as they land on `dev`. **Plugin skill** checks installation for Codex and Claude Code. No SDK tag is required.
+
+### SDK release
+
+1. Run **SDK** manually in GitHub Actions to install the packed SDK in a new project, check types and build a plugin.
+2. Download the `splayer-sdk` artifact and test the `.tgz` locally. Manual runs do not publish to npm.
 3. Create and push an `sdk-v<version>` tag on the verified commit. A version mismatch stops the workflow before publication.
 
 ```bash

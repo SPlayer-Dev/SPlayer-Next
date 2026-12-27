@@ -2314,7 +2314,7 @@
         "installed": "安装",
         "updated": "更新",
         "homepage": "主页",
-        "sdk": "SDK 版本范围",
+        "apiVersion": "插件接口版本",
         "platform": "{name} · {count} 项平台能力",
         "otherProvider": "{name} · 当前由 {owner} 提供",
         "extension": "补充 {name} · {count} 项能力"

@@ -4,198 +4,321 @@ pageClass: plugin-api
 
 # Audio, lyrics and comments
 
-Resolve audio URLs for playback and downloads, and find lyrics by track ID or keyword. A source can also supply artwork and motion covers, report listens and load comments and replies.
+Resolve playback and download URLs, report listening history, provide static or motion artwork, match lyrics, and load comments with nested replies.
 
-## Audio and listening history {#playback}
+The examples below assume you have wrapped your platform's HTTP endpoints in an `api` client. See [Implementing handlers](/en/plugins/api#handlers) for how `handlers` are wired up.
 
-Declare supported levels in `qualities` or omit it for the shared set. `QualityLevel` values in ascending order are `lq`, `sq`, `hq`, `lossless` and `hi-res`. Audio and download URLs must use HTTP or HTTPS. Both resolution requests allow 20 seconds.
+## Playback and history {#playback}
 
-### Resolve a stream {#playback-resolve}
+Declare supported qualities via `qualities` on the platform definition (omitting it enables the standard tiers). `QualityLevel` ranges from `lq`, `sq`, `hq`, `lossless` to `hi-res`. All resolved audio and download URLs must be full HTTP or HTTPS links, with a 20-second timeout.
+
+### Resolve playback URL {#playback-resolve}
 
 **Capability** `playback.resolve`
 
-Only the owner of a private track with `ownerId` can request it from the main platform, with `purpose: "play"`.
+Called when preparing to play or preload a track. Private tracks with `ownerId` are restricted to `purpose: "play"` on the owning account's main platform.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "playback.resolve"({ track, level }, { signal }) {
+    const audio = await api.audio(track.id, level, signal);
+    if (!audio) return { reason: "unavailable" };
+    if (audio.needVip) return { reason: "premium" };
+
+    return {
+      url: audio.url,
+      level: audio.quality,
+      isTrial: audio.preview,
+      // refreshAt must be a Unix millisecond timestamp, not remaining seconds
+      refreshAt: audio.ttlSeconds ? Date.now() + audio.ttlSeconds * 1000 : undefined,
+    };
+  },
+};
+```
 
 **Parameters** `PlaybackQuery`
 
-| Parameter | Type                                | Required | Description                                                                      |
-| --------- | ----------------------------------- | :------: | -------------------------------------------------------------------------------- |
-| `track`   | `Track`                             |   Yes    | The requested [track](/en/types#track) with its original source and identifiers. |
-| `level`   | `QualityLevel`                      |   Yes    | Requested quality. Report the actual level in the result.                        |
-| `purpose` | `"play" \| "preload" \| "download"` |   Yes    | Playback, preloading or a download via the playback source.                      |
+| Parameter | Type                                | Required | Description                                                               |
+| --------- | ----------------------------------- | :------: | ------------------------------------------------------------------------- |
+| `track`   | `Track`                             |   Yes    | Target [track](/en/types#track), preserving source and identifiers.       |
+| `level`   | `QualityLevel`                      |   Yes    | Requested quality; return the best available quality.                     |
+| `purpose` | `"play" \| "preload" \| "download"` |   Yes    | Whether resolving for playback, preloading or playback-fallback download. |
 
-**Returns** `PlaybackResult` Return a `PlaybackUrl` on success. Otherwise return `{ reason }` with `expired` for an invalid session, `premium` for required purchase or membership, or `unavailable` for no source.
+**Returns** `PlaybackResult` — Return `PlaybackUrl` on success, or `{ reason }` (`expired`, `premium`, or `unavailable`) when unplayable:
 
-| Field        | Type           | Description                                           |
-| ------------ | -------------- | ----------------------------------------------------- |
-| `url`        | `string`       | A playable URL that needs no extra headers.           |
-| `isTrial`    | `boolean`      | Mark previews with `true`. Full tracks take priority. |
-| `level?`     | `QualityLevel` | Actual quality, possibly lower than requested.        |
-| `refreshAt?` | `number`       | Absolute refresh time in Unix milliseconds.           |
+| Field        | Type           | Description                                                         |
+| ------------ | -------------- | ------------------------------------------------------------------- |
+| `url`        | `string`       | Direct audio URL accessible without extra headers.                  |
+| `isTrial`    | `boolean`      | Set `true` for preview clips; the player prefers full tracks.       |
+| `level?`     | `QualityLevel` | Actual resolved quality, which may be lower than requested.         |
+| `refreshAt?` | `number`       | Unix millisecond timestamp to re-resolve (never remaining seconds). |
 
-### Get a download URL {#playback-download}
+### Resolve download URL {#playback-download}
 
 **Capability** `playback.download`
 
-| Parameter     | Type           | Required | Description                                                                                             |
-| ------------- | -------------- | :------: | ------------------------------------------------------------------------------------------------------- |
-| `track`       | `Track`        |   Yes    | The requested [track](/en/types#track) with its original source and identifiers.                        |
-| `level`       | `QualityLevel` |   Yes    | Requested download quality.                                                                             |
-| `usePlayback` | `boolean`      |   Yes    | Whether the user allows downloading via playback. A dedicated download handler decides how to honor it. |
+Called when downloading a track. If unimplemented and the user allows downloading via playback sources, the player falls back to `playback.resolve` with `purpose: "download"` (trial clips are never downloaded).
 
-**Returns** `DownloadSource | null` Return `null` if a full file is unavailable.
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "playback.download"({ track, level }, { signal }) {
+    const file = await api.download(track.id, level, signal);
+    // Return null for preview clips so they aren't saved as full downloads
+    if (!file || file.preview) return null;
 
-| Field     | Type           | Description                                 |
-| --------- | -------------- | ------------------------------------------- |
-| `url`     | `string`       | Direct HTTP or HTTPS URL for the full file. |
-| `level?`  | `QualityLevel` | Actual quality.                             |
-| `format?` | `string`       | File format.                                |
-| `size?`   | `number`       | File size in bytes.                         |
+    return {
+      url: file.url,
+      level: file.quality,
+      format: file.format,
+      size: file.bytes,
+    };
+  },
+};
+```
 
-If a provider omits `playback.download` and the user allows playback downloads, the player may call `playback.resolve` with `purpose: "download"`. It skips previews.
+| Parameter     | Type           | Required | Description                                                                          |
+| ------------- | -------------- | :------: | ------------------------------------------------------------------------------------ |
+| `track`       | `Track`        |   Yes    | Target [track](/en/types#track), preserving source and identifiers.                  |
+| `level`       | `QualityLevel` |   Yes    | Desired download quality.                                                            |
+| `usePlayback` | `boolean`      |   Yes    | Whether the user allows playback-source downloads; handled at the provider's option. |
 
-### Log a listen {#playback-record}
+**Returns** `DownloadSource | null` — Return `null` if no full downloadable file is available:
+
+| Field     | Type           | Description                            |
+| --------- | -------------- | -------------------------------------- |
+| `url`     | `string`       | Direct HTTP or HTTPS URL to full file. |
+| `level?`  | `QualityLevel` | Actual file quality.                   |
+| `format?` | `string`       | Audio format extension.                |
+| `size?`   | `number`       | File size in bytes.                    |
+
+### Report listening history {#playback-record}
 
 **Capability** `playback.record`
 
-Report listening to the main platform. Optional `recordSetting` must reference a platform switch. Reports require the switch to be on and, for platforms with accounts, an active login. Private tracks are excluded.
+Called on main platforms when actual playback starts or ends. If `recordSetting` is configured, it must point to a switch on the same platform and only fires when enabled. Account-based services also require a signed-in user; private tracks are excluded.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "playback.record"({ track, phase, playedMs, durationMs }, { signal }) {
+    // Example: ignore very short plays at the end phase
+    if (phase === "end" && playedMs < 5000) return;
+    await api.record({ id: track.id, phase, playedMs, durationMs }, signal);
+  },
+};
+```
 
 **Parameters** `ListeningRecord`
 
-| Parameter    | Type               | Required | Description                                                                                                          |
-| ------------ | ------------------ | :------: | -------------------------------------------------------------------------------------------------------------------- |
-| `track`      | `Track`            |   Yes    | The requested [track](/en/types#track) with its original source and identifiers.                                     |
-| `phase`      | `"start" \| "end"` |   Yes    | Actual start or end of a listening session. Preloading alone does not count.                                         |
-| `durationMs` | `number`           |   Yes    | Duration in milliseconds.                                                                                            |
-| `playedMs`   | `number`           |   Yes    | Listening time excluding pauses and seeks, initially 0.                                                              |
-| `startedAt`  | `number`           |   Yes    | Session start time in Unix milliseconds.                                                                             |
-| `context`    | `PlaybackContext`  |    No    | Playback origin such as a playlist or album. This field belongs to `query` and is separate from the handler context. |
+| Parameter    | Type               | Required | Description                                                                         |
+| ------------ | ------------------ | :------: | ----------------------------------------------------------------------------------- |
+| `track`      | `Track`            |   Yes    | Target [track](/en/types#track), preserving source and identifiers.                 |
+| `phase`      | `"start" \| "end"` |   Yes    | Actual playback start or end (preloading does not trigger this).                    |
+| `durationMs` | `number`           |   Yes    | Total audio duration in milliseconds.                                               |
+| `playedMs`   | `number`           |   Yes    | Actual listened milliseconds excluding pauses/seeks (`0` on `start`).               |
+| `startedAt`  | `number`           |   Yes    | Unix millisecond timestamp when this play began.                                    |
+| `context`    | `PlaybackContext`  |    No    | Origin context (playlist, album, etc.) on `query`, distinct from handler `context`. |
 
-**Returns** `void` The platform determines eligibility.
+**Returns** `void` — The plugin decides whether the play meets the service's scrobble threshold.
 
 ## Artwork {#covers}
 
-### Get artwork {#cover-get}
+### Get static artwork {#cover-get}
 
 **Capability** `cover.get`
 
-Automatic lookup skips tracks with existing artwork, private tracks and cloud tracks.
+Called to fill missing artwork on non-private, non-cloud tracks. When an extension matches tracks from other platforms, `track.id` is an empty string—query by `track.title` and `track.artists` instead.
 
-| Parameter | Type    | Required | Description                                                                                                               |
-| --------- | ------- | :------: | ------------------------------------------------------------------------------------------------------------------------- |
-| `track`   | `Track` |   Yes    | Track to match. Use title and artist for cross-platform matches. Extensions receive an empty `track.id` across platforms. |
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "cover.get"({ track }, { signal }) {
+    const query = track.id || `${track.title} ${track.artists.map((a) => a.name).join(" ")}`;
+    const image = await api.artwork(query, signal);
+    return image?.url ?? null;
+  },
+};
+```
 
-**Returns** `string | null` Direct HTTP or HTTPS image URL, or `null`. See [artwork extension](/en/plugins/extension#artwork).
+| Parameter | Type    | Required | Description                                                          |
+| --------- | ------- | :------: | -------------------------------------------------------------------- |
+| `track`   | `Track` |   Yes    | Track to match; cross-platform extensions receive `track.id === ""`. |
+
+**Returns** `string | null` — Direct HTTP or HTTPS image URL, or `null` when unavailable. See [Artwork plugin](/en/plugins/extension#artwork).
 
 ### Get motion artwork {#cover-motion}
 
 **Capability** `cover.motion`
 
-Called when the user enables online artwork. The player handles AM separately.
+Called when motion artwork policy allows querying online platforms (AM motion artwork is handled separately by the player).
 
-| Parameter | Type    | Required | Description                                                                                                               |
-| --------- | ------- | :------: | ------------------------------------------------------------------------------------------------------------------------- |
-| `track`   | `Track` |   Yes    | Track to match. Use title and artist for cross-platform matches. Extensions receive an empty `track.id` across platforms. |
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "cover.motion"({ track }, { signal }) {
+    const video = await api.videoCover(track.id || track.title, signal);
+    return video?.mp4 ?? null;
+  },
+};
+```
 
-**Returns** `string | null` Direct HTTP or HTTPS video URL, or `null`.
+| Parameter | Type    | Required | Description                                                          |
+| --------- | ------- | :------: | -------------------------------------------------------------------- |
+| `track`   | `Track` |   Yes    | Track to match; cross-platform extensions receive `track.id === ""`. |
+
+**Returns** `string | null` — Playable HTTP or HTTPS video URL, or `null` when unavailable.
 
 ## Lyrics {#lyrics}
 
-Declare actual formats in `lyricFormats` using `ttml`, `lys`, `qrc`, `krc`, `yrc`, `lrc`, `ass` or `srt`. A main platform may set `ttml` to its AMLL TTML DB metadata prefix.
+Declare supported formats in `lyricFormats` (`ttml`, `lys`, `qrc`, `krc`, `yrc`, `lrc`, `ass`, `srt`). Main platforms may also set `ttml` to an AMLL TTML DB metadata prefix.
 
 ### Get lyrics by ID {#lyrics-get}
 
 **Capability** `lyrics.get`
 
-Requires a nonempty `lyricFormats` list.
+Fetch raw lyric text by song ID or a matched candidate's `extra.id`. Requires a nonempty `lyricFormats` array; parsing and syncing are handled by the player.
 
-| Parameter | Type              | Required | Description                                                        |
-| --------- | ----------------- | :------: | ------------------------------------------------------------------ |
-| `id`      | `string`          |   Yes    | Lookup ID, taken from `extra.id` when matching a candidate.        |
-| `track`   | `Track`           |    No    | Original metadata, possibly from a local file or another platform. |
-| `extra`   | `LyricMatchExtra` |    No    | Additional string fields from the candidate, excluding `id`.       |
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "lyrics.get"({ id, extra }, { platformId, signal }) {
+    const res = await api.lrc(id, extra?.version, signal);
+    if (!res?.content) return null;
 
-**Returns** `LyricMatchResult | null` Return `null` for missing lyrics. Supply raw text for the player to parse and synchronize.
+    return {
+      platform: platformId,
+      format: "lrc",
+      content: res.content,
+      translation: res.tlyric,
+    };
+  },
+};
+```
 
-| Field                | Type              | Description                                                                |
-| -------------------- | ----------------- | -------------------------------------------------------------------------- |
-| `platform`           | `string`          | Lyric provider ID from `context.platformId`.                               |
-| `format`             | `LyricFormat`     | Main format listed in `lyricFormats`.                                      |
-| `content`            | `string`          | Nonempty lyric data.                                                       |
-| `translation?`       | `string`          | Translation text.                                                          |
-| `romaji?`            | `string`          | Romanized lyrics.                                                          |
-| `kana?`              | `string`          | Kana reading.                                                              |
-| `translationFormat?` | `LyricFormat`     | Translation format, detected when omitted.                                 |
-| `romajiFormat?`      | `LyricFormat`     | Romanization format, detected when omitted.                                |
-| `extra?`             | `LyricMatchExtra` | String metadata for later lookups. `ttmlId` can supply an alternate index. |
+| Parameter | Type              | Required | Description                                                    |
+| --------- | ----------------- | :------: | -------------------------------------------------------------- |
+| `id`      | `string`          |   Yes    | Lyric ID, or `extra.id` from a selected search candidate.      |
+| `track`   | `Track`           |    No    | Original track metadata (local or another platform).           |
+| `extra`   | `LyricMatchExtra` |    No    | Additional string fields forwarded from the matched candidate. |
 
-### Find matching lyrics {#lyrics-search}
+**Returns** `LyricMatchResult | null` — Return `null` if no lyrics exist:
+
+| Field                | Type              | Description                                           |
+| -------------------- | ----------------- | ----------------------------------------------------- |
+| `platform`           | `string`          | Lyric source ID (`context.platformId`).               |
+| `format`             | `LyricFormat`     | Primary format, must appear in `lyricFormats`.        |
+| `content`            | `string`          | Nonempty raw lyric text.                              |
+| `translation?`       | `string`          | Translation text.                                     |
+| `romaji?`            | `string`          | Romaji text.                                          |
+| `kana?`              | `string`          | Kana reading text.                                    |
+| `translationFormat?` | `LyricFormat`     | Translation format; auto-detected when omitted.       |
+| `romajiFormat?`      | `LyricFormat`     | Romaji format; auto-detected when omitted.            |
+| `extra?`             | `LyricMatchExtra` | Extra fields for re-querying (`ttmlId` for fallback). |
+
+### Search lyrics {#lyrics-search}
 
 **Capability** `lyrics.search`
 
-Matches local tracks or other sources by keyword. Requires `lyrics.get` and `lyricFormats`.
+Match lyrics for local files or tracks from other sources. Depends on `lyrics.get` and `lyricFormats`. For example, if a candidate returns `extra: { id: "lyric-42", version: "2" }`, selecting it passes `id: "lyric-42"` and `extra: { version: "2" }` to `lyrics.get`.
 
-| Parameter | Type     | Required | Description                                              |
-| --------- | -------- | :------: | -------------------------------------------------------- |
-| `keyword` | `string` |   Yes    | Player-generated query, 1–256 characters after trimming. |
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "lyrics.search"({ keyword }, { signal }) {
+    const songs = await api.findLyrics(keyword, signal);
+    return songs.map((song) => ({
+      name: song.title,
+      artist: song.artist,
+      album: song.album,
+      duration: song.durationMs,
+      extra: { id: String(song.id), version: "2" },
+    }));
+  },
+};
+```
 
-**Returns** `LyricCandidate[]` Return `[]` for no matches.
+| Parameter | Type     | Required | Description                                        |
+| --------- | -------- | :------: | -------------------------------------------------- |
+| `keyword` | `string` |   Yes    | Query composed by the player, 1–256 chars trimmed. |
 
-| Field       | Type             | Description                                              |
-| ----------- | ---------------- | -------------------------------------------------------- |
-| `name`      | `string`         | Track title.                                             |
-| `artist`    | `string`         | Artist name.                                             |
-| `album?`    | `string`         | Album name.                                              |
-| `duration?` | `number`         | Duration in milliseconds.                                |
-| `extra`     | `{ id: string }` | Lyric ID for retrieval. May include other string fields. |
+**Returns** `LyricCandidate[]` — Return `[]` when nothing matches:
 
-For `extra: { id: "lyric-42", version: "2" }` the same provider’s `lyrics.get` receives `id: "lyric-42"` and `extra: { version: "2" }`. The player handles ranking and source priority.
+| Field       | Type             | Description                                               |
+| ----------- | ---------------- | --------------------------------------------------------- |
+| `name`      | `string`         | Track title.                                              |
+| `artist`    | `string`         | Artist name.                                              |
+| `album?`    | `string`         | Album name.                                               |
+| `duration?` | `number`         | Duration in milliseconds.                                 |
+| `extra`     | `{ id: string }` | `id` passed to `lyrics.get`, plus optional string fields. |
 
 ## Comments {#comments}
 
-A main platform declares 1–32 sort keys in `commentSorts`. The first is the default. The player translates `recommended`, `hot` and `new`. For custom sorts, supply labels in `commentLabels` using keys declared in `commentSorts`.
+Main platforms declare 1–32 sort keys in `commentSorts` (the first is the default). `recommended`, `hot` and `new` use built-in player translations; custom keys require labels in `commentLabels`.
 
-### List comments {#comments-list}
+### List track comments {#comments-list}
 
 **Capability** `comments.list`
 
-Requires `commentSorts`. A sort change restarts pagination.
+Called when opening comments or switching sort order (which resets to page 1). Requires `commentSorts`.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "comments.list"({ track, sort, page, limit, cursor }, { signal }) {
+    const data = await api.comments(track.id, { sort, page, limit, cursor }, signal);
+    return {
+      list: data.items,
+      total: data.total,
+      hasMore: Boolean(data.next),
+      nextCursor: data.next,
+    };
+  },
+};
+```
 
 **Parameters** `MusicCommentQuery`
 
-| Parameter | Type          | Required | Description                                                                     |
-| --------- | ------------- | :------: | ------------------------------------------------------------------------------- |
-| `track`   | `Track`       |   Yes    | Track being discussed. Resolve a local platform ID when matching other sources. |
-| `sort`    | `CommentSort` |   Yes    | Selected sort key.                                                              |
-| `page`    | `number`      |   Yes    | One-based page number.                                                          |
-| `limit`   | `number`      |   Yes    | Page size from 1 to 1,000.                                                      |
-| `cursor`  | `string`      |    No    | Previous `nextCursor` for the same sort. Omit on the first page.                |
+| Parameter | Type          | Required | Description                                              |
+| --------- | ------------- | :------: | -------------------------------------------------------- |
+| `track`   | `Track`       |   Yes    | Target track (match to this platform if cross-source).   |
+| `sort`    | `CommentSort` |   Yes    | Selected sort key.                                       |
+| `page`    | `number`      |   Yes    | 1-based page number.                                     |
+| `limit`   | `number`      |   Yes    | 1–1,000 items per page.                                  |
+| `cursor`  | `string`      |    No    | `nextCursor` from the previous page (omitted on page 1). |
 
-**Returns** `MusicCommentPage` Return a [comment page](#comment-page). Preserve `threadId` for comments from other threads.
+**Returns** `MusicCommentPage` — See [Comment page](#comment-page). Preserve `threadId` on items if comments belong to separate threads.
 
-### List replies {#comments-replies}
+### List comment replies {#comments-replies}
 
 **Capability** `comments.replies`
 
-Requires `comments.list`. Each parent has its own pagination state.
+Load nested replies under a parent comment (each parent comment paginates independently). Depends on `comments.list`.
+
+```ts
+const handlers: Partial<PlatformActions> = {
+  async "comments.replies"({ commentId, threadId, limit, cursor }, { signal }) {
+    const data = await api.replies({ commentId, threadId, limit, cursor }, signal);
+    return {
+      list: data.replies,
+      total: data.replyCount,
+      hasMore: Boolean(data.next),
+      nextCursor: data.next,
+    };
+  },
+};
+```
 
 **Parameters** `MusicCommentRepliesQuery`
 
-| Parameter   | Type     | Required | Description                                                            |
-| ----------- | -------- | :------: | ---------------------------------------------------------------------- |
-| `track`     | `Track`  |   Yes    | Track from the current page.                                           |
-| `commentId` | `string` |   Yes    | Parent comment ID.                                                     |
-| `threadId`  | `string` |    No    | Parent thread ID. Recommended comments may belong to a different song. |
-| `limit`     | `number` |    No    | 1–1,000. Omit for the provider’s default.                              |
-| `cursor`    | `string` |    No    | Cursor from the previous batch for this parent.                        |
+| Parameter   | Type     | Required | Description                                        |
+| ----------- | -------- | :------: | -------------------------------------------------- |
+| `track`     | `Track`  |   Yes    | Track whose comments are open.                     |
+| `commentId` | `string` |   Yes    | Parent comment ID.                                 |
+| `threadId`  | `string` |    No    | Parent thread ID if distinct from the track.       |
+| `limit`     | `number` |    No    | 1–1,000 items; uses platform default when omitted. |
+| `cursor`    | `string` |    No    | Cursor from the previous page of replies.          |
 
-**Returns** `MusicCommentPage` Here `total` counts replies to the parent. There is no `page` parameter. Encode continuation data in `nextCursor`.
+**Returns** `MusicCommentPage` — `total` is the reply count for that parent comment. Replies do not pass `page`; store pagination state in `nextCursor`.
 
 ### Comment page {#comment-page}
 
-| Field         | Type                 | Description                                                                                                                           |
-| ------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`        | `MusicCommentItem[]` | Up to 1,000 entries with `id`, `userName` and `text`. See [comment types](/en/types#platform-comments) for voice, images and replies. |
-| `total`       | `number`             | Nonnegative integer total. Use the page count if unknown.                                                                             |
-| `hasMore`     | `boolean`            | Whether another page exists. A filtered page may be empty even when more results exist.                                               |
-| `nextCursor?` | `string`             | Up to 8,192 characters. Reset when changing sort or parent.                                                                           |
+| Field         | Type                 | Description                                                                                              |
+| ------------- | -------------------- | -------------------------------------------------------------------------------------------------------- |
+| `list`        | `MusicCommentItem[]` | Up to 1,000 items (`id`, `userName`, `text` required). See [comment types](/en/types#platform-comments). |
+| `total`       | `number`             | Nonnegative total count, or page length if unknown.                                                      |
+| `hasMore`     | `boolean`            | Whether more pages exist (even if filtering left the current page empty).                                |
+| `nextCursor?` | `string`             | Up to 8,192 characters; reset when changing sort order or parent comment.                                |

@@ -2314,7 +2314,7 @@
         "installed": "Installed",
         "updated": "Updated",
         "homepage": "Homepage",
-        "sdk": "SDK version range",
+        "apiVersion": "Plugin API version",
         "platform": "{name} · {count} platform capabilities",
         "otherProvider": "{name} · Currently provided by {owner}",
         "extension": "Extends {name} · {count} capabilities"

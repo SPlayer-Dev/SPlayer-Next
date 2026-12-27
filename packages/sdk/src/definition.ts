@@ -9,8 +9,8 @@ import type { PluginGrant, PluginMenuItem, MenuClickReq, MenuClickRes } from "./
 import type { PluginContext } from "./runtime.js";
 import type { PluginSettingItem } from "./settings.js";
 
-/** 播放器与插件的接口版本，仅更新 CLI 或 Skill 时保持不变 */
-export const PLUGIN_API_VERSION = "0.1.0-alpha.1";
+/** 播放器与插件共用的接口版本，仅在不兼容的变更时递增 */
+export const PLUGIN_API_VERSION = 1;
 
 /** 包的基本信息和声明式扩展 */
 export interface PluginMetadata {
@@ -64,12 +64,10 @@ export interface PluginDefinition extends PluginMetadata {
 
 /** 由构建工具生成的静态清单，发现和启用时无需执行插件 */
 export interface PackageManifest extends PluginMetadata {
-  /** 当前支持的发行包格式 */
-  formatVersion: 2;
   /** 插件自身版本 */
   version: string;
-  /** 兼容的插件接口版本范围 */
-  sdk: string;
+  /** 构建工具自动写入的插件接口版本 */
+  apiVersion: typeof PLUGIN_API_VERSION;
   /** 包根目录内的原生 ESM 入口 */
   entry: string;
   /** 平台和补充能力的静态描述，均不包含处理器 */
@@ -101,14 +99,12 @@ const methods = <T extends object>(handlers: T): (keyof T)[] => {
  * 构建和加载时复用同一套清单提取规则
  * @param definition - ESM 默认导出
  * @param version - 发行版本
- * @param sdk - 兼容的插件接口版本范围
  * @param entry - 清单内的入口文件名
  * @returns 不含处理函数的插件清单
  */
 export const describePlugin = (
   definition: PluginDefinition,
   version: string,
-  sdk = "^" + PLUGIN_API_VERSION,
   entry = "index.mjs",
 ): PackageManifest => {
   const { platforms = [], activate, deactivate, menuClick, grant = [], ...meta } = definition;
@@ -120,9 +116,8 @@ export const describePlugin = (
   if (meta.menus?.length && typeof menuClick !== "function") throw new TypeError("缺少菜单处理器");
   return {
     ...meta,
-    formatVersion: 2,
     version,
-    sdk,
+    apiVersion: PLUGIN_API_VERSION,
     entry,
     grant,
     platforms: platforms.map(({ handlers, ...info }) => ({

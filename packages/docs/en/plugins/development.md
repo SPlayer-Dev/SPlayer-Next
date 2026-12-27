@@ -26,7 +26,7 @@ cd org.example.music
 pnpm install
 ```
 
-The template includes TypeScript, Vite, `@splayer/sdk` and a search handler in `src/index.ts`. For a utility plugin, replace the entire entry point. If you use a coding agent, you can enable the bundled [plugin development skill](#skill).
+The template includes TypeScript, Vite, `@splayer/sdk` and a search handler in `src/index.ts`. For a utility plugin, replace the entire entry point. If you use a coding agent, you can install the [plugin development skill](#skill).
 
 ## Project layout {#structure}
 
@@ -63,9 +63,14 @@ The player waits for [`activate(context)`](/en/plugins/api#activate) before disp
 
 ## Build and debug {#build}
 
-- `pnpm check` runs TypeScript checks and builds once to validate the manifest and entry point.
-- `pnpm build` regenerates `dist/`. Dependencies are bundled as ESM. Node.js built-ins are resolved at runtime.
-- In a development build of the player, select `dist/` under **Settings → Plugin Manager → Dev folder**. Rebuild after changes and click **Reload dev build**.
+```bash
+pnpm check
+pnpm build
+```
+
+`pnpm check` runs the TypeScript checker without writing files. `pnpm build` validates the entry point and manifest, then creates both `dist/` and an installable `<plugin-id>-<version>.spkg` in the project root. Dependencies are bundled as ESM. Node.js built-ins are resolved at runtime.
+
+In a development build of the player, select `dist/` under **Settings → Plugin Manager → Dev folder**. Rebuild after changes and click **Reload dev build**.
 
 ::: tip Inspect the manifest
 If a feature is missing, check `platforms[].capabilities`, `menus`, `events` and `grant` in `dist/manifest.json`. Edit the source definition. The next build overwrites `dist/`.
@@ -73,29 +78,41 @@ If a feature is missing, check `platforms[].capabilities`, `menus`, `events` and
 
 ## Package and update {#pack}
 
-```bash
-pnpm check
-pnpm run pack
-```
-
-`pnpm run pack` rebuilds the plugin and creates `<plugin-id>-<version>.spkg`. A plugin with ID `org.example.music` and `version` set to `1.0.0` in `package.json` produces `org.example.music-1.0.0.spkg`. In a release build, use [local import](/en/plugins/#install).
+A plugin with ID `org.example.music` and `version` set to `1.0.0` in `package.json` produces `org.example.music-1.0.0.spkg`. In a release build, use [local import](/en/plugins/#install).
 
 A package can contain up to 512 entries. The archive and each individual file are limited to 16 MiB, the extracted total to 48 MiB and the manifest to 256 KiB.
 
 Keep the plugin and platform IDs stable and increment `version` for each update. For online updates, set `updateUrl` to a stable HTTPS link to the latest `.spkg` and put release notes in `changelog`.
 
-## Plugin development skill {#skill}
+## Develop with Agent Skill {#skill}
 
-The SDK includes `splayer-plugin`. A coding agent can use the installed SDK to implement handlers, check grants, diagnose manifest errors and package the plugin.
+Run the command below inside your plugin project and select your AI Agent (such as Claude Code, Codex, Cursor or Antigravity) from the interactive prompt:
 
-Run `pnpm approve` in the plugin project and approve the `skills` entry for `@splayer/sdk`. Check the result with `pnpm permissions list`. In Codex, open the project and mention `$splayer-plugin` in your prompt.
+::: code-group
 
-> $splayer-plugin Add a menu item for local tracks. Search the demo platform by title, copy the title of the first match and show a message if no tracks match.
+```bash [npx]
+npx skills add SPlayer-Dev/SPlayer-Next
+```
 
-Run `pnpm up @splayer/sdk@next` to upgrade to the latest prerelease. pnpm updates the approved skill link with the package. Commit `package.json`, `pnpm-workspace.yaml` and the lockfile so other contributors can restore the setup with `pnpm install`.
+```bash [pnpm]
+pnpm dlx skills add SPlayer-Dev/SPlayer-Next
+```
 
-::: details The skill is missing
-Use a pnpm release with [Agent Skills](https://pnpm.io/agent-skills) support. These instructions were tested with 12.15.0. Codex reads `.agents/skills/` in the project and Claude Code uses `.claude/skills/`. If pnpm did not detect the directory, create it and run `pnpm install` again.
-
-For a manual install, copy the entire `splayer-plugin` directory from `node_modules/@splayer/sdk/skills/` to your agent's skills directory. Replace that copy after each upgrade.
 :::
+
+To update the skill later, run `npx skills update splayer-plugin`.
+
+### Example prompt
+
+Once installed, open your AI Agent in the plugin project and describe the platform and capabilities you want to implement (syntax varies slightly by agent—for example, `$splayer-plugin` in Codex, or `/splayer-plugin` / mentioning `splayer-plugin` in Claude Code, Cursor or Antigravity):
+
+```text
+Use the splayer-plugin skill to build an online music source plugin with @splayer/sdk (platform ID: demo):
+
+- Split the code into entry, handlers and API request modules following the Online music source structure
+- Implement search.tracks and convert track durations from seconds to milliseconds
+- Implement playback.resolve and mark preview clips with isTrial: true
+- Implement lyrics.get for LRC lyrics and declare lyricFormats: ["lrc"] on the platform
+
+Run pnpm check and pnpm build afterward to verify dist/manifest.json and the generated .spkg file
+```

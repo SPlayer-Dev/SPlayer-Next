@@ -42,7 +42,7 @@ Set `target` to the platform ID, the same value as the track’s `source`. Omit 
 
 ```bash
 pnpm check
-pnpm run pack
+pnpm build
 ```
 
 The target platform must be enabled. If track `42` has no artwork, the handler checks `HEAD /covers/42.jpg` and returns `null` on a `404`.

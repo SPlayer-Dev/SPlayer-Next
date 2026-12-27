@@ -179,11 +179,9 @@ const createSchema = () => {
     id: z.string().refine(isPluginId),
     name: label,
     version: label.refine((v) => !!semver.valid(v)),
-    sdk: label.refine(
-      (v) => semver.satisfies(PLUGIN_API_VERSION, v, { includePrerelease: true }),
-      "插件接口版本不兼容",
-    ),
-    formatVersion: z.literal(2),
+    apiVersion: z.literal(PLUGIN_API_VERSION, {
+      error: `插件接口版本不兼容，当前支持版本 ${PLUGIN_API_VERSION}`,
+    }),
     entry: z
       .string()
       .max(128)

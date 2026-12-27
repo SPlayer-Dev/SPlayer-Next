@@ -295,7 +295,7 @@ class Instance {
     this.lifetime.signal.throwIfAborted();
     const { manifest } = this.spec;
     // 主进程已验证清单和包摘要，这里仅核对导出，避免在插件进程重复装载校验库
-    const actual = describePlugin(plugin, manifest.version, manifest.sdk, manifest.entry);
+    const actual = describePlugin(plugin, manifest.version, manifest.entry);
     if (!isDeepStrictEqual(actual, manifest))
       throw new PlatformError("invalid", "插件导出与安装清单不一致");
     this.definition = plugin;

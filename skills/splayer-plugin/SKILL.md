@@ -41,9 +41,9 @@ HTTP 请求直接用 Node.js，传入本次调用的 `context.signal`，按需�
 
 ## 检查与交付
 
-1. 用项目脚本检查类型并打包。模板执行 `pnpm check` 和 `pnpm run pack`，生成 `<id>-<version>.spkg`
-2. 检查 `dist/manifest.json` 中的插件 ID、版本、SDK 范围、权限和声明的能力。修正源文件后重新构建，不手改产物
-3. 在播放器的 **设置 → 插件管理 → 本地导入** 中验证实际入口。开发目录修改后重新构建并点 **重新加载开发包**。验证更新时保留插件和平台 ID，提升插件版本
+1. 用项目脚本检查类型并打包。模板用 `pnpm check` 只检查类型，再用 `pnpm build` 校验入口和清单，同时生成 `dist/` 与 `<id>-<version>.spkg`
+2. 检查 `dist/manifest.json` 中的插件 ID、版本、权限和声明的能力。SDK 自动写入整数 `apiVersion`，遇到接口版本不兼容时核对目标播放器支持的版本，使用匹配的 SDK 重新构建。修正源文件后重新构建，不手改产物
+3. 在播放器中验证：开发调试可在 **设置 → 插件管理 → 开发目录** 选择 `dist/`，修改源码重新构建后点 **重新加载开发包**；测试完整安装流程则在 **设置 → 插件管理 → 本地导入** 选择 `.spkg`。验证更新时保留插件和平台 ID，提升版本号
 4. 交付时列出安装包路径和已验证的调用。无法运行桌面端或缺少服务凭据时，说明哪些行为只做了构建或模拟验证
 
 [入口与生命周期](https://splayer-next.imsyy.top/plugins/api) · [宿主服务](https://splayer-next.imsyy.top/plugins/host) · [工具插件示例](https://splayer-next.imsyy.top/plugins/tools)
