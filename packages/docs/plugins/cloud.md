@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 查询当前账号的云盘歌曲列表与存储容量，支持删除文件、将云盘歌曲关联到平台曲库，以及带进度推送的文件上传。
 
-下面的示例均假设你已经封装好了请求平台接口的客户端 `api`，`handlers` 的注册方式见 [实现处理器](/plugins/api#handlers)。
+示例中的 `api` 代表平台请求客户端。模块如何注册见 [实现业务模块](/plugins/api#modules)
 
 ## 云盘文件 {#files}
 
@@ -14,14 +14,14 @@ pageClass: plugin-api
 
 **能力** `cloud.list`
 
-分页拉取用户云盘中的曲目与存储用量。可以在平台对象上配置 `cloudPageSize` 指定每页条数（默认 500，最大 2000）。
+分页读取云盘中的曲目与存储用量。每页条数由插件决定，还有下一页时返回 `nextOffset`
 
 注意分页游标必须**严格按原始接口进度递增**：例如接口返回 500 条原始记录，但有 5 条无法转换而被过滤，下一页 `nextOffset` 仍应填 `offset + 500`；只要还有下一页，即使当前页转换后 `tracks` 为空也要传 `nextOffset`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.list"({ userId, offset, limit }, { signal }) {
-    const page = await api.files(userId, offset, limit, signal);
+const cloud: PlatformCloud = {
+  async list({ userId, offset }, { signal }) {
+    const page = await api.files(userId, offset, 500, signal);
     // 云盘歌曲需标记 cloud: true；仅本人可播的歌曲还要带上 ownerId
     const tracks = page.tracks.map((track) => ({
       ...track,
@@ -44,7 +44,6 @@ const handlers: Partial<PlatformActions> = {
 | -------- | -------- | :--: | -------------------------- |
 | `userId` | `string` |  是  | 当前平台账号 ID            |
 | `offset` | `number` |  是  | 原始列表的偏移量，首批为 0 |
-| `limit`  | `number` |  是  | 每页 1 至 2000 条，整数    |
 
 **返回值** `CloudPage` — 若平台未提供总量或容量，缺失字段可填 `0`：
 
@@ -63,8 +62,8 @@ const handlers: Partial<PlatformActions> = {
 从用户云盘中批量删除指定文件。请务必等服务端确认删除后再返回；若删除失败，直接抛出错误通知播放器。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.delete"({ ids }, { signal }) {
+const cloud: PlatformCloud = {
+  async delete({ ids }, { signal }) {
     const result = await api.deleteFiles(ids, signal);
     if (!result.ok) throw new Error(result.message);
   },
@@ -84,8 +83,8 @@ const handlers: Partial<PlatformActions> = {
 将一条云盘记录与本平台的公开曲目关联（关联后可展示公开曲目的封面、歌词和评论）。注意：平台还需同时实现 [`resource.track`](/plugins/catalog#resource-track) 校验目标歌曲，界面上才会显示匹配入口。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.match"({ userId, id, matchedId }, { signal }) {
+const cloud: PlatformCloud = {
+  async match({ userId, id, matchedId }, { signal }) {
     await api.matchFile({ userId, fileId: id, songId: matchedId }, signal);
   },
 };
@@ -108,8 +107,8 @@ const handlers: Partial<PlatformActions> = {
 上传用户选择的本地音频文件，单次任务超时上限为 30 分钟。播放器在调用前会校验文件并尝试读取音频标签；插件内部应采用流式读取，一旦 `context.signal` 中止（用户取消或停用插件），立即停止上传传输。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.upload"({ path, uploadId, tags }, { signal, emit }) {
+const cloud: PlatformCloud = {
+  async upload({ path, uploadId, tags }, { signal, emit }) {
     const file = await api.upload(path, tags, signal, (loaded, total) => {
       emit({
         kind: "upload",

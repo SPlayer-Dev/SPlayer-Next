@@ -56,7 +56,11 @@ export const checkRequestOwner = (
         : undefined;
   if (playlist?.accountRef && playlist.accountRef.userId !== userId)
     throw new Error("请求账号已切换");
-  if (action === "comments.list" && "sort" in input && !platform.commentSorts?.includes(input.sort))
+  if (
+    action === "comments.list" &&
+    "sort" in input &&
+    !platform.comments?.sorts?.includes(input.sort)
+  )
     throw new Error("评论排序不可用");
 };
 

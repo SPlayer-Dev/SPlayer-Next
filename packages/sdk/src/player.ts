@@ -133,107 +133,90 @@ export interface PlaybackEventData {
   };
 }
 
-/** 播放事件订阅、状态查询与控制接口，除 `on` 外均需 `control` 权限 */
+/**
+ * 播放器事件订阅、状态查询与控制接口（除 `on` 外均需声明 `control` 权限）
+ * 注意：控制类方法只负责发出指令，实际状态变更请通过 `on` 或 `getStatus()` 确认
+ */
 export interface PluginPlayerApi {
   /**
-   * 为已在插件清单中声明的播放事件添加监听器
-   * @typeParam K - 播放事件名，决定回调参数的类型
-   * @param kind - 要监听的事件
-   * @param handler - 收到该事件时处理对应数据的回调
+   * 订阅在顶层 `events` 中声明过的播放事件；插件激活后会立即推送一次当前快照，停用时自动清理
+   * @param kind - 事件名
+   * @param handler - 事件回调
    */
   on<K extends PlaybackEventKind>(kind: K, handler: (data: PlaybackEventData[K]) => void): void;
-  /** 请求开始或继续播放 */
+  /** 继续播放 */
   play(): void;
-  /** 请求暂停当前曲目 */
+  /** 暂停播放（保留当前进度） */
   pause(): void;
-  /** 请求切换到下一首曲目 */
+  /** 切换下一首 */
   next(): void;
-  /** 请求切换到上一首曲目 */
+  /** 切换上一首 */
   prev(): void;
-  /**
-   * 跳转到当前曲目的指定位置
-   * @param positionMs - 从曲目开头算起的非负毫秒数
-   */
+  /** 跳转到指定播放位置（毫秒，非负有限数字） */
   seek(positionMs: number): void;
-  /**
-   * 调整播放器音量
-   * @param volume - 音量比例，0 为静音，1 为最大音量
-   */
+  /** 设置输出音量（0 为静音，1 为最大音量） */
   setVolume(volume: number): void;
-  /**
-   * 查询当前播放进度
-   * @returns 从曲目开头算起的毫秒数
-   */
+  /** 获取当前播放进度（毫秒） */
   getPosition(): Promise<number>;
-  /** 请求停止播放，宿主接收命令后完成 */
+  /** 停止播放并释放当前音源 */
   stop(): Promise<void>;
   /**
-   * 提交指定曲目的播放请求
-   * @param track - 完整曲目，插件来源还需保留 `plugin` 中的取数信息
-   * @returns 宿主已接收的曲目标识，实际播放状态由播放事件反馈
+   * 立即播放指定曲目（可直接传入搜索结果返回的 `Track`）
+   * @param track - 曲目对象，需保留 `id`、`source`、`title`、`artists` 和 `duration`
    */
   playTrack(track: Track): Promise<PlayTrackResult>;
   /**
-   * 将一批曲目插入播放队列
-   * @param tracks - 按提交顺序排列的 1 至 50 首完整曲目
-   * @param position - `next` 插入当前曲目之后（默认），`end` 追加到队尾
-   * @returns 宿主接收的曲目数量
+   * 批量加入播放队列，不会打断当前播放
+   * @param tracks - 1–50 首曲目，按数组顺序提交
+   * @param position - `next` 插入当前曲目后（默认），`end` 追加到队尾
    */
   addToQueue(tracks: Track[], position?: "next" | "end"): Promise<AddToQueueResult>;
   /**
-   * 修改循环或随机播放模式
-   * @param mode - 至少指定一项，省略的模式保持不变
+   * 修改循环或随机播放模式（至少指定一项，省略字段保持不变）
    */
   setPlayMode(mode: {
-    /** 循环播放整个列表或单曲 */
+    /** 循环模式 */
     repeat?: RepeatMode;
-    /** 是否按随机顺序播放 */
+    /** 随机模式 */
     shuffle?: ShuffleMode;
   }): Promise<void>;
   /**
-   * 按当前播放顺序读取队列
-   * @param options - 可选的偏移和返回条数
-   * @returns 队列分页及当前播放索引
+   * 分页读取当前播放队列（默认返回前 50 项）
+   * @param options - 分页偏移与条数
    */
   getQueue(options?: PlaybackQueueOptions): Promise<PlaybackQueueSnapshot>;
-  /**
-   * 查询播放进度、音量和播放模式
-   * @returns 含当前队列索引的播放状态快照
-   */
+  /** 获取完整的播放状态、进度、音量与模式快照 */
   getStatus(): Promise<PlaybackStatusSnapshot>;
-  /**
-   * 查询当前曲目和歌词状态
-   * @returns 轻量播放快照，完整歌词行通过 `lyricChange` 事件获取
-   */
+  /** 获取当前曲目、倍速与歌词加载状态（歌词正文需订阅 `lyricChange`） */
   getNowPlaying(): Promise<NowPlayingInfo>;
 }
 
 /** 播放来源类型 */
 export type PlaybackOriginType = "track" | "playlist" | "album" | "artist" | "radio" | "page";
 
-/** 本次播放的来源上下文 */
+/** 曲目所属的播放来源上下文 */
 export interface PlaybackContext {
-  /** 心动模式下本次推荐的来源，仅随队列项保存 */
+  /** 心动模式推荐元数据，仅随队列项保存 */
   heartMode?: {
-    /** 来源平台定义的推荐类型，播放器随播放记录原样传回 */
+    /** 平台定义的推荐类型，上报听歌记录时原样传回 */
     source: string;
-    /** 平台返回的推荐算法标识 */
+    /** 推荐算法标识 */
     algorithm?: string;
   };
-  /** 平台资源所属来源 */
+  /** 来源平台 */
   provider?: TrackSource;
-  /** 来源资源或页面标识 */
+  /** 来源资源 ID */
   originId: string;
   /** 来源资源类型 */
   originType: PlaybackOriginType;
-  /** 来源资源名称 */
+  /** 来源名称 */
   originName?: string;
 }
 
-/** 播放队列项，将曲目元数据与本次播放上下文分离 */
+/** 播放队列项 */
 export interface PlaybackQueueItem {
-  /** 本项播放的曲目 */
+  /** 曲目信息 */
   track: Track;
-  /** 仅随本次播放保存的来源 */
+  /** 该曲目关联的播放来源上下文 */
   context?: PlaybackContext;
 }

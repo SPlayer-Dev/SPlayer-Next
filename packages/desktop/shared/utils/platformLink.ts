@@ -18,7 +18,9 @@ export const findLinkProvider = <T extends PlatformDescriptor>(
   const owners = platforms.filter(
     (provider) =>
       provider.capabilities.includes("link.parse") &&
-      (web ? provider.hosts?.includes(parsed.hostname) : provider.protocols?.includes(scheme)),
+      (web
+        ? provider.link?.hosts?.includes(parsed.hostname)
+        : provider.link?.protocols?.includes(scheme)),
   );
   return owners.length === 1 ? owners[0] : undefined;
 };

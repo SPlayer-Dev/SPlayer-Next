@@ -1,5 +1,6 @@
 import semver from "semver";
 import { z } from "zod";
+import { COMMENT_SORTS } from "./comment.js";
 import { platformCapabilities } from "./inputs.js";
 import type { PlatformCapability } from "./capabilities.js";
 import type { PackageManifest } from "./definition.js";
@@ -117,63 +118,74 @@ const createSchema = () => {
         qrMethods: z.array(z.strictObject({ key, label })).min(1).max(16).optional(),
       })
       .optional(),
-    qualities,
-    commentSorts: z.array(key).min(1).max(32).optional(),
-    commentLabels: z.record(key, label).optional(),
-    lyricFormats: z
-      .array(z.enum(["ttml", "lys", "qrc", "krc", "yrc", "lrc", "ass", "srt"]))
-      .min(1)
-      .max(8)
+    playback: z.strictObject({ qualities, recordSetting: key.optional() }).optional(),
+    comments: z
+      .strictObject({ sorts: z.array(z.enum(COMMENT_SORTS)).min(1).max(COMMENT_SORTS.length) })
       .optional(),
-    recordSetting: key.optional(),
-    ttml: key.optional(),
-    hosts: z
-      .array(
-        z
-          .string()
-          .max(253)
-          .regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/),
-      )
-      .max(64)
-      .optional(),
-    protocols: z
-      .array(
-        z
-          .string()
-          .regex(/^[a-z][a-z0-9+.-]{1,40}$/)
-          .refine(
-            (v) => !["http", "https", "file", "javascript", "data", "cache", "splayer"].includes(v),
-          ),
-      )
-      .max(16)
-      .optional(),
-    radioModes: z
-      .array(
-        options.extend({
-          description: info.optional(),
-          scenes: z
-            .array(options.extend({ group: label.optional() }))
-            .max(256)
-            .optional(),
-        }),
-      )
-      .max(32)
-      .optional(),
-    cloudPageSize: z.int().positive().max(2000).optional(),
-    utcOffset: z.int().min(-720).max(840).optional(),
-    dailyHour: z.int().min(0).max(23).optional(),
-    checkIn: z
+    lyrics: z
       .strictObject({
-        autoSetting: key.optional(),
-        when: z.record(key, z.union([z.string(), z.boolean()])).optional(),
+        formats: z
+          .array(z.enum(["ttml", "lys", "qrc", "krc", "yrc", "lrc", "ass", "srt"]))
+          .min(1)
+          .max(8),
+        ttmlPrefix: key.optional(),
+      })
+      .optional(),
+    link: z
+      .strictObject({
+        hosts: z
+          .array(
+            z
+              .string()
+              .max(253)
+              .regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/),
+          )
+          .max(64)
+          .optional(),
+        protocols: z
+          .array(
+            z
+              .string()
+              .regex(/^[a-z][a-z0-9+.-]{1,40}$/)
+              .refine(
+                (v) =>
+                  !["http", "https", "file", "javascript", "data", "cache", "splayer"].includes(v),
+              ),
+          )
+          .max(16)
+          .optional(),
+      })
+      .optional(),
+    recommend: z
+      .strictObject({
+        radioModes: z
+          .array(
+            options.extend({
+              description: info.optional(),
+              scenes: z
+                .array(options.extend({ group: label.optional() }))
+                .max(256)
+                .optional(),
+            }),
+          )
+          .max(32)
+          .optional(),
+        dailyHour: z.int().min(0).max(23).optional(),
+      })
+      .optional(),
+    utcOffset: z.int().min(-720).max(840).optional(),
+    account: z
+      .strictObject({
+        autoCheckInSetting: key.optional(),
+        checkInWhen: z.record(key, z.union([z.string(), z.boolean()])).optional(),
       })
       .optional(),
   });
   const extension = z.strictObject({
     target: z.string().refine(isPlatformId),
     capabilities: z.array(z.enum(EXTENSION_CAPABILITIES)).min(1).max(EXTENSION_CAPABILITIES.length),
-    qualities,
-    lyricFormats: platform.shape.lyricFormats,
+    playback: z.strictObject({ qualities }).optional(),
+    lyrics: z.strictObject({ formats: platform.shape.lyrics.unwrap().shape.formats }).optional(),
   });
   return z.strictObject({
     id: z.string().refine(isPluginId),
@@ -256,43 +268,45 @@ export const parsePluginManifest = (raw: unknown): PackageManifest => {
     throw new Error("菜单需要声明 ui 权限");
   for (const p of manifest.platforms) {
     unique(p.capabilities);
-    unique(p.qualities);
-    unique(p.lyricFormats);
+    unique(p.playback?.qualities);
+    unique(p.lyrics?.formats);
     /**
      * 判断声明是否包含指定方法
      * @param key - 业务能力
      * @returns 是否实现该方法
      */
     const has = (key: PlatformCapability) => p.capabilities.some((action) => action === key);
-    if (has("lyrics.get") !== !!p.lyricFormats || (has("lyrics.search") && !has("lyrics.get")))
+    if (has("lyrics.get") !== !!p.lyrics?.formats || (has("lyrics.search") && !has("lyrics.get")))
       throw new Error("歌词格式和处理器不匹配");
     if ("target" in p) continue;
     validateSettings(p.settings);
-    unique(p.commentSorts);
-    unique(p.radioModes?.map((mode) => mode.value));
-    for (const mode of p.radioModes ?? []) unique(mode.scenes?.map((scene) => scene.value));
-    unique(p.hosts);
-    unique(p.protocols);
+    unique(p.comments?.sorts);
+    unique(p.recommend?.radioModes?.map((mode) => mode.value));
+    for (const mode of p.recommend?.radioModes ?? [])
+      unique(mode.scenes?.map((scene) => scene.value));
+    unique(p.link?.hosts);
+    unique(p.link?.protocols);
     unique(p.auth?.qrMethods?.map((method) => method.key));
     if (
-      has("comments.list") !== !!p.commentSorts ||
+      has("comments.list") !== !!p.comments?.sorts ||
       (has("comments.replies") && !has("comments.list"))
     )
       throw new Error("评论排序和处理器不匹配");
-    if (Object.keys(p.commentLabels ?? {}).some((key) => !p.commentSorts?.includes(key)))
-      throw new Error("评论标签缺少对应的排序");
-    if (has("link.parse") !== !!(p.hosts?.length || p.protocols?.length))
+    if (has("link.parse") !== !!(p.link?.hosts?.length || p.link?.protocols?.length))
       throw new Error("链接范围和处理器不匹配");
     if (
-      p.recordSetting &&
+      p.playback?.recordSetting &&
       (!has("playback.record") ||
-        !p.settings?.some((field) => field.key === p.recordSetting && field.type === "switch"))
+        !p.settings?.some(
+          (field) => field.key === p.playback?.recordSetting && field.type === "switch",
+        ))
     )
       throw new Error("播放记录缺少开关或处理器");
-    if (p.radioModes?.length && !has("recommend.radio")) throw new Error("电台模式缺少对应处理器");
+    if (p.recommend?.radioModes?.length && !has("recommend.radio"))
+      throw new Error("电台模式缺少对应处理器");
     if (has("resource.artistSongs") && !has("resource.artist"))
       throw new Error("歌手分页需要歌手详情");
-    if (has("cloud.delete") || has("cloud.match") || has("cloud.upload") || p.cloudPageSize) {
+    if (has("cloud.delete") || has("cloud.match") || has("cloud.upload")) {
       if (!has("cloud.list")) throw new Error("云盘操作需要云盘列表");
     }
     if (has("library.collections") && (has("library.playlists") || has("library.albums")))
@@ -322,15 +336,17 @@ export const parsePluginManifest = (raw: unknown): PackageManifest => {
       !(has("auth.qrCreate") && has("auth.qrCheck") && has("auth.qrCommit"))
     )
       throw new Error("扫码登录缺少处理器");
-    if (p.checkIn && !has("account.checkIn")) throw new Error("签到选项缺少对应处理器");
-    for (const [key, value] of Object.entries(p.checkIn?.when ?? {})) {
+    if (p.account && !has("account.checkIn")) throw new Error("签到选项缺少对应处理器");
+    for (const [key, value] of Object.entries(p.account?.checkInWhen ?? {})) {
       const field = p.settings?.find((item) => item.key === key);
       if (!field || !acceptsSetting(field, value))
         throw new Error("签到条件必须引用有效的平台设置");
     }
     if (
-      p.checkIn?.autoSetting &&
-      !p.settings?.some((field) => field.key === p.checkIn?.autoSetting && field.type === "switch")
+      p.account?.autoCheckInSetting &&
+      !p.settings?.some(
+        (field) => field.key === p.account?.autoCheckInSetting && field.type === "switch",
+      )
     )
       throw new Error("自动签到开关未声明");
   }

@@ -165,9 +165,9 @@ export const resolvePlatformId = (preferred?: unknown): Platform | undefined =>
 export const getQualityLevels = (
   providers: readonly MediaProvider[] = [],
 ): readonly QualityLevel[] => {
-  if (providers.length < 2) return providers[0]?.qualities ?? QUALITY_LEVELS;
+  if (providers.length < 2) return providers[0]?.playback?.qualities ?? QUALITY_LEVELS;
   return QUALITY_LEVELS.filter((level) =>
-    providers.some((item) => !item.qualities || item.qualities.includes(level)),
+    providers.some((item) => !item.playback?.qualities || item.playback?.qualities.includes(level)),
   );
 };
 

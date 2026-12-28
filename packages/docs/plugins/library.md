@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 读取登录账号的歌单、收藏专辑和关注歌手，并支持红心喜欢、收藏管理与自建歌单编辑。
 
-下面的示例均假设你已经封装好了请求平台接口的客户端 `api`，`handlers` 的注册方式见 [实现处理器](/plugins/api#handlers)。
+示例中的 `api` 代表平台请求客户端。模块如何注册见 [实现业务模块](/plugins/api#modules)
 
 ## 账号歌单 {#account-playlist}
 
@@ -33,8 +33,8 @@ pageClass: plugin-api
 登录成功后加载个人曲库列表，与 `library.playlists`、`library.albums` 互斥。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.collections"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async collections({ userId }, { signal }) {
     const { playlists, albums, version } = await api.collections(userId, signal);
     return { playlists, albums, version };
   },
@@ -62,8 +62,8 @@ const handlers: Partial<PlatformActions> = {
 单独拉取当前账号的自建、喜欢与收藏歌单，与 `library.collections` 互斥。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.playlists"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async playlists({ userId }, { signal }) {
     const page = await api.playlists(userId, signal);
     // 记得为歌单打上 liked / editable / subscribed 标记，没有歌单时返回 []
     return page.playlists ?? [];
@@ -82,8 +82,8 @@ const handlers: Partial<PlatformActions> = {
 单独拉取当前账号收藏的专辑列表，与 `library.collections` 互斥。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.albums"(_, { signal }) {
+const library: PlatformLibrary = {
+  async albums(_, { signal }) {
     const page = await api.savedAlbums(signal);
     return page.albums ?? [];
   },
@@ -99,8 +99,8 @@ const handlers: Partial<PlatformActions> = {
 读取当前账号收藏或关注的歌手列表；如果插件需要支持在播放器内关注或取消关注歌手，必须先实现此方法。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.artists"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async artists({ userId }, { signal }) {
     const page = await api.artists(userId, signal);
     return page.artists ?? [];
   },
@@ -118,8 +118,8 @@ const handlers: Partial<PlatformActions> = {
 快速读取账号的歌单和歌手数量，方便在完整列表尚未加载完时先行展示统计数字。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.counts"(_, { signal }) {
+const library: PlatformLibrary = {
+  async counts(_, { signal }) {
     const { created, saved, artists } = await api.counts(signal);
     return {
       createdPlaylistCount: created,
@@ -145,8 +145,8 @@ const handlers: Partial<PlatformActions> = {
 获取当前登录账号的平台等级，用于账号信息页展示。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.level"(_, { signal }) {
+const library: PlatformLibrary = {
+  async level(_, { signal }) {
     const profile = await api.profile(signal);
     return typeof profile.level === "number" ? profile.level : undefined;
   },
@@ -164,8 +164,8 @@ const handlers: Partial<PlatformActions> = {
 获取当前账号所有红心歌曲的 ID 列表，播放器用它来在列表和播放栏高亮红心状态。实现 `library.like` 时必须同时提供此方法。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.likes"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async likes({ userId }, { signal }) {
     const ids = await api.likedIds(userId, signal);
     // 统一转为字符串 ID，最多支持 100000 项
     return ids.map(String);
@@ -184,8 +184,8 @@ const handlers: Partial<PlatformActions> = {
 直接分批推送“我喜欢的音乐”列表，单次加载超时上限为 120 秒。如果平台未单独提供此方法，只要在歌单列表里将对应歌单标记为 `liked: true`，播放器会自动改用 `resource.playlist` 加载。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.likedTracks"({ userId }, { emit, signal }) {
+const library: PlatformLibrary = {
+  async likedTracks({ userId }, { emit, signal }) {
     const ids = await api.likedIds(userId, signal);
     emit({ kind: "ids", ids: ids.map(String) });
 
@@ -208,8 +208,8 @@ const handlers: Partial<PlatformActions> = {
 用户点击红心图标收藏或取消喜欢单曲时调用，依赖 `library.likes`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.like"({ userId, id, like }, { signal }) {
+const library: PlatformLibrary = {
+  async like({ userId, id, like }, { signal }) {
     if (like) {
       await api.likeSong(userId, id, signal);
     } else {
@@ -245,8 +245,8 @@ const handlers: Partial<PlatformActions> = {
 收藏或取消收藏他人歌单，依赖 `library.collections` 或 `library.playlists`。部分平台在取消收藏时需要使用收藏记录编号 `subscriptionId`，没有时再回退到 `id`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.subscribePlaylist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async subscribePlaylist({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.subscribePlaylist(userId, id, signal);
     } else {
@@ -267,8 +267,8 @@ const handlers: Partial<PlatformActions> = {
 收藏或取消收藏专辑，依赖 `library.collections` 或 `library.albums`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.subscribeAlbum"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async subscribeAlbum({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.subscribeAlbum(userId, id, signal);
     } else {
@@ -289,8 +289,8 @@ const handlers: Partial<PlatformActions> = {
 收藏或取消收藏歌手，依赖 `library.artists`，与 `library.followArtist` 互斥（根据平台习惯二选一即可）。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.subscribeArtist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async subscribeArtist({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.subscribeArtist(userId, id, signal);
     } else {
@@ -311,8 +311,8 @@ const handlers: Partial<PlatformActions> = {
 关注或取消关注歌手，依赖 `library.artists`，与 `library.subscribeArtist` 互斥。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.followArtist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async followArtist({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.followArtist(userId, id, signal);
     } else {
@@ -337,8 +337,8 @@ const handlers: Partial<PlatformActions> = {
 新建自建歌单。注意：播放器会在刷新后的非收藏歌单列表中按 `accountRef.id ?? id` 核对新建结果，请确保返回值中的 `id` 与之一致。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.create"({ userId, name, privateList }, { signal }) {
+const library: PlatformLibrary = {
+  async create({ userId, name, privateList }, { signal }) {
     const playlist = await api.createPlaylist(userId, name, privateList, signal);
     return playlist;
   },
@@ -360,8 +360,8 @@ const handlers: Partial<PlatformActions> = {
 在用户打开“编辑歌单”弹窗或编辑完成后核对最新名称与简介时调用；省略此方法时，播放器会直接复用列表里已有的资料。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  "library.info"({ playlist }, { signal }) {
+const library: PlatformLibrary = {
+  info({ playlist }, { signal }) {
     return api.playlistInfo(playlist.accountRef?.id ?? playlist.id, signal);
   },
 };
@@ -380,8 +380,8 @@ const handlers: Partial<PlatformActions> = {
 修改自建歌单的名称或简介。如果某个字段未传入（`undefined`），应保留原值不变；同时注意区分“未传入”和“用户清空简介（空字符串 `""`）”。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.edit"({ playlist, name, description }, { signal }) {
+const library: PlatformLibrary = {
+  async edit({ playlist, name, description }, { signal }) {
     const targetId = playlist.accountRef?.id ?? playlist.id;
     await api.editPlaylist(targetId, { name, description }, signal);
   },
@@ -403,8 +403,8 @@ const handlers: Partial<PlatformActions> = {
 删除用户自己的自建歌单（取消收藏他人歌单使用的是 [`library.subscribePlaylist`](#library-subscribe-playlist)）。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.delete"({ playlist }, { signal }) {
+const library: PlatformLibrary = {
+  async delete({ playlist }, { signal }) {
     await api.deletePlaylist(playlist.accountRef?.id ?? playlist.id, signal);
   },
 };
@@ -423,8 +423,8 @@ const handlers: Partial<PlatformActions> = {
 批量向自建歌单添加或移除歌曲，操作前请确认当前账号拥有该歌单的编辑权限。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.change"({ playlist, tracks, add }, { signal }) {
+const library: PlatformLibrary = {
+  async change({ playlist, tracks, add }, { signal }) {
     const ids = tracks.map((track) => track.id);
     const result = await api.changePlaylist(
       playlist.accountRef?.id ?? playlist.id,

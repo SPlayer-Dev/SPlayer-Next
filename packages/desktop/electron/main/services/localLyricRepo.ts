@@ -205,7 +205,7 @@ const getIndex = (dir: string): Promise<RepoIndex> => {
 export const matchLocalLyric = async (
   track: Track,
   order: readonly LyricFormat[] = DEFAULT_LYRIC_FORMAT_ORDER,
-  platforms: readonly { id: string; pluginId: string; ttml?: string }[] = [],
+  platforms: readonly { id: string; pluginId: string; lyrics?: { ttmlPrefix?: string } }[] = [],
 ): Promise<string | null> => {
   const dirs = store.get("localLyric.repoDirs");
   if (!store.get("localLyric.enableLocalLyricOverride") || !dirs.length) return null;
@@ -267,7 +267,7 @@ export const matchLocalLyric = async (
     if (/^\d+$/.test(id)) keys.push("file:" + id);
     return readMatch(keys);
   };
-  const primary = platforms.find((p) => p.id === track.source)?.ttml;
+  const primary = platforms.find((p) => p.id === track.source)?.lyrics?.ttmlPrefix;
   if (primary && !track.ownerId) {
     const hit = await readById(primary, track.lyricId ?? track.id, track.id);
     if (hit) return hit;
@@ -279,7 +279,8 @@ export const matchLocalLyric = async (
   if (titleHit) return titleHit;
 
   const fingerprint = buildFingerprint(track);
-  for (const { id: platform, pluginId, ttml } of platforms) {
+  for (const { id: platform, pluginId, lyrics } of platforms) {
+    const ttml = lyrics?.ttmlPrefix;
     if (!ttml || track.ownerId) continue;
     const match = getMatchedId(fingerprint, mediaProviderKey(pluginId, platform));
     if (!match) continue;

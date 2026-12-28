@@ -9,7 +9,7 @@ export const usePluginAction = () => {
   const { t } = useI18n();
 
   /**
-   * 仅在平台切换或数据清除时确认，取消不提示失败
+   * 切换平台提供方前请求确认，取消不提示失败
    * @param action - 首次执行或提交用户确认的变更
    * @returns 操作结果，取消或异常时不再触发后续反馈
    */
@@ -17,14 +17,13 @@ export const usePluginAction = () => {
     try {
       let result = await action();
       if (result.confirmation) {
-        const { name, conflicts, resetData, snapshot } = result.confirmation;
+        const { name, conflicts, snapshot } = result.confirmation;
         const lines = conflicts.map(({ platform, provider }) =>
           t("settings.plugins.switchProvider", { platform, provider, name }),
         );
-        if (resetData) lines.push(t("settings.plugins.resetData", { name }));
         const accepted = await dialog.confirm({
           type: "warning",
-          title: t(resetData ? "settings.plugins.resetTitle" : "settings.plugins.switchTitle"),
+          title: t("settings.plugins.switchTitle"),
           content: lines.join("\n"),
         });
         if (!accepted) return;

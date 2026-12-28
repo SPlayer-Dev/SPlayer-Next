@@ -9,90 +9,91 @@ import type { PluginGrant, PluginMenuItem, MenuClickReq, MenuClickRes } from "./
 import type { PluginContext } from "./runtime.js";
 import type { PluginSettingItem } from "./settings.js";
 
-/** 播放器与插件共用的接口版本，仅在不兼容的变更时递增 */
-export const PLUGIN_API_VERSION = 1;
+/** 播放器与插件约定的接口版本，仅在不兼容变更时递增 */
+export const PLUGIN_API_VERSION = 2;
 
-/** 包的基本信息和声明式扩展 */
+/** 插件基础信息与声明式配置 */
 export interface PluginMetadata {
-  /** 安装、启停和存储使用的稳定标识 */
+  /** 插件唯一 ID，建议使用反向域名（如 `org.example.music`），1–100 个字符 */
   id: string;
-  /** 插件管理页展示的名称 */
+  /** 插件管理页显示的名称，1–160 个字符 */
   name: string;
-  /** 功能说明 */
+  /** 插件简介，最多 8192 个字符 */
   description?: string;
-  /** 插件作者的公开名称 */
+  /** 作者名称，1–160 个字符 */
   author?: string;
-  /** 项目主页 */
+  /** 项目主页，需为 HTTP 或 HTTPS 地址 */
   homepage?: string;
-  /** 发行包更新地址 */
+  /** 检查更新时使用的 `.spkg` 直链，发布建议用 HTTPS */
   updateUrl?: string;
-  /** 版本变更摘要 */
+  /** 本次更新说明，最多 8192 个字符 */
   changelog?: string;
-  /** 请求宿主开放的服务 */
+  /** 需要向播放器申请的权限，用户可在详情页单独撤销 */
   grant?: PluginGrant[];
-  /** 确实需要接收的播放事件，处理器在激活时绑定 */
+  /** 在 `activate` 中要订阅的播放事件名，声明后插件会在启用时自动加载 */
   events?: PlaybackEventKind[];
-  /** 插件自身设置，不包含各平台账号设置 */
+  /** 插件自身的设置项（最多 128 项），通过 `context.getSetting` 读取 */
   settings?: PluginSettingItem[];
-  /** 加入歌曲操作菜单的入口 */
+  /** 添加到歌曲右键菜单的入口（最多 64 项），声明后必须实现 `menuClick` */
   menus?: PluginMenuItem[];
 }
 
-/** ESM 包默认导出的声明和处理器 */
+/** 插件入口 `src/index.ts` 默认导出的定义对象 */
 export interface PluginDefinition extends PluginMetadata {
-  /** 注册新平台或为已有平台补充能力 */
+  /** 注册主平台或扩展已有平台，最多 32 项，工具插件可省略 */
   platforms?: (PlatformDefinition | PlatformExtension)[];
-  /**
-   * 响应本包提供的菜单项
-   * @param request - 菜单及目标曲目
-   * @param context - 宿主服务和本次调用的取消信号
-   * @returns 交给播放器展示的结果
-   */
+  /** 响应歌曲右键菜单点击，单次调用超时为 15 秒 */
   menuClick?(request: MenuClickReq, context: PluginContext): Promise<MenuClickRes> | MenuClickRes;
-  /**
-   * 首次激活时建立插件实例需要的订阅和连接
-   * @param context - 停用时失效的宿主服务与取消信号
-   * @returns 异步初始化时返回完成任务，宿主等待就绪后才分发请求
-   */
+  /** 插件加载时调用一次，适合订阅播放事件与监听设置变化，加载超时为 10 秒 */
   activate?(context: PluginContext): void | Promise<void>;
-  /**
-   * 插件停用时关闭自有网络连接、定时器和其他资源
-   * @returns 异步释放资源时返回清理任务
-   */
+  /** 插件停用或卸载时调用，用于关闭自建连接、文件监听和定时器 */
   deactivate?(): void | Promise<void>;
 }
 
-/** 由构建工具生成的静态清单，发现和启用时无需执行插件 */
+/** `pnpm build` 生成的 `dist/manifest.json` 静态清单结构 */
 export interface PackageManifest extends PluginMetadata {
-  /** 插件自身版本 */
+  /** 取自 `package.json` 的语义化版本号 */
   version: string;
-  /** 构建工具自动写入的插件接口版本 */
+  /** SDK 自动写入的插件接口版本，播放器仅加载版本一致的插件 */
   apiVersion: typeof PLUGIN_API_VERSION;
-  /** 包根目录内的原生 ESM 入口 */
+  /** 包根目录下的 ESM 入口文件名，默认 `index.mjs` */
   entry: string;
-  /** 平台和补充能力的静态描述，均不包含处理器 */
+  /** 从各平台模块中提取的静态配置与能力列表（不含函数） */
   platforms: (PlatformDescriptor | ExtensionDescriptor)[];
-  /** 插件请求的宿主权限 */
+  /** 插件申请的权限列表 */
   grant: PluginGrant[];
 }
 
 /**
- * 为插件入口提供类型推断，模块顶层不启动网络或定时任务
- * @param plugin - 插件清单和实现
- * @returns 供构建工具和宿主读取的插件定义
+ * 声明插件定义并提供类型推断；构建时会执行入口模块，请勿在顶层发起网络请求或定时任务
+ * @param plugin - 插件元数据与实现
  */
 export const definePlugin = (plugin: PluginDefinition): PluginDefinition => plugin;
 
 /**
- * 只从实现中提取真实存在的方法，防止清单与实际能力脱节
- * @param handlers - 一个平台或补充插件公开的处理器
- * @returns 按名称排序的能力标识
+ * 分离业务模块中的配置与方法，仅把存在的配置写入清单
+ * @param platform - 平台或扩展的模块声明
+ * @returns 静态配置和按名称排序的分发标识
  */
-const methods = <T extends object>(handlers: T): (keyof T)[] => {
-  for (const [name, fn] of Object.entries(handlers)) {
-    if (typeof fn !== "function") throw new TypeError(`无效的插件方法 ${name}`);
+const describePlatform = (
+  platform: PlatformDefinition | PlatformExtension,
+): PlatformDescriptor | ExtensionDescriptor => {
+  const metadata: Record<string, unknown> = {};
+  const capabilities: string[] = [];
+  for (const [group, value] of Object.entries(platform)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      metadata[group] = value;
+      continue;
+    }
+    const options = Object.entries(value).filter(([name, item]) => {
+      if (typeof item !== "function") return true;
+      capabilities.push(`${group}.${name}`);
+      return false;
+    });
+    if (options.length) metadata[group] = Object.fromEntries(options);
   }
-  return Object.keys(handlers).sort() as (keyof T)[];
+  return { ...metadata, capabilities: capabilities.sort() } as
+    PlatformDescriptor | ExtensionDescriptor;
 };
 
 /**
@@ -120,9 +121,6 @@ export const describePlugin = (
     apiVersion: PLUGIN_API_VERSION,
     entry,
     grant,
-    platforms: platforms.map(({ handlers, ...info }) => ({
-      ...info,
-      capabilities: methods(handlers),
-    })),
+    platforms: platforms.map(describePlatform),
   };
 };

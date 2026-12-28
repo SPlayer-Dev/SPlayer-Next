@@ -15,7 +15,7 @@ vi.mock("@main/plugins/registry", () => ({
             id,
             instance: 1,
             capabilities: ["playback.record"],
-            recordSetting: "enabled",
+            playback: { recordSetting: "enabled" },
             options: { enabled: mocks.enabled },
           }
         : undefined,

@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 Read the signed-in user's playlists, saved albums and followed artists, and manage liked tracks and custom playlists.
 
-The examples below assume you have wrapped your platform's HTTP endpoints in an `api` client. See [Implementing handlers](/en/plugins/api#handlers) for how `handlers` are wired up.
+The examples use an `api` client for requests. See [Implementing modules](/en/plugins/api#modules) for registration.
 
 ## Account playlists {#account-playlist}
 
@@ -33,8 +33,8 @@ If one API endpoint returns both playlists and saved albums, implement `library.
 Fetch playlists and saved albums together for the signed-in account. Mutually exclusive with `library.playlists` and `library.albums`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.collections"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async collections({ userId }, { signal }) {
     const { playlists, albums, version } = await api.collections(userId, signal);
     return { playlists, albums, version };
   },
@@ -62,8 +62,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch the account's created, liked and subscribed playlists. Mutually exclusive with `library.collections`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.playlists"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async playlists({ userId }, { signal }) {
     const page = await api.playlists(userId, signal);
     // Mark liked / editable / subscribed flags on each playlist
     return page.playlists ?? [];
@@ -82,8 +82,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch the user's saved albums. Mutually exclusive with `library.collections`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.albums"(_, { signal }) {
+const library: PlatformLibrary = {
+  async albums(_, { signal }) {
     const page = await api.savedAlbums(signal);
     return page.albums ?? [];
   },
@@ -99,8 +99,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch saved or followed artists. Required if the plugin supports subscribing to or following artists.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.artists"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async artists({ userId }, { signal }) {
     const page = await api.artists(userId, signal);
     return page.artists ?? [];
   },
@@ -118,8 +118,8 @@ const handlers: Partial<PlatformActions> = {
 Quickly return playlist and artist counts before full lists finish loading.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.counts"(_, { signal }) {
+const library: PlatformLibrary = {
+  async counts(_, { signal }) {
     const { created, saved, artists } = await api.counts(signal);
     return {
       createdPlaylistCount: created,
@@ -145,8 +145,8 @@ const handlers: Partial<PlatformActions> = {
 Return the user's platform account level for display in the account view.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.level"(_, { signal }) {
+const library: PlatformLibrary = {
+  async level(_, { signal }) {
     const profile = await api.profile(signal);
     return typeof profile.level === "number" ? profile.level : undefined;
   },
@@ -164,8 +164,8 @@ const handlers: Partial<PlatformActions> = {
 Return all liked track IDs so the player can highlight heart icons across lists and the player bar. Required when implementing `library.like`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.likes"({ userId }, { signal }) {
+const library: PlatformLibrary = {
+  async likes({ userId }, { signal }) {
     const ids = await api.likedIds(userId, signal);
     // Normalize IDs to strings (up to 100,000 items)
     return ids.map(String);
@@ -184,8 +184,8 @@ const handlers: Partial<PlatformActions> = {
 Stream Liked Songs in batches with a 120-second timeout. If omitted, the player falls back to loading the playlist marked `liked: true` via `resource.playlist`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.likedTracks"({ userId }, { emit, signal }) {
+const library: PlatformLibrary = {
+  async likedTracks({ userId }, { emit, signal }) {
     const ids = await api.likedIds(userId, signal);
     emit({ kind: "ids", ids: ids.map(String) });
 
@@ -208,8 +208,8 @@ const handlers: Partial<PlatformActions> = {
 Toggle heart status for a track. Depends on `library.likes`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.like"({ userId, id, like }, { signal }) {
+const library: PlatformLibrary = {
+  async like({ userId, id, like }, { signal }) {
     if (like) {
       await api.likeSong(userId, id, signal);
     } else {
@@ -245,8 +245,8 @@ The four handlers below share `SubscriptionChange`:
 Subscribe to or unsubscribe from someone else's playlist. Depends on `library.collections` or `library.playlists`. Use `subscriptionId` when the platform requires it for removal, falling back to `id`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.subscribePlaylist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async subscribePlaylist({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.subscribePlaylist(userId, id, signal);
     } else {
@@ -267,8 +267,8 @@ const handlers: Partial<PlatformActions> = {
 Save or remove an album from the user's library. Depends on `library.collections` or `library.albums`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.subscribeAlbum"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async subscribeAlbum({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.subscribeAlbum(userId, id, signal);
     } else {
@@ -289,8 +289,8 @@ const handlers: Partial<PlatformActions> = {
 Save or remove an artist. Depends on `library.artists` and is mutually exclusive with `library.followArtist`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.subscribeArtist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async subscribeArtist({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.subscribeArtist(userId, id, signal);
     } else {
@@ -311,8 +311,8 @@ const handlers: Partial<PlatformActions> = {
 Follow or unfollow an artist. Depends on `library.artists` and is mutually exclusive with `library.subscribeArtist`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.followArtist"({ userId, id, subscriptionId, subscribed }, { signal }) {
+const library: PlatformLibrary = {
+  async followArtist({ userId, id, subscriptionId, subscribed }, { signal }) {
     if (subscribed) {
       await api.followArtist(userId, id, signal);
     } else {
@@ -337,8 +337,8 @@ Playlist management requires `library.collections` or `library.playlists`. After
 Create a new playlist. The player matches the created playlist against `accountRef.id ?? id` in the refreshed list, so make sure the returned `id` matches.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.create"({ userId, name, privateList }, { signal }) {
+const library: PlatformLibrary = {
+  async create({ userId, name, privateList }, { signal }) {
     const playlist = await api.createPlaylist(userId, name, privateList, signal);
     return playlist;
   },
@@ -360,8 +360,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch fresh playlist metadata when opening the edit dialog or verifying changes. When omitted, the player reuses metadata from the playlist list.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  "library.info"({ playlist }, { signal }) {
+const library: PlatformLibrary = {
+  info({ playlist }, { signal }) {
     return api.playlistInfo(playlist.accountRef?.id ?? playlist.id, signal);
   },
 };
@@ -380,8 +380,8 @@ const handlers: Partial<PlatformActions> = {
 Update a playlist's title or description. Preserve omitted (`undefined`) fields, and distinguish `undefined` from an explicit empty string `""` (clearing the description).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.edit"({ playlist, name, description }, { signal }) {
+const library: PlatformLibrary = {
+  async edit({ playlist, name, description }, { signal }) {
     const targetId = playlist.accountRef?.id ?? playlist.id;
     await api.editPlaylist(targetId, { name, description }, signal);
   },
@@ -403,8 +403,8 @@ const handlers: Partial<PlatformActions> = {
 Delete one of the user's own playlists (use [`library.subscribePlaylist`](#library-subscribe-playlist) to unfollow someone else's playlist).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.delete"({ playlist }, { signal }) {
+const library: PlatformLibrary = {
+  async delete({ playlist }, { signal }) {
     await api.deletePlaylist(playlist.accountRef?.id ?? playlist.id, signal);
   },
 };
@@ -423,8 +423,8 @@ const handlers: Partial<PlatformActions> = {
 Batch-add or remove tracks in an editable playlist. Verify edit permissions before mutating.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "library.change"({ playlist, tracks, add }, { signal }) {
+const library: PlatformLibrary = {
+  async change({ playlist, tracks, add }, { signal }) {
     const ids = tracks.map((track) => track.id);
     const result = await api.changePlaylist(
       playlist.accountRef?.id ?? playlist.id,

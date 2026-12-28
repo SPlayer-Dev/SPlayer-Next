@@ -1,110 +1,86 @@
 import type { PluginPlayerApi } from "./player.js";
 import type { LibrarySearchResult, OnlineSearchOptions, OnlineSearchResult } from "./search.js";
 
-/** 将插件日志按级别写入宿主日志系统 */
+/** 插件日志接口，每条最多 8 个参数，字符串保留前 256 字符，对象输出为 `[data]` */
 export interface HostLogger {
-  /**
-   * 记录调试信息
-   * @param args - 排查问题所需的消息和上下文
-   */
+  /** 调试日志 */
   debug: (...args: unknown[]) => void;
-  /**
-   * 记录正常运行信息
-   * @param args - 关键操作及其结果
-   */
+  /** 常规信息日志 */
   info: (...args: unknown[]) => void;
-  /**
-   * 记录可恢复的异常
-   * @param args - 异常现象及处理情况
-   */
+  /** 警告日志 */
   warn: (...args: unknown[]) => void;
-  /**
-   * 记录运行错误
-   * @param args - 失败原因和相关上下文
-   */
+  /** 错误日志 */
   error: (...args: unknown[]) => void;
 }
 
-/** 按插件 ID 隔离的持久化键值存储，同一插件的读写按调用顺序执行 */
+/** 按插件 ID 隔离的持久化键值存储（读写按调用顺序串行执行）；登录凭据请使用 `context.session` */
 export interface HostStorage {
   /**
-   * 读取已保存的值
-   * @typeParam T - 调用方预期的值类型，宿主不做运行时类型检查
-   * @param key - 当前插件的存储键名
-   * @returns 已保存的值，键不存在时返回 `null`
+   * 读取存储的值，键不存在时返回 `null`（`T` 仅用于类型推断，请自行校验数据结构）
+   * @param key - 存储键名
    */
   get: <T = unknown>(key: string) => Promise<T | null>;
   /**
-   * 写入或覆盖指定键的值
-   * @param key - 当前插件的存储键名
-   * @param value - 可序列化为 JSON 的数据
+   * 写入或覆盖可序列化为 JSON 的数据
+   * @param key - 存储键名
+   * @param value - 要保存的数据
    */
   set: (key: string, value: unknown) => Promise<void>;
-  /**
-   * 删除指定键，键不存在时直接完成
-   * @param key - 要删除的存储键名
-   */
+  /** 删除指定键，键不存在时也会正常完成 */
   remove: (key: string) => Promise<void>;
-  /**
-   * 列出当前插件的存储键
-   * @returns 已保存的全部键名
-   */
+  /** 列出当前插件已保存的所有键名 */
   keys: () => Promise<string[]>;
 }
 
-/** 插件实例可用的宿主服务，停用后失效 */
+/** 播放器向插件提供的通用服务接口 */
 export interface HostApi {
-  /** 当前插件的唯一标识，用于区分插件实例和存储空间 */
+  /** 当前插件 ID */
   readonly pluginId: string;
-  /** 加载插件时播放器采用的界面语言代码 */
+  /** 插件加载时播放器的界面语言代码（如 `zh-CN`） */
   readonly locale: string;
-  /** 当前播放器的版本号 */
+  /** 播放器当前版本号 */
   readonly appVersion: string;
 
-  /** 向宿主写入带插件标识的日志 */
+  /** 带插件 ID 前缀的日志记录器 */
   log: HostLogger;
 
-  /** 当前插件独享的持久化键值存储 */
+  /** 插件专属的持久化键值存储 */
   storage: HostStorage;
 
   /**
-   * 同步读取当前插件的设置值
-   * @typeParam T - 调用方预期的设置值类型，应与控件类型匹配
-   * @param key - 清单中声明的键名
-   * @returns 用户设置的值或注册时提供的默认值，未知键返回 `undefined`
+   * 同步读取插件顶层 `settings` 中的当前值（未修改时返回默认值，未知键返回 `undefined`）
+   * @param key - 已声明的插件设置键
    */
   getSetting: <T = unknown>(key: string) => T | undefined;
 
-  /** 订阅播放事件、读取播放状态和控制播放器 */
+  /** 播放控制、队列读写（需 `control` 权限）与事件订阅（无需权限） */
   player: PluginPlayerApi;
 
-  /** 在宿主提供的在线曲库或本地曲库中搜索歌曲 */
+  /** 跨插件在线搜索与本地曲库搜索 */
   music: {
     /**
-     * 在其他插件提供的在线平台搜索歌曲，需要 `search` 权限
+     * 搜索其他插件提供的在线平台，需声明 `search` 权限（插件自己发 HTTP 请求无需此权限）
      * @param options - 目标平台、关键词和分页参数
-     * @returns 包含完整曲目的分页搜索结果
      */
     searchOnline(options: OnlineSearchOptions): Promise<OnlineSearchResult>;
     /**
-     * 搜索本地曲库，需要 `library` 权限
-     * @param query - 搜索关键词，去除首尾空白后限 1 至 200 个字符
-     * @param limit - 返回条数上限，取 1 至 100 的整数，默认 20
-     * @returns 匹配总数与本次返回的曲目
+     * 按歌名、歌手或专辑名搜索本地曲库，需声明 `library` 权限
+     * @param query - 搜索词（1–200 个字符）
+     * @param limit - 返回条数上限（1–100，默认 20）
      */
     searchLibrary(query: string, limit?: number): Promise<LibrarySearchResult>;
   };
 
   /**
-   * 以插件名称为标题发送系统通知，需要 `ui` 权限
-   * @param message - 通知正文，去除首尾空白后限 1 至 1000 个字符
+   * 以插件名称为标题发送桌面通知，需声明 `ui` 权限
+   * @param message - 通知正文（1–1000 个字符）
    */
   notify(message: string): Promise<void>;
 
   /**
-   * 监听某个插件设置项的值变化
-   * @param key - 注册设置项时声明的键名
-   * @param handler - 接收新设置值的回调
+   * 在 `activate` 中监听顶层设置变化（仅在值变化时触发，插件停用时自动移除）
+   * @param key - 已声明的插件设置键
+   * @param handler - 值变化时的回调
    */
   onSettingChange: (key: string, handler: (value: unknown) => void) => void;
 }

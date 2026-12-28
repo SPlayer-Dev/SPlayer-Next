@@ -6,10 +6,7 @@ import { isPluginId, type PackageManifest, type PlatformDescriptor } from "@spla
 import type { PluginManifest } from "@shared/types/plugin";
 import { pluginsDir } from "@main/utils/paths";
 import { pluginLog } from "@main/utils/logger";
-import { dropPluginSessions } from "@main/services/platformSessions";
 import { packageDir, readManifest } from "./loader";
-import { forgetPreferences } from "./preferences";
-import { pluginStorageDrop } from "./storage";
 
 /** 安装记录只保存版本摘要和来源，不保留本地安装包路径 */
 export interface Installation {
@@ -18,8 +15,6 @@ export interface Installation {
   updatedAt?: number;
   installSource: PluginManifest["installSource"];
   previous?: Installation;
-  /** 安装记录已切换，旧身份的数据清理完成前不得加载新包 */
-  resetData?: boolean;
 }
 
 const file = path.join(pluginsDir, "installed.json");
@@ -39,7 +34,7 @@ const installedManifest = async (id: string, record: Installation): Promise<Pack
 };
 
 /**
- * 读取静态清单，先完成上次中断的身份切换，启动时不导入插件入口
+ * 读取静态清单，启动时不导入插件入口
  * @returns 按安装顺序排列的可用包清单
  */
 export const readPackages = async (): Promise<Map<string, PackageManifest>> => {
@@ -64,7 +59,6 @@ export const readPackages = async (): Promise<Map<string, PackageManifest>> => {
   });
   const record = version.extend({
     previous: version.optional(),
-    resetData: z.boolean().optional(),
   });
   for (const [id, value] of Object.entries(saved.packages)) {
     const parsed = record.safeParse(value);
@@ -72,19 +66,11 @@ export const readPackages = async (): Promise<Map<string, PackageManifest>> => {
       pluginLog.warn("忽略无效的插件安装记录");
       continue;
     }
-    installs.set(id, parsed.data);
-  }
-  // 恢复中断的身份切换会重写整个索引，必须先读完其他插件的记录
-  for (const [id, current] of installs) {
+    const current = parsed.data;
+    installs.set(id, current);
     try {
-      const manifest = await installedManifest(id, current);
-      if (current.resetData) await resetInstallationData(manifest, current);
-      result.set(id, manifest);
+      result.set(id, await installedManifest(id, current));
     } catch {
-      if (current.resetData) {
-        pluginLog.warn("插件身份切换未完成，暂不加载", id);
-        continue;
-      }
       const previous = current.previous;
       const fallback = previous && (await installedManifest(id, previous).catch(() => undefined));
       if (previous && fallback) {
@@ -122,22 +108,6 @@ export const saveInstallation = (manifest: PackageManifest, record?: Installatio
   writeFileSync(file, JSON.stringify({ packages: Object.fromEntries(next) }));
   if (record) installs.set(manifest.id, record);
   else installs.delete(manifest.id);
-};
-
-/**
- * 清理已确认更换身份的旧数据，中途退出时下次启动在注册前继续
- * @param manifest - 即将接管该标识的插件
- * @param record - 已经写入安装目录的新版本
- */
-export const resetInstallationData = async (
-  manifest: PackageManifest,
-  record: Installation,
-): Promise<void> => {
-  const { id } = manifest;
-  await pluginStorageDrop(id);
-  await dropPluginSessions(id);
-  forgetPreferences(id, { keepEnabled: true });
-  saveInstallation(manifest, { ...record, resetData: undefined });
 };
 
 /** 用户确认切换时需要展示的平台与现有提供方 */

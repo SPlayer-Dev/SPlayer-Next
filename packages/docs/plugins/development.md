@@ -8,7 +8,7 @@
 
 ## 工作原理 {#runtime}
 
-构建时，SDK 读取插件声明，按 `handlers` 中实际实现的方法生成 `manifest.json`。播放器从清单中读取菜单、设置、权限和平台能力，首次调用时才加载 `index.mjs`。声明了播放事件的插件会在启用后提前加载
+构建时，SDK 读取插件声明，按各业务模块实现的方法生成 `manifest.json`。播放器从清单中读取菜单、设置、权限和平台能力，首次调用时才加载 `index.mjs`。声明了播放事件的插件会在启用后提前加载
 
 所有插件共用一个独立的 Node.js 进程，可以直接导入 Node.js 内置模块和 npm 包
 
@@ -76,7 +76,7 @@ my-plugin/
 
 ## 声明能力 {#capabilities}
 
-播放器调用平台的 `handlers` 和插件的 `menuClick`。插件通过 `context` 调用播放器提供的服务，例如从 [播放队列](/plugins/player#get-queue) 读取曲目，或 [搜索本地曲库](/plugins/host#search-library)
+播放器调用平台的业务方法 和插件的 `menuClick`。插件通过 `context` 调用播放器提供的服务，例如从 [播放队列](/plugins/player#get-queue) 读取曲目，或 [搜索本地曲库](/plugins/host#search-library)
 
 首次加载时，播放器等待 [`activate(context)`](/plugins/api#activate) 完成，再分发请求。事件订阅、连接和定时器在此初始化，在 `deactivate()` 中释放。构建工具也会执行模块顶层代码，顶层只放声明和无副作用的初始化
 
@@ -128,10 +128,10 @@ pnpm dlx skills add SPlayer-Dev/SPlayer-Next
 ```text
 请使用 splayer-plugin 技能，帮我基于 @splayer/sdk 开发一个在线音源插件，平台 ID 为 demo：
 
-- 参考「在线音源」文档的插件结构，拆分为入口、handlers 和 api 请求模块
+- 参考「在线音源」文档的插件结构，拆分为入口、业务模块和请求客户端
 - 实现 search.tracks 单曲搜索，把平台返回的秒数时长转换为毫秒
 - 实现 playback.resolve 解析音频播放地址，试听片段标记 isTrial: true
-- 实现 lyrics.get 返回 LRC 歌词，并在平台声明中设置 lyricFormats: ["lrc"]
+- 实现 lyrics.get 返回 LRC 歌词，并在 lyrics 模块中设置 formats: ["lrc"]
 
 写完后运行 pnpm check 和 pnpm build，核对 dist/manifest.json 和生成的 .spkg 文件
 ```

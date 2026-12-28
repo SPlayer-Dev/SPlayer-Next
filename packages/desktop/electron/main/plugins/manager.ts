@@ -14,7 +14,6 @@ import { removeVersion, withPackage } from "./loader";
 import {
   type PlatformConflict,
   installation,
-  resetInstallationData,
   saveInstallation,
   type Installation,
 } from "./packages";
@@ -29,22 +28,19 @@ import { pluginRegistry, type PluginRuntime } from "./registry";
  * @param manifest - 待安装或启用的插件清单
  * @param hash - 候选包摘要
  * @param conflicts - 会被接管的平台
- * @param resetData - 是否会删除旧数据
  * @param confirmed - 前端已确认的变更快照
  * @returns 需要用户作出选择时返回变更详情
  */
-const checkChanges = (
+const checkConflicts = (
   manifest: PackageManifest,
   hash: string,
   conflicts: PlatformConflict[],
-  resetData: boolean,
   confirmed?: string,
 ): PluginActionResult | undefined => {
-  if (!confirmed && !resetData && !conflicts.length) return;
+  if (!confirmed && !conflicts.length) return;
   const snapshot = JSON.stringify([
     hash,
     installation(manifest.id)?.hash,
-    resetData,
     conflicts.map(({ platform, provider }) => [platform.id, provider.id, provider.version]),
   ]);
   if (confirmed) {
@@ -56,7 +52,6 @@ const checkChanges = (
     confirmation: {
       snapshot,
       name: manifest.name,
-      resetData,
       conflicts: conflicts.map(({ platform, provider }) => ({
         platform: platform.name,
         provider: provider.name,
@@ -68,7 +63,7 @@ const checkChanges = (
 /** 仅负责用户发起的安装、启停、更新和卸载，运行时分发由插件目录负责 */
 class PluginManager {
   /**
-   * 校验后切换版本，只有作者和渠道未变的更新才允许回退
+   * 校验后切换版本，保留可回退的旧版本
    * @param source - 发行包路径或已下载的包内容
    * @param channel - 发行包安装渠道
    * @param confirmed - 已确认的变更快照
@@ -93,36 +88,34 @@ class PluginManager {
         )
           throw new Error("候选包内容已变更，请重新检查");
         const old = pluginRegistry.getRuntime(id);
-        const identityChanged = old
-          ? old.manifest.author !== manifest.author || old.manifest.installSource !== channel
-          : !!installation(id);
         const enabled = store.get("plugins.enabled")[id] !== false;
-        const conflicts = enabled
-          ? pluginRegistry.conflicts(manifest, identityChanged ? undefined : old?.definition)
-          : [];
-        const pending = checkChanges(manifest, hash, conflicts, identityChanged, confirmed);
+        const conflicts = enabled ? pluginRegistry.conflicts(manifest, old?.definition) : [];
+        const pending = checkConflicts(manifest, hash, conflicts, confirmed);
         if (pending) return pending;
         if (pluginRegistry.closing) throw new Error("应用正在退出");
         if (expected?.hash && old?.update?.hash !== expected.hash)
           throw new Error("更新信息已变化，请重新检查");
         await commit();
         const record = installation(id);
-        if (record?.hash === hash && old && old.status.state !== "error" && !identityChanged)
+        if (
+          record?.hash === hash &&
+          old &&
+          old.status.state !== "error" &&
+          record.installSource === channel
+        )
           return { ok: true, id };
         const fallback = record?.previous ?? record;
-        const previous = old && !identityChanged && fallback?.hash !== hash ? fallback : undefined;
+        const previous = old && fallback?.hash !== hash ? fallback : undefined;
         const next: Installation = {
           hash,
           installSource: channel,
           installedAt: record?.installedAt ?? Date.now(),
           updatedAt: old ? Date.now() : undefined,
           previous,
-          resetData: identityChanged || undefined,
         };
         try {
           if (old) await pluginRegistry.detach(old, true);
           else if (!record) await dropPluginSessions(id);
-          // 写盘失败时旧包仍拥有完整的数据，不能在这里提前清除
           saveInstallation(manifest, next);
         } catch (error) {
           if (record && old && !old.enabled && enabled && !pluginRegistry.closing)
@@ -131,14 +124,6 @@ class PluginManager {
           if (hash !== record?.hash && hash !== record?.previous?.hash)
             await removeVersion(hash).catch(() => pluginLog.warn("候选插件版本清理失败", id));
           throw error;
-        }
-        if (identityChanged) {
-          try {
-            await resetInstallationData(manifest, next);
-          } catch (error) {
-            pluginRegistry.forget(id);
-            throw error;
-          }
         }
         pluginRegistry.attach(manifest, next, enabled, conflicts);
         for (const unused of [record?.hash, record?.previous?.hash]) {
@@ -288,7 +273,7 @@ class PluginManager {
       if (rt.enabled === enabled && rt.status.state !== "error") return { ok: true, id };
       if (enabled) {
         const conflicts = pluginRegistry.conflicts(rt.definition);
-        const pending = checkChanges(rt.manifest, rt.manifest.hash, conflicts, false, confirmed);
+        const pending = checkConflicts(rt.manifest, rt.manifest.hash, conflicts, confirmed);
         if (pending) return pending;
         if (pluginRegistry.closing) throw new Error("应用正在退出");
         pluginRegistry.attach(rt.definition, installation(id)!, true, conflicts);
@@ -312,7 +297,7 @@ class PluginManager {
       await pluginRegistry.detach(rt);
       await dropPluginSessions(id);
       if (!keepData) await pluginStorageDrop(id);
-      forgetPreferences(id, { keepData });
+      forgetPreferences(id, keepData);
       saveInstallation(rt.definition);
       pluginRegistry.forget(id);
       await removeVersion(record.hash);

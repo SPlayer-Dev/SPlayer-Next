@@ -31,8 +31,8 @@ import type { LyricFormat } from "lyric-kit";
  */
 const matchLocalLyric = (track: Track, order?: LyricFormat[]) =>
   findLocalLyric(track, order, [
-    { id: "first", pluginId: "test.first", ttml: "alpha" },
-    { id: "second", pluginId: "test.second", ttml: "beta" },
+    { id: "first", pluginId: "test.first", lyrics: { ttmlPrefix: "alpha" } },
+    { id: "second", pluginId: "test.second", lyrics: { ttmlPrefix: "beta" } },
   ]);
 
 const song: Track = {

@@ -6,11 +6,11 @@ pageClass: plugin-api
 
 Integrate account authentication into your platform: declare login options, maintain session state, and support manual, web or QR sign-in along with daily check-ins.
 
-The examples below assume you have wrapped your platform's HTTP endpoints in an `api` client. See [Implementing handlers](/en/plugins/api#handlers) for how `handlers` are wired up.
+The examples use an `api` client for requests. See [Implementing modules](/en/plugins/api#modules) for registration.
 
 ## Account options {#options}
 
-Add an `auth` object alongside `handlers` on your platform definition to configure how account IDs are labeled and which login methods are offered. In this example, the account ID is labeled `UID` and two QR options are shown—whichever the user picks, its `key` is passed to your QR handlers as `method`:
+Add an `auth` object on your platform definition to configure how account IDs are labeled and which login methods are offered. In this example, the account ID is labeled `UID` and two QR options are shown—whichever the user picks, its `key` is passed to your QR handlers as `method`:
 
 ```ts
 const auth = {
@@ -40,8 +40,9 @@ The player manages credentials centrally via [`context.session`](/en/plugins/hos
 Called on startup, platform switch or periodic checks to verify whether the credentials in `context.session.credentials` are still valid.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.status"(_, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async status(_, { session, signal }) {
     // Skip network requests when no credentials are stored
     if (!Object.keys(session.credentials).length) return { state: "guest" };
 
@@ -83,8 +84,9 @@ const handlers: Partial<PlatformActions> = {
 Implement this if your platform supports token or cookie renewal. On success, call `context.session.replace(credentials)` with the **full** new credentials and omit the second argument (passing `"login"` would treat renewal as a brand-new sign-in).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.refresh"(_, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async refresh(_, { session, signal }) {
     const res = await api.refresh(session.credentials, signal);
 
     // Clear the session only when the service explicitly confirms revocation/expiry
@@ -111,8 +113,9 @@ const handlers: Partial<PlatformActions> = {
 Optional remote sign-out hook. When the user signs out, the player clears local credentials first and passes the previous credentials to this handler so you can invalidate the remote session.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.logout"(_, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async logout(_, { session, signal }) {
     await api.logout(session.credentials, signal);
   },
 };
@@ -129,8 +132,9 @@ const handlers: Partial<PlatformActions> = {
 Called when the user submits manually entered credentials (such as cookies or a token) in settings. Pair this with `auth.cookieHint` to guide users on the expected format.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.login"({ value }, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async login({ value }, { session, signal }) {
     const credentials = await api.verifyToken(value.trim(), signal);
     if (!credentials) return false;
 
@@ -154,8 +158,9 @@ const handlers: Partial<PlatformActions> = {
 Use this when login requires interactive web flows. Requires `grant: ["web"]` on `definePlugin`. Open an isolated window with [`context.web.login`](/en/plugins/host#web-login) and verify the captured cookies before committing.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.web"(_, context) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async web(_, context) {
     const cookies = await context.web.login({
       url: "https://music.example.org/login",
       hosts: ["music.example.org"],
@@ -181,10 +186,10 @@ const handlers: Partial<PlatformActions> = {
 Replace the URLs and cookie names with your service details. This example assumes `/me` returns 2xx only for a valid session:
 
 ```ts
-import type { PlatformActions } from "@splayer/sdk";
+import type { PlatformAuth } from "@splayer/sdk";
 
 /** Capture cookies from a web window and verify the session */
-export const webLogin: PlatformActions["auth.web"] = async (_, context) => {
+export const webLogin: PlatformAuth["web"] = async (_, context) => {
   const credentials = await context.web.login({
     url: "https://music.example.org/login",
     hosts: ["music.example.org"],
@@ -217,8 +222,9 @@ To support QR sign-in, implement `auth.qrCreate`, `auth.qrCheck` and `auth.qrCom
 Called when the QR dialog opens or refreshes to request a QR key and payload from the platform.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCreate"({ method }, { signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCreate({ method }, { signal }) {
     const { id, url } = await api.createCode(method, signal);
     // `key` is passed back to check, commit and cancel calls
     return { key: id, content: url };
@@ -244,8 +250,9 @@ const handlers: Partial<PlatformActions> = {
 The player polls this handler every 1,500 ms after the previous check completes. Perform a single status check per call; if the platform issues credentials during polling, buffer them in memory until `auth.qrCommit`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCheck"({ method, key }, { signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCheck({ method, key }, { signal }) {
     const result = await api.pollCode(method, key, signal);
     if (result.expired) return { state: "expired" };
     if (result.confirmed) return { state: "success" };
@@ -286,8 +293,9 @@ const handlers: Partial<PlatformActions> = {
 Called immediately after `auth.qrCheck` returns `success`. Verify `method` and `key`, then persist the session via `context.session.replace(credentials, "login")`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCommit"({ method, key }, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCommit({ method, key }, { session, signal }) {
     const account = await api.confirmCode(method, key, signal);
     // Always commit the valid session even if profile is undefined
     session.replace(account.credentials, "login");
@@ -307,8 +315,9 @@ const handlers: Partial<PlatformActions> = {
 Called when the user closes the QR dialog, switches methods or refreshes the code. Clean up only the pending attempt for `key`—never clear an already committed session or other active codes.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCancel"({ method, key }, { signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCancel({ method, key }, { signal }) {
     await api.cancelCode(method, key, signal);
   },
 };
@@ -324,11 +333,11 @@ const handlers: Partial<PlatformActions> = {
 
 **Capability** `account.checkIn`
 
-Required when `checkIn` is declared on the platform definition to run daily rewards or point check-ins.
+Run the daily check-in for the current account.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "account.checkIn"({ userId, claimed }, { signal }) {
+const account: PlatformAccount = {
+  async checkIn({ userId, claimed }, { signal }) {
     const result = await api.checkIn(userId, { skipClaimed: claimed }, signal);
     if (result.alreadyClaimed) return "already";
     if (result.needCaptcha) return "verify";
@@ -344,4 +353,4 @@ const handlers: Partial<PlatformActions> = {
 
 **Returns** `CheckInResult` — `done`, `already` (already claimed today), `partial`, `verify` (needs extra verification), or `failed`.
 
-`checkIn.autoSetting` binds a platform switch key for automatic check-ins, while `checkIn.when` maps declared setting keys to expected boolean or option values—the check-in entry is shown only when all conditions match.
+`account.autoCheckInSetting` binds a platform switch key for automatic check-ins, while `account.checkInWhen` maps declared setting keys to expected boolean or option values—the check-in entry is shown only when all conditions match.

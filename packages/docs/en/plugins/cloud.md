@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 List cloud tracks and storage usage, delete or match cloud entries to catalog tracks, and upload local files with live progress updates.
 
-The examples below assume you have wrapped your platform's HTTP endpoints in an `api` client. See [Implementing handlers](/en/plugins/api#handlers) for how `handlers` are wired up.
+The examples use an `api` client for requests. See [Implementing modules](/en/plugins/api#modules) for registration.
 
 ## Files {#files}
 
@@ -14,14 +14,14 @@ The examples below assume you have wrapped your platform's HTTP endpoints in an 
 
 **Capability** `cloud.list`
 
-Paginate through the user's cloud tracks and storage quota. Set `cloudPageSize` on the platform definition to customize the page size (default 500, max 2,000).
+The plugin chooses the page size and returns `nextOffset` while more files are available.
 
 Keep paging offsets aligned with the **raw API response**: for instance, if 500 raw records are returned and 5 are filtered out, the next `nextOffset` must still be `offset + 500`. Even if a filtered page yields zero tracks, still return `nextOffset` whenever more records remain.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.list"({ userId, offset, limit }, { signal }) {
-    const page = await api.files(userId, offset, limit, signal);
+const cloud: PlatformCloud = {
+  async list({ userId, offset }, { signal }) {
+    const page = await api.files(userId, offset, 500, signal);
     // Mark cloud tracks with cloud: true; add ownerId for owner-only playback
     const tracks = page.tracks.map((track) => ({
       ...track,
@@ -44,7 +44,6 @@ const handlers: Partial<PlatformActions> = {
 | --------- | -------- | :------: | ----------------------------------------- |
 | `userId`  | `string` |   Yes    | Active account ID.                        |
 | `offset`  | `number` |   Yes    | Offset in the original list, initially 0. |
-| `limit`   | `number` |   Yes    | Integer page size from 1 to 2,000.        |
 
 **Returns** `CloudPage` — Use `0` for unavailable counts or capacity fields:
 
@@ -63,8 +62,8 @@ const handlers: Partial<PlatformActions> = {
 Delete one or more cloud files. Wait for server confirmation before returning, and throw an error if deletion fails.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.delete"({ ids }, { signal }) {
+const cloud: PlatformCloud = {
+  async delete({ ids }, { signal }) {
     const result = await api.deleteFiles(ids, signal);
     if (!result.ok) throw new Error(result.message);
   },
@@ -84,8 +83,8 @@ const handlers: Partial<PlatformActions> = {
 Link a cloud entry to a public catalog track so it inherits artwork, lyrics and comments. Note that the platform must also implement [`resource.track`](/en/plugins/catalog#resource-track) before the UI exposes this action.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.match"({ userId, id, matchedId }, { signal }) {
+const cloud: PlatformCloud = {
+  async match({ userId, id, matchedId }, { signal }) {
     await api.matchFile({ userId, fileId: id, songId: matchedId }, signal);
   },
 };
@@ -108,8 +107,8 @@ const handlers: Partial<PlatformActions> = {
 Upload a user-selected local audio file with a 30-minute timeout. The player validates the file and reads basic tags beforehand; stream the file from disk and abort immediately if `context.signal` fires.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cloud.upload"({ path, uploadId, tags }, { signal, emit }) {
+const cloud: PlatformCloud = {
+  async upload({ path, uploadId, tags }, { signal, emit }) {
     const file = await api.upload(path, tags, signal, (loaded, total) => {
       emit({
         kind: "upload",

@@ -5,81 +5,92 @@ import type { CommentSort } from "./comment.js";
 import type { PlatformSetting, SelectOption } from "./settings.js";
 import type { QualityLevel } from "./source.js";
 
-/** 在线平台的稳定标识，来源合法与当前已启用分别判断 */
+/** 平台唯一 ID，仅支持小写字母、数字、`_` 和 `-` */
 export type Platform = string;
 
-/** 用户可选择的扫码方式 */
+/** 扫码登录方式选项 */
 export interface QrMethod {
-  /** 平台内的扫码方式标识 */
+  /** 传给 `auth.qrCreate` 等回调的 `method` 标识 */
   key: string;
-  /** 扫码应用的名称，不含通用登录提示 */
+  /** 界面上显示的应用名称（如 `"网易云音乐"`） */
   label: string;
 }
 
-/** 登录界面的展示信息，实际可用方式取决于处理器 */
+/** 登录界面展示配置（实际支持的登录方式由 `auth` 模块实现的方法决定） */
 export interface AuthOptions {
-  /** 账号标识前的文案 */
+  /** 账号 ID 的显示标签（如 `"UID"`） */
   userIdLabel: string;
-  /** 手动输入凭据的格式提示 */
+  /** 手动输入凭据输入框的格式提示 */
   cookieHint?: string;
-  /** 扫码方式，只有一种时可省略 */
+  /** 可选的扫码方式（1–16 项），只有一种时可省略 */
   qrMethods?: QrMethod[];
 }
 
-/** 私人电台的一个具体场景 */
+/** 私人电台子场景 */
 export interface RadioScene extends SelectOption {
-  /** 场景分组的展示名称 */
+  /** 场景分组名称 */
   group?: string;
 }
 
-/** 私人电台的模式与可选场景 */
+/** 私人电台模式与子场景 */
 export interface RadioMode extends SelectOption {
-  /** 该模式可选择的子场景 */
+  /** 该模式下的子场景列表（最多 256 项） */
   scenes?: RadioScene[];
-  /** 对当前模式推荐方式的简要说明 */
+  /** 模式推荐说明 */
   description?: string;
 }
 
-/** 平台在安装、设置和选择器中公开的数据 */
+/** 主平台基础信息与各模块配置 */
 export interface PlatformMetadata {
-  /** 写入歌曲、歌单和历史的稳定平台 ID */
+  /** 平台唯一 ID，会作为 `source` 写入歌曲、歌单和播放历史 */
   id: Platform;
-  /** 界面直接显示的名称 */
+  /** 播放器界面显示的平台名称 */
   name: string;
-  /** 账号设置声明 */
+  /** 平台专属设置项（仅支持开关与单选），通过 `context.settings.get` 读取 */
   settings?: readonly PlatformSetting[];
-  /** 登录方式的展示信息 */
+  /** 登录界面展示配置 */
   auth?: AuthOptions;
-  /** 可用音质，省略时使用通用档位 */
-  qualities?: readonly QualityLevel[];
-  /** 按显示顺序声明评论分类，第一项为默认排序 */
-  commentSorts?: readonly CommentSort[];
-  /** 仅供应用未内置的评论排序使用的名称 */
-  commentLabels?: Record<string, string>;
-  /** 可返回的歌词格式 */
-  lyricFormats?: readonly LyricFormat[];
-  /** 控制播放记录的开关键，关闭时宿主不发出相关调用 */
-  recordSetting?: string;
-  /** AMLL TTML DB 索引前缀，对应元信息中的前缀加 MusicId */
-  ttml?: string;
-  /** 接收分享链接的精确主机名 */
-  hosts?: string[];
-  /** 接受的系统协议名称，不含冒号 */
-  protocols?: string[];
-  /** 私人电台支持的模式 */
-  radioModes?: RadioMode[];
-  /** 云盘原始列表的每页条数 */
-  cloudPageSize?: number;
-  /** 平台日期相对 UTC 的分钟偏移，省略时采用用户当地时间 */
+  /** 平台日期相对 UTC 的分钟偏移（−720 至 840），省略时使用用户本地时区 */
   utcOffset?: number;
-  /** 每日推荐切换小时，默认零点 */
-  dailyHour?: number;
-  /** 签到入口与自动签到开关 */
-  checkIn?: {
-    /** 控制自动签到的设置键 */
-    autoSetting?: string;
-    /** 仅在对应的设置全部匹配时显示 */
-    when?: Record<string, string | boolean>;
+  /** 播放与下载配置 */
+  playback?: {
+    /** 支持的音质档位，省略时使用通用档位 */
+    qualities?: readonly QualityLevel[];
+    /** 控制是否上报听歌记录的平台设置开关键 */
+    recordSetting?: string;
+  };
+  /** 歌词配置 */
+  lyrics?: {
+    /** 支持的歌词格式（1–8 项，必填） */
+    formats: readonly LyricFormat[];
+    /** AMLL TTML DB 元信息中 MusicId 的索引前缀 */
+    ttmlPrefix?: string;
+  };
+  /** 评论区配置 */
+  comments?: {
+    /** 支持的评论排序列表（1–3 项），首项为默认排序 */
+    sorts: readonly CommentSort[];
+  };
+  /** 分享链接与协议配置 */
+  link?: {
+    /** 可解析的分享链接域名（小写，最多 64 项） */
+    hosts?: string[];
+    /** 可接管的自定义协议名（不含冒号，最多 16 项） */
+    protocols?: string[];
+  };
+  /** 个性推荐配置 */
+  recommend?: {
+    /** 私人电台模式列表（最多 32 项） */
+    radioModes?: RadioMode[];
+    /** 每日推荐刷新小时（0–23，默认 0） */
+    dailyHour?: number;
+  };
+  /** 账号签到配置 */
+  account?: {
+    /** 控制自动签到的平台设置开关键 */
+    autoCheckInSetting?: string;
+    /** 满足所有设置条件时才显示签到入口 */
+    checkInWhen?: Record<string, string | boolean>;
   };
 }
 
@@ -89,15 +100,88 @@ export interface PlatformDescriptor extends PlatformMetadata {
   capabilities: PlatformCapability[];
 }
 
-/** 作者定义的独立平台 */
+/** 从统一分发标识提取模块内的方法名，保留每个方法的参数及返回类型 */
+type ModuleMethods<Group extends string, Actions = PlatformActions> = {
+  [Key in keyof Actions as Key extends `${Group}.${infer Method}` ? Method : never]?: Actions[Key];
+};
+
+/** 登录与会话模块 */
+export type PlatformAuth = PlatformMetadata["auth"] & ModuleMethods<"auth">;
+
+/** 账号签到模块 */
+export type PlatformAccount = PlatformMetadata["account"] & ModuleMethods<"account">;
+
+/** 搜索与建议模块 */
+export type PlatformSearch = ModuleMethods<"search">;
+
+/** 音乐资源详情模块 */
+export type PlatformResource = ModuleMethods<"resource">;
+
+/** 播放、下载与听歌记录模块 */
+export type PlatformPlayback = PlatformMetadata["playback"] & ModuleMethods<"playback">;
+
+/** 歌词查询模块 */
+export type PlatformLyrics = PlatformMetadata["lyrics"] & ModuleMethods<"lyrics">;
+
+/** 评论与回复模块 */
+export type PlatformComments = PlatformMetadata["comments"] & ModuleMethods<"comments">;
+
+/** 封面与动态封面模块 */
+export type PlatformCover = ModuleMethods<"cover">;
+
+/** 个人音乐库模块 */
+export type PlatformLibrary = ModuleMethods<"library">;
+
+/** 云盘模块 */
+export type PlatformCloud = ModuleMethods<"cloud">;
+
+/** 发现模块 */
+export type PlatformDiscover = ModuleMethods<"discover">;
+
+/** 个性推荐模块 */
+export type PlatformRecommend = PlatformMetadata["recommend"] & ModuleMethods<"recommend">;
+
+/** 听歌识曲模块 */
+export type PlatformRecognition = ModuleMethods<"recognition">;
+
+/** 链接解析与分享模块 */
+export type PlatformLinks = PlatformMetadata["link"] & ModuleMethods<"link">;
+
+/** 主平台定义，可按需实现各业务模块 */
 export interface PlatformDefinition extends PlatformMetadata {
-  /** 自有平台声明 id，不同时声明补充目标 */
+  /** 主平台不可同时指定 `target` */
   target?: never;
-  /** 仅列出当前平台真正实现的业务操作 */
-  handlers: Partial<PlatformActions>;
+  /** 登录与会话管理 */
+  auth?: PlatformAuth;
+  /** 每日签到 */
+  account?: PlatformAccount;
+  /** 关键词搜索与搜索建议 */
+  search?: PlatformSearch;
+  /** 单曲、歌手、专辑与歌单详情 */
+  resource?: PlatformResource;
+  /** 播放、下载与听歌记录 */
+  playback?: PlatformPlayback;
+  /** 歌词获取与匹配 */
+  lyrics?: PlatformLyrics;
+  /** 歌曲评论与楼中楼回复 */
+  comments?: PlatformComments;
+  /** 静态封面与动态封面 */
+  cover?: PlatformCover;
+  /** 个人歌单、收藏与喜欢 */
+  library?: PlatformLibrary;
+  /** 账号云盘与上传 */
+  cloud?: PlatformCloud;
+  /** 发现页歌单、歌手与新碟卡片 */
+  discover?: PlatformDiscover;
+  /** 每日推荐、访客推荐、私人电台与心动模式 */
+  recommend?: PlatformRecommend;
+  /** 听歌识曲指纹匹配 */
+  recognition?: PlatformRecognition;
+  /** 分享链接解析与生成 */
+  link?: PlatformLinks;
 }
 
-/** 允许其他插件为已有平台补充的公开媒体能力，账号与写操作由平台自身持有 */
+/** 允许平台扩展补充的 6 项公开媒体能力（账号与写操作仅限主平台） */
 export const EXTENSION_CAPABILITIES = [
   "playback.resolve",
   "playback.download",
@@ -107,35 +191,47 @@ export const EXTENSION_CAPABILITIES = [
   "cover.motion",
 ] as const satisfies readonly PlatformCapability[];
 
-/** 补充插件可实现的能力名称 */
+/** 平台扩展可实现的能力标识 */
 export type ExtensionCapability = (typeof EXTENSION_CAPABILITIES)[number];
 
-/** 依附于已有平台，不创建账号、平台设置或新的资源来源 */
+/** 平台扩展元数据（依附于已有平台，不创建账号或独立来源） */
 interface ExtensionMetadata {
-  /** 目标平台 ID，与曲目的 source 一致 */
+  /** 目标平台 ID，与曲目的 `source` 一致 */
   target: Platform;
-  /** 此提供方支持的音质 */
-  qualities?: readonly QualityLevel[];
-  /** 此提供方支持的歌词格式 */
-  lyricFormats?: readonly LyricFormat[];
-}
-
-/** 作者为已有平台实现的媒体能力 */
-export interface PlatformExtension extends ExtensionMetadata {
-  /** 使用目标平台的身份，不注册新的平台 ID */
-  id?: never;
-  /** 与主平台共用请求和结果类型，仅实现需要补充的方法 */
-  handlers: {
-    /** 补充实现复用同名能力的参数和返回值，无法读写主平台的会话 */
-    [K in ExtensionCapability]?: (
-      query: PlatformInput<K>,
-      context: ExtensionContext,
-    ) => ReturnType<PlatformActions[K]>;
+  /** 补充音质配置 */
+  playback?: {
+    /** 支持的音质档位 */
+    qualities?: readonly QualityLevel[];
+  };
+  /** 补充歌词配置 */
+  lyrics?: {
+    /** 支持的歌词格式 */
+    formats: readonly LyricFormat[];
   };
 }
 
-/** 静态清单中的平台补充声明 */
+/** 扩展方法签名，接收不含账号会话的 `ExtensionContext` */
+type ExtensionActions = {
+  [K in ExtensionCapability]: (
+    query: PlatformInput<K>,
+    context: ExtensionContext,
+  ) => ReturnType<PlatformActions[K]>;
+};
+
+/** 平台扩展定义，用于为已有平台补充播放、歌词或封面能力 */
+export interface PlatformExtension extends ExtensionMetadata {
+  /** 平台扩展不可同时声明 `id` */
+  id?: never;
+  /** 补充播放与下载地址 */
+  playback?: ExtensionMetadata["playback"] & ModuleMethods<"playback", ExtensionActions>;
+  /** 补充歌词获取与匹配 */
+  lyrics?: ExtensionMetadata["lyrics"] & ModuleMethods<"lyrics", ExtensionActions>;
+  /** 补充静态或动态封面 */
+  cover?: ModuleMethods<"cover", ExtensionActions>;
+}
+
+/** 清单中的平台扩展描述 */
 export interface ExtensionDescriptor extends ExtensionMetadata {
-  /** 从补充处理器提取的能力 */
+  /** 从模块方法提取的能力标识列表 */
   capabilities: ExtensionCapability[];
 }

@@ -1,20 +1,20 @@
 import type { Platform } from "./platform.js";
 import type { LyricFormat, LyricInput } from "lyric-kit";
 
-/** 歌词来源自定义的标识映射，键名由来源约定，值为标识字符串，缺失时为 `undefined` */
+/** 传回 `lyrics.get` 的附加匹配字段 */
 export interface LyricMatchExtra {
-  /** 歌词库中的备用索引，优先于平台歌曲 ID */
+  /** TTML 歌词库备用索引，优先于歌曲 ID */
   ttmlId?: string;
-  /** 仅由该平台解释的其他匹配信息 */
+  /** 平台自定义的其他字符串字段 */
   [key: string]: string | undefined;
 }
 
-/** 在线歌词匹配结果，沿用 `LyricInput` 的主歌词、翻译和注音原文 */
+/** 歌词获取结果（包含主歌词、翻译与注音原文，解析与同步由播放器负责） */
 export interface LyricMatchResult extends LyricInput {
-  /** 实际提供歌词的在线平台 ID，可能与曲目来源不同 */
+  /** 提供歌词的平台 ID（建议传 `context.platformId`） */
   platform: Platform;
-  /** 主歌词 `content` 的格式，匹配成功时必须明确指定 */
+  /** 主歌词格式，必须在平台 `lyrics.formats` 中声明 */
   format: LyricFormat;
-  /** 来源再次查询同一份歌词时需要保留的附加标识 */
+  /** 再次查询同一歌词时保留的附加字段 */
   extra?: LyricMatchExtra;
 }

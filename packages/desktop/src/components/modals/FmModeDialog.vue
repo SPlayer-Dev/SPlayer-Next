@@ -23,7 +23,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const status = useStatusStore();
 
-const modes = computed(() => getPlatformAdapter(fmProvider.value)?.radioModes ?? []);
+const modes = computed(() => getPlatformAdapter(fmProvider.value)?.recommend?.radioModes ?? []);
 const activeMode = ref<string>();
 const activeSubMode = ref<string>();
 const switching = ref(false);

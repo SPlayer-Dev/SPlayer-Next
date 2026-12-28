@@ -9,8 +9,8 @@ description: 使用 @splayer/sdk 开发、调试或打包 SPlayer 插件。适�
 
 ## 选择入口
 
-- **新增平台**　在 `platforms` 中声明 `id`、`name` 和 `handlers`。仅提供搜索的独立服务也可以注册平台
-- **扩展已有平台**　在 `platforms` 中声明 `target` 和 `handlers`。先核对 SDK 的 `EXTENSION_CAPABILITIES`，避免重复注册主平台
+- **新增平台**　在 `platforms` 中声明 `id`、`name` 和业务模块。仅提供搜索的独立服务也可以注册平台
+- **扩展已有平台**　在 `platforms` 中声明 `target` 和补充模块。先核对 SDK 的 `EXTENSION_CAPABILITIES`，避免重复注册主平台
 - **工具插件**　用 `menus`、`menuClick` 或 `events`、`activate`。不需要平台时省略 `platforms`
 
 涉及平台或扩展时，按需读 [平台接入与排查](references/platforms.md)。工具插件从 `PluginDefinition` 和 `PluginContext` 查起。菜单参数和返回值见 `MenuClickReq`、`MenuClickRes`，跨平台搜索见 `OnlineSearchOptions`、`OnlineSearchResult`，播放控制和事件见 `PluginPlayerApi`
@@ -25,7 +25,7 @@ cd org.example.music
 pnpm install
 ```
 
-`platform` 和 `extension` 模板默认不注册能力。新增平台填写 `id` 和 `name`，扩展已有平台填写 `target`，两者都需在 `handlers` 中实现至少一项能力
+`platform` 和 `extension` 模板默认不注册能力。新增平台填写 `id` 和 `name`，扩展已有平台填写 `target`，两者都需在对应的业务模块中实现至少一项能力
 
 从 `@splayer/sdk` 根入口导入类型和函数。模板采用 NodeNext，本地 TypeScript 模块的导入路径写 `.js`。SDK 构建时会执行入口以生成清单，模块顶层只做声明，连接、定时器和订阅放在生命周期或首次调用中
 

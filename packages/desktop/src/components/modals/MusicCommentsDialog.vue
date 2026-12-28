@@ -26,7 +26,7 @@ interface FloorReplyState {
 const PAGE_LIMIT = 20;
 const REPLY_LIMIT = 5;
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const status = useStatusStore();
 
 const sourceTabs = computed(() =>
@@ -62,16 +62,14 @@ const selectedSource = computed(
   () => sourceTabs.value.find((source) => source.key === sourceId.value)?.platform,
 );
 const currentSort = computed(() => {
-  const sorts = selectedSource.value?.commentSorts;
+  const sorts = selectedSource.value?.comments?.sorts;
   const current = sortBySource.get(sourceId.value);
   return current && sorts?.includes(current) ? current : sorts?.[0];
 });
 const sortOptions = computed(() =>
-  (selectedSource.value?.commentSorts ?? []).map((key) => ({
+  (selectedSource.value?.comments?.sorts ?? []).map((key) => ({
     value: key,
-    label: te("comments.sort." + key)
-      ? t("comments.sort." + key)
-      : (selectedSource.value?.commentLabels?.[key] ?? key),
+    label: t("comments.sort." + key),
   })),
 );
 
@@ -280,7 +278,7 @@ const selectSource = (key: string): void => {
  * @param key - 菜单选中的排序键
  */
 const selectSort = (key: string | number | boolean): void => {
-  const sort = selectedSource.value?.commentSorts?.find((value) => value === key);
+  const sort = selectedSource.value?.comments?.sorts?.find((value) => value === key);
   if (!sort || sort === currentSort.value) return;
   sortBySource.set(sourceId.value, sort);
   refresh();

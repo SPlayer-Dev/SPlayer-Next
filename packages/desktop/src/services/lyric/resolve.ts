@@ -117,7 +117,7 @@ const platformCanUpgrade = (
 ): boolean => {
   const localIdx = formatOrder.indexOf(localFormat);
   if (localIdx === -1) return true;
-  for (const format of getPlatformAdapter(platform)?.lyricFormats ?? []) {
+  for (const format of getPlatformAdapter(platform)?.lyrics?.formats ?? []) {
     const idx = formatOrder.indexOf(format);
     if (idx !== -1 && idx < localIdx) return true;
   }
@@ -242,7 +242,7 @@ const resolveVerifiedOnline = async (
    * @returns 该平台是否可能提供更优的歌词
    */
   const canBeatBest = (platform: Platform): boolean =>
-    (getPlatformAdapter(platform)?.lyricFormats ?? []).some(
+    (getPlatformAdapter(platform)?.lyrics?.formats ?? []).some(
       (format) => formatRank(format) < bestRank,
     );
 
@@ -383,7 +383,9 @@ export const resolveTTMLOverlay = async (
 ): Promise<ResolvedLyric | null> => {
   if (track.ownerId) return null;
   if (!shouldTryTTMLByFormat(baseline?.format ?? null)) return null;
-  const platforms = platformIds.value.filter((platform) => getPlatformAdapter(platform)?.ttml);
+  const platforms = platformIds.value.filter(
+    (platform) => getPlatformAdapter(platform)?.lyrics?.ttmlPrefix,
+  );
   const candidates = await Promise.all(
     platforms.map(async (platform) => ({
       platform,

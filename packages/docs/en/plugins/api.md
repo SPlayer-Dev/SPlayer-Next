@@ -48,7 +48,7 @@ export default definePlugin({
 | `id`          | `string`                                      |   Yes    | Stable identifier for installation, updates and storage, e.g. `org.example.music`.                             |
 | `name`        | `string`                                      |   Yes    | Display name in the plugin manager, 1–160 characters.                                                          |
 | `description` | `string`                                      |    No    | Description, up to 8,192 characters.                                                                           |
-| `author`      | `string`                                      |    No    | Public author name, up to 160 characters. Changing the author triggers installation confirmation.              |
+| `author`      | `string`                                      |    No    | Public author name, 1–160 characters.                                                                          |
 | `homepage`    | `string`                                      |    No    | HTTP or HTTPS project URL.                                                                                     |
 | `updateUrl`   | `string`                                      |    No    | Direct `.spkg` download URL for update checks. Use HTTPS for releases.                                         |
 | `changelog`   | `string`                                      |    No    | Release notes, up to 8,192 characters.                                                                         |
@@ -185,7 +185,7 @@ Called on deactivation after the player aborts the lifetime `signal` and clears 
 
 ## Platform registration {#platforms}
 
-A main platform declares `{ id, name, handlers }` and implements at least one method. Its `id` is stored as `source` on tracks, playlists and history. Only one main provider can be active for a given platform ID at a time.
+Each main platform in `platforms` requires an `id`, a `name` and at least one method in any module. Its `id` is stored as `source` on tracks, playlists and history. Only one main provider can be active for a given platform ID at a time.
 
 Note that [`search.tracks`](/en/plugins/catalog#search-tracks) must always return a full paging object—even when nothing matches, return `{ items: [], total: 0, nextOffset: 0, hasMore: false }`:
 
@@ -199,9 +199,9 @@ export default definePlugin({
     {
       id: "demo",
       name: "Demo",
-      handlers: {
+      search: {
         /** Match the sample track by title */
-        "search.tracks"({ keyword, offset }, { platformId }) {
+        tracks({ keyword, offset }, { platformId }) {
           const track = {
             id: "42",
             source: platformId,
@@ -223,36 +223,34 @@ export default definePlugin({
 });
 ```
 
-See [Online music source](/en/plugins/platform) for a full service integration. These optional fields sit alongside `handlers`:
+Each module groups its options and methods. For example, the `lyrics` object contains the `formats` array and the `get` method. See [Online music source](/en/plugins/platform) for a complete project.
 
-| Field           | Type                          | Purpose                                                                       |
-| --------------- | ----------------------------- | ----------------------------------------------------------------------------- |
-| `auth`          | `AuthOptions`                 | [Login methods and account label](/en/plugins/account)                        |
-| `settings`      | `PlatformSetting[]`           | [Platform settings read via `context.settings.get`](/en/plugins/api#settings) |
-| `checkIn`       | `PlatformMetadata["checkIn"]` | [Automatic check-in switch and visibility](/en/plugins/account)               |
-| `qualities`     | `QualityLevel[]`              | [Available audio qualities](/en/plugins/media#playback)                       |
-| `recordSetting` | `string`                      | [Switch key for listening history](/en/plugins/media#playback)                |
-| `lyricFormats`  | `LyricFormat[]`               | [Supported lyric formats](/en/plugins/media#lyrics)                           |
-| `ttml`          | `string`                      | [TTML index prefix](/en/plugins/media#lyrics)                                 |
-| `commentSorts`  | `CommentSort[]`               | [Comment order, default first](/en/plugins/media#comments)                    |
-| `commentLabels` | `Record<string, string>`      | [Custom sort labels](/en/plugins/media#comments)                              |
-| `hosts`         | `string[]`                    | [Hosts for shared URLs](/en/plugins/catalog#link-parse)                       |
-| `protocols`     | `string[]`                    | [URL schemes without colons](/en/plugins/catalog#link-parse)                  |
-| `cloudPageSize` | `number`                      | [Cloud page size, default 500](/en/plugins/cloud#cloud-list)                  |
-| `radioModes`    | `RadioMode[]`                 | [Radio modes and scenes](/en/plugins/discovery#recommendations)               |
-| `utcOffset`     | `number`                      | [UTC offset in minutes](/en/plugins/discovery#recommendations)                |
-| `dailyHour`     | `number`                      | [Daily refresh hour, default 0](/en/plugins/discovery#recommendations)        |
+| Field                    | Type                | Purpose                                                                       |
+| ------------------------ | ------------------- | ----------------------------------------------------------------------------- |
+| `auth`                   | `PlatformAuth`      | [Login methods and account label](/en/plugins/account)                        |
+| `settings`               | `PlatformSetting[]` | [Platform settings read via `context.settings.get`](/en/plugins/api#settings) |
+| `account`                | `PlatformAccount`   | [Automatic check-in switch and visibility](/en/plugins/account)               |
+| `playback.qualities`     | `QualityLevel[]`    | [Available audio qualities](/en/plugins/media#playback)                       |
+| `playback.recordSetting` | `string`            | [Switch key for listening history](/en/plugins/media#playback)                |
+| `lyrics.formats`         | `LyricFormat[]`     | [Supported lyric formats](/en/plugins/media#lyrics)                           |
+| `lyrics.ttmlPrefix`      | `string`            | [TTML index prefix](/en/plugins/media#lyrics)                                 |
+| `comments.sorts`         | `CommentSort[]`     | [Comment order, default first](/en/plugins/media#comments)                    |
+| `link.hosts`             | `string[]`          | [Hosts for shared URLs](/en/plugins/catalog#link-parse)                       |
+| `link.protocols`         | `string[]`          | [URL schemes without colons](/en/plugins/catalog#link-parse)                  |
+| `recommend.radioModes`   | `RadioMode[]`       | [Radio modes and scenes](/en/plugins/discovery#recommendations)               |
+| `utcOffset`              | `number`            | [UTC offset in minutes](/en/plugins/discovery#recommendations)                |
+| `recommend.dailyHour`    | `number`            | [Daily refresh hour, default 0](/en/plugins/discovery#recommendations)        |
 
 ### Extend a platform
 
-To supplement an existing platform with artwork, lyrics or comments without replacing it, use a [platform extension](/en/plugins/extension) (`{ target, handlers, qualities?, lyricFormats? }`) covering [six media capabilities](/en/plugins/extension#extensions). A package cannot repeat an ID across `id` and `target`.
+To supplement an existing platform with artwork, lyrics or audio URLs without replacing it, use a [platform extension](/en/plugins/extension) covering [six media capabilities](/en/plugins/extension#extensions). A package cannot repeat an ID across `id` and `target`.
 
 ```ts
 {
   target: "demo",
-  handlers: {
+  cover: {
     /** Build an artwork URL from the target track ID */
-    "cover.get"({ track }) {
+    get({ track }) {
       if (!track.id) return null;
       return `https://music.example.org/covers/${encodeURIComponent(track.id)}.jpg`;
     },
@@ -260,20 +258,20 @@ To supplement an existing platform with artwork, lyrics or comments without repl
 }
 ```
 
-## Implementing handlers {#handlers}
+## Implementing modules {#modules}
 
-Every platform method has the signature `(query, context) => result` and may return synchronously or return a `Promise`. Each method's **Parameters** section lists the fields of `query` (`?` marks optional fields). Methods with no input receive `undefined` as the first argument, e.g. `"auth.status"(_, context)`.
+Every platform method has the signature `(query, context) => result` and may return synchronously or return a `Promise`. Each method's **Parameters** section lists the fields of `query` (`?` marks optional fields). Methods with no input receive `undefined` as the first argument, e.g. `status(_, context)`.
 
-Inline handlers inside `definePlugin` are inferred automatically. When splitting handlers into separate files, type them with `PlatformActions`:
+TypeScript infers method signatures inside `definePlugin`. Use the module type when moving methods to another file.
 
 ::: code-group
 
 ```ts [src/audio.ts]
-import type { PlatformActions } from "@splayer/sdk";
+import type { PlatformPlayback } from "@splayer/sdk";
 
-export const handlers: Partial<PlatformActions> = {
+export const playback: PlatformPlayback = {
   /** Build an audio URL from the track ID */
-  "playback.resolve"({ track }) {
+  resolve({ track }) {
     return {
       url: `https://music.example.org/audio/${encodeURIComponent(track.id)}.mp3`,
       isTrial: false,
@@ -284,12 +282,12 @@ export const handlers: Partial<PlatformActions> = {
 
 ```ts [src/index.ts]
 import { definePlugin } from "@splayer/sdk";
-import { handlers } from "./audio.js";
+import { playback } from "./audio.js";
 
 export default definePlugin({
   id: "org.example.audio",
   name: "Demo Audio",
-  platforms: [{ id: "demo", name: "Demo", handlers }],
+  platforms: [{ id: "demo", name: "Demo", playback }],
 });
 ```
 
@@ -310,4 +308,4 @@ To extract the input or return type of a single method, use `PlatformInput<"play
 | `version`                  | Semantic version from `package.json`.                                                         |
 | `apiVersion`               | Plugin API version set by the SDK. The player only loads plugins with a matching API version. |
 | `entry`                    | ESM entry in the package root, `index.mjs` by default.                                        |
-| `platforms[].capabilities` | Sorted method names from each platform’s `handlers`.                                          |
+| `platforms[].capabilities` | Sorted module and method names, such as `playback.resolve`.                                   |

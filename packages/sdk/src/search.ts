@@ -2,84 +2,81 @@ import type { Track } from "./media.js";
 import type { Platform } from "./platform.js";
 import type { OnlineResourceKind } from "./resources.js";
 
-/**
- * 平台返回的一页搜索数据和后续请求位置
- * @typeParam T - 当前搜索分类中的单项资源类型，如曲目或专辑
- */
+/** 分页搜索结果 */
 export interface SearchResult<T> {
-  /** 当前页可用的资源，按来源返回的顺序排列 */
+  /** 本页结果，无匹配时返回 `[]` */
   items: T[];
-  /** 匹配资源总数，来源未提供时可按当前偏移量和本页条数估算 */
+  /** 匹配总数（非负整数；未知时至少填 `offset + items.length`） */
   total: number;
-  /** 下次请求使用的偏移量，按页查询时可能包含未展示的条目 */
+  /** 下一页偏移量（常规按原始返回条数递增：`offset + rawCount`） */
   nextOffset: number;
-  /** 下一页附加游标，平台按偏移分页时可省略 */
+  /** 可选分页游标，下一次请求会原样传回 `cursor`（最多 8192 个字符） */
   nextCursor?: string;
-  /** 是否可使用 `nextOffset` 请求下一页 */
+  /** 是否还有下一页 */
   hasMore: boolean;
 }
 
-/** 在线搜索分类，对应歌曲、专辑、歌手和歌单 */
+/** 在线搜索分类 */
 export type SearchCategory = "songs" | "albums" | "artists" | "playlists";
 
-/** 由当前搜索平台提供的可跳转联想词条 */
+/** 搜索建议联想项（最多返回 1000 项） */
 export interface Suggestion {
-  /** 决定点击后打开单曲、专辑、歌手还是歌单 */
+  /** 资源类型，决定点击后的跳转页面 */
   kind: OnlineResourceKind;
-  /** 平台原始标识 */
+  /** 资源 ID */
   id: string;
-  /** 展示名称 */
+  /** 显示名称 */
   name: string;
-  /** 歌手或专辑等补充信息 */
+  /** 副标题（如歌手名） */
   subtitle?: string;
 }
 
-/** 调用 `music.searchOnline()` 搜索指定平台的单曲 */
+/** `context.music.searchOnline()` 请求参数 */
 export interface OnlineSearchOptions {
-  /** 要检索的在线平台 ID */
+  /** 目标在线平台 ID */
   platform: Platform;
-  /** 搜索关键词，去除首尾空白后长度为 1 至 200 个字符 */
+  /** 搜索词（1–200 个字符） */
   query: string;
-  /** 请求页码，取 1 至 100 的整数，默认 1 */
+  /** 页码（1–100，默认 1） */
   page?: number;
-  /** 每页最多返回的曲目数，取 1 至 50 的整数，默认 20 */
+  /** 每页条数（1–50，默认 20） */
   limit?: number;
 }
 
-/** 在线单曲搜索返回的一页结果 */
+/** `context.music.searchOnline()` 返回结果 */
 export interface OnlineSearchResult {
-  /** 返回本页结果的在线平台 ID */
+  /** 返回结果的平台 ID */
   platform: Platform;
-  /** 当前页码，从 1 开始 */
+  /** 当前页码（从 1 开始） */
   page: number;
-  /** 匹配的曲目总数，平台未提供时使用本页曲目数 */
+  /** 匹配总数（平台未提供时为本页条数） */
   total: number;
-  /** 是否还有下一页匹配结果 */
+  /** 是否还有下一页 */
   hasMore: boolean;
-  /** 本页可交给播放器播放或加入队列的曲目 */
+  /** 本页歌曲，可直接传给 `player.playTrack` 或 `player.addToQueue` */
   tracks: Track[];
 }
 
-/** 本地曲库搜索返回的曲目及匹配总数 */
+/** `context.music.searchLibrary()` 返回结果 */
 export interface LibrarySearchResult {
-  /** 应用条数上限前的匹配总数 */
+  /** 应用 `limit` 截断前的匹配总数 */
   total: number;
-  /** 截取到指定上限的匹配曲目 */
+  /** 匹配的本地歌曲 */
   tracks: Track[];
 }
 
-/** 听歌识曲匹配到的一首候选曲目 */
+/** 听歌识曲候选结果 */
 export interface RecognitionCandidate {
-  /** 识别来源返回的曲目 ID */
+  /** 匹配到的歌曲 ID */
   songId: string;
-  /** 候选曲目标题 */
+  /** 歌曲标题 */
   title: string;
-  /** 歌手名称列表，按署名顺序排列 */
+  /** 歌手名列表 */
   artists: string[];
-  /** 候选曲目所属专辑的名称 */
+  /** 专辑名 */
   album?: string;
-  /** 专辑封面地址 */
+  /** 封面地址 */
   cover?: string;
-  /** 匹配起点在采集片段中的时间偏移，单位为秒 */
+  /** 匹配点在采样片段中的时间偏移（秒） */
   startTime?: number;
 }

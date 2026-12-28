@@ -8,7 +8,7 @@ Export [`definePlugin(...)`](/en/plugins/api#define-plugin) as the default expor
 
 ## How plugins load {#runtime}
 
-At build time the SDK reads the definition and lists the methods in `handlers` in `manifest.json`. The player reads menus, settings, permissions and platform capabilities from this file. It loads `index.mjs` on first use, or on enablement for plugins that declare playback events.
+At build time the SDK reads the definition and lists the implemented module methods in `manifest.json`. The player reads menus, settings, permissions and platform capabilities from this file. It loads `index.mjs` on first use, or on enablement for plugins that declare playback events.
 
 All plugins share a separate Node.js process and can import built-in modules and npm packages.
 
@@ -78,7 +78,7 @@ The template uses `NodeNext`. In TypeScript, import local modules with a `.js` e
 
 ## Declare capabilities {#capabilities}
 
-The player invokes platform `handlers` and the plugin's `menuClick`. Plugins use `context` to call player services such as [reading the queue](/en/plugins/player#get-queue) or [searching the local library](/en/plugins/host#search-library).
+The player invokes platform methods and the plugin's `menuClick`. Plugins use `context` to call player services such as [reading the queue](/en/plugins/player#get-queue) or [searching the local library](/en/plugins/host#search-library).
 
 The player waits for [`activate(context)`](/en/plugins/api#activate) before dispatching requests. Initialize subscriptions, connections and timers there. Release resources in `deactivate()`. The build evaluates the entry module, so keep top-level code free of side effects.
 
@@ -130,10 +130,10 @@ Once installed, open your AI Agent in the plugin project and describe the platfo
 ```text
 Use the splayer-plugin skill to build an online music source plugin with @splayer/sdk (platform ID: demo):
 
-- Split the code into entry, handlers and API request modules following the Online music source structure
+- Split the code into entry, business modules and API client following the Online music source structure
 - Implement search.tracks and convert track durations from seconds to milliseconds
 - Implement playback.resolve and mark preview clips with isTrial: true
-- Implement lyrics.get for LRC lyrics and declare lyricFormats: ["lrc"] on the platform
+- Implement lyrics.get for LRC lyrics and set formats: ["lrc"] in the lyrics module
 
 Run pnpm check and pnpm build afterward to verify dist/manifest.json and the generated .spkg file
 ```

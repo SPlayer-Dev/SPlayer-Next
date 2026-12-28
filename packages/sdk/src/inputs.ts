@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COMMENT_SORTS } from "./comment.js";
 import type { PlatformCapability } from "./capabilities.js";
 import { QUALITY_LEVELS } from "./source.js";
 
@@ -77,7 +78,13 @@ const createInputs = (): Record<PlatformCapability, z.ZodType> => {
     }),
     "cover.get": z.object({ track }),
     "cover.motion": z.object({ track }),
-    "comments.list": z.object({ track, sort: id, page: z.int().positive(), limit, cursor }),
+    "comments.list": z.object({
+      track,
+      sort: z.enum(COMMENT_SORTS),
+      page: z.int().positive(),
+      limit,
+      cursor,
+    }),
     "comments.replies": z.object({
       track,
       threadId: id.optional(),
@@ -122,7 +129,7 @@ const createInputs = (): Record<PlatformCapability, z.ZodType> => {
       cachedTracks: z.array(track).optional(),
       add: z.boolean(),
     }),
-    "cloud.list": account.extend({ offset, limit: z.int().min(1).max(2000) }),
+    "cloud.list": account.extend({ offset }),
     "cloud.delete": z.object({ ids: z.array(id).min(1) }),
     "cloud.match": account.extend({ id, matchedId: id }),
     "cloud.upload": z.object({ path: z.string().min(1).max(32768), uploadId: id }),

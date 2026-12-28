@@ -1,42 +1,42 @@
 import type { Track } from "./media.js";
 
 /**
- * 插件声明的宿主权限，不限制 Node 自身的文件和网络访问
- * - `control` 查询和控制播放器、管理播放队列
- * - `library` 搜索本地曲库
- * - `search` 在其他插件提供的在线平台搜索歌曲
- * - `ui` 显示系统通知、提供并执行歌曲菜单
- * - `web` 使用独立网页任务和网页登录窗口
+ * 插件可申请的播放器权限（仅控制播放器内置接口，不限制插件自身的网络或文件访问）
+ * - `control` 控制播放、读取状态与管理播放队列
+ * - `library` 读取并搜索本地曲库
+ * - `search` 调用 `music.searchOnline` 搜索其他插件提供的平台
+ * - `ui` 添加歌曲右键菜单、发送桌面通知
+ * - `web` 打开独立网页登录窗口、执行网页脚本
  */
 export const PLUGIN_GRANTS = ["control", "library", "search", "ui", "web"] as const;
 
-/** 单项插件权限，取值与用途见 {@link PLUGIN_GRANTS} */
+/** 单项插件权限，见 {@link PLUGIN_GRANTS} */
 export type PluginGrant = (typeof PLUGIN_GRANTS)[number];
 
-/** 插件添加到歌曲操作菜单的一个入口 */
+/** 歌曲右键菜单项配置 */
 export interface PluginMenuItem {
-  /** 插件内唯一的菜单标识，点击时通过 `menuId` 回传 */
+  /** 菜单 ID，点击时作为 `request.menuId` 传回 */
   id: string;
-  /** 歌曲菜单中显示的操作名称 */
+  /** 右键菜单显示的文字 */
   label: string;
-  /** 限定可见的曲目来源，对应 `Track.source`，省略时不限来源 */
+  /** 限定可见的歌曲来源（对应 `Track.source`，最多 128 项），省略时不限来源 */
   sources?: string[];
 }
 
-/** 用户点击插件提供的歌曲菜单时传给处理器的参数 */
+/** 点击歌曲右键菜单时传给 `menuClick` 的参数（私有歌曲不显示插件菜单） */
 export interface MenuClickReq {
-  /** 被点击的菜单标识，对应 `PluginMenuItem.id` */
+  /** 被点击的菜单 ID */
   menuId: string;
-  /** 用户执行该操作时选中的曲目 */
+  /** 选中的曲目 */
   track: Track;
 }
 
-/** 菜单处理完成后交由宿主执行的界面操作 */
+/** `menuClick` 返回给播放器执行的界面动作，无需操作时返回 `{}` */
 export interface MenuClickRes {
-  /** 操作完成后向用户显示的提示 */
+  /** 显示一条轻量提示，最多 240 个字符 */
   toast?: string;
-  /** 使用系统浏览器打开的 HTTP 或 HTTPS 链接 */
+  /** 使用系统默认浏览器打开 HTTP 或 HTTPS 链接 */
   openUrl?: string;
-  /** 复制到系统剪贴板的文本 */
+  /** 写入系统剪贴板的文本，最多 8192 个字符 */
   copyText?: string;
 }

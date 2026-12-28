@@ -223,7 +223,7 @@ export const useAccountStore = defineStore(
       const provider = getPlatformAdapter(platform);
       return (
         !!provider?.has("account.checkIn") &&
-        Object.entries(provider.checkIn?.when ?? {}).every(
+        Object.entries(provider.account?.checkInWhen ?? {}).every(
           ([key, value]) => provider.options[key] === value,
         )
       );
@@ -250,7 +250,7 @@ export const useAccountStore = defineStore(
       )
         return;
       const day = platformDay(adapter);
-      const autoSetting = adapter.checkIn?.autoSetting;
+      const autoSetting = adapter.account?.autoCheckInSetting;
       if (
         automatic &&
         (!autoSetting || adapter.options[autoSetting] !== true || snapshot.attemptedDay === day)

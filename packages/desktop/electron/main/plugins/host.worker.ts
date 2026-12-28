@@ -6,8 +6,7 @@ import {
   type PlatformContext,
   type PlatformDefinition,
   type PlatformExtension,
-  type ExtensionCapability,
-  type PlatformCapability,
+  type ExtensionContext,
   type PlaybackEventKind,
   type PluginContext,
   type PluginDefinition,
@@ -33,6 +32,23 @@ let sequence = 0;
 const send = (message: WorkerResponse): void => port.postMessage(message);
 
 type EventListener = (data: never) => void;
+
+/**
+ * 按主进程已校验的能力标识定位模块方法，不向补充插件传递账号上下文
+ * @param entry - 当前平台或补充实现
+ * @param action - 清单中的模块名和方法名
+ * @returns 对应模块声明的业务方法
+ */
+const platformMethod = (
+  entry: PlatformDefinition | PlatformExtension,
+  action: string,
+): ((query: unknown, context: PlatformContext | ExtensionContext) => unknown) => {
+  const [group, name] = action.split(".");
+  const module = Reflect.get(entry, group);
+  const method = module && Reflect.get(module, name);
+  if (typeof method !== "function") throw new PlatformError("unsupported", "平台未提供此能力");
+  return method;
+};
 
 /** 每个插件只保留一组宿主服务、事件和未完成的调用 */
 class Instance {
@@ -356,13 +372,14 @@ class Instance {
       let data: unknown;
       if (scope && !("credentials" in scope)) {
         const entry = this.platforms.get(scope.id);
-        const fn = entry?.target && entry.handlers[msg.action as ExtensionCapability];
-        if (!fn) throw new PlatformError("unsupported", "补充插件未提供此能力");
-        data = await fn(msg.params as never, Object.assign(base, { platformId: scope.id }));
+        if (!entry?.target) throw new PlatformError("unsupported", "补充插件未提供此能力");
+        data = await platformMethod(entry, msg.action)(
+          msg.params,
+          Object.assign(base, { platformId: scope.id }),
+        );
       } else if (scope) {
         const entry = this.platforms.get(scope.id);
-        const fn = entry?.id && entry.handlers[msg.action as PlatformCapability];
-        if (!fn) throw new PlatformError("unsupported", "平台未提供此能力");
+        if (!entry?.id) throw new PlatformError("unsupported", "平台未提供此能力");
         const context: PlatformContext = {
           ...base,
           platformId: scope.id,
@@ -430,7 +447,7 @@ class Instance {
             send({ kind: "progress", instance, requestId, event });
           },
         };
-        data = await fn(msg.params as never, context);
+        data = await platformMethod(entry, msg.action)(msg.params, context);
       } else {
         if (msg.action !== "menuClick" || !this.definition?.menuClick)
           throw new PlatformError("unsupported", "未提供菜单操作");

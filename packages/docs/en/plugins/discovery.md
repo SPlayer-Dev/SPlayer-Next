@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 Populate the Discovery page with playlist, artist and album cards, and provide playable recommendation streams for Daily Picks, Guest Picks, Personal Radio and Heart Mode.
 
-The examples below assume you have wrapped your platform's HTTP endpoints in an `api` client. See [Implementing handlers](/en/plugins/api#handlers) for how `handlers` are wired up.
+The examples use an `api` client for requests. See [Implementing modules](/en/plugins/api#modules) for registration.
 
 ## Discovery {#discovery}
 
@@ -30,8 +30,8 @@ All four discovery endpoints return `CoverItem[]` (or `[]` when empty). The play
 Fetch recommended playlist cards for Discovery. Use `loggedIn` to serve either public or personalized results; clicking a card opens [`resource.playlist`](/en/plugins/catalog#resource-playlist).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.playlists"({ loggedIn }, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async playlists({ loggedIn }, { platformId, signal }) {
     const rows = await api.playlists(loggedIn, signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -57,8 +57,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch personalized radar/mix playlist cards; only invoked when the user is signed in.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.radar"(_, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async radar(_, { platformId, signal }) {
     const rows = await api.radar(signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -80,8 +80,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch featured artist cards (`cover` can be the artist avatar); clicking opens [`resource.artist`](/en/plugins/catalog#resource-artist).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.artists"(_, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async artists(_, { platformId, signal }) {
     const rows = await api.artists(signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -103,8 +103,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch new album release cards (`subtitle` can show the artist name); clicking opens [`resource.album`](/en/plugins/catalog#resource-album).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.albums"(_, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async albums(_, { platformId, signal }) {
     const rows = await api.albums(signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -128,11 +128,11 @@ const handlers: Partial<PlatformActions> = {
 
 Fetch today's personalized track picks for the signed-in account. The player caches results per account and platform date.
 
-If your service refreshes daily picks at a fixed timezone or hour, configure `utcOffset?: number` (integer minutes −720 to 840) and `dailyHour?: number` (0 to 23, default 0) on the platform definition. For instance, `utcOffset: 480, dailyHour: 6` refreshes at 06:00 UTC+8.
+If your service refreshes daily picks at a fixed timezone or hour, configure `utcOffset?: number` (integer minutes −720 to 840) and `recommend.dailyHour?: number` (0 to 23, default 0) on the platform definition. For instance, `utcOffset: 480, recommend: { dailyHour: 6 }` refreshes at 06:00 UTC+8.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.daily"(_, { signal }) {
+const recommend: PlatformRecommend = {
+  async daily(_, { signal }) {
     const { tracks } = await api.daily(signal);
     return tracks ?? [];
   },
@@ -148,8 +148,8 @@ const handlers: Partial<PlatformActions> = {
 Provide playable public track recommendations for signed-out users, independent of `recommend.daily`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.guest"(_, { signal }) {
+const recommend: PlatformRecommend = {
+  async guest(_, { signal }) {
     const page = await api.publicSongs(signal);
     return page.tracks ?? [];
   },
@@ -164,11 +164,11 @@ const handlers: Partial<PlatformActions> = {
 
 **Capability** `recommend.radio`
 
-Called when starting radio or fetching the next batch of tracks. Declaring `radioModes` on the platform requires implementing this handler; if no modes are configured, the player passes `{}`.
+Called when starting radio or fetching the next batch of tracks. Declaring `recommend.radioModes` on the platform requires implementing this handler; if no modes are configured, the player passes `{}`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.radio"({ mode, subMode }, { signal }) {
+const recommend: PlatformRecommend = {
+  async radio({ mode, subMode }, { signal }) {
     const page = await api.radio({ mode, scene: subMode }, signal);
     return page.tracks ?? [];
   },
@@ -184,7 +184,7 @@ const handlers: Partial<PlatformActions> = {
 
 **Returns** `Track[]` — Next batch of tracks. The player deduplicates by platform and track ID; avoid repeating tracks just served.
 
-`radioModes` accepts up to 32 modes, each with `label`, a unique `value`, an optional `description` and up to 256 `scenes` (`label`, `value`, and optional `group`):
+`recommend.radioModes` accepts up to 32 modes, each with `label`, a unique `value`, an optional `description` and up to 256 `scenes` (`label`, `value`, and optional `group`):
 
 ```json
 {
@@ -207,8 +207,8 @@ Selecting **Relax** passes `{ mode: "mood", subMode: "relax" }` to `recommend.ra
 Called when the user clicks Dislike / Fewer Like This in radio mode. Only reports feedback—the player handles skipping to the next track.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.skip"({ id, playedMs }, { signal }) {
+const recommend: PlatformRecommend = {
+  async skip({ id, playedMs }, { signal }) {
     await api.skip(id, Math.floor((playedMs ?? 0) / 1000), signal);
   },
 };
@@ -230,8 +230,8 @@ const handlers: Partial<PlatformActions> = {
 Generate the initial mix or fetch more tracks from a user's liked playlist and a seed track. Requires a signed-in account, a liked playlist ID and an available seed track.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.heart"({ playlistId, seedId, count, queueIds }, { signal }) {
+const recommend: PlatformRecommend = {
+  async heart({ playlistId, seedId, count, queueIds }, { signal }) {
     const tracks = await api.mix(playlistId, seedId, count, signal);
     // Filter out tracks already in the queue to avoid duplicates
     return tracks.filter((track) => !queueIds?.includes(track.id)).map((track) => ({ track }));

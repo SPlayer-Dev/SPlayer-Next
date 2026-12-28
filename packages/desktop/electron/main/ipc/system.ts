@@ -35,7 +35,7 @@ export const registerSystemIpc = (): void => {
         !contents ||
         event.sender !== contents ||
         event.senderFrame !== contents.mainFrame ||
-        !pluginRegistry.platform(id)?.protocols?.includes(scheme)
+        !pluginRegistry.platform(id)?.link?.protocols?.includes(scheme)
       )
         throw new Error("无效的协议设置");
       if (enabled === true) app.setAsDefaultProtocolClient(scheme);

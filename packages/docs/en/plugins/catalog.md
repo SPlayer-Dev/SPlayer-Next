@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 Add keyword search, detail views (tracks, artists, albums and playlists), share-link parsing/generation, and audio-fingerprint recognition to your platform.
 
-The examples below assume you have wrapped your platform's HTTP endpoints in an `api` client. See [Implementing handlers](/en/plugins/api#handlers) for how `handlers` are wired up.
+The examples use an `api` client for requests. See [Implementing modules](/en/plugins/api#modules) for registration.
 
 ## Search {#search}
 
@@ -31,8 +31,8 @@ For the first page, the player passes `offset: 0` with no `cursor`. Track, album
 Called when the user searches for tracks. Only return track metadata here—playback URLs are resolved on demand later via [`playback.resolve`](/en/plugins/media#playback-resolve).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.tracks"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async tracks({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.searchSongs(keyword, offset, limit, signal);
     const items = rows.map((song) => ({
       id: String(song.id),
@@ -66,8 +66,8 @@ const handlers: Partial<PlatformActions> = {
 Search for albums. Opening an album invokes [`resource.album`](#resource-album).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.albums"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async albums({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.albums(keyword, offset, limit, signal);
     const items = rows.map((row) => ({
       kind: "album" as const,
@@ -94,8 +94,8 @@ const handlers: Partial<PlatformActions> = {
 Search for artists. Opening an artist invokes [`resource.artist`](#resource-artist).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.artists"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async artists({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.artists(keyword, offset, limit, signal);
     const items = rows.map((row) => ({
       kind: "artist" as const,
@@ -121,8 +121,8 @@ const handlers: Partial<PlatformActions> = {
 Search for public playlists. Opening a playlist invokes [`resource.playlist`](#resource-playlist).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.playlists"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async playlists({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.playlists(keyword, offset, limit, signal);
     const items = rows.map((row) => ({
       kind: "playlist" as const,
@@ -149,8 +149,8 @@ const handlers: Partial<PlatformActions> = {
 Return live autocomplete suggestions while the user types in the search box. Shared URLs are handled separately by [`link.parse`](#link-parse).
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.suggest"({ keyword }, { signal }) {
+const search: PlatformSearch = {
+  async suggest({ keyword }, { signal }) {
     const songs = await api.suggest(keyword, signal);
     return songs.map((song) => ({
       kind: "song" as const,
@@ -184,8 +184,8 @@ const handlers: Partial<PlatformActions> = {
 Called when opening a shared track link—the player passes the ID extracted by [`link.parse`](#link-parse) to fetch full track metadata.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.track"({ id, fallbackName }, { platformId, signal }) {
+const resource: PlatformResource = {
+  async track({ id, fallbackName }, { platformId, signal }) {
     const song = await api.song(id, signal);
     if (!song) return null;
     return {
@@ -215,8 +215,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch an artist profile along with top tracks and album cards. To support paginated track loading on the artist page, also implement [`resource.artistSongs`](#resource-artist-songs) and set `hasMoreSongs: true`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.artist"({ id, fallbackName }, { platformId, signal }) {
+const resource: PlatformResource = {
+  async artist({ id, fallbackName }, { platformId, signal }) {
     const artist = await api.artist(id, signal);
     if (!artist) return null;
     return {
@@ -253,8 +253,8 @@ const handlers: Partial<PlatformActions> = {
 Called when scrolling for more tracks on an artist page. Requires `resource.artist` in the manifest with `hasMoreSongs: true` on the initial response.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.artistSongs"({ id, offset }, { signal }) {
+const resource: PlatformResource = {
+  async artistSongs({ id, offset }, { signal }) {
     const page = await api.artistSongs(id, offset, signal);
     return {
       tracks: page.tracks,
@@ -283,8 +283,8 @@ const handlers: Partial<PlatformActions> = {
 Fetch album metadata and its ordered track list.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.album"({ id }, { signal }) {
+const resource: PlatformResource = {
+  async album({ id }, { signal }) {
     const album = await api.album(id, signal);
     return album ?? null;
   },
@@ -308,8 +308,8 @@ const handlers: Partial<PlatformActions> = {
 Playlists can contain thousands of tracks, so this handler streams batches via [`context.emit`](/en/plugins/host#emit) instead of returning everything at once. Loading has a 120-second timeout; for personal playlists, verify ownership against `accountPlaylist.accountRef`.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.playlist"({ id }, { emit, signal }) {
+const resource: PlatformResource = {
+  async playlist({ id }, { emit, signal }) {
     const { playlist, ids } = await api.playlist(id, signal);
     emit({ kind: "meta", playlist });
     emit({ kind: "ids", ids });
@@ -329,10 +329,10 @@ const handlers: Partial<PlatformActions> = {
 ::: details Standalone `resource.playlist` example
 
 ```ts
-import type { PlatformActions } from "@splayer/sdk";
+import type { PlatformResource } from "@splayer/sdk";
 
 /** Emit playlist metadata and initial track batch */
-export const playlist: PlatformActions["resource.playlist"] = (
+export const playlist: PlatformResource["playlist"] = (
   { id, fallbackName },
   { emit, platformId },
 ) => {
@@ -361,11 +361,12 @@ export const playlist: PlatformActions["resource.playlist"] = (
 
 **Capability** `link.parse`
 
-Called when the user pastes a URL into search or opens a custom protocol link. Declare `hosts` (lowercase hostnames) or `protocols` (schemes without colons) on the platform—the player dispatches only when a single enabled platform matches.
+Called when the user pastes a URL into search or opens a custom protocol link. Declare `link.hosts` (lowercase hostnames) or `link.protocols` (schemes without colons) on the platform—the player dispatches only when a single enabled platform matches.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  "link.parse"({ url }) {
+const link: PlatformLinks = {
+  hosts: ["music.example.org"],
+  parse({ url }) {
     const { hostname, pathname } = new URL(url);
     if (hostname !== "music.example.org") return null;
 
@@ -377,9 +378,9 @@ const handlers: Partial<PlatformActions> = {
 };
 ```
 
-| Parameter | Type     | Required | Description                                                                              |
-| --------- | -------- | :------: | ---------------------------------------------------------------------------------------- |
-| `url`     | `string` |   Yes    | Extracted URL, 1–8,192 characters. `hosts` takes lowercase hosts; `protocols` omits `:`. |
+| Parameter | Type     | Required | Description                                                                                        |
+| --------- | -------- | :------: | -------------------------------------------------------------------------------------------------- |
+| `url`     | `string` |   Yes    | Extracted URL, 1–8,192 characters. `link.hosts` takes lowercase hosts; `link.protocols` omits `:`. |
 
 **Returns** `PlatformLink | null` — Return `null` if unrecognized. The player handles navigation or playback once parsed:
 
@@ -396,8 +397,8 @@ const handlers: Partial<PlatformActions> = {
 Called when the user clicks Share or Copy Link in the player.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  "link.share"({ type, id }) {
+const link: PlatformLinks = {
+  share({ type, id }) {
     if (!["song", "album", "playlist"].includes(type)) return null;
     return `https://music.example.org/${type}/${encodeURIComponent(id)}`;
   },
@@ -422,8 +423,8 @@ const handlers: Partial<PlatformActions> = {
 The player records audio locally, extracts a fingerprint, and sends it here to identify matching tracks.
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recognition.match"({ fingerprint, durationMs }, { signal }) {
+const recognition: PlatformRecognition = {
+  async match({ fingerprint, durationMs }, { signal }) {
     const matches = await api.recognize(fingerprint, durationMs, signal);
     // Return top candidates (up to 100)
     return matches.slice(0, 5);

@@ -1,12 +1,15 @@
 import type { Track } from "./media.js";
 
 /**
- * 平台可声明的评论排序方式，`PlatformMetadata.commentSorts` 的第一项为默认排序
+ * 平台可声明的评论排序方式，`comments.sorts` 的第一项为默认排序
  * - `recommended`：按来源的推荐顺序显示
  * - `hot`：按热度排序
  * - `new`：按发表时间从新到旧排序
  */
-export type CommentSort = string;
+export const COMMENT_SORTS = ["recommended", "hot", "new"] as const;
+
+/** 评论排序标识 */
+export type CommentSort = (typeof COMMENT_SORTS)[number];
 
 /** 评论附带的语音内容 */
 export interface MusicCommentVoice {

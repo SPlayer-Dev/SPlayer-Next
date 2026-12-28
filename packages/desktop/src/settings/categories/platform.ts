@@ -11,7 +11,7 @@ import IconLucideUserRoundCog from "~icons/lucide/user-round-cog";
  * @returns 只包含可用操作的设置分区
  */
 const accountSection = (platform: PlatformAdapter): SettingSection => {
-  const { id, instance, name, auth, checkIn, settings = [] } = platform;
+  const { id, instance, name, auth, account, settings = [] } = platform;
   const items: SettingItem[] = [];
   if (auth) {
     const keywords: SettingItem["keywords"] = [];
@@ -51,7 +51,7 @@ const accountSection = (platform: PlatformAdapter): SettingSection => {
         when: (next) => field.type === "select" || next === true,
       };
     }
-    if (field.key === checkIn?.autoSetting) {
+    if (field.key === account?.autoCheckInSetting) {
       item.visible = () => useAccountStore().canCheckIn(id);
       /** 仅在自动签到设置保存成功后触发 */
       item.action = (enabled) => {
@@ -67,7 +67,7 @@ const accountSection = (platform: PlatformAdapter): SettingSection => {
       items.push(item);
     }
   }
-  for (const scheme of platform.protocols ?? []) {
+  for (const scheme of platform.link?.protocols ?? []) {
     items.push({
       key: "protocol." + id + "." + scheme,
       type: "switch",

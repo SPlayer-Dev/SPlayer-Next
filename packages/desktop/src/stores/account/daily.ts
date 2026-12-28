@@ -29,7 +29,7 @@ export const createDaily = (
   cache: AccountCache,
 ) => {
   /** 每日推荐按平台声明的刷新时间归档 */
-  const todayKey = () => platformDay(adapter, new Date(), adapter.dailyHour);
+  const todayKey = () => platformDay(adapter, new Date(), adapter.recommend?.dailyHour);
   /** 每日推荐归档 */
   let dailyArchive: DailyRecommendEntry[] = [];
   /** 今日每日推荐曲目 */

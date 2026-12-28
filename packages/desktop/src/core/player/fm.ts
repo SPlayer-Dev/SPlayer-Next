@@ -18,7 +18,7 @@ let opening: Station | undefined;
 export const fmProvider = computed(() => active.value?.provider);
 const features = computed(() => getPlatformAdapter(fmProvider.value));
 export const canDislikeFm = computed(() => !!features.value?.has("recommend.skip"));
-export const canConfigureFm = computed(() => !!features.value?.radioModes?.length);
+export const canConfigureFm = computed(() => !!features.value?.recommend?.radioModes?.length);
 
 /** 取曲失败且曲池已空时，允许从首页重新进入同一电台 */
 export const hasFmTrack = (): boolean => !!active.value?.pool.length;
@@ -84,7 +84,7 @@ export const start = async (
   if (!provider?.has("recommend.radio")) return null;
   const status = useStatusStore();
   const selected = options ?? status.fmOptions[platform];
-  const mode = provider.radioModes?.find((item) => item.value === selected?.mode);
+  const mode = provider.recommend?.radioModes?.find((item) => item.value === selected?.mode);
   const scene = mode?.scenes?.find((item) => item.value === selected?.subMode);
   if (options && (!mode || (mode.scenes?.length && !scene))) return null;
   const preferred =

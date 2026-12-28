@@ -124,24 +124,19 @@ export const enablePlugin = (id: string, conflicts: PlatformConflict[]): void =>
 };
 
 /**
- * 撤销旧插件的授权，身份切换时沿用用户的启停选择
+ * 卸载时移除插件授权、启停记录和平台优先级
  * @param id - 需要清理的插件标识
- * @param options - 卸载时可保留用户数据，更换作者或渠道时保留启停选择
+ * @param keepData - 是否保留插件设置
  */
-export const forgetPreferences = (
-  id: string,
-  options: { keepData?: boolean; keepEnabled?: boolean },
-): void => {
+export const forgetPreferences = (id: string, keepData: boolean): void => {
   const config = structuredClone(store.get("plugins"));
-  if (!options.keepEnabled) {
-    delete config.enabled[id];
-    for (const [platform, providers] of Object.entries(config.platformProviders)) {
-      const remaining = providers.filter((key) => key !== id);
-      if (remaining.length > 1) config.platformProviders[platform] = remaining;
-      else delete config.platformProviders[platform];
-    }
+  delete config.enabled[id];
+  for (const [platform, providers] of Object.entries(config.platformProviders)) {
+    const remaining = providers.filter((key) => key !== id);
+    if (remaining.length > 1) config.platformProviders[platform] = remaining;
+    else delete config.platformProviders[platform];
   }
   delete config.permissions[id];
-  if (!options.keepData) delete config.perPlugin[id];
+  if (!keepData) delete config.perPlugin[id];
   store.setAndFlush("plugins", config);
 };

@@ -77,7 +77,7 @@ const lyricProvider = (id: Platform, pluginId?: string, track?: Track) => {
     instance: platform.instance,
     provider: handler.instance,
     canSearch: handler.capabilities.includes("lyrics.search"),
-    ttml: owner ? platform.ttml : undefined,
+    ttml: owner ? platform.lyrics?.ttmlPrefix : undefined,
   };
 };
 
@@ -207,7 +207,7 @@ const resolveCandidates = async (
 const resolveTTMLOverlay = async (track: Track, platform: Platform): Promise<LyricTextResponse> => {
   try {
     const owner = pluginRegistry.platform(platform);
-    const prefix = owner?.ttml;
+    const prefix = owner?.lyrics?.ttmlPrefix;
     if (!prefix || track.ownerId) return { ok: true, data: null };
     const cached = getMatchedId(
       buildFingerprint(track),

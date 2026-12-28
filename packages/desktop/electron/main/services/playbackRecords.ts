@@ -30,7 +30,7 @@ const report = (round: PlaybackRound, phase: ListeningRecord["phase"], playedMs 
   if (session.aborted || pending >= MAX_PENDING_REPORTS) return;
   const platform = pluginRegistry.platform(track.source);
   if (!platform || platform.instance !== instance) return;
-  const key = platform.recordSetting;
+  const key = platform.playback?.recordSetting;
   if (key && platform.options[key] !== true) return;
   if (phase === "start") round.startedAt = Date.now();
   if (round.startedAt === undefined) return;

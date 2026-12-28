@@ -33,9 +33,9 @@ export interface MediaProvider {
   /** 该实例实际支持的方法 */
   capabilities: PlatformCapability[];
   /** 可用的音质 */
-  qualities?: PlatformDescriptor["qualities"];
+  playback?: PlatformDescriptor["playback"];
   /** 可用的歌词格式 */
-  lyricFormats?: PlatformDescriptor["lyricFormats"];
+  lyrics?: PlatformDescriptor["lyrics"];
 }
 
 /** 启用且归属唯一的平台及其当前配置 */
@@ -136,12 +136,11 @@ export interface MarketPlugin {
   updateUrl: string;
 }
 
-/** 切换平台或清除旧插件数据前的确认信息 */
+/** 切换平台提供方前的确认信息 */
 export interface PluginConfirmation {
   /** 绑定候选包、被替换的版本和发生冲突的平台提供方 */
   snapshot: string;
   name: string;
-  resetData: boolean;
   conflicts: { platform: string; provider: string }[];
 }
 

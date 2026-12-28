@@ -283,8 +283,6 @@ export interface PlatformActions {
       userId: string;
       /** 起始偏移 */
       offset: number;
-      /** 每页条数 */
-      limit: number;
     },
     CloudPage
   >;

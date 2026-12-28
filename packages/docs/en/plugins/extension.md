@@ -21,9 +21,9 @@ export default definePlugin({
   platforms: [
     {
       target: "demo",
-      handlers: {
+      cover: {
         /** Check for artwork by a track ID from this platform. */
-        async "cover.get"({ track }, { platformId, signal }) {
+        async get({ track }, { platformId, signal }) {
           if (track.source !== platformId || !track.id) return null;
           const id = encodeURIComponent(track.id);
           const url = `http://127.0.0.1:8765/covers/${id}.jpg`;
@@ -50,8 +50,8 @@ The target platform must be enabled. If track `42` has no artwork, the handler c
 ## Supported methods {#extensions}
 
 - [`playback.resolve`](/en/plugins/media#playback-resolve) returns an audio URL. The player tries the main platform first and checks extensions if it cannot get a full track. Mark previews with `isTrial: true`.
-- [`playback.download`](/en/plugins/media#playback-download) supplies a download URL. Both audio handlers can advertise `qualities`.
-- [`lyrics.get`](/en/plugins/media#lyrics-get) retrieves lyrics by ID and requires `lyricFormats`. Add [`lyrics.search`](/en/plugins/media#lyrics-search) for metadata matching.
+- [`playback.download`](/en/plugins/media#playback-download) supplies a download URL. Both audio handlers can advertise `playback.qualities`.
+- [`lyrics.get`](/en/plugins/media#lyrics-get) retrieves lyrics by ID and requires `lyrics.formats`. Add [`lyrics.search`](/en/plugins/media#lyrics-search) for metadata matching.
 - [`cover.get`](/en/plugins/media#cover-get) returns static artwork and [`cover.motion`](/en/plugins/media#cover-motion) returns motion artwork. Return `null` for no match.
 
 Several extensions can serve the same platform. To support multiple platforms, add an entry per target to `platforms`. Each platform ID may appear only once per package, including across `id` and `target` entries.

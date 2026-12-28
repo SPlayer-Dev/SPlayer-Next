@@ -4,177 +4,177 @@ import type { PlaybackContext } from "./player.js";
 import type { QualityLevel } from "./source.js";
 import type { OnlineResourceKind } from "./resources.js";
 
-/** 一次平台搜索 */
+/** 关键词搜索分页参数 */
 export interface SearchQuery {
-  /** 搜索关键词 */
+  /** 搜索关键词（1–256 个字符） */
   keyword: string;
-  /** 已读取的资源条数 */
+  /** 已读取的条数（非负整数，首页为 0） */
   offset: number;
-  /** 本页最大条数 */
+  /** 本页请求条数（1–1000） */
   limit: number;
-  /** 平台上次返回的不透明分页游标 */
+  /** 上一页返回的 `nextCursor`，首页省略 */
   cursor?: string;
 }
 
-/** 按原始标识访问资源 */
+/** 按资源 ID 获取详情的请求参数 */
 export interface ResourceQuery {
-  /** 平台资源标识 */
+  /** 平台资源 ID（1–1024 个字符） */
   id: string;
-  /** 接口没有返回名称时可使用的标题 */
+  /** 接口未返回标题时可使用的备用名称 */
   fallbackName?: string;
-  /** 对应账号的歌单归属和版本 */
+  /** 个人歌单的归属与版本信息（访问私有歌单时用于核对账号） */
   accountPlaylist?: AccountPlaylist;
 }
 
-/** 在线播放或下载请求 */
+/** 播放或下载音频地址解析参数 */
 export interface PlaybackQuery {
-  /** 包含原平台身份的曲目 */
+  /** 目标曲目，保留原始 `source` 与 `id` */
   track: Track;
-  /** 目标音质 */
+  /** 请求的音质档位 */
   level: QualityLevel;
-  /** 播放、预载或文件保存 */
+  /** 调用用途：正式播放、预加载或用播放源下载（带 `ownerId` 的私有曲目仅限 `play`） */
   purpose: "play" | "preload" | "download";
 }
 
-/** 平台成功解析出的临时音频地址 */
+/** 解析出的音频播放直链 */
 export interface PlaybackUrl {
-  /** 当前账号可用的音频链接 */
+  /** 无需额外请求头即可直接播放的 HTTP/HTTPS 音频地址 */
   url: string;
-  /** 是否只提供试听片段 */
+  /** 是否仅为试听片段（仅试听时务必设为 `true`，播放器会优先选完整音频） */
   isTrial: boolean;
-  /** 服务端实际返回的音质 */
+  /** 实际返回的音质档位（可能低于请求档位） */
   level?: QualityLevel;
-  /** 需要重新解析地址的时间戳，单位为毫秒 */
+  /** 需要重新获取地址的 Unix 毫秒时间戳（注意：不是剩余秒数） */
   refreshAt?: number;
 }
 
-/** 平台无法播放时提供可供界面处理的通用原因 */
+/** 音频地址解析结果；无法提供音频时返回 `{ reason }` */
 export type PlaybackResult =
   | PlaybackUrl
   | {
-      /** 会话失效、需要购买或暂无可用音源 */
+      /** 不可播原因：`expired` 会话过期、`premium` 需会员/购买、`unavailable` 暂无音源 */
       reason: "expired" | "premium" | "unavailable";
     };
 
-/** 歌单曲目增删请求 */
+/** 歌单曲目批量添加或移除参数 */
 export interface PlaylistChange {
-  /** 含所属账号和版本的目标歌单 */
+  /** 目标个人歌单，优先通过 `accountRef` 定位账号内歌单 ID */
   playlist: AccountPlaylist;
-  /** 本次变更的歌曲 */
+  /** 待操作曲目（至少 1 首） */
   tracks: Track[];
-  /** 添加时为真，移除时为假 */
+  /** `true` 添加到歌单，`false` 从歌单移除 */
   add: boolean;
-  /** 已加载曲目，供需要额外标识的平台核对 */
+  /** 已加载的歌单曲目，供部分平台核对关系记录 ID */
   cachedTracks?: Track[];
 }
 
-/** 歌单更新后的变化 */
+/** 歌单曲目变更结果 */
 export interface PlaylistChangeResult {
-  /** 实际修改的歌曲数量 */
+  /** 实际发生变更的曲目数 */
   changed: number;
-  /** 更新后的歌曲总数 */
+  /** 变更后的歌单总曲目数 */
   count?: number;
-  /** 更新后的歌单版本 */
+  /** 变更后的歌单版本号 */
   revision?: number;
-  /** 服务端返回的完整有序列表 */
+  /** 变更后的完整有序曲目列表（仅返回差异时可省略） */
   tracks?: Track[];
 }
 
-/** 当前账号收藏或取消收藏一项资源 */
+/** 收藏或关注状态变更参数 */
 export interface SubscriptionChange {
-  /** 当前账号 */
+  /** 当前登录账号 ID */
   userId: string;
-  /** 公共资源标识 */
+  /** 资源的公开 ID */
   id: string;
-  /** 账号下的私有收藏标识 */
+  /** 账号内的收藏记录 ID（部分平台取消收藏时需使用） */
   subscriptionId?: string;
-  /** 是否收藏该资源或关注该歌手 */
+  /** `true` 收藏/关注，`false` 取消 */
   subscribed: boolean;
 }
 
-/** 当前账号各类收藏数量 */
+/** 个人曲库统计数量（均为非负整数） */
 export interface LibraryCounts {
   /** 自建歌单数 */
   createdPlaylistCount: number;
   /** 收藏歌单数 */
   subPlaylistCount: number;
-  /** 收藏歌手数 */
+  /** 收藏或关注的歌手数 */
   artistCount: number;
 }
 
-/** 平台歌词搜索给出的候选，匹配和排序由宿主完成 */
+/** 歌词搜索返回的候选曲目，由播放器负责排序与匹配 */
 export interface LyricCandidate {
-  /** 曲目名称 */
+  /** 曲目标题 */
   name: string;
-  /** 歌手名称 */
+  /** 歌手名 */
   artist: string;
-  /** 专辑名称 */
+  /** 专辑名 */
   album?: string;
-  /** 曲目时长，单位为毫秒 */
+  /** 曲目时长（毫秒） */
   duration?: number;
-  /** 取歌词时需要的原始标识 */
+  /** 传回 `lyrics.get` 的匹配标识 */
   extra: {
-    /** 歌词查询 ID */
+    /** 歌词 ID */
     id: string;
-    /** 平台附加标识 */
+    /** 其他需要透传给 `lyrics.get` 的字符串字段 */
     [key: string]: string | undefined;
   };
 }
 
-/** 平台识别的链接资源 */
+/** 解析分享链接或自定义协议后得到的导航目标 */
 export interface PlatformLink {
-  /** 导航目标 */
+  /** 目标资源类型 */
   type: OnlineResourceKind | "radio";
-  /** 平台资源标识 */
+  /** 资源 ID */
   id: string;
-  /** 需要立即播放时指定 */
+  /** 链接是否要求直接开始播放 */
   play?: boolean;
 }
 
-/** 分享歌曲或合集中包含的必要标识 */
+/** 生成分享链接的参数 */
 export interface ShareTarget extends PlatformLink {
-  /** 某些曲目链接还需专辑标识 */
+  /** 所属专辑 ID（部分平台拼装单曲链接时需要） */
   albumId?: string;
 }
 
-/** 私人电台的选择，由平台声明各个值 */
+/** 私人电台请求参数（未配置 `recommend.radioModes` 时均为空） */
 export interface RadioOptions {
-  /** 当前模式 */
+  /** 选中的电台模式 `value` */
   mode?: string;
-  /** 模式内的场景标识 */
+  /** 选中的子场景 `value` */
   subMode?: string;
 }
 
-/** 听歌记录，只在有需要的播放节点传给曲目所属平台 */
+/** 听歌记录上报参数 */
 export interface ListeningRecord {
-  /** 本次播放的歌曲 */
+  /** 正在收听的曲目 */
   track: Track;
-  /** 播放来源 */
+  /** 播放来源上下文（注意：这是 `query.context`，不是第二个参数 `PlatformContext`） */
   context?: PlaybackContext;
-  /** 实际时长，单位为毫秒 */
+  /** 音频总时长（毫秒） */
   durationMs: number;
-  /** 已有效播放的时间，单位为毫秒 */
+  /** 扣除暂停与跳转后的实际收听时长（毫秒，`start` 阶段为 0） */
   playedMs: number;
-  /** 播放开始或结束的时间标识 */
+  /** 本轮播放开始时的 Unix 毫秒时间戳 */
   startedAt: number;
-  /** 触发上报的播放节点 */
+  /** 上报时机：`start` 开始播放，`end` 本轮收听结束（预加载不会触发） */
   phase: "start" | "end";
 }
 
-/** 智能推荐请求 */
+/** 心动模式推荐请求参数 */
 export interface HeartModeRequest {
-  /** 用户选择或正在播放的种子歌曲 */
+  /** 种子曲目详情（如果有） */
   seed?: Track;
-  /** 当前歌曲或随机喜欢歌曲的 ID */
+  /** 种子歌曲 ID */
   seedId: string;
-  /** 喜欢歌单 ID */
+  /** 当前账号的喜欢歌单 ID */
   playlistId: string;
-  /** 已加载的喜欢歌曲，用于补全缺失的详情 */
+  /** 已加载的喜欢歌曲（可能仅为部分列表） */
   liked: readonly Track[];
-  /** 喜欢歌曲总数 */
+  /** 喜欢歌单总曲目数 */
   count: number;
-  /** 从歌单进入，未指定种子歌曲 */
+  /** 从歌单发起或续推时为 `true`，从单曲发起时为 `false` */
   fromPlaylist: boolean;
-  /** 续推时的队列歌曲 ID */
+  /** 续推时已在队列中的歌曲 ID（最多 100,000 项），可用于去重 */
   queueIds?: string[];
 }

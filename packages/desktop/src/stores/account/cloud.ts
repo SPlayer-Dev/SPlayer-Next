@@ -127,11 +127,10 @@ export const createCloud = (
       const accumulated: Track[] = [];
       const seen = new Set<string>();
       let offset = 0;
-      const limit = adapter.cloudPageSize ?? 500;
       const signal = AbortSignal.any([version, controller.signal]);
       while (true) {
         if (!isCurrent()) return;
-        const page = await adapter.invoke("cloud.list", { offset, limit, userId }, { signal });
+        const page = await adapter.invoke("cloud.list", { offset, userId }, { signal });
         if (!isCurrent()) return;
         if (
           page.nextOffset !== undefined &&

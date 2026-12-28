@@ -1,85 +1,85 @@
-/** 平台设置共用的展示信息和可见条件 */
+/** 平台设置项公共配置 */
 interface PlatformSettingBase {
-  /** 修改后使当前登录环境失效，要求重新校验 */
+  /** 为 `true` 时，修改此设置会触发播放器重新校验当前账号会话 */
   sessionScoped?: boolean;
-  /** 平台内唯一的设置键，用于读写 `PlatformOptions` 中的对应值 */
+  /** 平台内唯一的设置键，通过 `context.settings.get(key)` 读取 */
   key: string;
-  /** 设置页直接显示的名称 */
+  /** 设置页显示的标题 */
   label: string;
-  /** 名称下方的补充说明，省略时隐藏说明文字 */
+  /** 标题下方的补充说明 */
   description?: string;
   /** 是否在设置项旁显示 Beta 标记 */
   beta?: boolean;
-  /** 同一平台中先声明的父开关键，子项缩进显示并在父开关关闭时禁用 */
+  /** 关联前面声明的开关设置键；父开关关闭时当前项会置灰禁用 */
   parent?: string;
-  /** 启用开关或更改选项前显示的确认提示，关闭开关时无需确认 */
+  /** 开启开关或切换选项前弹出确认对话框（关闭开关时不触发） */
   confirm?: {
-    /** 确认对话框的标题 */
+    /** 确认框标题 */
     title: string;
-    /** 说明本次变更影响的提示正文 */
+    /** 说明变更影响的提示内容 */
     content: string;
   };
 }
 
-/** 单选控件的一项可选值 */
+/** 单选控件选项 */
 export interface SelectOption {
-  /** 设置页展示的选项名称 */
+  /** 显示文案 */
   label: string;
-  /** 选中该项时保存的值 */
+  /** 选中后保存的值 */
   value: string;
 }
 
-/** 平台提供的开关设置 */
+/** 平台开关设置 */
 export interface PlatformSwitchSetting extends PlatformSettingBase {
-  /** 使用开关控件 */
+  /** 开关控件 */
   type: "switch";
-  /** 用户尚未保存设置时是否开启 */
+  /** 默认开关状态 */
   default: boolean;
 }
 
-/** 平台提供的单选设置 */
+/** 平台单选设置 */
 export interface PlatformSelectSetting extends PlatformSettingBase {
-  /** 使用单选控件 */
+  /** 单选控件 */
   type: "select";
-  /** 用户尚未保存设置时使用的值，应对应某个选项的 `value` */
+  /** 默认选中的 `options[].value` */
   default: string;
-  /** 按展示顺序排列的候选项 */
+  /** 候选项列表（1–128 项） */
   options: readonly SelectOption[];
 }
 
-/** 单个平台设置项，由平台声明控件类型、展示文案和默认值 */
+/** 平台设置项（仅支持开关与单选） */
 export type PlatformSetting = PlatformSwitchSetting | PlatformSelectSetting;
 
-/** 单个平台的设置值，以设置项的 `key` 为键，开关保存布尔值，单选保存选项的 `value` */
+/** 平台设置值映射表 */
 export type PlatformOptions = Record<string, boolean | string>;
 
 /**
- * 插件设置控件及其保存的值
- * - `switch` 开关，保存布尔值
- * - `number` 数字输入框，保存数值
- * - `text` 文本输入框，保存字符串
- * - `select` 单选列表，保存选中项的字符串值
+ * 插件顶层设置控件类型
+ * - `switch` 开关（`boolean`）
+ * - `number` 数字输入框（`number`）
+ * - `text` 文本输入框（`string`）
+ * - `select` 单选列表（`string`）
  */
 export type PluginSettingType = "switch" | "number" | "text" | "select";
 
-/** 插件在设置页展示的一个配置项 */
+/** 插件顶层设置项配置 */
 export interface PluginSettingItem {
-  /** 插件内唯一且稳定的键名，供 `getSetting` 和 `onSettingChange` 使用 */
+  /** 插件内唯一的设置键，通过 `context.getSetting(key)` 读取 */
   key: string;
-  /** 决定控件样式和保存值类型的控件标识 */
+  /** 控件类型 */
   type: PluginSettingType;
-  /** 设置页直接展示的名称 */
+  /** 设置页显示的标题 */
   label: string;
-  /** 说明配置项的用途或生效条件 */
+  /** 补充说明 */
   description?: string;
-  /** 用户尚未配置时采用的值，类型应与控件匹配，单选项填写对应的 `value` */
+  /** 默认值，类型需与 `type` 对应 */
   default: boolean | number | string;
-  /** 数字输入框允许的最小值 */
+  /** 数字输入框最小值（含） */
   min?: number;
-  /** 数字输入框允许的最大值 */
+  /** 数字输入框最大值（含） */
   max?: number;
-  /** 文本输入框为空时的提示文字 */
+  /** 文本输入框占位提示 */
   placeholder?: string;
-  /** 单选列表的可选项，按声明顺序展示 */
+  /** 单选列表候选项（1–128 项） */
   options?: SelectOption[];
 }

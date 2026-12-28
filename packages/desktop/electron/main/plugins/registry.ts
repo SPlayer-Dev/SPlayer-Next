@@ -593,13 +593,11 @@ class PluginRegistry extends EventEmitter {
   }
 
   /**
-   * 移除已卸载或尚未完成身份切换的插件，撤销界面上的旧平台入口
+   * 移除已卸载的插件，撤销界面上的旧平台入口
    * @param id - 已停止服务的插件标识
    */
   forget(id: string): void {
     if (!this.runtimes.delete(id)) return;
-    // 正常卸载时已通知界面，只有换包中断时还需要撤回旧快照
-    if (installation(id)?.resetData) this.publish();
     this.emit("status", { removed: id });
   }
 

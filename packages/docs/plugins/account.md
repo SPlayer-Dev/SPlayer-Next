@@ -6,11 +6,11 @@ pageClass: plugin-api
 
 为插件接入账号体系：声明登录配置、维护会话状态，并按平台能力实现手动登录、网页登录、扫码登录和每日签到。
 
-下面的示例均假设你已经封装好了请求平台接口的客户端 `api`，`handlers` 的注册方式见 [实现处理器](/plugins/api#handlers)。
+示例中的 `api` 代表平台请求客户端。模块如何注册见 [实现业务模块](/plugins/api#modules)
 
 ## 账号声明 {#options}
 
-在平台对象中配置 `auth`（与 `handlers` 同级），用来告诉播放器账号 ID 怎么展示、支持哪些登录方式。下面的示例将账号 ID 显示为 `UID`，并提供两种扫码入口——用户选择后，播放器会把对应的 `key` 作为 `method` 传给扫码处理器：
+在平台对象中配置 `auth`，用来告诉播放器账号 ID 怎么展示、支持哪些登录方式。下面的示例将账号 ID 显示为 `UID`，并提供两种扫码入口——用户选择后，播放器会把对应的 `key` 作为 `method` 传给扫码处理器：
 
 ```ts
 const auth = {
@@ -40,8 +40,9 @@ const auth = {
 播放器在启动、切换平台或定时校验时调用。你需要从 `context.session.credentials` 取出当前保存的凭据，向平台核对是否有效，并把结果映射为 `AccountStatus` 返回。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.status"(_, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async status(_, { session, signal }) {
     // 凭据为空时直接视为游客，不必发网络请求
     if (!Object.keys(session.credentials).length) return { state: "guest" };
 
@@ -83,8 +84,9 @@ const handlers: Partial<PlatformActions> = {
 当平台支持 Token 或 Cookie 续期时实现此方法。续期成功后调用 `context.session.replace(credentials)` 提交**完整的新凭据**；注意不要传第二个参数（普通续期只需静默更新，传入 `"login"` 会被当作一次新登录）。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.refresh"(_, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async refresh(_, { session, signal }) {
     const res = await api.refresh(session.credentials, signal);
 
     // 平台明确告知凭据已吊销或过期时，清空会话并标记为 expired
@@ -111,8 +113,9 @@ const handlers: Partial<PlatformActions> = {
 可选的远端注销逻辑。用户点击退出登录时，播放器会先清除本地会话，再将本次调用传入的**原凭据**交给插件用于通知远端失效。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.logout"(_, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async logout(_, { session, signal }) {
     // 若平台接口失败，直接放行或记录日志即可，不会影响本地退出
     await api.logout(session.credentials, signal);
   },
@@ -130,8 +133,9 @@ const handlers: Partial<PlatformActions> = {
 用户在账号设置页手动输入凭据（如 Cookie、Token）并提交时调用。配合 `auth.cookieHint` 可以提示用户需要复制哪些字段。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.login"({ value }, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async login({ value }, { session, signal }) {
     // 按平台格式解析用户输入，再用请求验证凭据是否真正有效
     const credentials = await api.verifyToken(value.trim(), signal);
     if (!credentials) return false;
@@ -156,8 +160,9 @@ const handlers: Partial<PlatformActions> = {
 当平台没有开放纯接口登录、需要用户在网页中完成验证时使用。该方法需要在插件顶层声明 `grant: ["web"]`，通过 [`context.web.login`](/plugins/host#web-login) 打开独立的登录窗口并捕获 Cookie。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.web"(_, context) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async web(_, context) {
     const cookies = await context.web.login({
       url: "https://music.example.org/login",
       hosts: ["music.example.org"],
@@ -184,10 +189,10 @@ const handlers: Partial<PlatformActions> = {
 将登录页地址、域名白名单和必需的 Cookie 名替换为实际平台配置。以下示例约定 `/me` 仅在会话有效时返回 2xx：
 
 ```ts
-import type { PlatformActions } from "@splayer/sdk";
+import type { PlatformAuth } from "@splayer/sdk";
 
 /** 通过网页窗口获取 Cookie 并校验会话 */
-export const webLogin: PlatformActions["auth.web"] = async (_, context) => {
+export const webLogin: PlatformAuth["web"] = async (_, context) => {
   const credentials = await context.web.login({
     url: "https://music.example.org/login",
     hosts: ["music.example.org"],
@@ -220,8 +225,9 @@ export const webLogin: PlatformActions["auth.web"] = async (_, context) => {
 用户打开扫码登录弹窗或刷新二维码时调用，向平台申请二维码标识和用于生成二维码的内容。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCreate"({ method }, { signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCreate({ method }, { signal }) {
     const { id, url } = await api.createCode(method, signal);
     // key 会在后续轮询、确认和取消时原样传回
     return { key: id, content: url };
@@ -247,8 +253,9 @@ const handlers: Partial<PlatformActions> = {
 播放器会在上一轮查询结束后间隔 1500 毫秒发起下一次轮询，插件只需单次查询当前授权状态并返回。如果平台在确认时直接下发了凭据，可先在插件内存中暂存这次登录的候选凭据，等 `auth.qrCommit` 时再正式提交。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCheck"({ method, key }, { signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCheck({ method, key }, { signal }) {
     const result = await api.pollCode(method, key, signal);
     if (result.expired) return { state: "expired" };
     if (result.confirmed) return { state: "success" };
@@ -289,8 +296,9 @@ const handlers: Partial<PlatformActions> = {
 当 `auth.qrCheck` 返回 `success` 后，播放器紧接着调用此方法完成最终登录。你需要核对 `method` 和 `key`，并通过 `context.session.replace(credentials, "login")` 持久化会话。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCommit"({ method, key }, { session, signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCommit({ method, key }, { session, signal }) {
     const account = await api.confirmCode(method, key, signal);
     // 即使下面返回 undefined，也必须先提交有效会话
     session.replace(account.credentials, "login");
@@ -310,8 +318,9 @@ const handlers: Partial<PlatformActions> = {
 用户关闭扫码弹窗、切换扫码方式或刷新二维码时触发，用于通知远端或清理插件内部针对该 `key` 的临时状态。注意不要误清已经提交的登录态或其他未完成的二维码。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "auth.qrCancel"({ method, key }, { signal }) {
+const auth: PlatformAuth = {
+  userIdLabel: "UID",
+  async qrCancel({ method, key }, { signal }) {
     await api.cancelCode(method, key, signal);
   },
 };
@@ -327,11 +336,11 @@ const handlers: Partial<PlatformActions> = {
 
 **能力** `account.checkIn`
 
-在平台定义中声明 `checkIn` 后必须实现此方法，用于执行平台的每日签到或领积分任务。
+为当前账号执行每日签到或领取积分
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "account.checkIn"({ userId, claimed }, { signal }) {
+const account: PlatformAccount = {
+  async checkIn({ userId, claimed }, { signal }) {
     const result = await api.checkIn(userId, { skipClaimed: claimed }, signal);
     if (result.alreadyClaimed) return "already";
     if (result.needCaptcha) return "verify";
@@ -347,4 +356,4 @@ const handlers: Partial<PlatformActions> = {
 
 **返回值** `CheckInResult` — `done` 全部完成，`already` 当日已完成，`partial` 部分完成，`verify` 需要额外验证，`failed` 失败或无法确认。
 
-`checkIn.autoSetting` 可绑定平台设置里的开关键实现自动签到；`checkIn.when` 是设置键到布尔值或选项值的映射，所有条件全部匹配时才显示签到入口（条件引用的设置键必须已在平台设置中声明）。
+`account.autoCheckInSetting` 可绑定平台设置里的开关键实现自动签到；`account.checkInWhen` 是设置键到布尔值或选项值的映射，所有条件全部匹配时才显示签到入口（条件引用的设置键必须已在平台设置中声明）。

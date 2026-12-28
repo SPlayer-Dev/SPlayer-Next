@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 为发现页提供歌单、歌手与新碟卡片，并接入每日推荐、访客推荐、私人电台与心动模式等可直接播放的推荐流。
 
-下面的示例均假设你已经封装好了请求平台接口的客户端 `api`，`handlers` 的注册方式见 [实现处理器](/plugins/api#handlers)。
+示例中的 `api` 代表平台请求客户端。模块如何注册见 [实现业务模块](/plugins/api#modules)
 
 ## 发现页 {#discovery}
 
@@ -30,8 +30,8 @@ pageClass: plugin-api
 获取发现页的推荐歌单卡片，可根据 `loggedIn` 区分返回公共推荐还是登录后的个性化内容。点击卡片时会调用 [`resource.playlist`](/plugins/catalog#resource-playlist)。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.playlists"({ loggedIn }, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async playlists({ loggedIn }, { platformId, signal }) {
     const rows = await api.playlists(loggedIn, signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -57,8 +57,8 @@ const handlers: Partial<PlatformActions> = {
 获取仅在用户登录后展示的个性化雷达/专属歌单卡片（未登录时播放器不会调用此接口）。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.radar"(_, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async radar(_, { platformId, signal }) {
     const rows = await api.radar(signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -80,8 +80,8 @@ const handlers: Partial<PlatformActions> = {
 获取发现页的热门歌手卡片，`cover` 可传歌手头像；点击卡片时会调用 [`resource.artist`](/plugins/catalog#resource-artist)。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.artists"(_, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async artists(_, { platformId, signal }) {
     const rows = await api.artists(signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -103,8 +103,8 @@ const handlers: Partial<PlatformActions> = {
 获取发现页的新碟上架卡片，`subtitle` 可展示歌手名；点击卡片时会调用 [`resource.album`](/plugins/catalog#resource-album)。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "discover.albums"(_, { platformId, signal }) {
+const discover: PlatformDiscover = {
+  async albums(_, { platformId, signal }) {
     const rows = await api.albums(signal);
     return rows.map((row) => ({
       id: String(row.id),
@@ -128,11 +128,11 @@ const handlers: Partial<PlatformActions> = {
 
 获取已登录账号当天的每日推荐歌曲，播放器会按账号与平台日期自动缓存。
 
-如果平台的日推刷新时间与用户本地零点不同，可在平台对象上配置 `utcOffset?: number`（相对 UTC 的分钟数，−720 至 840）和 `dailyHour?: number`（0 至 23，默认 0）。例如 `utcOffset: 480, dailyHour: 6` 表示按北京时间每天早上 6 点刷新缓存。
+如果平台的日推刷新时间与用户本地零点不同，可在平台对象上配置 `utcOffset?: number`（相对 UTC 的分钟数，−720 至 840）和 `recommend.dailyHour?: number`（0 至 23，默认 0）。例如 `utcOffset: 480, recommend: { dailyHour: 6 }` 表示按北京时间每天早上 6 点刷新缓存。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.daily"(_, { signal }) {
+const recommend: PlatformRecommend = {
+  async daily(_, { signal }) {
     const { tracks } = await api.daily(signal);
     return tracks ?? [];
   },
@@ -148,8 +148,8 @@ const handlers: Partial<PlatformActions> = {
 为未登录状态的用户提供可播放的公共推荐歌曲（可与 `recommend.daily` 独立实现）。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.guest"(_, { signal }) {
+const recommend: PlatformRecommend = {
+  async guest(_, { signal }) {
     const page = await api.publicSongs(signal);
     return page.tracks ?? [];
   },
@@ -164,11 +164,11 @@ const handlers: Partial<PlatformActions> = {
 
 **能力** `recommend.radio`
 
-进入私人电台或需要续播下一批曲目时调用。注意：只要在平台对象上声明了 `radioModes`，就必须实现此方法；如果平台未配置任何模式，播放器会传入 `{}`。
+进入私人电台或需要续播下一批曲目时调用。注意：只要在平台对象上声明了 `recommend.radioModes`，就必须实现此方法；如果平台未配置任何模式，播放器会传入 `{}`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.radio"({ mode, subMode }, { signal }) {
+const recommend: PlatformRecommend = {
+  async radio({ mode, subMode }, { signal }) {
     const page = await api.radio({ mode, scene: subMode }, signal);
     return page.tracks ?? [];
   },
@@ -184,7 +184,7 @@ const handlers: Partial<PlatformActions> = {
 
 **返回值** `Track[]` — 下一批电台曲目。播放器会按平台和歌曲 ID 自动去重，插件也应尽量避免返回上一批刚推过的歌曲。
 
-平台 `radioModes` 最多可配置 32 项：每项包含 `label`、唯一的 `value`，可选 `description` 及最多 256 个 `scenes`（每个场景同样包含 `label` 和 `value`，并可用 `group` 分组）。例如：
+平台 `recommend.radioModes` 最多可配置 32 项：每项包含 `label`、唯一的 `value`，可选 `description` 及最多 256 个 `scenes`（每个场景同样包含 `label` 和 `value`，并可用 `group` 分组）。例如：
 
 ```json
 {
@@ -207,8 +207,8 @@ const handlers: Partial<PlatformActions> = {
 用户在私人电台点击“不喜欢 / 减少相似推荐”时调用，只负责向平台上报负反馈，切歌动作由播放器自己完成。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.skip"({ id, playedMs }, { signal }) {
+const recommend: PlatformRecommend = {
+  async skip({ id, playedMs }, { signal }) {
     await api.skip(id, Math.floor((playedMs ?? 0) / 1000), signal);
   },
 };
@@ -230,8 +230,8 @@ const handlers: Partial<PlatformActions> = {
 根据用户的喜欢歌单与种子歌曲生成首批推荐或为当前队列续推。触发此能力需要账号已登录、存在喜欢歌单 ID 且有可用的种子歌曲。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recommend.heart"({ playlistId, seedId, count, queueIds }, { signal }) {
+const recommend: PlatformRecommend = {
+  async heart({ playlistId, seedId, count, queueIds }, { signal }) {
     const tracks = await api.mix(playlistId, seedId, count, signal);
     // 过滤掉已在队列中的歌曲，避免重复插入
     return tracks.filter((track) => !queueIds?.includes(track.id)).map((track) => ({ track }));

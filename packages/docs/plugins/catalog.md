@@ -6,7 +6,7 @@ pageClass: plugin-api
 
 为平台接入关键词搜索、资源详情页（单曲、歌手、专辑、歌单）、分享链接解析与生成，以及听歌识曲能力。
 
-下面的示例均假设你已经封装好了请求平台接口的客户端 `api`，`handlers` 的注册方式见 [实现处理器](/plugins/api#handlers)。
+示例中的 `api` 代表平台请求客户端。模块如何注册见 [实现业务模块](/plugins/api#modules)
 
 ## 搜索 {#search}
 
@@ -31,8 +31,8 @@ pageClass: plugin-api
 用户在搜索框搜索单曲时调用。搜索阶段只需返回歌曲元数据，真正的音频地址会在播放时由 [`playback.resolve`](/plugins/media#playback-resolve) 按需解析。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.tracks"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async tracks({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.searchSongs(keyword, offset, limit, signal);
     const items = rows.map((song) => ({
       id: String(song.id),
@@ -66,8 +66,8 @@ const handlers: Partial<PlatformActions> = {
 搜索专辑列表；用户点击某张专辑进入详情页时，播放器会继续调用 [`resource.album`](#resource-album)。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.albums"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async albums({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.albums(keyword, offset, limit, signal);
     const items = rows.map((row) => ({
       kind: "album" as const,
@@ -94,8 +94,8 @@ const handlers: Partial<PlatformActions> = {
 搜索歌手列表；用户点击歌手进入主页时，播放器会继续调用 [`resource.artist`](#resource-artist)。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.artists"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async artists({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.artists(keyword, offset, limit, signal);
     const items = rows.map((row) => ({
       kind: "artist" as const,
@@ -121,8 +121,8 @@ const handlers: Partial<PlatformActions> = {
 搜索公开歌单列表；点击进入歌单详情时会调用 [`resource.playlist`](#resource-playlist)。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.playlists"({ keyword, offset, limit }, { platformId, signal }) {
+const search: PlatformSearch = {
+  async playlists({ keyword, offset, limit }, { platformId, signal }) {
     const { rows, total } = await api.playlists(keyword, offset, limit, signal);
     const items = rows.map((row) => ({
       kind: "playlist" as const,
@@ -149,8 +149,8 @@ const handlers: Partial<PlatformActions> = {
 用户在搜索框输入关键词时实时返回下拉联想词。若用户直接粘贴了分享链接，会由 [`link.parse`](#link-parse) 负责识别，无需在此处理。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "search.suggest"({ keyword }, { signal }) {
+const search: PlatformSearch = {
+  async suggest({ keyword }, { signal }) {
     const songs = await api.suggest(keyword, signal);
     return songs.map((song) => ({
       kind: "song" as const,
@@ -184,8 +184,8 @@ const handlers: Partial<PlatformActions> = {
 当用户打开单曲分享链接时，播放器先用 [`link.parse`](#link-parse) 提取出歌曲 ID，再传给此方法拉取完整曲目信息。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.track"({ id, fallbackName }, { platformId, signal }) {
+const resource: PlatformResource = {
+  async track({ id, fallbackName }, { platformId, signal }) {
     const song = await api.song(id, signal);
     if (!song) return null;
     return {
@@ -215,8 +215,8 @@ const handlers: Partial<PlatformActions> = {
 打开歌手主页时调用，返回歌手基础信息、热门歌曲和专辑卡片。如果歌手作品较多需要分页加载，同时实现 [`resource.artistSongs`](#resource-artist-songs) 并将 `hasMoreSongs` 设为 `true`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.artist"({ id, fallbackName }, { platformId, signal }) {
+const resource: PlatformResource = {
+  async artist({ id, fallbackName }, { platformId, signal }) {
     const artist = await api.artist(id, signal);
     if (!artist) return null;
     return {
@@ -253,8 +253,8 @@ const handlers: Partial<PlatformActions> = {
 在歌手详情页向下滚动加载更多歌曲时调用。必须在清单中同时实现 `resource.artist` 且首屏返回 `hasMoreSongs: true` 才会触发。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.artistSongs"({ id, offset }, { signal }) {
+const resource: PlatformResource = {
+  async artistSongs({ id, offset }, { signal }) {
     const page = await api.artistSongs(id, offset, signal);
     return {
       tracks: page.tracks,
@@ -283,8 +283,8 @@ const handlers: Partial<PlatformActions> = {
 打开专辑页面时调用，返回专辑元数据及按曲目顺序排列的歌曲列表。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.album"({ id }, { signal }) {
+const resource: PlatformResource = {
+  async album({ id }, { signal }) {
     const album = await api.album(id, signal);
     return album ?? null;
   },
@@ -308,8 +308,8 @@ const handlers: Partial<PlatformActions> = {
 歌单可能包含上千首歌曲，因此本接口采用流式推送而非一次性返回：通过 [`context.emit`](/plugins/host#emit) 先发送歌单信息和有序 ID 列表，再分批推送曲目详情。单次加载超时上限为 120 秒；访问个人私有歌单时，注意校验 `accountPlaylist.accountRef` 所属账号。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "resource.playlist"({ id }, { emit, signal }) {
+const resource: PlatformResource = {
+  async playlist({ id }, { emit, signal }) {
     const { playlist, ids } = await api.playlist(id, signal);
     emit({ kind: "meta", playlist });
     emit({ kind: "ids", ids });
@@ -329,10 +329,10 @@ const handlers: Partial<PlatformActions> = {
 ::: details 独立文件导出 `resource.playlist` 完整示例
 
 ```ts
-import type { PlatformActions } from "@splayer/sdk";
+import type { PlatformResource } from "@splayer/sdk";
 
 /** 发送歌单资料和首批曲目 */
-export const playlist: PlatformActions["resource.playlist"] = (
+export const playlist: PlatformResource["playlist"] = (
   { id, fallbackName },
   { emit, platformId },
 ) => {
@@ -361,11 +361,12 @@ export const playlist: PlatformActions["resource.playlist"] = (
 
 **能力** `link.parse`
 
-当用户在搜索框粘贴链接或通过系统协议唤起播放器时调用。使用前必须在平台对象上声明 `hosts`（小写主机名）或 `protocols`（不含冒号的协议名）；只有当某个已启用平台精确匹配时，播放器才会将链接分发给它。
+当用户在搜索框粘贴链接或通过系统协议唤起播放器时调用。使用前必须在平台对象上声明 `link.hosts`（小写主机名）或 `link.protocols`（不含冒号的协议名）；只有当某个已启用平台精确匹配时，播放器才会将链接分发给它。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  "link.parse"({ url }) {
+const link: PlatformLinks = {
+  hosts: ["music.example.org"],
+  parse({ url }) {
     const { hostname, pathname } = new URL(url);
     if (hostname !== "music.example.org") return null;
 
@@ -377,9 +378,9 @@ const handlers: Partial<PlatformActions> = {
 };
 ```
 
-| 参数  | 类型     | 必填 | 说明                                                                                       |
-| ----- | -------- | :--: | ------------------------------------------------------------------------------------------ |
-| `url` | `string` |  是  | 提取出的完整链接，1 至 8192 个字符。`hosts` 只写小写主机名，`protocols` 写不含冒号的协议名 |
+| 参数  | 类型     | 必填 | 说明                                                                                                 |
+| ----- | -------- | :--: | ---------------------------------------------------------------------------------------------------- |
+| `url` | `string` |  是  | 提取出的完整链接，1 至 8192 个字符。`link.hosts` 只写小写主机名，`link.protocols` 写不含冒号的协议名 |
 
 **返回值** `PlatformLink | null` — 无法识别时返回 `null`。解析后如何跳转或播放由播放器统一处理：
 
@@ -396,8 +397,8 @@ const handlers: Partial<PlatformActions> = {
 用户在播放器内点击“分享”或“复制链接”时调用，根据资源类型和 ID 拼装平台分享地址。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  "link.share"({ type, id }) {
+const link: PlatformLinks = {
+  share({ type, id }) {
     if (!["song", "album", "playlist"].includes(type)) return null;
     return `https://music.example.org/${type}/${encodeURIComponent(id)}`;
   },
@@ -422,8 +423,8 @@ const handlers: Partial<PlatformActions> = {
 播放器完成本地录音与音频指纹提取后，将指纹串传给此方法向平台检索匹配的歌曲。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "recognition.match"({ fingerprint, durationMs }, { signal }) {
+const recognition: PlatformRecognition = {
+  async match({ fingerprint, durationMs }, { signal }) {
     const matches = await api.recognize(fingerprint, durationMs, signal);
     // 按匹配度降序返回候选列表，最多可返回 100 项
     return matches.slice(0, 5);

@@ -27,8 +27,10 @@ export const registerTestPlatforms = async (
         "lyrics.get",
         "recommend.radio",
       ],
-      lyricFormats: [(["yrc", "qrc", "krc"] as const)[index], "lrc"],
-      ttml: index < 2 ? id : undefined,
+      lyrics: {
+        formats: [(["yrc", "qrc", "krc"] as const)[index], "lrc"],
+        ttmlPrefix: index < 2 ? id : undefined,
+      },
     })),
   };
   Object.assign(window.api, {

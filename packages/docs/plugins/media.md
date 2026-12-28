@@ -6,11 +6,11 @@ pageClass: plugin-api
 
 为曲目提供播放与下载直链、上报听歌记录，补充静态/动态封面，匹配歌词以及加载歌曲评论和楼中楼回复。
 
-下面的示例均假设你已经封装好了请求平台接口的客户端 `api`，`handlers` 的注册方式见 [实现处理器](/plugins/api#handlers)。
+示例中的 `api` 代表平台请求客户端。模块如何注册见 [实现业务模块](/plugins/api#modules)
 
 ## 音频与听歌记录 {#playback}
 
-在平台对象上通过 `qualities` 声明可用音质，省略时默认启用通用档位。`QualityLevel` 从低到高依次为 `lq`、`sq`、`hq`、`lossless`、`hi-res`。所有音频和下载地址都必须是完整的 HTTP 或 HTTPS 链接，解析请求超时上限为 20 秒。
+在平台对象上通过 `playback.qualities` 声明可用音质，省略时默认启用通用档位。`QualityLevel` 从低到高依次为 `lq`、`sq`、`hq`、`lossless`、`hi-res`。所有音频和下载地址都必须是完整的 HTTP 或 HTTPS 链接，解析请求超时上限为 20 秒。
 
 ### 获取播放地址 {#playback-resolve}
 
@@ -19,8 +19,8 @@ pageClass: plugin-api
 播放器准备播放或预加载歌曲时调用。注意：带 `ownerId` 的私有歌曲仅允许所属账号通过主平台请求 `purpose: "play"`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "playback.resolve"({ track, level }, { signal }) {
+const playback: PlatformPlayback = {
+  async resolve({ track, level }, { signal }) {
     const audio = await api.audio(track.id, level, signal);
     if (!audio) return { reason: "unavailable" };
     if (audio.needVip) return { reason: "premium" };
@@ -60,8 +60,8 @@ const handlers: Partial<PlatformActions> = {
 下载歌曲时调用。如果平台未实现此方法且用户开启了“允许使用播放源下载”，播放器会改用 `playback.resolve` 并传入 `purpose: "download"`（但试听片段不会用于下载）。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "playback.download"({ track, level, usePlayback }, { signal }) {
+const playback: PlatformPlayback = {
+  async download({ track, level, usePlayback }, { signal }) {
     const file = await api.download(track.id, level, signal);
     // 只有试听片段时应返回 null，不要把试听音频当作正式下载文件
     if (!file || file.preview) return null;
@@ -95,11 +95,11 @@ const handlers: Partial<PlatformActions> = {
 
 **能力** `playback.record`
 
-主平台在歌曲开始播放或一轮收听结束时调用，用于向平台同步听歌记录。如果平台配置了 `recordSetting`，必须指向本平台设置的某个开关键，仅当开关开启时才会触发；声明了账号的服务还要求用户处于登录状态，私有曲目不会上报。
+主平台在歌曲开始播放或一轮收听结束时调用，用于向平台同步听歌记录。如果平台配置了 `playback.recordSetting`，必须指向本平台设置的某个开关键，仅当开关开启时才会触发；声明了账号的服务还要求用户处于登录状态，私有曲目不会上报。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "playback.record"({ track, phase, playedMs, durationMs }, { signal }) {
+const playback: PlatformPlayback = {
+  async record({ track, phase, playedMs, durationMs }, { signal }) {
     // 例如平台只统计结束事件，或要求至少收听超过 5 秒
     if (phase === "end" && playedMs < 5000) return;
     await api.record({ id: track.id, phase, playedMs, durationMs }, signal);
@@ -129,8 +129,8 @@ const handlers: Partial<PlatformActions> = {
 当曲目缺少封面时调用（私有歌曲和云盘歌曲不会触发自动补图）。注意：跨平台补图时，平台扩展插件拿到的 `track.id` 为空字符串，需要根据 `track.title` 和 `track.artists` 去搜索匹配。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cover.get"({ track }, { signal }) {
+const cover: PlatformCover = {
+  async get({ track }, { signal }) {
     const query = track.id || `${track.title} ${track.artists.map((a) => a.name).join(" ")}`;
     const image = await api.artwork(query, signal);
     return image?.url ?? null;
@@ -151,8 +151,8 @@ const handlers: Partial<PlatformActions> = {
 当用户的动态封面策略允许查询在线平台时调用（AM 平台的动态封面由播放器内置逻辑单独处理）。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "cover.motion"({ track }, { signal }) {
+const cover: PlatformCover = {
+  async motion({ track }, { signal }) {
     const video = await api.videoCover(track.id || track.title, signal);
     return video?.mp4 ?? null;
   },
@@ -167,17 +167,18 @@ const handlers: Partial<PlatformActions> = {
 
 ## 歌词 {#lyrics}
 
-平台或扩展必须在 `lyricFormats` 中声明实际支持的格式，可选：`ttml`、`lys`、`qrc`、`krc`、`yrc`、`lrc`、`ass`、`srt`。主平台还可用 `ttml` 字段指定 AMLL TTML DB 的元数据索引前缀。
+平台或扩展必须在 `lyrics.formats` 中声明实际支持的格式，可选：`ttml`、`lys`、`qrc`、`krc`、`yrc`、`lrc`、`ass`、`srt`。主平台还可用 `lyrics.ttmlPrefix` 指定 AMLL TTML DB 的元数据索引前缀。
 
 ### 按 ID 获取歌词 {#lyrics-get}
 
 **能力** `lyrics.get`
 
-根据歌曲 ID 或候选匹配结果拉取原始歌词文本，解析与时间轴同步由播放器负责。**必须**同时声明非空的 `lyricFormats`。
+根据歌曲 ID 或候选匹配结果拉取原始歌词文本，解析与时间轴同步由播放器负责。**必须**同时声明非空的 `lyrics.formats`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "lyrics.get"({ id, extra }, { platformId, signal }) {
+const lyrics: PlatformLyrics = {
+  formats: ["lrc"],
+  async get({ id, extra }, { platformId, signal }) {
     const res = await api.lrc(id, extra?.version, signal);
     if (!res?.content) return null;
 
@@ -202,7 +203,7 @@ const handlers: Partial<PlatformActions> = {
 | 字段                 | 类型              | 说明                                              |
 | -------------------- | ----------------- | ------------------------------------------------- |
 | `platform`           | `string`          | 歌词所属平台 ID，使用 `context.platformId`        |
-| `format`             | `LyricFormat`     | 主歌词格式，须在 `lyricFormats` 中声明            |
+| `format`             | `LyricFormat`     | 主歌词格式，须在 `lyrics.formats` 中声明          |
 | `content`            | `string`          | 非空的歌词原文                                    |
 | `translation?`       | `string`          | 翻译文本                                          |
 | `romaji?`            | `string`          | 罗马音文本                                        |
@@ -215,13 +216,14 @@ const handlers: Partial<PlatformActions> = {
 
 **能力** `lyrics.search`
 
-用于给本地歌曲或其他来源的曲目匹配歌词，依赖 `lyrics.get` 和 `lyricFormats`。播放器拿到候选列表后会自行排序并选择最佳来源。
+用于给本地歌曲或其他来源的曲目匹配歌词，依赖 `lyrics.get` 和 `lyrics.formats`。播放器拿到候选列表后会自行排序并选择最佳来源。
 
 例如某条候选返回的 `extra` 为 `{ id: "lyric-42", version: "2" }`，用户或系统选中该候选后，同一提供方的 `lyrics.get` 会收到 `id: "lyric-42"` 和 `extra: { version: "2" }`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "lyrics.search"({ keyword }, { signal }) {
+const lyrics: PlatformLyrics = {
+  formats: ["lrc"],
+  async search({ keyword }, { signal }) {
     const songs = await api.findLyrics(keyword, signal);
     return songs.map((song) => ({
       name: song.title,
@@ -250,17 +252,18 @@ const handlers: Partial<PlatformActions> = {
 
 ## 评论 {#comments}
 
-主平台可在平台对象中通过 `commentSorts` 声明 1 至 32 种排序方式（首项作为默认排序）。内置键名 `recommended`、`hot`、`new` 会自动使用播放器的多语言翻译；自定义排序键则通过 `commentLabels` 提供显示名称（其键必须包含在 `commentSorts` 中）。
+在 `comments.sorts` 中按显示顺序填写平台支持的排序，首项为默认值。播放器负责显示推荐（`recommended`）、热门（`hot`）和最新（`new`）
 
 ### 获取歌曲评论 {#comments-list}
 
 **能力** `comments.list`
 
-打开歌曲评论区或切换排序方式时调用（切换排序后会从第 1 页重新请求）。必须同时声明 `commentSorts`。
+打开歌曲评论区或切换排序方式时调用（切换排序后会从第 1 页重新请求）。必须同时声明 `comments.sorts`。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "comments.list"({ track, sort, page, limit, cursor }, { signal }) {
+const comments: PlatformComments = {
+  sorts: ["hot", "new"],
+  async list({ track, sort, page, limit, cursor }, { signal }) {
     const data = await api.comments(track.id, { sort, page, limit, cursor }, signal);
     return {
       list: data.items,
@@ -291,8 +294,9 @@ const handlers: Partial<PlatformActions> = {
 点击评论下的“查看回复”展开楼中楼时调用，依赖 `comments.list`。每条父评论各自独立分页。
 
 ```ts
-const handlers: Partial<PlatformActions> = {
-  async "comments.replies"({ commentId, threadId, limit, cursor }, { signal }) {
+const comments: PlatformComments = {
+  sorts: ["hot", "new"],
+  async replies({ commentId, threadId, limit, cursor }, { signal }) {
     const data = await api.replies({ commentId, threadId, limit, cursor }, signal);
     return {
       list: data.replies,

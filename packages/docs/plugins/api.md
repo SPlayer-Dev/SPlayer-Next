@@ -46,11 +46,13 @@ export default definePlugin({
 | 参数          | 类型                                          | 必填 | 说明                                                        |
 | ------------- | --------------------------------------------- | :--: | ----------------------------------------------------------- |
 | `id`          | `string`                                      |  是  | 插件唯一 ID，建议使用反向域名，例如 `org.example.music`     |
-| `name`        | `string`                                      |  是  | 显示名称，1 至 64 个字符                                    |
-| `description` | `string`                                      |  否  | 简介，最多 512 个字符                                       |
-| `author`      | `string`                                      |  否  | 作者，最多 128 个字符                                       |
-| `homepage`    | `string`                                      |  否  | 主页地址，使用 HTTP 或 HTTPS 链接，最多 512 个字符          |
-| `grant`       | `PluginPermission[]`                          |  否  | 申请的 [播放器权限](/plugins/host#grants)                   |
+| `name`        | `string`                                      |  是  | 显示名称，1 至 160 个字符                                   |
+| `description` | `string`                                      |  否  | 简介，最多 8192 个字符                                      |
+| `author`      | `string`                                      |  否  | 作者，1 至 160 个字符                                       |
+| `homepage`    | `string`                                      |  否  | 主页地址，使用 HTTP 或 HTTPS 链接                           |
+| `updateUrl`   | `string`                                      |  否  | 检查更新时使用的 `.spkg` 直链，发布建议用 HTTPS             |
+| `changelog`   | `string`                                      |  否  | 版本更新说明，最多 8192 个字符                              |
+| `grant`       | `PluginGrant[]`                               |  否  | 申请的 [播放器权限](/plugins/host#grants)                   |
 | `events`      | `PlaybackEventKind[]`                         |  否  | 在 `activate` 中要订阅的 [播放事件](/plugins/player#events) |
 | `settings`    | `PluginSettingItem[]`                         |  否  | 插件自身的 [设置项](#settings)，最多 128 项                 |
 | `menus`       | `PluginMenuItem[]`                            |  否  | 最多 64 个 [歌曲菜单](#menus)，需同时实现 `menuClick`       |
@@ -183,7 +185,7 @@ export default definePlugin({
 
 ## 平台注册 {#platforms}
 
-要在播放器中接入一个在线音乐平台，需在 `platforms` 数组中声明主平台对象 `{ id, name, handlers }`，每个平台至少实现一个方法。其中 `id` 会作为 `source` 写入歌曲、歌单和播放历史；同一平台 ID 同时只能有一个主提供方生效。
+在 `platforms` 中填写平台的 `id` 和 `name`，并在任一业务模块中实现至少一个方法。播放器将 `id` 作为 `source` 写入歌曲、歌单和播放历史。同一平台 ID 同时只能有一个主提供方生效
 
 以下示例注册了一个名为 `demo` 的平台并实现单曲搜索（注意：即使没有匹配项，也要返回完整的分页结构，`items` 为空数组、`hasMore` 为 `false`）：
 
@@ -197,9 +199,9 @@ export default definePlugin({
     {
       id: "demo",
       name: "Demo",
-      handlers: {
+      search: {
         /** 按歌名匹配示例曲目 */
-        "search.tracks"({ keyword, offset }, { platformId }) {
+        tracks({ keyword, offset }, { platformId }) {
           const track = {
             id: "42",
             source: platformId,
@@ -221,36 +223,34 @@ export default definePlugin({
 });
 ```
 
-除 `id`、`name`、`handlers` 外，主平台还支持以下可选配置字段（与 `handlers` 同级）。完整项目结构见 [在线音源](/plugins/platform)：
+配置和方法放在同一个业务模块中。例如 `lyrics.formats` 和 `lyrics.get` 分别对应 `lyrics` 对象中的 `formats` 数组和 `get` 方法。完整示例见 [在线音源](/plugins/platform)
 
-| 字段            | 类型                          | 用途                                                                |
-| --------------- | ----------------------------- | ------------------------------------------------------------------- |
-| `auth`          | `AuthOptions`                 | [登录方式与账号标识](/plugins/account)                              |
-| `settings`      | `PlatformSetting[]`           | [平台设置，使用 `context.settings.get` 读取](/plugins/api#settings) |
-| `checkIn`       | `PlatformMetadata["checkIn"]` | [自动签到开关和显示条件](/plugins/account)                          |
-| `qualities`     | `QualityLevel[]`              | [可选音质档位](/plugins/media#playback)                             |
-| `recordSetting` | `string`                      | [控制听歌记录的开关键](/plugins/media#playback)                     |
-| `lyricFormats`  | `LyricFormat[]`               | [支持的歌词格式](/plugins/media#lyrics)                             |
-| `ttml`          | `string`                      | [TTML 索引前缀](/plugins/media#lyrics)                              |
-| `commentSorts`  | `CommentSort[]`               | [评论排序，首项为默认值](/plugins/media#comments)                   |
-| `commentLabels` | `Record<string, string>`      | [自定义排序的显示名称](/plugins/media#comments)                     |
-| `hosts`         | `string[]`                    | [解析分享链接的主机名](/plugins/catalog#link-parse)                 |
-| `protocols`     | `string[]`                    | [自定义协议名，省略冒号](/plugins/catalog#link-parse)               |
-| `cloudPageSize` | `number`                      | [云盘每页条数，默认 500](/plugins/cloud#cloud-list)                 |
-| `radioModes`    | `RadioMode[]`                 | [私人电台模式和场景](/plugins/discovery#recommendations)            |
-| `utcOffset`     | `number`                      | [平台与 UTC 相差的分钟数](/plugins/discovery#recommendations)       |
-| `dailyHour`     | `number`                      | [每日推荐的刷新小时，默认 0](/plugins/discovery#recommendations)    |
+| 字段                     | 类型                | 用途                                                                |
+| ------------------------ | ------------------- | ------------------------------------------------------------------- |
+| `auth`                   | `PlatformAuth`      | [登录方式与账号标识](/plugins/account)                              |
+| `settings`               | `PlatformSetting[]` | [平台设置，使用 `context.settings.get` 读取](/plugins/api#settings) |
+| `account`                | `PlatformAccount`   | [自动签到开关和显示条件](/plugins/account)                          |
+| `playback.qualities`     | `QualityLevel[]`    | [可选音质档位](/plugins/media#playback)                             |
+| `playback.recordSetting` | `string`            | [控制听歌记录的开关键](/plugins/media#playback)                     |
+| `lyrics.formats`         | `LyricFormat[]`     | [支持的歌词格式](/plugins/media#lyrics)                             |
+| `lyrics.ttmlPrefix`      | `string`            | [TTML 索引前缀](/plugins/media#lyrics)                              |
+| `comments.sorts`         | `CommentSort[]`     | [评论排序，首项为默认值](/plugins/media#comments)                   |
+| `link.hosts`             | `string[]`          | [解析分享链接的主机名](/plugins/catalog#link-parse)                 |
+| `link.protocols`         | `string[]`          | [自定义协议名，省略冒号](/plugins/catalog#link-parse)               |
+| `recommend.radioModes`   | `RadioMode[]`       | [私人电台模式和场景](/plugins/discovery#recommendations)            |
+| `utcOffset`              | `number`            | [平台与 UTC 相差的分钟数](/plugins/discovery#recommendations)       |
+| `recommend.dailyHour`    | `number`            | [每日推荐的刷新小时，默认 0](/plugins/discovery#recommendations)    |
 
 ### 扩展已有平台
 
-如果你不想接管整个平台，只想为已有平台补充封面、歌词或评论等能力，可以使用 [平台扩展](/plugins/extension)：在 `platforms` 中用 `target` 指定目标平台 ID，支持 [六项媒体能力](/plugins/extension#extensions)。注意同一个插件包内的 `id` 和 `target` 不能重复。
+如果你不想接管整个平台，只想为已有平台补充封面、歌词或播放地址等能力，可以使用 [平台扩展](/plugins/extension)：在 `platforms` 中用 `target` 指定目标平台 ID，支持 [六项媒体能力](/plugins/extension#extensions)。注意同一个插件包内的 `id` 和 `target` 不能重复。
 
 ```ts
 {
   target: "demo",
-  handlers: {
+  cover: {
     /** 按目标平台的歌曲 ID 生成封面地址 */
-    "cover.get"({ track }) {
+    get({ track }) {
       if (!track.id) return null;
       return `https://music.example.org/covers/${encodeURIComponent(track.id)}.jpg`;
     },
@@ -258,20 +258,20 @@ export default definePlugin({
 }
 ```
 
-## 实现处理器 {#handlers}
+## 实现业务模块 {#modules}
 
-所有平台方法的签名统一为 `(query, context) => result`，既可以同步返回，也可以返回 `Promise`。各接口文档的「参数」部分列出的是 `query` 对象的字段（`?` 表示可选）；如果某个接口不需要业务参数，第一个参数为 `undefined`，可写成 `"auth.status"(_, context)`。
+所有平台方法的签名统一为 `(query, context) => result`，既可以同步返回，也可以返回 `Promise`。各接口文档的「参数」部分列出的是 `query` 对象的字段（`?` 表示可选）；如果某个接口不需要业务参数，第一个参数为 `undefined`，可写成 `status(_, context)`。
 
-直接在 `definePlugin` 的 `handlers` 中编写时，TypeScript 会自动推断参数和返回值类型；如果把方法拆分到独立文件中，可以用 `PlatformActions` 显式标注类型：
+在 `definePlugin` 中直接编写方法时，TypeScript 会推断参数和返回值。拆分到独立文件时，可以为模块标注类型
 
 ::: code-group
 
 ```ts [src/audio.ts]
-import type { PlatformActions } from "@splayer/sdk";
+import type { PlatformPlayback } from "@splayer/sdk";
 
-export const handlers: Partial<PlatformActions> = {
+export const playback: PlatformPlayback = {
   /** 根据歌曲 ID 生成完整音频地址 */
-  "playback.resolve"({ track }) {
+  resolve({ track }) {
     return {
       url: `https://music.example.org/audio/${encodeURIComponent(track.id)}.mp3`,
       isTrial: false,
@@ -282,12 +282,12 @@ export const handlers: Partial<PlatformActions> = {
 
 ```ts [src/index.ts]
 import { definePlugin } from "@splayer/sdk";
-import { handlers } from "./audio.js";
+import { playback } from "./audio.js";
 
 export default definePlugin({
   id: "org.example.audio",
   name: "Demo Audio",
-  platforms: [{ id: "demo", name: "Demo", handlers }],
+  platforms: [{ id: "demo", name: "Demo", playback }],
 });
 ```
 
@@ -303,9 +303,9 @@ export default definePlugin({
 { "id": "demo", "name": "Demo", "capabilities": ["search.tracks"] }
 ```
 
-| 自动生成的字段             | 来源                                                       |
-| -------------------------- | ---------------------------------------------------------- |
-| `version`                  | `package.json` 的 `version`，使用语义化版本号              |
-| `apiVersion`               | SDK 自动写入的插件接口版本。播放器只加载接口版本一致的插件 |
-| `entry`                    | 包根目录下的 ESM 入口，默认 `index.mjs`                    |
-| `platforms[].capabilities` | 从各平台的 `handlers` 提取的方法名，按名称排序             |
+| 自动生成的字段             | 来源                                                        |
+| -------------------------- | ----------------------------------------------------------- |
+| `version`                  | `package.json` 的 `version`，使用语义化版本号               |
+| `apiVersion`               | SDK 自动写入的插件接口版本。播放器只加载接口版本一致的插件  |
+| `entry`                    | 包根目录下的 ESM 入口，默认 `index.mjs`                     |
+| `platforms[].capabilities` | 从模块方法生成的能力标识，如 `playback.resolve`，按名称排序 |

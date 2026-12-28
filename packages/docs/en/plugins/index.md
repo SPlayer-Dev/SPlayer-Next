@@ -55,10 +55,6 @@ Turning off **Online search** **does not block network access**—the plugin can
 
 On the plugin card, select **More → Check update**. When a new version is found, click the **Update** badge to read the release notes, then select **Update**. You can also import a newer `.spkg` directly over the installed version without uninstalling first.
 
-::: danger Change of author or installation channel
-If the player warns about a different author or installation channel, continuing will **clear the plugin's accounts, permissions, settings and stored data**. Verify the source before proceeding.
-:::
-
 ## Disable or uninstall {#remove}
 
 - **Disable**: Select **Enabled** on the card to temporarily turn off a plugin. Your settings and login information remain intact when re-enabled.
