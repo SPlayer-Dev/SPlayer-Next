@@ -748,12 +748,12 @@ defineExpose({
         <!-- 滚动吸顶分碟标题 -->
         <template v-if="stickyDiscHeader" #sticky>
           <div
-            class="mr-1.5 pb-1 bg-app"
+            class="disc-sticky-shell mr-1.5 pb-1 bg-app"
             :style="
               stickyDiscOffset ? { transform: `translateY(${stickyDiscOffset}px)` } : undefined
             "
           >
-            <div :class="discHeaderClass">
+            <div class="disc-header-bar" :class="discHeaderClass">
               <div
                 class="shrink-0 flex items-center justify-center"
                 :class="showIndex ? 'w-8' : ''"
@@ -781,7 +781,7 @@ defineExpose({
         <!-- 列表项 -->
         <template #default="{ item, index }: { item: Track; index: number }">
           <div v-if="discLayout?.headers.has(index)" class="pb-1">
-            <div :class="discHeaderClass">
+            <div class="disc-header-bar" :class="discHeaderClass">
               <div
                 class="shrink-0 flex items-center justify-center"
                 :class="showIndex ? 'w-8' : ''"
