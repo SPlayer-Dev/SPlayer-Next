@@ -23,6 +23,8 @@ const isInternalNavigation = (url: string): boolean => {
 let mainWindow: BrowserWindow | null = null;
 let firstPaint: Promise<void> = Promise.resolve();
 let startupShown = false;
+/** macOS 全屏退出后延迟隐藏的监听回调，兼作防重入标记 */
+let pendingLeaveFullScreenHandler: (() => void) | null = null;
 
 /**
  * 创建主窗口
@@ -51,6 +53,7 @@ export const createMainWindow = (): BrowserWindow => {
   });
 
   startupShown = false;
+  pendingLeaveFullScreenHandler = null;
   firstPaint = new Promise((resolve) => {
     mainWindow!.once("ready-to-show", resolve);
   });
@@ -144,6 +147,7 @@ export const createMainWindow = (): BrowserWindow => {
   });
 
   mainWindow.on("closed", () => {
+    pendingLeaveFullScreenHandler = null;
     setMainWindowVisible(false);
     setPlayerExpanded(false);
     mainWindow = null;
@@ -179,6 +183,10 @@ export const showReadyMainWindow = async (): Promise<void> => {
 export const focusMainWindow = (): void => {
   const win = getMainWindow();
   if (!win || !startupShown) return;
+  if (pendingLeaveFullScreenHandler) {
+    win.removeListener?.("leave-full-screen", pendingLeaveFullScreenHandler);
+    pendingLeaveFullScreenHandler = null;
+  }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -218,9 +226,20 @@ export const isMainWindowFullscreen = (): boolean => !!getMainWindow()?.isFullSc
 /** 隐藏主窗口，macOS 全屏空间退出后再隐藏以避免残留黑屏 */
 export const hideMainWindow = (): void => {
   const win = getMainWindow();
-  if (!win) return;
+  if (!win) {
+    pendingLeaveFullScreenHandler = null;
+    return;
+  }
+  if (isAppQuitting()) return;
   if (process.platform === "darwin" && win.isFullScreen()) {
-    win.once("leave-full-screen", () => win.hide());
+    if (pendingLeaveFullScreenHandler) return;
+    const onLeaveFullScreen = (): void => {
+      pendingLeaveFullScreenHandler = null;
+      if (isAppQuitting() || win.isDestroyed()) return;
+      win.hide();
+    };
+    pendingLeaveFullScreenHandler = onLeaveFullScreen;
+    win.once("leave-full-screen", onLeaveFullScreen);
     win.setFullScreen(false);
     return;
   }

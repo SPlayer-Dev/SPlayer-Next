@@ -1,6 +1,6 @@
 import { net, protocol, session } from "electron";
 import { streamingLog } from "@main/utils/logger";
-import { MAIN_PARTITION } from "@main/utils/protocol";
+import { handleProtocolOnce, MAIN_PARTITION } from "@main/utils/protocol";
 import { withStreamingAdapter } from "./connection";
 import { StreamingRequestError } from "./errors";
 
@@ -49,6 +49,11 @@ const handleCover = async (request: Request): Promise<Response> => {
 
 /** 注册流媒体封面协议 */
 export const registerStreamingCoverProtocol = (): void => {
-  protocol.handle(SCHEME, handleCover);
-  session.fromPartition(MAIN_PARTITION).protocol.handle(SCHEME, handleCover);
+  handleProtocolOnce(protocol, SCHEME, handleCover, "default");
+  handleProtocolOnce(
+    session.fromPartition(MAIN_PARTITION).protocol,
+    SCHEME,
+    handleCover,
+    MAIN_PARTITION,
+  );
 };
