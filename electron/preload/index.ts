@@ -388,6 +388,17 @@ const api = {
     // 预取歌手头像
     prefetchArtistAvatars: (artistNames: string[]) =>
       ipcRenderer.invoke("library:prefetchArtistAvatars", artistNames),
+    // 获取本地喜欢曲目 ID 列表
+    getLikedIds: () => ipcRenderer.invoke("library:getLikedIds"),
+    // 切换本地曲目喜欢状态
+    toggleLike: (trackId: string) => ipcRenderer.invoke("library:toggleLike", trackId),
+    // 批量移除本地喜欢记录
+    removeLikedIds: (trackIds: string[]) => ipcRenderer.invoke("library:removeLikedIds", trackIds),
+    // 导入旧版 IndexedDB 本地喜欢记录
+    importLegacyLikes: (trackIds: string[]) =>
+      ipcRenderer.invoke("library:importLegacyLikes", trackIds),
+    // 清空本地喜欢记录
+    clearLikes: () => ipcRenderer.invoke("library:clearLikes"),
     // 订阅扫描进度事件
     onScanProgress: (callback: (progress: unknown) => void) =>
       subscribe("library:scanProgress", callback),

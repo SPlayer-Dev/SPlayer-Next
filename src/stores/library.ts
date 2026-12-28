@@ -32,34 +32,88 @@ export const useLibraryStore = defineStore("library", () => {
   /** 本地红心 id 集合 */
   const likedIdSet = shallowRef<Set<string>>(new Set());
   let pendingLoad: Promise<void> | undefined;
+  let pendingLikesLoad: Promise<void> | undefined;
+  let likesLoaded = false;
+  let likesVersion = 0;
   let lastScanCompletedAt = 0;
   let tracksInSync = false;
 
-  /** 持久化喜欢列表 */
-  const persistLiked = (): void => {
-    trackDb.setItem(LIKED_IDS_KEY, [...likedOrderedIds.value]).catch(() => {});
+  /** 用权威列表刷新内存红心状态 */
+  const applyLikedIds = (ids: string[]): void => {
+    likedOrderedIds.value = ids;
+    likedIdSet.value = new Set(ids);
+  };
+
+  /**
+   * 从主进程 SQLite 加载本地红心，并自动迁移旧版 IndexedDB 数据
+   * 仅在主进程确认导入成功后才清理旧键，避免中途失败丢失数据
+   * @returns 加载完成的 Promise
+   */
+  const loadLikes = (): Promise<void> => {
+    if (likesLoaded) return Promise.resolve();
+    return (pendingLikesLoad ??= (async () => {
+      const version = likesVersion;
+      const legacy = await trackDb.getItem<unknown>(LIKED_IDS_KEY).catch(() => null);
+      if (version !== likesVersion) return;
+      if (Array.isArray(legacy)) {
+        const validLegacy = legacy
+          .filter((id): id is string => typeof id === "string")
+          .map((id) => id.trim())
+          .filter(Boolean);
+        if (validLegacy.length > 0) {
+          const imported = await window.api.library.importLegacyLikes(validLegacy);
+          if (version !== likesVersion) return;
+          if (imported.success && imported.data) {
+            applyLikedIds(imported.data);
+            likesLoaded = true;
+            await trackDb.removeItem(LIKED_IDS_KEY).catch(() => {});
+          }
+          return;
+        }
+        await trackDb.removeItem(LIKED_IDS_KEY).catch(() => {});
+        if (version !== likesVersion) return;
+      }
+      const res = await window.api.library.getLikedIds();
+      if (version !== likesVersion) return;
+      if (res.success && res.data) {
+        applyLikedIds(res.data);
+        likesLoaded = true;
+      }
+    })().finally(() => {
+      pendingLikesLoad = undefined;
+    }));
   };
 
   /** 是否已收藏 */
   const isLiked = (trackId: string): boolean => likedIdSet.value.has(trackId);
 
   /**
-   * 切换收藏
-   * @param trackId 歌曲 id
+   * 切换收藏（走主进程 SQLite 原子落盘）
+   * @param trackId - 歌曲 id
+   * @returns 切换后的状态，失败时返回 null
    */
-  const toggleLike = (trackId: string): boolean => {
-    if (!trackId) return false;
-    const next = new Set(likedIdSet.value);
-    if (next.has(trackId)) {
-      next.delete(trackId);
-      likedOrderedIds.value = likedOrderedIds.value.filter((id) => id !== trackId);
-    } else {
-      next.add(trackId);
-      likedOrderedIds.value = [trackId, ...likedOrderedIds.value];
+  const toggleLike = async (trackId: string): Promise<boolean | null> => {
+    if (!trackId) return null;
+    await loadLikes();
+    const res = await window.api.library.toggleLike(trackId);
+    if (!res.success || !res.data) return null;
+    applyLikedIds(res.data.ids);
+    return res.data.liked;
+  };
+
+  /**
+   * 清空全部本地喜欢记录
+   * @returns 清空完成的 Promise，主进程失败时抛出错误
+   */
+  const clearLikes = async (): Promise<void> => {
+    likesVersion++;
+    const res = await window.api.library.clearLikes();
+    if (!res.success) {
+      throw new Error(res.error || "清空本地喜欢失败");
     }
-    likedIdSet.value = next;
-    persistLiked();
-    return next.has(trackId);
+    applyLikedIds([]);
+    likesLoaded = true;
+    await trackDb.removeItem(LIKED_IDS_KEY).catch(() => {});
   };
 
   /** 标准化歌手名 */
@@ -120,16 +174,12 @@ export const useLibraryStore = defineStore("library", () => {
 
   /** 加载曲目和目录列表 */
   const loadLibrary = async (): Promise<void> => {
-    // 先从 IndexedDB 读缓存，立即渲染
-    const [cached, likedCached] = await Promise.all([
+    // 先从 IndexedDB 读曲目缓存立即渲染，红心状态单独走主进程 SQLite
+    const [cached] = await Promise.all([
       trackDb.getItem<Track[]>("tracks").catch(() => null),
-      trackDb.getItem<string[]>(LIKED_IDS_KEY).catch(() => null),
+      loadLikes(),
     ]);
     if (cached?.length) tracks.value = cached;
-    if (Array.isArray(likedCached)) {
-      likedOrderedIds.value = likedCached;
-      likedIdSet.value = new Set(likedCached);
-    }
     // 拿最新数据并回写缓存
     const [tracksRes, dirsRes] = await Promise.all([
       window.api.library.getTracks(),
@@ -244,10 +294,17 @@ export const useLibraryStore = defineStore("library", () => {
     }
   };
 
-  /** 删除曲目文件并刷新列表 */
+  /**
+   * 删除曲目文件并刷新列表
+   * @param paths - 待删除的文件路径列表
+   * @returns 成功和失败的删除计数
+   */
   const deleteTracks = async (paths: string[]): Promise<{ deleted: number; failed: number }> => {
     const res = await window.api.library.deleteTracks(paths);
     if (res.success) {
+      if (res.data?.deleted === 0) {
+        return res.data;
+      }
       // 找出被删歌曲的 id，用于裁喜欢
       const pathSet = new Set(paths);
       const deletedIds = new Set(
@@ -258,11 +315,12 @@ export const useLibraryStore = defineStore("library", () => {
       tracks.value = remaining;
       cacheTracks(remaining);
       // 同步剪掉失效的喜欢 id
-      if (deletedIds.size > 0 && likedOrderedIds.value.some((id) => deletedIds.has(id))) {
-        const filtered = likedOrderedIds.value.filter((id) => !deletedIds.has(id));
-        likedOrderedIds.value = filtered;
-        likedIdSet.value = new Set(filtered);
-        persistLiked();
+      if (deletedIds.size > 0) {
+        const idsToRemove = [...deletedIds];
+        const removeRes = await window.api.library.removeLikedIds(idsToRemove);
+        if (removeRes.success && likedOrderedIds.value.some((id) => deletedIds.has(id))) {
+          applyLikedIds(likedOrderedIds.value.filter((id) => !deletedIds.has(id)));
+        }
       }
       return res.data ?? { deleted: 0, failed: paths.length };
     }
@@ -370,7 +428,9 @@ export const useLibraryStore = defineStore("library", () => {
     likedOrderedIds,
     likedIdSet,
     isLiked,
+    loadLikes,
     toggleLike,
+    clearLikes,
     load,
     refreshTracks,
     startScan,

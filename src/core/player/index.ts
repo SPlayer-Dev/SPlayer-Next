@@ -1464,11 +1464,44 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   await loadTrack(item, context);
 };
 
+/** 规范化路径分隔符，便于跨平台比对同一本地文件 */
+const normalizePathSlashes = (filePath: string): string => filePath.replace(/\\/g, "/");
+
+/** 判断是否为 Windows 盘符或 UNC 路径，仅在此类路径下启用大小写兜底匹配 */
+const isWindowsStylePath = (filePath: string): boolean =>
+  /^[a-zA-Z]:[\\/]/.test(filePath) || filePath.startsWith("\\\\") || filePath.startsWith("//");
+
+/** 确保曲库已完成初始化，外部打开文件时可复用曲库曲目 ID */
+const ensureLibraryLoaded = async (): Promise<void> => {
+  const library = useLibraryStore();
+  if (!library.initialized) {
+    await library.load?.();
+  }
+};
+
 /**
- * 将本地音频文件路径转为轻量 Track 对象
+ * 将本地音频文件路径转为 Track 对象；若文件已在曲库中则复用其稳定 ID
  * @param filePath - 本地音频绝对路径
+ * @returns 本地曲目对象
  */
 export const createLocalTrack = (filePath: string): Track => {
+  const libraryTracks = useLibraryStore().tracks;
+  const normalizedTarget = normalizePathSlashes(filePath);
+  const winTarget = isWindowsStylePath(filePath) ? normalizedTarget.toLowerCase() : null;
+  const existing =
+    libraryTracks.find((track) => track.path === filePath) ??
+    libraryTracks.find(
+      (track) => track.path && normalizePathSlashes(track.path) === normalizedTarget,
+    ) ??
+    (winTarget
+      ? libraryTracks.find(
+          (track) =>
+            track.path &&
+            isWindowsStylePath(track.path) &&
+            normalizePathSlashes(track.path).toLowerCase() === winTarget,
+        )
+      : undefined);
+  if (existing) return existing;
   const fileName = filePath.split(/[/\\]/).pop() || filePath;
   const title = fileName.replace(/\.[^/.]+$/, "");
   return {
@@ -1486,6 +1519,7 @@ export const createLocalTrack = (filePath: string): Track => {
  * @param filePath - 本地音频绝对路径
  */
 export const playFile = async (filePath: string): Promise<void> => {
+  await ensureLibraryLoaded();
   const item = createLocalTrack(filePath);
   await playNow(item, {
     originId: "local-file",
@@ -1500,6 +1534,7 @@ export const playFile = async (filePath: string): Promise<void> => {
  */
 export const playFiles = async (filePaths: string[]): Promise<void> => {
   if (filePaths.length === 0) return;
+  await ensureLibraryLoaded();
   const tracks = filePaths.map(createLocalTrack);
   await playFrom(tracks, {
     context: {
@@ -1592,6 +1627,8 @@ export const initPlayer = async (): Promise<void> => {
   installPlayStats();
   // 订阅主进程下发的歌词偏移变化
   const media = useMediaStore();
+  // 启动时即加载本地红心并完成旧数据迁移，保证底栏/托盘初始状态准确
+  await useLibraryStore().loadLikes();
   // 当前歌曲喜欢状态变化时同步到托盘菜单
   const fav = useFavorite();
   watch(

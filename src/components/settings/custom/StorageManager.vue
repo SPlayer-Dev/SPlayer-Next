@@ -2,6 +2,7 @@
 import localforage from "localforage";
 import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
+import { useLibraryStore } from "@/stores/library";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useSettingsStore } from "@/stores/settings";
 import { useThemeStore } from "@/stores/theme";
@@ -141,6 +142,7 @@ const handleReset = async (key: "resetSettings" | "resetAll"): Promise<void> => 
       ),
     );
     await usePlaylistStore().clear();
+    await useLibraryStore().clearLikes();
   }
   for (const store of Object.values(preferenceStores)) {
     store.$reset();
