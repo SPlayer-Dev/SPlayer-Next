@@ -179,17 +179,22 @@ const { resume: resumeRaf, pause: pauseRaf } = useRafFn(
 // 页面隐藏时停止渲染循环，恢复时校准时间线
 const handleVisibility = () => {
   const hidden = document.hidden;
-  isPageHidden.value = hidden; // 更新响应式隐藏状态
+  isPageHidden.value = hidden;
   if (hidden) {
     pauseRaf();
     playerRef.value?.pause();
     isPreviousHidden.value = true;
-  } else if (isPreviousHidden.value && !isFrozen.value && playerRef.value) {
-    // 从隐藏恢复
-    const currentTime = getCurrentTime() + status.lyricOffsetMs;
-    playerRef.value.setCurrentTime(currentTime, true);
-    isPreviousHidden.value = false;
+    return;
   }
+  if (!isPreviousHidden.value) return;
+  isPreviousHidden.value = false;
+  if (isFrozen.value || !playerRef.value) return;
+  // 先校准播放状态与最新时间，再触发单次跳转定位
+  const currentTime = Math.round(getCurrentTime() + status.lyricOffsetMs);
+  if (props.playing) playerRef.value.resume();
+  else playerRef.value.pause();
+  playerRef.value.setCurrentTime(currentTime, true);
+  playerRef.value.update(0);
 };
 
 onMounted(async () => {
@@ -226,7 +231,10 @@ onMounted(async () => {
   await nextFrame();
   if (playerRef.value !== player) return;
 
-  const currentTime = Math.round(props.initialTime);
+  const liveTime = getCurrentTime();
+  const currentTime = Math.round(
+    props.playing || liveTime > 0 ? liveTime + status.lyricOffsetMs : props.initialTime,
+  );
   if (props.playing) player.resume();
   else player.pause();
   // 等待期间可能更新歌词，使用此时的最新数据避免再次重建视图
@@ -343,12 +351,15 @@ const resume = () => {
     isFrozen.value = false;
     return;
   }
+  const currentTime = Math.round(getCurrentTime() + status.lyricOffsetMs);
   if (pendingLyrics) {
-    const currentTime = getCurrentTime() + status.lyricOffsetMs;
     playerRef.value?.setLyricLines(pendingLyrics, currentTime);
     processLyricLanguage();
     pendingLyrics = null;
   }
+  if (props.playing) playerRef.value?.resume();
+  else playerRef.value?.pause();
+  playerRef.value?.setCurrentTime(currentTime, true);
   isFrozen.value = false;
 };
 

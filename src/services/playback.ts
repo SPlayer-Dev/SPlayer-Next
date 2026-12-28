@@ -66,7 +66,7 @@ export const isPlaying = (): boolean => playing;
  * @returns 实际生效的位置
  */
 export const setCurrentTime = (ms: number, options: { force?: boolean } = {}): number => {
-  if (!options.force && !resyncPending && !seeking && totalDurationMs > 0) {
+  if (!options.force && !resyncPending && !seeking && playing && totalDurationMs > 0) {
     const interpolated = getCurrentTime();
     if (Math.abs(interpolated - ms) < SYNC_TOLERANCE_MS) {
       currentTimeMs = interpolated + (ms - interpolated) * SYNC_CONVERGE_RATE;
@@ -80,10 +80,14 @@ export const setCurrentTime = (ms: number, options: { force?: boolean } = {}): n
   return ms;
 };
 
-/** 进入 seek 状态，冻结插值 */
+/** 进入 seek 状态，冻结插值；退出 seek 时标记下一帧强制重锚 */
 export const setSeeking = (value: boolean): void => {
+  const wasSeeking = seeking;
   seeking = value;
-  if (!value) lastSyncAt = performance.now();
+  if (!value) {
+    lastSyncAt = performance.now();
+    if (wasSeeking) resyncPending = true;
+  }
 };
 
 /** 同步时长 */

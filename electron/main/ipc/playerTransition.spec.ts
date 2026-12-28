@@ -22,6 +22,10 @@ const mocks = vi.hoisted(() => ({
   separate: vi.fn(),
   close: vi.fn(),
   pushVocalSegment: vi.fn(),
+  sendToMain: vi.fn(),
+  existingPlayer: null as unknown,
+  mainWindow: null as { isDestroyed: () => boolean } | null,
+  restoreListener: null as (() => void) | null,
 }));
 vi.mock("electron", () => ({
   ipcMain: {
@@ -53,6 +57,7 @@ vi.mock("@main/services/engine", () => {
   };
   return {
     getPlayer: () => player,
+    getExistingPlayer: () => mocks.existingPlayer,
     getEngine: () => ({
       VocalAnalysisReader: class {
         read = async () => new Float32Array(2);
@@ -96,7 +101,7 @@ vi.mock("@main/services/media", () => ({
   },
 }));
 vi.mock("@main/services/nowPlaying", () => ({ prepareTransition: mocks.prepareTransition }));
-vi.mock("@main/utils/broadcast", () => ({ sendToMain: vi.fn() }));
+vi.mock("@main/utils/broadcast", () => ({ sendToMain: mocks.sendToMain }));
 vi.mock("@main/server/broadcast", () => ({ wsBroadcast: vi.fn() }));
 vi.mock("@main/utils/encoding", () => ({}));
 vi.mock("@main/utils/protocol", () => ({ toCacheUrl: () => undefined }));
@@ -126,7 +131,15 @@ vi.mock("@main/services/songCache", () => ({}));
 vi.mock("@main/services/thumbar", () => ({ getThumbar: () => null }));
 vi.mock("@main/services/tray", () => ({ setTraySongName: vi.fn(), setTrayPlayState: vi.fn() }));
 vi.mock("@main/services/thumbnail", () => ({ setTaskbarThumbnailCover: vi.fn() }));
-vi.mock("@main/window", () => ({ getMainWindow: () => null }));
+vi.mock("@main/window", () => ({
+  getMainWindow: () => mocks.mainWindow,
+  onMainWindowRestore: (listener: () => void) => {
+    mocks.restoreListener = listener;
+    return () => {
+      if (mocks.restoreListener === listener) mocks.restoreListener = null;
+    };
+  },
+}));
 vi.mock("@main/store", () => ({
   store: { get: (key: string) => key === "system.vocalSeparationEnabled" && mocks.vocalEnabled },
 }));
@@ -163,6 +176,9 @@ describe("交接响应的主进程竞态保护", () => {
     mocks.load.mockResolvedValue(meta);
     mocks.streamingPrepare.mockReset().mockResolvedValue(undefined);
     mocks.streamingStop.mockResolvedValue(undefined);
+    mocks.existingPlayer = null;
+    mocks.mainWindow = null;
+    mocks.restoreListener = null;
     const { registerPlayerIpc } = await import("./player");
     registerPlayerIpc();
   });
@@ -392,5 +408,48 @@ describe("交接响应的主进程竞态保护", () => {
       error: "MEDIA_URL_EXPIRED",
     });
     expect(mocks.seek).not.toHaveBeenCalled();
+  });
+
+  it("主窗口恢复时补推当前引擎的毫秒级 status 与 position 快照", async () => {
+    mocks.mainWindow = { isDestroyed: () => false };
+    mocks.existingPlayer = {
+      getStatus: () => ({
+        state: "playing",
+        position: 12.345,
+        duration: 180.5,
+        volume: 0.8,
+        isFinished: false,
+      }),
+      getSpeed: () => 1.25,
+    };
+
+    mocks.restoreListener?.();
+
+    expect(mocks.sendToMain).toHaveBeenNthCalledWith(1, "player:event", {
+      type: "status",
+      data: {
+        state: "playing",
+        position: 12345,
+        duration: 180500,
+        volume: 0.8,
+        speed: 1.25,
+        isFinished: false,
+      },
+    });
+    expect(mocks.sendToMain).toHaveBeenNthCalledWith(2, "player:event", {
+      type: "position",
+      data: { position: 12345, duration: 180500 },
+    });
+
+    // 窗口已销毁或无已创建播放器时不推送
+    mocks.sendToMain.mockClear();
+    mocks.mainWindow = { isDestroyed: () => true };
+    mocks.restoreListener?.();
+    expect(mocks.sendToMain).not.toHaveBeenCalled();
+
+    mocks.mainWindow = { isDestroyed: () => false };
+    mocks.existingPlayer = null;
+    mocks.restoreListener?.();
+    expect(mocks.sendToMain).not.toHaveBeenCalled();
   });
 });

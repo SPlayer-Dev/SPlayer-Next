@@ -21,7 +21,13 @@ import * as neteaseScrobble from "@main/services/neteaseScrobble";
 import * as streamingPlayback from "@main/services/streaming/playback";
 import { invalidateStreamingSession } from "@main/services/streaming/adapters/resolve";
 import { fetchBytes } from "@main/utils/fetchBytes";
-import { getPlayer, resetPlayer, onPlayerCreated, onPlayerReset } from "@main/services/engine";
+import {
+  getPlayer,
+  getExistingPlayer,
+  resetPlayer,
+  onPlayerCreated,
+  onPlayerReset,
+} from "@main/services/engine";
 import { playerControl } from "@main/services/playerControl";
 import {
   cancelPendingReinit,
@@ -40,7 +46,7 @@ import {
   setTrayLikeState,
 } from "@main/services/tray";
 import { setTaskbarThumbnailCover } from "@main/services/thumbnail";
-import { getMainWindow, setTaskbarProgress } from "@main/window";
+import { getMainWindow, onMainWindowRestore, setTaskbarProgress } from "@main/window";
 import { store } from "@main/store";
 import { appName, getSongCacheDir } from "@main/utils/config";
 import * as songCache from "@main/services/songCache";
@@ -54,6 +60,7 @@ import type {
   RepeatMode,
   ShuffleMode,
   PlayerState,
+  PlayerStatus,
   TransitionPreference,
   PreparedTrackResult,
 } from "@shared/types/player";
@@ -456,8 +463,52 @@ const completeTrackLoad = (
   };
 };
 
+/**
+ * 构建供渲染进程消费的播放状态快照（引擎秒转换为毫秒并映射 CUE 展示范围）
+ * @param inst - 音频播放器实例
+ * @returns 播放器状态快照
+ */
+const buildPlayerStatusSnapshot = (
+  inst: InstanceType<AudioEngineModule["AudioPlayer"]>,
+): PlayerStatus => {
+  const raw = inst.getStatus();
+  return {
+    state: raw.state as PlayerState,
+    position: toDisplayPositionMs(toMs(raw.position)),
+    duration: toDisplayDurationMs(toMs(raw.duration)),
+    volume: raw.volume,
+    speed: inst.getSpeed(),
+    isFinished: raw.isFinished,
+  };
+};
+
+/**
+ * 主窗口重新显示或从最小化恢复时，补推当前音频引擎的 status 与 position 快照
+ */
+export const syncMainWindowPlaybackSnapshot = (): void => {
+  const win = getMainWindow();
+  if (!win || win.isDestroyed()) return;
+  const inst = getExistingPlayer();
+  if (!inst) return;
+  const snapshot = buildPlayerStatusSnapshot(inst);
+  if (snapshot.state === "loading") return;
+  if (snapshot.state === "idle" && snapshot.duration <= 0 && snapshot.position <= 0) return;
+  sendToMain("player:event", {
+    type: "status",
+    data: snapshot,
+  });
+  sendToMain("player:event", {
+    type: "position",
+    data: { position: snapshot.position, duration: snapshot.duration },
+  });
+};
+
+let unsubMainWindowRestore: (() => void) | null = null;
+
 /** 播放器相关 IPC */
 export const registerPlayerIpc = (): void => {
+  unsubMainWindowRestore?.();
+  unsubMainWindowRestore = onMainWindowRestore(syncMainWindowPlaybackSnapshot);
   ipcMain.handle(
     "player:prepareNext",
     async (
@@ -889,20 +940,10 @@ export const registerPlayerIpc = (): void => {
   });
 
   // 获取当前播放状态快照（转毫秒）
-  ipcMain.handle("player:getStatus", () => {
-    const raw = getPlayer().getStatus();
-    return {
-      success: true,
-      data: {
-        state: raw.state,
-        position: toDisplayPositionMs(toMs(raw.position)),
-        duration: toDisplayDurationMs(toMs(raw.duration)),
-        volume: raw.volume,
-        speed: getPlayer().getSpeed(),
-        isFinished: raw.isFinished,
-      },
-    };
-  });
+  ipcMain.handle("player:getStatus", () => ({
+    success: true,
+    data: buildPlayerStatusSnapshot(getPlayer()),
+  }));
 
   // 获取当前真实的音频流与输出参数
   ipcMain.handle("player:getStreamInfo", () => {

@@ -21,6 +21,8 @@ const { lyricMounted, contentActive, onLyricReady } = useFullPlayer();
 const lyricRef = ref<InstanceType<typeof Lyrics>>();
 const initialLyricTimeMs = ref(0);
 const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoading);
+/** 暂停态下记录最近一次已同步到歌词引擎的时间，避免无变化帧持续驱动或重置滚动弹簧 */
+let lastSyncedTimeMs: number | null = null;
 
 /**
  * 读取叠加单曲偏移后的歌词时间
@@ -29,19 +31,28 @@ const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoadi
 const lyricTimeMs = (): number => getCurrentTime() + status.lyricOffsetMs;
 
 const { start: startTick, stop: stopTick } = usePlaybackTime((currentMs) => {
-  if (!status.trackLoading && !media.lyricLoading) {
-    lyricRef.value?.setCurrentTime(currentMs + status.lyricOffsetMs, player.isSeeking());
-  }
+  if (status.trackLoading || media.lyricLoading) return;
+  const targetMs = Math.round(currentMs + status.lyricOffsetMs);
+  const seeking = player.isSeeking();
+  if (!status.isPlaying && targetMs === lastSyncedTimeMs) return;
+  lastSyncedTimeMs = targetMs;
+  // 暂停态下不持续以 isSeeking=true 驱动 AMLL，仅在时间变化帧按需对齐
+  lyricRef.value?.setCurrentTime(targetMs, status.isPlaying && seeking);
 });
 
 /** 仅在歌词实际可见时推送时间并运行渲染器 */
 const syncActivity = (): void => {
   if (lyricMounted.value && contentActive.value && props.visible) {
-    lyricRef.value?.setCurrentTime(lyricTimeMs());
+    const targetMs = Math.round(lyricTimeMs());
     lyricRef.value?.resume();
+    if (lastSyncedTimeMs !== targetMs) {
+      lastSyncedTimeMs = targetMs;
+      lyricRef.value?.setCurrentTime(targetMs, true);
+    }
     startTick();
   } else {
     stopTick();
+    lastSyncedTimeMs = null;
     lyricRef.value?.freeze();
   }
 };
@@ -77,7 +88,11 @@ watch(hasLyric, (value) => {
 // 歌词变化时先推送精确时间
 watch(
   () => media.parsedLyric,
-  () => lyricRef.value?.setCurrentTime(lyricTimeMs()),
+  () => {
+    const targetMs = Math.round(lyricTimeMs());
+    lastSyncedTimeMs = targetMs;
+    lyricRef.value?.setCurrentTime(targetMs);
+  },
 );
 
 // 切换歌词引擎时，重新计算初始并推送时间
