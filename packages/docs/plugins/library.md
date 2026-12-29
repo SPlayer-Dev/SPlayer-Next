@@ -328,13 +328,13 @@ const library: PlatformLibrary = {
 
 ## 管理歌单 {#playlists}
 
-歌单管理相关方法均依赖 `library.collections` 或 `library.playlists`。每次写入操作完成后，播放器都会自动重新拉取歌单列表以保持同步。
+写入成功后，播放器刷新对应列表。若平台需要额外查询才能确认写入结果，由插件在返回前完成。
 
 ### 创建歌单 {#library-create}
 
 **能力** `library.create`
 
-新建自建歌单。注意：播放器会在刷新后的非收藏歌单列表中按 `accountRef.id ?? id` 核对新建结果，请确保返回值中的 `id` 与之一致。
+创建个人歌单。返回的 `id` 用于打开歌单详情，平台内部的目录编号由插件自行转换。
 
 ```ts
 const library: PlatformLibrary = {
@@ -352,26 +352,6 @@ const library: PlatformLibrary = {
 | `privateList` | `boolean` |  是  | `true` 表示仅自己可见                  |
 
 **返回值** `Playlist` — 至少返回新歌单的 `name` 和 `id`。
-
-### 获取歌单名称和简介 {#library-info}
-
-**能力** `library.info`
-
-在用户打开“编辑歌单”弹窗或编辑完成后核对最新名称与简介时调用；省略此方法时，播放器会直接复用列表里已有的资料。
-
-```ts
-const library: PlatformLibrary = {
-  info({ playlist }, { signal }) {
-    return api.playlistInfo(playlist.accountRef?.id ?? playlist.id, signal);
-  },
-};
-```
-
-| 参数       | 类型              | 必填 | 说明                                                                  |
-| ---------- | ----------------- | :--: | --------------------------------------------------------------------- |
-| `playlist` | `AccountPlaylist` |  是  | 目标 [账号歌单](#account-playlist)，用 `accountRef` 核对账号和歌单 ID |
-
-**返回值** `Playlist` — 返回名称、封面、简介和数量等元数据（分批读取曲目请用 `resource.playlist`）。
 
 ### 编辑歌单信息 {#library-edit}
 

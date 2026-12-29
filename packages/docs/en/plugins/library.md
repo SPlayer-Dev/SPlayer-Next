@@ -328,13 +328,13 @@ const library: PlatformLibrary = {
 
 ## Manage playlists {#playlists}
 
-Playlist management requires `library.collections` or `library.playlists`. After any write operation, the player refreshes the playlist list automatically.
+The player refreshes the relevant list after a successful write. If the service requires a separate check to confirm the change, perform it in the plugin before returning.
 
 ### Create a playlist {#library-create}
 
 **Capability** `library.create`
 
-Create a new playlist. The player matches the created playlist against `accountRef.id ?? id` in the refreshed list, so make sure the returned `id` matches.
+Create a personal playlist. Return the `id` used to open the playlist details. Resolve any account-specific directory ID in the plugin.
 
 ```ts
 const library: PlatformLibrary = {
@@ -352,26 +352,6 @@ const library: PlatformLibrary = {
 | `privateList` | `boolean` |   Yes    | `true` for a private playlist.           |
 
 **Returns** `Playlist` — Return at least `name` and `id`.
-
-### Get playlist title and description {#library-info}
-
-**Capability** `library.info`
-
-Fetch fresh playlist metadata when opening the edit dialog or verifying changes. When omitted, the player reuses metadata from the playlist list.
-
-```ts
-const library: PlatformLibrary = {
-  info({ playlist }, { signal }) {
-    return api.playlistInfo(playlist.accountRef?.id ?? playlist.id, signal);
-  },
-};
-```
-
-| Parameter  | Type              | Required | Description                                                                        |
-| ---------- | ----------------- | :------: | ---------------------------------------------------------------------------------- |
-| `playlist` | `AccountPlaylist` |   Yes    | Target [account playlist](#account-playlist); check `accountRef` for ownership/ID. |
-
-**Returns** `Playlist` — Metadata such as title, cover, description and count (use `resource.playlist` to load tracks).
 
 ### Edit a playlist {#library-edit}
 

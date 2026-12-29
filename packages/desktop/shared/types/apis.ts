@@ -21,6 +21,8 @@ export interface PlatformRequest<K extends PlatformCapability = PlatformCapabili
   /** 指定的媒体提供方实例，默认调用平台自身 */
   provider?: number;
   requestId: string;
+  /** 是否订阅分批结果 */
+  progress?: boolean;
   action: K;
   input: PlatformInput<K>;
 }
@@ -28,7 +30,8 @@ export interface PlatformRequest<K extends PlatformCapability = PlatformCapabili
 /** 页面收到的分批结果由请求标识关联 */
 export interface PlatformUpdate {
   requestId: string;
-  event: PlatformProgress;
+  /** null 表示该请求的分批数据已发完 */
+  event: PlatformProgress | null;
 }
 
 /** 公开业务方法，不提供任意 URL 或宿主方法名的转发 */

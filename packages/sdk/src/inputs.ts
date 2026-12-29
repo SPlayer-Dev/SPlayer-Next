@@ -123,7 +123,6 @@ const createInputs = (): Record<PlatformCapability, z.ZodType> => {
       name: keyword.optional(),
       description: z.string().optional(),
     }),
-    "library.info": playlist,
     "library.change": playlist.extend({
       tracks: z.array(track).min(1),
       cachedTracks: z.array(track).optional(),

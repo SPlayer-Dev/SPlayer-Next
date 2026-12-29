@@ -19,7 +19,7 @@ export interface RequestOptions {
   onProgress?: (event: PlatformProgress) => void;
 }
 
-const listeners = new Map<string, (event: PlatformProgress) => void>();
+const listeners = new Map<string, (event: PlatformProgress | null) => void>();
 let stop: (() => void) | undefined;
 
 /**
@@ -59,22 +59,37 @@ export const requestPlatform = async <K extends PlatformCapability>(
   signal?.throwIfAborted();
   const requestId = crypto.randomUUID();
   const { apis } = window.api;
-  /** 通知主进程只取消当前请求 */
-  const cancel = () => apis.cancel(requestId);
-  if (onProgress) {
+  const done = onProgress ? Promise.withResolvers<void>() : undefined;
+  /** 取消请求时停止等待尚未送达的批次 */
+  const cancel = () => {
+    done?.reject(signal?.reason);
+    apis.cancel(requestId);
+  };
+  if (onProgress && done) {
     stop ??= apis.onProgress((update) => listeners.get(update.requestId)?.(update.event));
-    listeners.set(requestId, onProgress);
+    /** 按收到的顺序处理数据，直到主进程发出结束通知 */
+    listeners.set(requestId, (event) => {
+      if (event === null) return done.resolve();
+      try {
+        onProgress(event);
+      } catch (error) {
+        done.reject(error);
+        apis.cancel(requestId);
+      }
+    });
   }
   signal?.addEventListener("abort", cancel, { once: true });
   try {
-    const result = await apis.invoke({
+    const response = apis.invoke({
       id: platform.id,
       instance: platform.instance,
       provider: options.provider,
       requestId,
+      progress: !!onProgress,
       action,
       input: unwrap(input),
     });
+    const result = done ? (await Promise.all([response, done.promise]))[0] : await response;
     signal?.throwIfAborted();
     if (!result.ok)
       throw Object.assign(new Error(result.error.message), { code: result.error.code });

@@ -4,9 +4,9 @@ import type { LikedTracks } from "./likedTracks";
 import type { FavoriteKind } from "./types";
 
 /**
- * 绑定当前账号可用的写入操作，写请求不重放，状态不明时只回读
+ * 绑定当前账号的歌单和收藏操作
  * @param context - 当前平台与账号会话
- * @param collections - 可刷新和核对的歌单及收藏
+ * @param collections - 当前账号的歌单及收藏
  * @param likes - 当前账号的红心和曲目快照
  * @returns 启用的动作及会话清理入口
  */
@@ -38,50 +38,36 @@ export const createLibraryActions = (
   };
 
   /**
-   * 同一资源只允许一次提交，平台状态延迟时有界回读
-   * @param kind - 对应的列表分类
-   * @param id - 资源标识
-   * @param submit - 仅执行一次的写入
-   * @param matches - 读取结果是否与期望一致
+   * 防止重复提交，写入成功后刷新一次对应列表
+   * @param kind - 收藏分类
+   * @param id - 资源标识，新建歌单时尚无标识
+   * @param submit - 插件写入操作
+   * @returns 插件返回的写入结果
    */
-  const change = async (
+  const change = async <T>(
     kind: FavoriteKind,
-    id: string,
-    submit: (userId: string, signal: AbortSignal) => Promise<void>,
-    matches: (signal: AbortSignal) => boolean | Promise<boolean>,
-  ): Promise<void> => {
+    id: string | undefined,
+    submit: (userId: string, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
     const userId = profile.value?.userId;
     const signal = session.value;
-    const key = kind + ":" + id;
+    const key = id ? kind + ":" + id : "create";
     if (!userId || writing.has(key)) throw new Error("当前操作不可用");
     writing.add(key);
     try {
+      if (id) {
+        await collections.pending(kind);
+        signal.throwIfAborted();
+        if (collections.status(kind) !== "ready") throw new Error("请先刷新收藏列表");
+      }
+      const result = await submit(userId, signal);
+      signal.throwIfAborted();
+      // 避免复用写入前发起的旧列表请求
       await collections.pending(kind);
       signal.throwIfAborted();
-      if (collections.status(kind) !== "ready") throw new Error("请先刷新收藏列表");
-      if (await matches(signal)) return;
+      await refresh(kind);
       signal.throwIfAborted();
-      let failure: unknown;
-      try {
-        await submit(userId, signal);
-      } catch (error) {
-        failure = error;
-      }
-      signal.throwIfAborted();
-      await collections.pending(kind);
-      for (const delay of [0, 500, 1500, 2500]) {
-        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
-        signal.throwIfAborted();
-        await refresh(kind);
-        signal.throwIfAborted();
-        try {
-          if (await matches(signal)) return;
-        } catch (error) {
-          signal.throwIfAborted();
-          failure ??= error;
-        }
-      }
-      throw failure ?? new Error("平台暂未确认更改，请刷新后查看");
+      return result;
     } finally {
       if (!signal.aborted) writing.delete(key);
     }
@@ -89,9 +75,9 @@ export const createLibraryActions = (
 
   /**
    * 只有同时提供列表和写入方法时才开放对应操作
-   * @param kind - 回读时使用的资源类型
+   * @param kind - 收藏分类
    * @param method - 本次操作实际调用的业务方法
-   * @returns 按资源标识提交并核实结果的操作
+   * @returns 当前平台的收藏操作
    */
   const subscription = (
     kind: FavoriteKind,
@@ -114,83 +100,45 @@ export const createLibraryActions = (
           ? albums.value.find((row) => row.id === id)
           : playlists.value.find((row) => row.id === id && row.subscribed);
     return (id: string, subscribed: boolean) =>
-      change(
-        kind,
-        id,
-        async (userId, signal) => {
-          const item = find(id);
-          const subscriptionId = item && "subscriptionId" in item ? item.subscriptionId : undefined;
-          await adapter.invoke(method, { userId, id, subscribed, subscriptionId }, { signal });
-        },
-        () => !!find(id) === subscribed,
-      );
+      change(kind, id, async (userId, signal) => {
+        const item = find(id);
+        if (!!item === subscribed) return;
+        const subscriptionId = item && "subscriptionId" in item ? item.subscriptionId : undefined;
+        await adapter.invoke(method, { userId, id, subscribed, subscriptionId }, { signal });
+      });
   };
 
   /**
-   * 新建后从账号列表中获取可用于导航的公开歌单
+   * 创建个人歌单
    * @param name - 歌单名称
    * @param privateList - 是否仅自己可见
-   * @returns 已确认归属的完整歌单
+   * @returns 新建的歌单
    */
-  const createPlaylist = async (name: string, privateList: boolean): Promise<Playlist> => {
-    let createdId: string | undefined;
-    let created: AccountPlaylist | undefined;
-    await change(
-      "playlist",
-      "",
-      async (userId, signal) => {
-        createdId = (
-          await adapter.invoke("library.create", { userId, name, privateList }, { signal })
-        ).id;
-      },
-      () => {
-        if (!createdId) return false;
-        created = playlists.value.find(
-          (p) => !p.subscribed && (p.accountRef?.id ?? p.id) === createdId,
-        );
-        return !!created;
-      },
+  const createPlaylist = (name: string, privateList: boolean): Promise<Playlist> =>
+    change("playlist", undefined, (userId, signal) =>
+      adapter.invoke("library.create", { userId, name, privateList }, { signal }),
     );
-    if (!created) throw new Error("平台未返回新建歌单");
-    return created;
-  };
 
   /**
-   * 平台可提供独立详情以核对摘要中省略的歌单简介
-   * @param id - 公开歌单标识
-   * @param data - 期望的名称和简介
-   * @returns 经回读确认的修改
+   * 更新自建歌单资料
+   * @param id - 歌单标识
+   * @param data - 新名称和简介
    */
   const updatePlaylist = (
     id: string,
     data: Pick<Playlist, "name" | "description">,
   ): Promise<void> =>
-    change(
-      "playlist",
-      id,
-      (_, signal) =>
-        adapter.invoke("library.edit", { playlist: editable(id), ...data }, { signal }),
-      async (signal) => {
-        const item = editable(id);
-        if (item.name !== data.name) return false;
-        const info = adapter.has("library.info")
-          ? await adapter.invoke("library.info", { playlist: item }, { signal })
-          : item;
-        return info.name === data.name && (info.description ?? "") === (data.description ?? "");
-      },
+    change("playlist", id, (_, signal) =>
+      adapter.invoke("library.edit", { playlist: editable(id), ...data }, { signal }),
     );
 
   /**
-   * 删除后按公开标识核对歌单是否仍存在
-   * @param id - 目标歌单
-   * @returns 经列表确认的删除
+   * 删除自建歌单
+   * @param id - 歌单标识
    */
   const deletePlaylist = (id: string): Promise<void> =>
-    change(
-      "playlist",
-      id,
-      (_, signal) => adapter.invoke("library.delete", { playlist: editable(id) }, { signal }),
-      () => !playlists.value.some((row) => row.id === id),
+    change("playlist", id, (_, signal) =>
+      adapter.invoke("library.delete", { playlist: editable(id) }, { signal }),
     );
 
   /**
@@ -216,48 +164,41 @@ export const createLibraryActions = (
             signal.throwIfAborted();
             await likes.setLike(track, add);
           }
+          if (!signal.aborted) await refresh("playlist");
           return unique.size;
         } finally {
-          if (!signal.aborted) await refresh("playlist");
           if (!signal.aborted && likes.requested) void likes.sync(true);
         }
       }
-      try {
-        const result = await adapter.invoke(
-          "library.change",
-          {
-            playlist: item,
-            tracks,
-            add,
-            cachedTracks: item.liked ? likes.cached : undefined,
-          },
-          { signal },
-        );
-        signal.throwIfAborted();
-        if (!result.changed) return 0;
-        if (item.liked) likes.cancelSync();
-        await collections.pending("playlist");
-        signal.throwIfAborted();
-        if (
-          item.liked &&
-          item.accountRef &&
-          result.tracks &&
-          result.revision !== undefined &&
-          collections.liked.value === item
-        ) {
-          collections.updateLiked(item, result.revision, result.count ?? result.tracks.length);
-          likes.saveList(result.tracks);
-        } else {
-          await refresh("playlist");
-          if (!signal.aborted && item.liked) await likes.sync(true);
-        }
-        return result.changed;
-      } catch (error) {
-        if (!signal.aborted && item.liked) likes.cancelSync();
-        if (!signal.aborted) await refresh("playlist");
+      const result = await adapter.invoke(
+        "library.change",
+        {
+          playlist: item,
+          tracks,
+          add,
+          cachedTracks: item.liked ? likes.cached : undefined,
+        },
+        { signal },
+      );
+      signal.throwIfAborted();
+      if (!result.changed) return 0;
+      if (item.liked) likes.cancelSync();
+      await collections.pending("playlist");
+      signal.throwIfAborted();
+      if (
+        item.liked &&
+        item.accountRef &&
+        result.tracks &&
+        result.revision !== undefined &&
+        collections.liked.value === item
+      ) {
+        collections.updateLiked(item, result.revision, result.count ?? result.tracks.length);
+        likes.saveList(result.tracks);
+      } else {
+        await refresh("playlist");
         if (!signal.aborted && item.liked) await likes.sync(true);
-        throw error;
       }
+      return result.changed;
     });
     queue = task.then(
       () => {},

@@ -78,8 +78,8 @@ export const registerApisIpc = (): void => {
          * @param progress - 本次请求的增量数据
          */
         progress: (progress) => {
-          if (!ctrl.signal.aborted && !event.sender.isDestroyed())
-            event.sender.send("platform:progress", { requestId, event: progress });
+          if (!request.progress || ctrl.signal.aborted || event.sender.isDestroyed()) return;
+          event.sender.send("platform:progress", { requestId, event: progress });
         },
       });
       return { ok: true, data };
@@ -87,6 +87,9 @@ export const registerApisIpc = (): void => {
       return { ok: false, error: serializePluginError(error, "unavailable") };
     } finally {
       if (pending.get(requestId) === ctrl) pending.delete(requestId);
+      // invoke 的响应可能先到，结束通知跟最后一批数据走同一通道
+      if (request.progress && !ctrl.signal.aborted && !event.sender.isDestroyed())
+        event.sender.send("platform:progress", { requestId, event: null });
     }
   });
 };

@@ -266,14 +266,6 @@ export interface PlatformActions {
     },
     void
   >;
-  /** 查询个人歌单最新信息 */
-  "library.info": PlatformHandler<
-    {
-      /** 待查询的歌单 */
-      playlist: AccountPlaylist;
-    },
-    Playlist
-  >;
   /** 添加或删除歌单曲目 */
   "library.change": PlatformHandler<PlaylistChange, PlaylistChangeResult>;
   /** 读取云盘列表及配额 */

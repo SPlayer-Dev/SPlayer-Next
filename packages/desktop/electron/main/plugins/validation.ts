@@ -302,7 +302,6 @@ export const checkResult = (
         throw new Error("无效的歌词候选");
       break;
     case "library.create":
-    case "library.info":
       results.named.parse(raw);
       break;
     case "library.collections":
