@@ -17,7 +17,7 @@ let opening: Station | undefined;
 
 export const fmProvider = computed(() => active.value?.provider);
 const features = computed(() => getPlatformAdapter(fmProvider.value));
-export const canDislikeFm = computed(() => !!features.value?.has("recommend.skip"));
+export const canDislikeFm = computed(() => !!features.value?.has("recommend", "skip"));
 export const canConfigureFm = computed(() => !!features.value?.recommend?.radioModes?.length);
 
 /** 取曲失败且曲池已空时，允许从首页重新进入同一电台 */
@@ -46,10 +46,10 @@ export const reset = (provider: Platform): void => {
 const fetchMore = (station: Station): Promise<void> => {
   if (station.fetching) return station.fetching;
   const provider = getPlatformAdapter(station.provider);
-  if (!provider?.has("recommend.radio")) return Promise.resolve();
+  if (!provider?.has("recommend", "radio")) return Promise.resolve();
   const signal = station.controller.signal;
   station.fetching = provider
-    .invoke("recommend.radio", station.options ?? {}, { signal })
+    .invoke("recommend", "radio", station.options ?? {}, { signal })
     .then((more) => {
       const seen = new Set(station.pool.map((track) => track.id));
       for (const track of more) {
@@ -81,7 +81,7 @@ export const start = async (
 ): Promise<Track | null> => {
   if (!platform) return null;
   const provider = getPlatformAdapter(platform);
-  if (!provider?.has("recommend.radio")) return null;
+  if (!provider?.has("recommend", "radio")) return null;
   const status = useStatusStore();
   const selected = options ?? status.fmOptions[platform];
   const mode = provider.recommend?.radioModes?.find((item) => item.value === selected?.mode);
@@ -128,10 +128,11 @@ export const next = async (): Promise<Track | null> => {
 export const dislikeCurrent = async (playedMs?: number): Promise<Track | null> => {
   const track = active.value?.pool[0];
   const provider = features.value;
-  if (!track || !provider?.has("recommend.skip")) return null;
+  if (!track || !provider?.has("recommend", "skip")) return null;
   void provider
     .invoke(
-      "recommend.skip",
+      "recommend",
+      "skip",
       { id: track.id, playedMs },
       { signal: active.value?.controller.signal },
     )

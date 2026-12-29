@@ -7,16 +7,16 @@ import type {
   SearchCategory,
   SearchResult,
   Track,
-  PlatformCapability,
+  PlatformMethod,
 } from "@splayer/sdk";
 
 /** 结果页按此顺序展示平台支持的分类 */
 const searchActions = {
-  songs: "search.tracks",
-  albums: "search.albums",
-  artists: "search.artists",
-  playlists: "search.playlists",
-} as const satisfies Record<SearchCategory, PlatformCapability>;
+  songs: "tracks",
+  albums: "albums",
+  artists: "artists",
+  playlists: "playlists",
+} as const satisfies Record<SearchCategory, PlatformMethod<"search">>;
 
 const categories = Object.keys(searchActions) as SearchCategory[];
 
@@ -27,7 +27,7 @@ export const searchablePlatforms = computed(() =>
       id: provider.id,
       name: provider.name,
       instance: provider.instance,
-      categories: categories.filter((key) => provider.has(searchActions[key])),
+      categories: categories.filter((key) => provider.has("search", searchActions[key])),
     }))
     .filter((platform) => platform.categories.length > 0),
 );
@@ -58,7 +58,7 @@ export const searchSongs = async (
 ): Promise<SearchResult<Track>> => {
   const platform = getPlatformAdapter(source);
   if (!platform) throw new Error("平台已停用");
-  return platform.invoke("search.tracks", query, { signal });
+  return platform.invoke("search", "tracks", query, { signal });
 };
 
 /**
@@ -77,7 +77,7 @@ export const searchCovers = async (
 ): Promise<SearchResult<CoverItem>> => {
   const platform = getPlatformAdapter(source);
   if (!platform) throw new Error("平台已停用");
-  const page = await platform.invoke(searchActions[category], query, { signal });
+  const page = await platform.invoke("search", searchActions[category], query, { signal });
   const items = page.items.map((item) => {
     const resource = { source: item.source, kind: item.kind };
     if (item.kind === "artist") return { ...artistToCoverItem(item), resource };

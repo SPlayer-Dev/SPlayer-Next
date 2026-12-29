@@ -23,7 +23,11 @@ export const checkRequestOwner = (
 ): void => {
   if (!input) return;
   const { id } = platform;
-  const play = action === "playback.resolve" && "purpose" in input && input.purpose === "play";
+  const play =
+    action.module === "playback" &&
+    action.method === "resolve" &&
+    "purpose" in input &&
+    input.purpose === "play";
   /**
    * 私人曲目仅限所属账号直接播放，云盘曲目不可跨平台
    * @param track - 请求内的单曲或歌单成员
@@ -34,11 +38,9 @@ export const checkRequestOwner = (
     if (track.source === id) return;
     if (track.cloud) throw new Error("云盘曲目不参与跨平台匹配");
     if (
-      action !== "comments.list" &&
-      action !== "comments.replies" &&
-      action !== "cover.get" &&
-      action !== "cover.motion" &&
-      action !== "lyrics.get"
+      action.module !== "comments" &&
+      action.module !== "cover" &&
+      !(action.module === "lyrics" && action.method === "get")
     )
       throw new Error("曲目与请求平台不匹配");
   };
@@ -57,7 +59,8 @@ export const checkRequestOwner = (
   if (playlist?.accountRef && playlist.accountRef.userId !== userId)
     throw new Error("请求账号已切换");
   if (
-    action === "comments.list" &&
+    action.module === "comments" &&
+    action.method === "list" &&
     "sort" in input &&
     !platform.comments?.sorts?.includes(input.sort)
   )
@@ -124,7 +127,8 @@ export const checkProgress = (
   uploadId?: string,
 ): void => {
   if (
-    action === "cloud.upload" &&
+    action.module === "cloud" &&
+    action.method === "upload" &&
     value.kind === "upload" &&
     value.progress?.uploadId === uploadId &&
     ["checking", "uploading", "finishing"].includes(value.progress.stage) &&
@@ -134,7 +138,10 @@ export const checkProgress = (
     value.progress.total >= 0
   )
     return;
-  if (action === "resource.playlist" || action === "library.likedTracks") {
+  if (
+    (action.module === "resource" && action.method === "playlist") ||
+    (action.module === "library" && action.method === "likedTracks")
+  ) {
     if (value.kind === "tracks") return checkTracks(value.tracks, source);
     if (value.kind === "meta" && typeof value.playlist?.name === "string") return;
     if (
@@ -184,88 +191,68 @@ export const checkResult = (
   userId?: string,
 ): unknown => {
   const data = raw as Record<string, unknown>;
-  switch (action) {
-    case "auth.logout":
-    case "auth.qrCancel":
-    case "resource.playlist":
-    case "library.likedTracks":
-    case "playback.record":
-    case "recommend.skip":
-    case "library.like":
-    case "library.delete":
-    case "library.edit":
-    case "library.subscribePlaylist":
-    case "library.subscribeAlbum":
-    case "library.subscribeArtist":
-    case "library.followArtist":
-    case "cloud.delete":
-    case "cloud.match":
-      return undefined;
-    case "search.tracks":
-    case "search.playlists":
-    case "search.artists":
-    case "search.albums": {
-      if (
-        !Array.isArray(data?.items) ||
-        data.items.length > 100000 ||
-        !results.paging.safeParse(data).success ||
-        !results.offset.safeParse(data.nextOffset).success
-      )
-        throw new Error("搜索分页无效");
-      if (action === "search.tracks") checkTracks(data.items, source);
-      else
-        for (const row of data.items) {
-          if (typeof row?.id !== "string" || !row.id || typeof row.name !== "string")
-            throw new Error("无效的搜索结果");
-          row.source = source;
-          delete row.serverId;
-          row.kind = action.slice(7, -1);
+  switch (action.module) {
+    case "search":
+      switch (action.method) {
+        case "tracks":
+        case "playlists":
+        case "artists":
+        case "albums": {
+          if (
+            !Array.isArray(data?.items) ||
+            data.items.length > 100000 ||
+            !results.paging.safeParse(data).success ||
+            !results.offset.safeParse(data.nextOffset).success
+          )
+            throw new Error("搜索分页无效");
+          if (action.method === "tracks") checkTracks(data.items, source);
+          else
+            for (const row of data.items) {
+              if (typeof row?.id !== "string" || !row.id || typeof row.name !== "string")
+                throw new Error("无效的搜索结果");
+              row.source = source;
+              delete row.serverId;
+              row.kind = action.method.slice(0, -1);
+            }
+          break;
         }
-      break;
-    }
-    case "resource.track":
-      if (raw != null) checkTrack(raw, source);
-      break;
-    case "resource.artist":
-      if (raw != null) {
-        results.artist.parse(raw);
-        checkCovers(data.albums, source);
-        data.source = source;
-        checkTracks(data.tracks, source);
+        default:
+          return publicResults.search[action.method].parse(raw);
       }
       break;
-    case "resource.album":
-      if (raw != null) {
-        results.named.parse(data.album);
-        checkTracks(data.tracks, source);
+    case "resource":
+      switch (action.method) {
+        case "playlist":
+          return undefined;
+        case "track":
+          if (raw != null) checkTrack(raw, source);
+          break;
+        case "artist":
+          if (raw != null) {
+            results.artist.parse(raw);
+            checkCovers(data.albums, source);
+            data.source = source;
+            checkTracks(data.tracks, source);
+          }
+          break;
+        case "album":
+          if (raw != null) {
+            results.named.parse(data.album);
+            checkTracks(data.tracks, source);
+          }
+          break;
+        case "artistSongs":
+          if (typeof data?.more !== "boolean") throw new Error("歌手分页无效");
+          checkTracks(data.tracks, source);
+          break;
       }
       break;
-    case "resource.artistSongs":
-      if (typeof data?.more !== "boolean") throw new Error("歌手分页无效");
-      checkTracks(data.tracks, source);
-      break;
-    case "cloud.list":
-      results.cloudPage.parse(raw);
-      checkTracks(data.tracks, source, userId);
-      break;
-    case "recommend.daily":
-    case "recommend.guest":
-    case "recommend.radio":
-      checkTracks(raw, source);
-      break;
-    case "recommend.heart":
-      if (!Array.isArray(raw)) throw new Error("无效的推荐结果");
-      for (const row of raw) {
-        checkTrack(row?.track, source);
-        if (row.context) row.context.provider = source;
-      }
-      break;
-    case "library.change":
-      results.playlistChange.parse(raw);
-      if (data.tracks !== undefined) checkTracks(data.tracks, source);
-      break;
-    case "comments.list":
-    case "comments.replies":
+    case "playback":
+      if (action.method === "record") return undefined;
+      return publicResults.playback[action.method].parse(raw);
+    case "cover":
+      return publicResults.cover[action.method].parse(raw);
+    case "comments":
       if (
         !Array.isArray(data?.list) ||
         data.list.length > 1000 ||
@@ -281,57 +268,115 @@ export const checkResult = (
       )
         throw new Error("无效的评论页");
       break;
-    case "lyrics.get":
-      if (raw != null) {
-        if (typeof data?.content !== "string" || typeof data.format !== "string")
-          throw new Error("无效的歌词数据");
-        data.platform = source;
+    case "lyrics":
+      switch (action.method) {
+        case "get":
+          if (raw != null) {
+            if (typeof data?.content !== "string" || typeof data.format !== "string")
+              throw new Error("无效的歌词数据");
+            data.platform = source;
+          }
+          break;
+        case "search":
+          if (
+            !Array.isArray(raw) ||
+            !raw.every(
+              (row) =>
+                typeof row?.name === "string" &&
+                typeof row.artist === "string" &&
+                typeof row.extra?.id === "string" &&
+                !!row.extra.id,
+            )
+          )
+            throw new Error("无效的歌词候选");
+          break;
       }
       break;
-    case "lyrics.search":
-      if (
-        !Array.isArray(raw) ||
-        !raw.every(
-          (row) =>
-            typeof row?.name === "string" &&
-            typeof row.artist === "string" &&
-            typeof row.extra?.id === "string" &&
-            !!row.extra.id,
-        )
-      )
-        throw new Error("无效的歌词候选");
+    case "auth":
+      if (action.method === "logout" || action.method === "qrCancel") return undefined;
+      return publicResults.auth[action.method].parse(raw);
+    case "account":
+      return publicResults.account[action.method].parse(raw);
+    case "library":
+      switch (action.method) {
+        case "likedTracks":
+        case "like":
+        case "delete":
+        case "edit":
+        case "subscribePlaylist":
+        case "subscribeAlbum":
+        case "subscribeArtist":
+        case "followArtist":
+          return undefined;
+        case "change":
+          results.playlistChange.parse(raw);
+          if (data.tracks !== undefined) checkTracks(data.tracks, source);
+          break;
+        case "create":
+          results.named.parse(raw);
+          break;
+        case "collections":
+          checkPlaylists(data?.playlists, userId);
+          results.namedItems.parse(data.albums);
+          results.count.parse(data.version);
+          break;
+        case "playlists":
+          checkPlaylists(raw, userId);
+          break;
+        case "artists":
+        case "albums":
+          results.namedItems.parse(raw);
+          break;
+        case "likes":
+          if (
+            !Array.isArray(raw) ||
+            raw.length > 100000 ||
+            !raw.every((item) => typeof item === "string" && item.length > 0)
+          )
+            throw new Error("喜欢的歌曲标识无效");
+          break;
+        default:
+          return publicResults.library[action.method].parse(raw);
+      }
       break;
-    case "library.create":
-      results.named.parse(raw);
+    case "cloud":
+      switch (action.method) {
+        case "delete":
+        case "match":
+          return undefined;
+        case "list":
+          results.cloudPage.parse(raw);
+          checkTracks(data.tracks, source, userId);
+          break;
+        default:
+          return publicResults.cloud[action.method].parse(raw);
+      }
       break;
-    case "library.collections":
-      checkPlaylists(data?.playlists, userId);
-      results.namedItems.parse(data.albums);
-      results.count.parse(data.version);
-      break;
-    case "library.playlists":
-      checkPlaylists(raw, userId);
-      break;
-    case "library.artists":
-    case "library.albums":
-      results.namedItems.parse(raw);
-      break;
-    case "library.likes":
-      if (
-        !Array.isArray(raw) ||
-        raw.length > 100000 ||
-        !raw.every((item) => typeof item === "string" && item.length > 0)
-      )
-        throw new Error("喜欢的歌曲标识无效");
-      break;
-    case "discover.playlists":
-    case "discover.radar":
-    case "discover.artists":
-    case "discover.albums":
+    case "discover":
       checkCovers(raw, source);
       break;
-    default:
-      return publicResults[action].parse(raw);
+    case "recommend":
+      switch (action.method) {
+        case "skip":
+          return undefined;
+        case "daily":
+        case "guest":
+        case "radio":
+          checkTracks(raw, source);
+          break;
+        case "heart":
+          if (!Array.isArray(raw)) throw new Error("无效的推荐结果");
+          for (const row of raw) {
+            checkTrack(row?.track, source);
+            if (row.context) row.context.provider = source;
+          }
+          break;
+      }
+      break;
+    case "link":
+      return publicResults.link[action.method].parse(raw);
+    case "recognition":
+      return publicResults.recognition[action.method].parse(raw);
   }
   return raw;
 };

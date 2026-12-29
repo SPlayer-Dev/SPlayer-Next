@@ -68,7 +68,7 @@ const resolveResourceId = (target: ResourceNavigationTarget): string | null => {
   }
   const source = target.source ?? "local";
   if (source !== "local" && source !== "streaming") {
-    if (target.type === "radio" || !getPlatformAdapter(source)?.has(`resource.${target.type}`))
+    if (target.type === "radio" || !getPlatformAdapter(source)?.has("resource", target.type))
       return null;
   }
   const candidate =

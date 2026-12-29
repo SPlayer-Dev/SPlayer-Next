@@ -6,7 +6,7 @@ import { serializePluginError } from "@main/plugins/protocol";
 import { pluginRegistry } from "@main/plugins/registry";
 import { invokePlatform, cancelLogin, releaseInactiveLogins } from "@main/plugins/platforms";
 import type { PlatformRequest } from "@shared/types/apis";
-import type { PlatformInput } from "@splayer/sdk";
+import type { CloudUploadQuery } from "@splayer/sdk";
 import { prepareUpload } from "./cloud";
 
 /**
@@ -40,14 +40,15 @@ export const registerApisIpc = (): void => {
   ipcMain.handle("platform:invoke", async (event, request: PlatformRequest) => {
     if (
       !checkCaller(event) ||
-      !request ||
+      !request?.action ||
       typeof request.requestId !== "string" ||
       !request.requestId ||
       request.requestId.length > 80 ||
       !Number.isInteger(request.instance) ||
       (request.provider !== undefined && !Number.isInteger(request.provider)) ||
       pending.has(request.requestId) ||
-      ["playback.record", "recognition.match"].includes(request.action)
+      (request.action.module === "playback" && request.action.method === "record") ||
+      request.action.module === "recognition"
     )
       throw new Error("无效的平台请求");
     if (senderId !== event.sender.id) {
@@ -65,11 +66,11 @@ export const registerApisIpc = (): void => {
     pending.set(requestId, ctrl);
     try {
       const payload =
-        action === "cloud.upload"
-          ? await prepareUpload(id, input as PlatformInput<"cloud.upload">)
+        action.module === "cloud" && action.method === "upload"
+          ? await prepareUpload(id, input as CloudUploadQuery)
           : input;
       ctrl.signal.throwIfAborted();
-      const data = await invokePlatform(id, action, payload, {
+      const data = await invokePlatform<PlatformRequest["action"]>(id, action, payload, {
         instance,
         provider: request.provider,
         signal: ctrl.signal,

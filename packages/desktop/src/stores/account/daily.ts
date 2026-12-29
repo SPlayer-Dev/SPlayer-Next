@@ -64,7 +64,7 @@ export const createDaily = (
    */
   const ensureDailyRecommend = async (force = false): Promise<Track[]> => {
     const uid = profile.value?.userId ?? null;
-    if (uid == null || !adapter.has("recommend.daily")) return [];
+    if (uid == null || !adapter.has("recommend", "daily")) return [];
     const version = session.value;
 
     const head = dailyArchive[0];
@@ -89,7 +89,7 @@ export const createDaily = (
         if (!force && cachedHead?.date === todayKey() && cachedHead.tracks.length > 0) {
           return dailyRecommend.value;
         }
-        const tracks = await adapter.invoke("recommend.daily", undefined, { signal: version });
+        const tracks = await adapter.invoke("recommend", "daily", undefined, { signal: version });
         if (version.aborted) return [];
         if (tracks.length > 0) {
           // 当天已在归档则覆盖，否则前插为新的一天
@@ -115,8 +115,8 @@ export const createDaily = (
     dailyHistory,
     ensureDailyRecommend,
     clearDaily,
-    fetchGuestSongs: adapter.has("recommend.guest")
-      ? () => adapter.invoke("recommend.guest", undefined, { signal: session.value })
+    fetchGuestSongs: adapter.has("recommend", "guest")
+      ? () => adapter.invoke("recommend", "guest", undefined, { signal: session.value })
       : undefined,
   };
 };

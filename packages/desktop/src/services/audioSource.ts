@@ -101,7 +101,7 @@ export const resolvePlatformPlayback = async (
   options: ResolveTrackSourceOptions = {},
 ): Promise<PlaybackSelection> => {
   const platform = getPlatformAdapter(track.source);
-  if (!platform?.has("playback.resolve")) return { reason: "unavailable" };
+  if (!platform?.has("playback", "resolve")) return { reason: "unavailable" };
   if (
     track.ownerId &&
     (purpose !== "play" || track.ownerId !== useAccountStore().getProfile(track.source)?.userId)
@@ -112,12 +112,13 @@ export const resolvePlatformPlayback = async (
   let failure: unknown;
   for (const provider of platform.providers(track)) {
     const providerKey = mediaProviderKey(provider.pluginId, platform.id);
-    if (!provider.capabilities.includes("playback.resolve") || skippedProviders?.has(providerKey))
+    if (!provider.capabilities.playback?.includes("resolve") || skippedProviders?.has(providerKey))
       continue;
     signal?.throwIfAborted();
     try {
       const result = await platform.invoke(
-        "playback.resolve",
+        "playback",
+        "resolve",
         { track, level, purpose },
         { signal, provider: provider.instance },
       );

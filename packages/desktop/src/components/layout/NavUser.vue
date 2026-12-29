@@ -61,9 +61,9 @@ const loginItems = computed<DropdownMenuItem[]>(() =>
   platformAdapters.value
     .filter(
       (p) =>
-        p.has("auth.qrCreate") ||
-        p.has("auth.login") ||
-        p.has("auth.web") ||
+        p.has("auth", "qrCreate") ||
+        p.has("auth", "login") ||
+        p.has("auth", "web") ||
         accounts.getProfile(p.id),
     )
     .map(({ id: platform, name, auth }) => {

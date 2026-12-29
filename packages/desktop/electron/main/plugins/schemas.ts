@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import { QUALITY_LEVELS, type PlatformCapability } from "@splayer/sdk";
+import { QUALITY_LEVELS, type PlatformModule, type PlatformMethod } from "@splayer/sdk";
 
 const id = z.string().min(1).max(1024);
 const cursor = z.string().max(8192).optional();
@@ -105,53 +105,71 @@ export const results = {
 
 /** 仅保留公开字段的返回值，未列入的操作需显式处理来源或批次 */
 export const publicResults = {
-  "auth.status": authResult,
-  "auth.qrCommit": profile.optional(),
-  "auth.qrCreate": z.object({ key: id, content: z.string().min(1) }),
-  "auth.qrCheck": z.object({
-    state: z.enum(["expired", "waiting", "scanned", "success"]),
-    nickname: z.string().optional(),
-    avatarUrl: z.string().optional(),
-  }),
-  "auth.login": z.boolean(),
-  "auth.web": z.boolean(),
-  "auth.refresh": z.boolean(),
-  "account.checkIn": z.enum(["done", "already", "partial", "verify", "failed"]),
-  "library.counts": summary,
-  "library.level": offset.optional(),
-  "cloud.upload": uploadResult,
-  "search.suggest": suggestions,
-  "cover.get": url.nullable(),
-  "playback.resolve": z.union([
-    z.object({ reason: z.enum(["expired", "premium", "unavailable"]) }),
-    z.object({
-      url,
-      isTrial: z.boolean(),
-      level: quality.optional(),
-      refreshAt: z.number().finite().optional(),
+  auth: {
+    status: authResult,
+    qrCommit: profile.optional(),
+    qrCreate: z.object({ key: id, content: z.string().min(1) }),
+    qrCheck: z.object({
+      state: z.enum(["expired", "waiting", "scanned", "success"]),
+      nickname: z.string().optional(),
+      avatarUrl: z.string().optional(),
     }),
-  ]),
-  "playback.download": z
-    .object({
-      url,
-      format: z.string().optional(),
-      size: z.number().nonnegative().optional(),
-      level: quality.optional(),
-    })
-    .nullable(),
-  "link.parse": linkTarget.extend({ play: z.boolean().optional() }).nullable(),
-  "link.share": url.nullable(),
-  "cover.motion": url.nullable(),
-  "recognition.match": z
-    .array(
+    login: z.boolean(),
+    web: z.boolean(),
+    refresh: z.boolean(),
+  },
+  account: {
+    checkIn: z.enum(["done", "already", "partial", "verify", "failed"]),
+  },
+  library: {
+    counts: summary,
+    level: offset.optional(),
+  },
+  cloud: {
+    upload: uploadResult,
+  },
+  search: {
+    suggest: suggestions,
+  },
+  cover: {
+    get: url.nullable(),
+    motion: url.nullable(),
+  },
+  playback: {
+    resolve: z.union([
+      z.object({ reason: z.enum(["expired", "premium", "unavailable"]) }),
       z.object({
-        songId: id,
-        title: z.string(),
-        artists: z.array(z.string()),
-        album: z.string().optional(),
-        cover: z.string().optional(),
-        startTime: z.number().finite().optional(),
+        url,
+        isTrial: z.boolean(),
+        level: quality.optional(),
+        refreshAt: z.number().finite().optional(),
       }),
-    )
-    .max(100),
-} satisfies Partial<Record<PlatformCapability, z.ZodType>>;
+    ]),
+    download: z
+      .object({
+        url,
+        format: z.string().optional(),
+        size: z.number().nonnegative().optional(),
+        level: quality.optional(),
+      })
+      .nullable(),
+  },
+  link: {
+    parse: linkTarget.extend({ play: z.boolean().optional() }).nullable(),
+    share: url.nullable(),
+  },
+  recognition: {
+    match: z
+      .array(
+        z.object({
+          songId: id,
+          title: z.string(),
+          artists: z.array(z.string()),
+          album: z.string().optional(),
+          cover: z.string().optional(),
+          startTime: z.number().finite().optional(),
+        }),
+      )
+      .max(100),
+  },
+} satisfies { [M in PlatformModule]?: Partial<Record<PlatformMethod<M>, z.ZodType>> };

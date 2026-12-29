@@ -79,21 +79,22 @@ const describePlatform = (
   platform: PlatformDefinition | PlatformExtension,
 ): PlatformDescriptor | ExtensionDescriptor => {
   const metadata: Record<string, unknown> = {};
-  const capabilities: string[] = [];
+  const capabilities: Record<string, string[]> = {};
   for (const [group, value] of Object.entries(platform)) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       metadata[group] = value;
       continue;
     }
+    const methods: string[] = [];
     const options = Object.entries(value).filter(([name, item]) => {
       if (typeof item !== "function") return true;
-      capabilities.push(`${group}.${name}`);
+      methods.push(name);
       return false;
     });
+    if (methods.length) capabilities[group] = methods.sort();
     if (options.length) metadata[group] = Object.fromEntries(options);
   }
-  return { ...metadata, capabilities: capabilities.sort() } as
-    PlatformDescriptor | ExtensionDescriptor;
+  return { ...metadata, capabilities } as PlatformDescriptor | ExtensionDescriptor;
 };
 
 /**

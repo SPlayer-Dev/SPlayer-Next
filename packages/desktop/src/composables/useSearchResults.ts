@@ -52,11 +52,12 @@ export const useSearchResults = (
       const ctrl = new AbortController();
       const { signal } = ctrl;
       const online =
-        source && adapter?.has("search.suggest")
+        source && adapter?.has("search", "suggest")
           ? setTimeout(async () => {
               try {
                 const results = await adapter.invoke(
-                  "search.suggest",
+                  "search",
+                  "suggest",
                   { keyword: word },
                   { signal },
                 );

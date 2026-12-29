@@ -24,9 +24,10 @@ export const loadCollection = async (
   if (options.signal?.aborted) return;
   const adapter = getPlatformAdapter(source);
   const originalId = decodeURIComponent(id);
-  if (type === "album" && adapter?.has("resource.album")) {
+  if (type === "album" && adapter?.has("resource", "album")) {
     const result = await adapter.invoke(
-      "resource.album",
+      "resource",
+      "album",
       { id: originalId, fallbackName: options.fallbackName ?? originalId },
       { signal: options.signal },
     );
@@ -46,7 +47,7 @@ export const loadCollection = async (
     });
     return;
   }
-  if (type !== "playlist" || !adapter?.has("resource.playlist")) return options.onUpdate(null);
+  if (type !== "playlist" || !adapter?.has("resource", "playlist")) return options.onUpdate(null);
   const tracks: Track[] = [];
   let meta: Playlist | undefined;
   /** 每批提交独立数组，避免后续追加改变旧快照 */

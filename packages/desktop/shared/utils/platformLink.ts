@@ -17,7 +17,7 @@ export const findLinkProvider = <T extends PlatformDescriptor>(
   const web = scheme === "https" || scheme === "http";
   const owners = platforms.filter(
     (provider) =>
-      provider.capabilities.includes("link.parse") &&
+      provider.capabilities.link?.includes("parse") &&
       (web
         ? provider.link?.hosts?.includes(parsed.hostname)
         : provider.link?.protocols?.includes(scheme)),

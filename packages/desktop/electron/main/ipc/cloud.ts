@@ -1,7 +1,7 @@
 import { dialog, ipcMain } from "electron";
 import path from "node:path";
 import { stat } from "node:fs/promises";
-import type { PlatformInput } from "@splayer/sdk";
+import type { CloudUploadQuery } from "@splayer/sdk";
 import { cloudLog } from "@main/utils/logger";
 import { getMainWindow } from "@main/window/main";
 import { getEngine } from "@main/services/engine";
@@ -21,10 +21,10 @@ const MAX_SELECTIONS = 4096;
  */
 export const prepareUpload = async (
   id: string,
-  input: PlatformInput<"cloud.upload">,
-): Promise<PlatformInput<"cloud.upload">> => {
+  input: CloudUploadQuery,
+): Promise<CloudUploadQuery> => {
   const platform = pluginRegistry.platform(id);
-  if (!platform?.capabilities.includes("cloud.upload")) throw new Error("上传平台不可用");
+  if (!platform?.capabilities.cloud?.includes("upload")) throw new Error("上传平台不可用");
   const { signal } = platformSession(platform.pluginId, id).lifetime;
   const selection = selections.get(signal);
   if (selection?.instance !== platform.instance || !selection.files.has(input?.path))
@@ -47,7 +47,7 @@ export const registerCloudIpc = (): void => {
       !contents ||
       event.sender !== contents ||
       event.senderFrame !== contents.mainFrame ||
-      !platform?.capabilities.includes("cloud.upload")
+      !platform?.capabilities.cloud?.includes("upload")
     )
       return [];
     const account = platformSession(platform.pluginId, id);

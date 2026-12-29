@@ -2,6 +2,8 @@ import {
   QUALITY_LEVELS,
   type Platform,
   type PlatformCapability,
+  type PlatformModule,
+  type PlatformMethod,
   type PlatformInput,
   type PlatformResult,
   type QualityLevel,
@@ -10,14 +12,21 @@ import {
 import type { MediaProvider, PlatformSnapshot, RegisteredPlatform } from "@shared/types/plugin";
 import { requestPlatform, type RequestOptions } from "./request";
 
+/** 限定模块内的方法，供请求参数和返回值推导 */
+type Action<M extends PlatformModule, K extends PlatformMethod<M>> = Extract<
+  PlatformCapability,
+  { module: M }
+> & { method: K };
+
 /** 渲染端只持有能力描述和绑定到当前实例的调用入口 */
 export interface PlatformAdapter extends RegisteredPlatform {
   /**
    * 判断是否展示此能力的入口
-   * @param action - SDK 能力名
+   * @param module - 业务模块
+   * @param method - 方法名
    * @returns 当前实例是否提供指定能力
    */
-  has(action: PlatformCapability): boolean;
+  has<M extends PlatformModule>(module: M, method: PlatformMethod<M>): boolean;
   /**
    * 按主平台、补充插件的顺序列出可参与当前曲目处理的实现
    * @param track - 受账号或云盘限制的曲目只能使用主平台
@@ -26,16 +35,18 @@ export interface PlatformAdapter extends RegisteredPlatform {
   providers(track?: Track): readonly MediaProvider[];
   /**
    * 调用当前实例提供的能力
-   * @param action - SDK 能力名
+   * @param module - 业务模块
+   * @param method - 方法名
    * @param input - 对应能力的业务参数
    * @param options - 取消和分批回调
    * @returns 通过宿主校验的结果
    */
-  invoke<K extends PlatformCapability>(
-    action: K,
-    input: PlatformInput<K>,
+  invoke<M extends PlatformModule, K extends PlatformMethod<M>>(
+    module: M,
+    method: K,
+    input: PlatformInput<Action<M, K>>,
     options?: RequestOptions,
-  ): Promise<PlatformResult<K>>;
+  ): Promise<PlatformResult<Action<M, K>>>;
 }
 
 const directory = shallowRef(new Map<Platform, PlatformAdapter>());
@@ -47,11 +58,11 @@ export const platformAdapters = computed(() => Array.from(directory.value.values
 export const platformIds = computed(() => Array.from(directory.value.keys()));
 /** 换源需要先搜索同一首歌，再由目标平台或其扩展提供播放地址 */
 export const audioMatchPlatforms = computed(() =>
-  platformAdapters.value.filter((p) => p.has("search.tracks") && p.has("playback.resolve")),
+  platformAdapters.value.filter((p) => p.has("search", "tracks") && p.has("playback", "resolve")),
 );
 /** 设置、手动匹配和预载共用当前可取词的平台 */
 export const lyricPlatforms = computed(() =>
-  platformAdapters.value.filter((p) => p.has("lyrics.get")),
+  platformAdapters.value.filter((p) => p.has("lyrics", "get")),
 );
 
 /**
@@ -63,7 +74,6 @@ const replacePlatforms = (snapshot: PlatformSnapshot): void => {
   const next = new Map<Platform, PlatformAdapter>();
   for (const platform of snapshot.platforms) {
     const providers: MediaProvider[] = [platform, ...platform.extensions];
-    const actions = new Set(providers.flatMap((provider) => provider.capabilities));
     /**
      * 主平台和本次选中的提供方均须保持有效，其他插件变更不影响在途请求
      * @param instance - 实际调用的插件实例，默认主平台
@@ -82,10 +92,12 @@ const replacePlatforms = (snapshot: PlatformSnapshot): void => {
       ...platform,
       /**
        * 读取发布清单中的能力
-       * @param action - 要查询的能力
+       * @param module - 业务模块
+       * @param method - 方法名
        * @returns 该平台是否已声明
        */
-      has: (action) => actions.has(action),
+      has: (module, method) =>
+        providers.some((p) => p.capabilities[module]?.some((name) => name === method)),
       /**
        * 私人曲目和云盘文件不参与补充匹配
        * @param track - 本次操作的曲目
@@ -94,17 +106,20 @@ const replacePlatforms = (snapshot: PlatformSnapshot): void => {
       providers: (track) => (track?.cloud || track?.ownerId ? [platform] : providers),
       /**
        * 拒绝已停用实例的迟到结果
-       * @param action - 本次调用的方法
+       * @param module - 业务模块
+       * @param method - 方法名
        * @param input - 对应的业务参数
        * @param options - 取消信号及进度回调
        * @returns 仍属于该实例的结果
        */
-      async invoke<K extends PlatformCapability>(
-        action: K,
-        input: PlatformInput<K>,
+      async invoke<M extends PlatformModule, K extends PlatformMethod<M>>(
+        module: M,
+        method: K,
+        input: PlatformInput<Action<M, K>>,
         options?: RequestOptions,
-      ): Promise<PlatformResult<K>> {
+      ): Promise<PlatformResult<Action<M, K>>> {
         checkActive(options?.provider);
+        const action = { module, method } as Action<M, K>;
         const data = await requestPlatform(platform, action, input, options);
         checkActive(options?.provider);
         return data;

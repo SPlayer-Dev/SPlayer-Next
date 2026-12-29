@@ -32,7 +32,7 @@ const invoke = (
     {
       id: "org.demo.music",
       name: "Demo",
-      platforms: [{ id: "sample", name: "Sample", capabilities: [] }],
+      platforms: [{ id: "sample", name: "Sample", capabilities: {} }],
     },
     grants,
     { kind: "host", instance: 1, requestId: 2, callId: 3, method, args: [{ platform: "sample" }] },

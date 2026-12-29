@@ -1,11 +1,11 @@
 import semver from "semver";
 import { z } from "zod";
 import { COMMENT_SORTS } from "./comment.js";
-import { platformCapabilities } from "./inputs.js";
-import type { PlatformCapability } from "./capabilities.js";
+import { platformInputs } from "./inputs.js";
+import type { PlatformCapabilities } from "./capabilities.js";
 import type { PackageManifest } from "./definition.js";
 import { PLUGIN_API_VERSION } from "./definition.js";
-import { EXTENSION_CAPABILITIES } from "./platform.js";
+import { EXTENSION_CAPABILITIES, type ExtensionDescriptor } from "./platform.js";
 import { PLUGIN_GRANTS } from "./plugin.js";
 import { QUALITY_LEVELS } from "./source.js";
 import type { PlatformSetting, PluginSettingItem } from "./settings.js";
@@ -105,11 +105,31 @@ const createSchema = () => {
     options: z.array(options).max(128).optional(),
   });
   const qualities = z.array(z.enum(QUALITY_LEVELS)).min(1).max(QUALITY_LEVELS.length).optional();
-  const capabilities = platformCapabilities();
+  const methods = platformInputs();
+  const capabilities: z.ZodType<PlatformCapabilities> = z.strictObject(
+    Object.fromEntries(
+      Object.entries(methods).map(([group, validators]) => [
+        group,
+        z
+          .array(z.enum(Object.keys(validators)))
+          .min(1)
+          .max(Object.keys(validators).length)
+          .optional(),
+      ]),
+    ),
+  );
+  const extensions: z.ZodType<ExtensionDescriptor["capabilities"]> = z.strictObject(
+    Object.fromEntries(
+      Object.entries(EXTENSION_CAPABILITIES).map(([group, names]) => [
+        group,
+        z.array(z.enum(names)).min(1).max(names.length).optional(),
+      ]),
+    ),
+  );
   const platform = z.strictObject({
     id: z.string().refine(isPlatformId),
     name: label,
-    capabilities: z.array(z.enum(capabilities)).min(1).max(capabilities.length),
+    capabilities,
     settings: z.array(platformSetting).max(128).optional(),
     auth: z
       .strictObject({
@@ -183,7 +203,7 @@ const createSchema = () => {
   });
   const extension = z.strictObject({
     target: z.string().refine(isPlatformId),
-    capabilities: z.array(z.enum(EXTENSION_CAPABILITIES)).min(1).max(EXTENSION_CAPABILITIES.length),
+    capabilities: extensions,
     playback: z.strictObject({ qualities }).optional(),
     lyrics: z.strictObject({ formats: platform.shape.lyrics.unwrap().shape.formats }).optional(),
   });
@@ -267,16 +287,16 @@ export const parsePluginManifest = (raw: unknown): PackageManifest => {
   if (manifest.menus?.length && !manifest.grant.includes("ui"))
     throw new Error("菜单需要声明 ui 权限");
   for (const p of manifest.platforms) {
-    unique(p.capabilities);
+    const entries = Object.values(p.capabilities);
+    if (!entries.some((methods) => methods?.length)) throw new Error("平台未提供任何方法");
+    for (const methods of entries) unique(methods);
     unique(p.playback?.qualities);
     unique(p.lyrics?.formats);
-    /**
-     * 判断声明是否包含指定方法
-     * @param key - 业务能力
-     * @returns 是否实现该方法
-     */
-    const has = (key: PlatformCapability) => p.capabilities.some((action) => action === key);
-    if (has("lyrics.get") !== !!p.lyrics?.formats || (has("lyrics.search") && !has("lyrics.get")))
+    const caps: PlatformCapabilities = p.capabilities;
+    if (
+      !!caps.lyrics?.includes("get") !== !!p.lyrics?.formats ||
+      (caps.lyrics?.includes("search") && !caps.lyrics?.includes("get"))
+    )
       throw new Error("歌词格式和处理器不匹配");
     if ("target" in p) continue;
     validateSettings(p.settings);
@@ -288,55 +308,74 @@ export const parsePluginManifest = (raw: unknown): PackageManifest => {
     unique(p.link?.protocols);
     unique(p.auth?.qrMethods?.map((method) => method.key));
     if (
-      has("comments.list") !== !!p.comments?.sorts ||
-      (has("comments.replies") && !has("comments.list"))
+      !!caps.comments?.includes("list") !== !!p.comments?.sorts ||
+      (caps.comments?.includes("replies") && !caps.comments?.includes("list"))
     )
       throw new Error("评论排序和处理器不匹配");
-    if (has("link.parse") !== !!(p.link?.hosts?.length || p.link?.protocols?.length))
+    if (!!caps.link?.includes("parse") !== !!(p.link?.hosts?.length || p.link?.protocols?.length))
       throw new Error("链接范围和处理器不匹配");
     if (
       p.playback?.recordSetting &&
-      (!has("playback.record") ||
+      (!caps.playback?.includes("record") ||
         !p.settings?.some(
           (field) => field.key === p.playback?.recordSetting && field.type === "switch",
         ))
     )
       throw new Error("播放记录缺少开关或处理器");
-    if (p.recommend?.radioModes?.length && !has("recommend.radio"))
+    if (p.recommend?.radioModes?.length && !caps.recommend?.includes("radio"))
       throw new Error("电台模式缺少对应处理器");
-    if (has("resource.artistSongs") && !has("resource.artist"))
+    if (caps.resource?.includes("artistSongs") && !caps.resource?.includes("artist"))
       throw new Error("歌手分页需要歌手详情");
-    if (has("cloud.delete") || has("cloud.match") || has("cloud.upload")) {
-      if (!has("cloud.list")) throw new Error("云盘操作需要云盘列表");
+    if (
+      caps.cloud?.includes("delete") ||
+      caps.cloud?.includes("match") ||
+      caps.cloud?.includes("upload")
+    ) {
+      if (!caps.cloud?.includes("list")) throw new Error("云盘操作需要云盘列表");
     }
-    if (has("library.collections") && (has("library.playlists") || has("library.albums")))
+    if (
+      caps.library?.includes("collections") &&
+      (caps.library?.includes("playlists") || caps.library?.includes("albums"))
+    )
       throw new Error("合并收藏接口不能同时声明独立歌单或专辑接口");
-    if (has("library.followArtist") && has("library.subscribeArtist"))
+    if (caps.library?.includes("followArtist") && caps.library?.includes("subscribeArtist"))
       throw new Error("同一份歌手列表不能同时表示关注与收藏");
-    if ((has("library.followArtist") || has("library.subscribeArtist")) && !has("library.artists"))
+    if (
+      (caps.library?.includes("followArtist") || caps.library?.includes("subscribeArtist")) &&
+      !caps.library?.includes("artists")
+    )
       throw new Error("修改歌手关系需要歌手列表");
-    if (has("library.subscribeAlbum") && !has("library.collections") && !has("library.albums"))
+    if (
+      caps.library?.includes("subscribeAlbum") &&
+      !caps.library?.includes("collections") &&
+      !caps.library?.includes("albums")
+    )
       throw new Error("修改专辑收藏需要专辑列表");
     if (
-      has("library.subscribePlaylist") &&
-      !has("library.collections") &&
-      !has("library.playlists")
+      caps.library?.includes("subscribePlaylist") &&
+      !caps.library?.includes("collections") &&
+      !caps.library?.includes("playlists")
     )
       throw new Error("修改歌单收藏需要歌单列表");
-    if (has("library.like") && !has("library.likes")) throw new Error("红心写入需要喜欢标识列表");
-    if (p.auth?.qrMethods && !has("auth.qrCreate")) throw new Error("扫码方式缺少对应处理器");
-    if (has("auth.web") && !manifest.grant.includes("web"))
+    if (caps.library?.includes("like") && !caps.library?.includes("likes"))
+      throw new Error("红心写入需要喜欢标识列表");
+    if (p.auth?.qrMethods && !caps.auth?.includes("qrCreate"))
+      throw new Error("扫码方式缺少对应处理器");
+    if (caps.auth?.includes("web") && !manifest.grant.includes("web"))
       throw new Error("网页登录需要 web 权限");
-    const needsAccount =
-      p.auth || p.capabilities.some((k) => /^(auth|account|library|cloud)\./.test(k));
-    if (needsAccount && (!has("auth.status") || !p.auth))
+    const needsAccount = p.auth || caps.auth || caps.account || caps.library || caps.cloud;
+    if (needsAccount && (!caps.auth?.includes("status") || !p.auth))
       throw new Error("缺少账号资料声明或状态查询");
     if (
-      p.capabilities.some((k) => k.startsWith("auth.qr")) &&
-      !(has("auth.qrCreate") && has("auth.qrCheck") && has("auth.qrCommit"))
+      caps.auth?.some((k) => k.startsWith("qr")) &&
+      !(
+        caps.auth?.includes("qrCreate") &&
+        caps.auth?.includes("qrCheck") &&
+        caps.auth?.includes("qrCommit")
+      )
     )
       throw new Error("扫码登录缺少处理器");
-    if (p.account && !has("account.checkIn")) throw new Error("签到选项缺少对应处理器");
+    if (p.account && !caps.account?.includes("checkIn")) throw new Error("签到选项缺少对应处理器");
     for (const [key, value] of Object.entries(p.account?.checkInWhen ?? {})) {
       const field = p.settings?.find((item) => item.key === key);
       if (!field || !acceptsSetting(field, value))

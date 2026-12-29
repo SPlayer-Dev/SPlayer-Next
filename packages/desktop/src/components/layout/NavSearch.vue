@@ -34,7 +34,7 @@ const searchQuery = ref("");
 const recognitionOpen = ref(false);
 /** 当前平台优先，其他情况下只选择一个明确支持指纹匹配的平台 */
 const recognitionPlatform = computed(() => {
-  const providers = platformAdapters.value.filter((p) => p.has("recognition.match"));
+  const providers = platformAdapters.value.filter((p) => p.has("recognition", "match"));
   return providers.find((p) => p.id === accounts.activeProviderId) ?? providers[0];
 });
 watch([() => recognitionPlatform.value?.id, () => recognitionPlatform.value?.instance], () => {

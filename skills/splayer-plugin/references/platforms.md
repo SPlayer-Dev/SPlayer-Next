@@ -1,6 +1,6 @@
 # 平台接入与排查
 
-先用安装版 SDK 的 `PlatformDefinition` 或 `PlatformExtension` 检查声明，配置和方法写在同一个模块中。比如 `playback.resolve` 写成 `playback: { resolve }`，由 SDK 生成清单中的能力标识。拆分文件时可标注 `PlatformPlayback`、`PlatformLyrics` 等模块类型
+先用安装版 SDK 的 `PlatformDefinition` 或 `PlatformExtension` 检查声明，配置和方法写在同一个模块中。例如在入口写 `playback: { resolve }`，构建后检查清单中的 `capabilities.playback` 是否包含 `"resolve"`。拆分文件时可标注 `PlatformPlayback`、`PlatformLyrics` 等模块类型
 
 ## 平台归属
 
@@ -18,7 +18,7 @@
 
 ## 能力没有出现时
 
-1. 对照 `dist/manifest.json` 的 `platforms` 与入口导出，确认被打包的是目标平台、能力名和配套声明
+1. 对照 `dist/manifest.json` 的 `platforms` 与入口导出，按模块核对方法列表和配置
 2. 在插件管理中确认目标平台已启用，检查是否有其他插件接管同一平台，以及需要的播放器权限是否开启
 3. 导入本次生成的安装包。用同一个资源 ID 重试，分别检查原始响应、映射结果和播放器收到的数据
 

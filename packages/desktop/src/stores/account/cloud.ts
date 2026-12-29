@@ -35,8 +35,8 @@ export const createCloud = (
   session: Ref<AbortSignal>,
   cache: AccountCache,
 ) => {
-  const canDelete = adapter.has("cloud.delete");
-  const canMatch = adapter.has("cloud.match") && adapter.has("resource.track");
+  const canDelete = adapter.has("cloud", "delete");
+  const canMatch = adapter.has("cloud", "match") && adapter.has("resource", "track");
   /** 云盘曲目 */
   const cloudTracks = shallowRef<Track[]>([]);
   /** 云盘曲目总数（服务端返回，可能 > tracks.length 在拉取过程中） */
@@ -130,7 +130,7 @@ export const createCloud = (
       const signal = AbortSignal.any([version, controller.signal]);
       while (true) {
         if (!isCurrent()) return;
-        const page = await adapter.invoke("cloud.list", { offset, userId }, { signal });
+        const page = await adapter.invoke("cloud", "list", { offset, userId }, { signal });
         if (!isCurrent()) return;
         if (
           page.nextOffset !== undefined &&
@@ -199,7 +199,7 @@ export const createCloud = (
     if (!canDelete || trackIds.length === 0) return;
     const version = session.value;
     if (!profile.value) return;
-    await adapter.invoke("cloud.delete", { ids: trackIds }, { signal: version });
+    await adapter.invoke("cloud", "delete", { ids: trackIds }, { signal: version });
     version.throwIfAborted();
     const removeSet = new Set(trackIds);
     cloudTracks.value = cloudTracks.value.filter((track) => !removeSet.has(track.id));
@@ -217,7 +217,8 @@ export const createCloud = (
     if (!canMatch || !userId) throw new Error("无法更新云盘匹配");
     const version = session.value;
     await adapter.invoke(
-      "cloud.match",
+      "cloud",
+      "match",
       { userId, id: sid, matchedId: matchedTrack.id },
       { signal: version },
     );

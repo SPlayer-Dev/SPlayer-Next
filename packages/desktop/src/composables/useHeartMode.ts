@@ -21,7 +21,7 @@ export const useHeartMode = () => {
   const canHeartMode = computed(
     () =>
       !!accounts.activeProviderId &&
-      !!getPlatformAdapter(accounts.activeProviderId)?.has("recommend.heart"),
+      !!getPlatformAdapter(accounts.activeProviderId)?.has("recommend", "heart"),
   );
 
   /**
@@ -39,7 +39,7 @@ export const useHeartMode = () => {
     const user = accounts.activeLibrary;
     const adapter = getPlatformAdapter(provider);
     if (
-      !adapter?.has("recommend.heart") ||
+      !adapter?.has("recommend", "heart") ||
       !user ||
       (seed && (seed.source !== provider || seed.ownerId))
     )
@@ -86,7 +86,8 @@ export const useHeartMode = () => {
         return;
       }
       const tracks = await adapter.invoke(
-        "recommend.heart",
+        "recommend",
+        "heart",
         {
           seedId,
           playlistId,

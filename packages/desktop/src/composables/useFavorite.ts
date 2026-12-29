@@ -39,8 +39,8 @@ export const useFavorite = () => {
     const provider = getPlatformAdapter(track.source);
     return (
       !!provider &&
-      (provider.has("library.likes") ||
-        provider.has("library.likedTracks") ||
+      (provider.has("library", "likes") ||
+        provider.has("library", "likedTracks") ||
         !!accounts.getLibrary(track.source)?.likedPlaylistId)
     );
   };

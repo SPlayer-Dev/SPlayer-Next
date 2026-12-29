@@ -59,7 +59,13 @@ const build = async (): Promise<void> => {
     manifest.id,
     manifest.version,
     manifest.platforms
-      .map((p) => ("target" in p ? "→ " + p.target : p.id) + " (" + p.capabilities.length + ")")
+      .map(
+        (p) =>
+          ("target" in p ? "→ " + p.target : p.id) +
+          " (" +
+          Object.values(p.capabilities).reduce((total, methods) => total + methods.length, 0) +
+          ")",
+      )
       .join(", "),
   );
   await writeArchive(manifest);

@@ -19,7 +19,7 @@ export const searchOnlineTracks = async (
 ): Promise<OnlineSearchResult> => {
   const result = await invokePlatform(
     platform,
-    "search.tracks",
+    { module: "search", method: "tracks" },
     {
       keyword: query,
       offset: (page - 1) * limit,

@@ -94,7 +94,13 @@ pnpm build
 Choose the generated `.spkg` file under **Settings → Plugin Manager → Local**. After editing the plugin, rebuild and import the package again.
 
 ::: tip Inspect the manifest
-If a feature is missing, check `platforms[].capabilities`, `menus`, `events` and `grant` in `dist/manifest.json`. Edit the source definition. The next build overwrites `dist/`.
+Implement `tracks` and `albums` in the `search` module, then run `pnpm build`. The platform entry in `dist/manifest.json` includes both methods.
+
+```json
+{ "capabilities": { "search": ["albums", "tracks"] } }
+```
+
+The SDK generates this manifest. To add or remove methods, edit the module and rebuild.
 :::
 
 ## Package and update {#pack}

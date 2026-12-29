@@ -25,8 +25,8 @@ const keys = (track: Track): string[] =>
  */
 export const createLikedTracks = (context: LibraryContext, collections: Collections) => {
   const { adapter, profile, session, cache } = context;
-  const indexed = adapter.has("library.likes");
-  const direct = adapter.has("library.likedTracks");
+  const indexed = adapter.has("library", "likes");
+  const direct = adapter.has("library", "likedTracks");
   const { liked } = collections;
   const tracks = shallowRef<Track[]>([]);
   const ids = shallowRef(new Set<string>());
@@ -160,7 +160,7 @@ export const createLikedTracks = (context: LibraryContext, collections: Collecti
       await hydrate(userId);
       signal.throwIfAborted();
       if (indexed) {
-        const values = await adapter.invoke("library.likes", { userId }, { signal });
+        const values = await adapter.invoke("library", "likes", { userId }, { signal });
         signal.throwIfAborted();
         ids.value = new Set(values);
         void cache
@@ -171,7 +171,7 @@ export const createLikedTracks = (context: LibraryContext, collections: Collecti
       await collections.pending("playlist");
       signal.throwIfAborted();
       const current = liked.value;
-      if (!direct && (!current?.id || !adapter.has("resource.playlist"))) {
+      if (!direct && (!current?.id || !adapter.has("resource", "playlist"))) {
         if (!indexed && !current && collections.status("playlist") === "ready") {
           tracks.value = [];
           snapshot = undefined;
@@ -253,7 +253,7 @@ export const createLikedTracks = (context: LibraryContext, collections: Collecti
     try {
       await hydrate(userId);
       signal.throwIfAborted();
-      await adapter.invoke("library.like", { userId, id: track.id, like }, { signal });
+      await adapter.invoke("library", "like", { userId, id: track.id, like }, { signal });
       signal.throwIfAborted();
       cancelSync();
       const next = new Set(ids.value);
@@ -306,7 +306,7 @@ export const createLikedTracks = (context: LibraryContext, collections: Collecti
         indexed ? ids.value : new Set(tracks.value.map((track) => track.id)),
       ),
       ensureLikedPlaylist:
-        direct || (collections.supported.playlist && adapter.has("resource.playlist"))
+        direct || (collections.supported.playlist && adapter.has("resource", "playlist"))
           ? ensureLikedPlaylist
           : undefined,
     },

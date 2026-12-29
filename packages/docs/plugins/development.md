@@ -92,7 +92,13 @@ pnpm build
 在 **设置 → 插件管理 → 本地导入** 中选择生成的 `.spkg` 文件。修改代码后，重新构建并导入安装包
 
 ::: tip 检查清单
-如果某项功能没有出现，打开 `dist/manifest.json` 核对 `platforms[].capabilities`、`menus`、`events` 和 `grant`。在源码里修改声明，重新构建会覆盖 `dist/` 中的文件
+例如，在 `search` 模块实现 `tracks` 和 `albums` 后，运行 `pnpm build`，就能在 `dist/manifest.json` 里看到这两个方法
+
+```json
+{ "capabilities": { "search": ["albums", "tracks"] } }
+```
+
+清单由 SDK 生成。要增删方法，修改模块源码后重新构建。
 :::
 
 ## 打包与更新 {#pack}

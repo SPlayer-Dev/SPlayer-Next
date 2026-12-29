@@ -200,7 +200,7 @@ const manage = usePlaylistManage(collection, {
 const editLabel = computed(() => t("collection.edit", { type: typeLabel.value }));
 
 const moreMenuItems = computed<DropdownMenuItem[]>(() => {
-  const canShare = type !== "cloud" && !!getPlatformAdapter(source)?.has("link.share");
+  const canShare = type !== "cloud" && !!getPlatformAdapter(source)?.has("link", "share");
   const isLocal = source === "local";
   const list: DropdownMenuItem[] = [
     { key: "batchManage", label: t("songList.batch.manage"), icon: IconLucideListChecks },

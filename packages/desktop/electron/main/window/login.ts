@@ -13,6 +13,7 @@ const loginOptions = z.strictObject({
   userAgent: z.string().max(512).optional(),
 });
 
+const pageUrl = "https://plugin.invalid/";
 const pages = new WeakMap<AbortSignal, Promise<BrowserWindow>>();
 const partitions = new WeakMap<Session, { users: number; clearing?: Promise<void> }>();
 
@@ -116,7 +117,16 @@ export const evaluatePage = async (
     pending = createPage("plugin-page-" + scope, signal).then(async (win) => {
       win.webContents.on("will-navigate", (event) => event.preventDefault());
       win.webContents.on("will-redirect", (event) => event.preventDefault());
-      await win.loadURL("about:blank");
+      // about:blank 没有独立来源，访问 Cookie 或网页存储会抛出 SecurityError
+      const ses = win.webContents.session;
+      if (!ses.protocol.isProtocolHandled("https")) {
+        ses.protocol.handle("https", (request) =>
+          request.url === pageUrl
+            ? new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } })
+            : ses.fetch(request, { bypassCustomProtocolHandlers: true }),
+        );
+      }
+      await win.loadURL(pageUrl);
       return win;
     });
     pages.set(request, pending);

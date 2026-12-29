@@ -30,11 +30,11 @@ type LoadState = "loading" | "ready" | "failed";
  */
 const createCollections = (context: LibraryContext) => {
   const { adapter, profile, session, cache } = context;
-  const grouped = adapter.has("library.collections");
+  const grouped = adapter.has("library", "collections");
   const supported = {
-    playlist: grouped || adapter.has("library.playlists"),
-    album: grouped || adapter.has("library.albums"),
-    artist: adapter.has("library.artists"),
+    playlist: grouped || adapter.has("library", "playlists"),
+    album: grouped || adapter.has("library", "albums"),
+    artist: adapter.has("library", "artists"),
   };
   const playlists = shallowRef<AccountPlaylist[]>([]);
   const albums = shallowRef<AccountAlbum[]>([]);
@@ -126,13 +126,13 @@ const createCollections = (context: LibraryContext) => {
    */
   const read = async (kind: FavoriteKind, userId: string, signal: AbortSignal): Promise<void> => {
     if (kind === "artist") {
-      const rows = await adapter.invoke("library.artists", { userId }, { signal });
+      const rows = await adapter.invoke("library", "artists", { userId }, { signal });
       signal.throwIfAborted();
       artists.value = rows;
       return;
     }
     if (kind === "album") {
-      const rows = await adapter.invoke("library.albums", undefined, { signal });
+      const rows = await adapter.invoke("library", "albums", undefined, { signal });
       signal.throwIfAborted();
       albums.value = rows;
       return;
@@ -140,9 +140,9 @@ const createCollections = (context: LibraryContext) => {
     const [, result] = await Promise.all([
       hydrate(userId),
       grouped
-        ? adapter.invoke("library.collections", { userId }, { signal })
+        ? adapter.invoke("library", "collections", { userId }, { signal })
         : adapter
-            .invoke("library.playlists", { userId }, { signal })
+            .invoke("library", "playlists", { userId }, { signal })
             .then((playlists) => ({ playlists, albums: [], version: undefined })),
     ]);
     signal.throwIfAborted();
@@ -276,15 +276,15 @@ export const createLibrary = (context: LibraryContext, level: Ref<number | undef
       refresh("album"),
       refresh("artist"),
     ];
-    if (adapter.has("library.counts"))
+    if (adapter.has("library", "counts"))
       tasks.push(
-        adapter.invoke("library.counts", undefined, { signal }).then((counts) => {
+        adapter.invoke("library", "counts", undefined, { signal }).then((counts) => {
           if (!signal.aborted) subcount.value = counts;
         }),
       );
-    if (adapter.has("library.level"))
+    if (adapter.has("library", "level"))
       tasks.push(
-        adapter.invoke("library.level", undefined, { signal }).then((value) => {
+        adapter.invoke("library", "level", undefined, { signal }).then((value) => {
           if (!signal.aborted) level.value = value;
         }),
       );

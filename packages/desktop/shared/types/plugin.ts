@@ -3,7 +3,7 @@ import type {
   PlatformDescriptor,
   PlatformOptions,
   PluginGrant,
-  PlatformCapability,
+  PlatformCapabilities,
   MenuClickReq,
 } from "@splayer/sdk";
 
@@ -31,7 +31,7 @@ export interface MediaProvider {
   /** 区分同一平台的多个歌词提供方 */
   name: string;
   /** 该实例实际支持的方法 */
-  capabilities: PlatformCapability[];
+  capabilities: PlatformCapabilities;
   /** 可用的音质 */
   playback?: PlatformDescriptor["playback"];
   /** 可用的歌词格式 */

@@ -37,7 +37,7 @@ const report = (round: PlaybackRound, phase: ListeningRecord["phase"], playedMs 
   pending++;
   void invokePlatform(
     track.source,
-    "playback.record",
+    { module: "playback", method: "record" },
     { track, context, durationMs, playedMs, phase, startedAt: round.startedAt },
     { instance, signal: session },
   )
@@ -75,7 +75,7 @@ export const onTrackLoaded = (
 ): void => {
   current = null;
   const platform = track && !track.ownerId ? pluginRegistry.platform(track.source) : undefined;
-  if (track && platform?.capabilities.includes("playback.record")) {
+  if (track && platform?.capabilities.playback?.includes("record")) {
     const account = platformSession(platform.pluginId, platform.id);
     if (!platform.auth || account.signedIn) {
       current = {

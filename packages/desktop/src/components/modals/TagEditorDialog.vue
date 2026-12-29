@@ -114,7 +114,7 @@ const newCoverUrl = ref<string | null>(null);
 const matchPlatform = ref(useStatusStore().searchPlatform);
 const platformOptions = computed(() =>
   platformAdapters.value
-    .filter((p) => p.has("search.tracks"))
+    .filter((p) => p.has("search", "tracks"))
     .map(({ id, name }) => ({
       value: id,
       label: name,
@@ -192,10 +192,10 @@ const handleOnlineMatch = async (): Promise<void> => {
  */
 const fillLyricFromCandidate = async (track: Track, signal: AbortSignal): Promise<void> => {
   const platform = getPlatformAdapter(track.source);
-  if (!platform?.has("lyrics.get")) return;
+  if (!platform?.has("lyrics", "get")) return;
   const previous = form.lyrics;
   for (const provider of platform.providers(track)) {
-    if (!provider.capabilities.includes("lyrics.get")) continue;
+    if (!provider.capabilities.lyrics?.includes("get")) continue;
     const lyric = await requestPlatformLyric(platform.id, track, provider.pluginId).catch(
       () => null,
     );

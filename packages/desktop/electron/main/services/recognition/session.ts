@@ -55,7 +55,7 @@ const canMatch = (target: RecognitionTarget): boolean => {
   return (
     !!platform &&
     platform.instance === target.instance &&
-    platform.capabilities.includes("recognition.match")
+    !!platform.capabilities.recognition?.includes("match")
   );
 };
 
@@ -245,7 +245,7 @@ const recognizePcm = async (pcm: Float32Array, target: RecognitionTarget): Promi
     try {
       const results = await invokePlatform(
         target.platform,
-        "recognition.match",
+        { module: "recognition", method: "match" },
         { fingerprint: fingerprint.fingerprint, durationMs: window.pcm.length / 8 },
         { instance: target.instance, signal: matching.signal },
       );

@@ -94,7 +94,8 @@ export const createCloudUpload = (
         next.progress = 0;
         try {
           const res = await adapter.invoke(
-            "cloud.upload",
+            "cloud",
+            "upload",
             { path: next.path, uploadId: next.id },
             {
               signal: session,

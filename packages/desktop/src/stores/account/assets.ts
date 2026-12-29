@@ -36,21 +36,21 @@ export const createAccountAssets = (
   onScopeDispose(() => controller.abort());
   const isLoggedIn = computed(() => !!profile.value);
   const cache = createAccountCache(adapter.pluginId, adapter.id);
-  const library = adapter.capabilities.some((action) => action.startsWith("library."))
+  const library = adapter.capabilities.library
     ? createLibrary({ adapter, profile, session, cache }, level)
     : undefined;
-  const cloud = adapter.has("cloud.list")
+  const cloud = adapter.has("cloud", "list")
     ? createCloud(adapter, profile, session, cache)
     : undefined;
   const cloudUpload =
-    cloud && adapter.has("cloud.upload")
+    cloud && adapter.has("cloud", "upload")
       ? createCloudUpload(adapter, isLoggedIn, session, cloud)
       : undefined;
   const daily =
-    adapter.has("recommend.daily") || adapter.has("recommend.guest")
+    adapter.has("recommend", "daily") || adapter.has("recommend", "guest")
       ? createDaily(adapter, profile, session, cache)
       : undefined;
-  const discover = adapter.capabilities.some((action) => action.startsWith("discover."))
+  const discover = adapter.capabilities.discover
     ? createDiscover(adapter, isLoggedIn, session)
     : undefined;
   /** 切换身份时先中止请求，再清空旧账号的所有页面状态 */
@@ -61,7 +61,7 @@ export const createAccountAssets = (
     cloud?.clearCloud();
     daily?.clearDaily();
     discover?.clear();
-    if (adapter.has("recommend.radio")) resetFm(adapter.id);
+    if (adapter.has("recommend", "radio")) resetFm(adapter.id);
     controller = new AbortController();
     session.value = controller.signal;
   };

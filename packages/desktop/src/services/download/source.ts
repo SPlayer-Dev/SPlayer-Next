@@ -14,8 +14,8 @@ export const downloadProviders = (track: Track, usePlayback: boolean) =>
     ?.providers(track)
     .filter(
       ({ capabilities }) =>
-        capabilities.includes("playback.download") ||
-        (usePlayback && capabilities.includes("playback.resolve")),
+        capabilities.playback?.includes("download") ||
+        (usePlayback && capabilities.playback?.includes("resolve")),
     ) ?? [];
 
 /**
@@ -43,16 +43,18 @@ export const resolveDownloadSource = async (
   if (!platform) return null;
   for (const { instance, capabilities } of downloadProviders(track, usePlaybackForDownload)) {
     try {
-      if (capabilities.includes("playback.download")) {
+      if (capabilities.playback?.includes("download")) {
         const result = await platform.invoke(
-          "playback.download",
+          "playback",
+          "download",
           { track, level, usePlayback: usePlaybackForDownload },
           { provider: instance },
         );
         if (result) return result;
       } else {
         const result = await platform.invoke(
-          "playback.resolve",
+          "playback",
+          "resolve",
           { track, level, purpose: "download" },
           { provider: instance },
         );

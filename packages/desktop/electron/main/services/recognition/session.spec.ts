@@ -30,7 +30,9 @@ vi.mock("@main/services/engine", () => ({
 }));
 vi.mock("./fingerprint", () => ({ isAfpAvailable: () => true }));
 vi.mock("@main/plugins/registry", () => ({
-  pluginRegistry: { platform: vi.fn(() => ({ instance: 1, capabilities: ["recognition.match"] })) },
+  pluginRegistry: {
+    platform: vi.fn(() => ({ instance: 1, capabilities: { recognition: ["match"] } })),
+  },
 }));
 vi.mock("@main/plugins/platforms", () => ({ invokePlatform: vi.fn() }));
 const target = { platform: "sample", instance: 1 };

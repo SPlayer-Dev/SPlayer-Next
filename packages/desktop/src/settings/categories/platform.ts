@@ -15,10 +15,10 @@ const accountSection = (platform: PlatformAdapter): SettingSection => {
   const items: SettingItem[] = [];
   if (auth) {
     const keywords: SettingItem["keywords"] = [];
-    if (platform.has("auth.qrCreate")) keywords.push("settings.platformLogin.loginQr");
+    if (platform.has("auth", "qrCreate")) keywords.push("settings.platformLogin.loginQr");
     for (const { label } of auth.qrMethods ?? []) keywords.push({ label });
-    if (platform.has("auth.login")) keywords.push("settings.platformLogin.manualCookie");
-    if (platform.has("auth.web")) keywords.push("login.autoFetch");
+    if (platform.has("auth", "login")) keywords.push("settings.platformLogin.manualCookie");
+    if (platform.has("auth", "web")) keywords.push("login.autoFetch");
     items.push({
       key: id + "Account",
       labelKey: "settings.platformLogin.label",

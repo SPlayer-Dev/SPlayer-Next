@@ -84,7 +84,7 @@ export const useTrackMenu = (
     const showCloudMatch = !!cloud?.isLoggedIn && !!cloud.matchCloudTrack && !!options.onCloudMatch;
     const canAddToPlaylist = !privateCloud && accounts.supportsPlaylistAdd(source);
     const canShare =
-      !privateCloud && !!track.value?.id && !!getPlatformAdapter(source)?.has("link.share");
+      !privateCloud && !!track.value?.id && !!getPlatformAdapter(source)?.has("link", "share");
     const base: DropdownMenuItem[] = [
       { key: "play", label: t("songList.context.play"), icon: markRaw(IconPlay), show: showPlay },
       {

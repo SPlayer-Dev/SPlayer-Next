@@ -142,7 +142,7 @@ it("补充地址优先于试听和跨平台匹配，解码失败只跳过对应�
         instance: 1001,
         pluginId: "other",
         name: "补充",
-        capabilities: ["playback.resolve"],
+        capabilities: { playback: ["resolve"] },
       },
     ],
   });
@@ -161,7 +161,7 @@ it("补充地址优先于试听和跨平台匹配，解码失败只跳过对应�
   expect(invoke.mock.calls[1][0]).toMatchObject({
     id: "alpha",
     provider: 1001,
-    action: "playback.resolve",
+    action: { module: "playback", method: "resolve" },
   });
   expect(mocks.beta).not.toHaveBeenCalled();
   mocks.settings.player.multiSource = false;

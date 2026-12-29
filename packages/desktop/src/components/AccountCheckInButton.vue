@@ -8,7 +8,7 @@ const accounts = useAccountStore();
 const { t } = useI18n();
 const props = defineProps<{ platform: Platform }>();
 const provider = computed(() => getPlatformAdapter(props.platform));
-const now = useNow({ interval: 60_000, immediate: !!provider.value?.has("account.checkIn") });
+const now = useNow({ interval: 60_000, immediate: !!provider.value?.has("account", "checkIn") });
 /** 仅在当前平台的签到日内展示完成状态，跨日恢复入口 */
 const checkedIn = computed(() => {
   const completed = accounts.snapshots[props.platform]?.completedDay;

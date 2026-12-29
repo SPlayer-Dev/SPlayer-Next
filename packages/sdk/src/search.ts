@@ -2,6 +2,14 @@ import type { Track } from "./media.js";
 import type { Platform } from "./platform.js";
 import type { OnlineResourceKind } from "./resources.js";
 
+/** 听歌识曲参数 */
+export interface RecognitionQuery {
+  /** 本地生成的指纹 */
+  fingerprint: string;
+  /** 采样时长毫秒数 */
+  durationMs: number;
+}
+
 /** 分页搜索结果 */
 export interface SearchResult<T> {
   /** 本页结果，无匹配时返回 `[]` */

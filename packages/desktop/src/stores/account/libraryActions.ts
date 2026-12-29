@@ -81,13 +81,9 @@ export const createLibraryActions = (
    */
   const subscription = (
     kind: FavoriteKind,
-    method:
-      | "library.subscribePlaylist"
-      | "library.subscribeAlbum"
-      | "library.subscribeArtist"
-      | "library.followArtist",
+    method: "subscribePlaylist" | "subscribeAlbum" | "subscribeArtist" | "followArtist",
   ) => {
-    if (!supported[kind] || !adapter.has(method)) return undefined;
+    if (!supported[kind] || !adapter.has("library", method)) return undefined;
     /**
      * 读取当前账号的收藏记录
      * @param id - 公开资源标识
@@ -104,7 +100,12 @@ export const createLibraryActions = (
         const item = find(id);
         if (!!item === subscribed) return;
         const subscriptionId = item && "subscriptionId" in item ? item.subscriptionId : undefined;
-        await adapter.invoke(method, { userId, id, subscribed, subscriptionId }, { signal });
+        await adapter.invoke(
+          "library",
+          method,
+          { userId, id, subscribed, subscriptionId },
+          { signal },
+        );
       });
   };
 
@@ -116,7 +117,7 @@ export const createLibraryActions = (
    */
   const createPlaylist = (name: string, privateList: boolean): Promise<Playlist> =>
     change("playlist", undefined, (userId, signal) =>
-      adapter.invoke("library.create", { userId, name, privateList }, { signal }),
+      adapter.invoke("library", "create", { userId, name, privateList }, { signal }),
     );
 
   /**
@@ -129,7 +130,7 @@ export const createLibraryActions = (
     data: Pick<Playlist, "name" | "description">,
   ): Promise<void> =>
     change("playlist", id, (_, signal) =>
-      adapter.invoke("library.edit", { playlist: editable(id), ...data }, { signal }),
+      adapter.invoke("library", "edit", { playlist: editable(id), ...data }, { signal }),
     );
 
   /**
@@ -138,7 +139,7 @@ export const createLibraryActions = (
    */
   const deletePlaylist = (id: string): Promise<void> =>
     change("playlist", id, (_, signal) =>
-      adapter.invoke("library.delete", { playlist: editable(id) }, { signal }),
+      adapter.invoke("library", "delete", { playlist: editable(id) }, { signal }),
     );
 
   /**
@@ -157,7 +158,7 @@ export const createLibraryActions = (
       await collections.pending("playlist");
       signal.throwIfAborted();
       const item = editable(id, true);
-      if (item.liked && adapter.has("library.like")) {
+      if (item.liked && adapter.has("library", "like")) {
         const unique = new Map(tracks.map((track) => [track.id, track]));
         try {
           for (const track of unique.values()) {
@@ -171,7 +172,8 @@ export const createLibraryActions = (
         }
       }
       const result = await adapter.invoke(
-        "library.change",
+        "library",
+        "change",
         {
           playlist: item,
           tracks,
@@ -222,7 +224,7 @@ export const createLibraryActions = (
       return false;
     const signal = session.value;
     const add = !likes.isLiked(track);
-    if (adapter.has("library.like")) {
+    if (adapter.has("library", "like")) {
       try {
         await likes.setLike(track, add);
         if (!signal.aborted && likes.requested) void likes.sync(true);
@@ -244,16 +246,16 @@ export const createLibraryActions = (
     return !signal.aborted && likes.isLiked(track) === add;
   };
 
-  const editableTracks = supported.playlist && adapter.has("library.change");
+  const editableTracks = supported.playlist && adapter.has("library", "change");
   return {
     actions: {
-      toggleLike: adapter.has("library.like") || editableTracks ? toggleLike : undefined,
+      toggleLike: adapter.has("library", "like") || editableTracks ? toggleLike : undefined,
       createPlaylist:
-        supported.playlist && adapter.has("library.create") ? createPlaylist : undefined,
+        supported.playlist && adapter.has("library", "create") ? createPlaylist : undefined,
       updatePlaylist:
-        supported.playlist && adapter.has("library.edit") ? updatePlaylist : undefined,
+        supported.playlist && adapter.has("library", "edit") ? updatePlaylist : undefined,
       deletePlaylist:
-        supported.playlist && adapter.has("library.delete") ? deletePlaylist : undefined,
+        supported.playlist && adapter.has("library", "delete") ? deletePlaylist : undefined,
       addTracksToPlaylist: editableTracks
         ? (id: string, tracks: Track[]) => changeTracks(id, tracks, true)
         : undefined,
@@ -262,10 +264,10 @@ export const createLibraryActions = (
             await changeTracks(id, tracks, false);
           }
         : undefined,
-      togglePlaylistSubscribe: subscription("playlist", "library.subscribePlaylist"),
-      toggleAlbumSubscribe: subscription("album", "library.subscribeAlbum"),
-      toggleArtistSubscribe: subscription("artist", "library.subscribeArtist"),
-      toggleArtistFollow: subscription("artist", "library.followArtist"),
+      togglePlaylistSubscribe: subscription("playlist", "subscribePlaylist"),
+      toggleAlbumSubscribe: subscription("album", "subscribeAlbum"),
+      toggleArtistSubscribe: subscription("artist", "subscribeArtist"),
+      toggleArtistFollow: subscription("artist", "followArtist"),
     },
     /** 换号时无需等待原会话的排队任务 */
     clear: () => {

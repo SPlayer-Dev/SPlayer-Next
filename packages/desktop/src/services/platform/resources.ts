@@ -30,8 +30,8 @@ export const loadTrack = async (
   signal?: AbortSignal,
 ): Promise<Track | null> => {
   const platform = getPlatformAdapter(source);
-  return platform?.has("resource.track")
-    ? platform.invoke("resource.track", { id }, { signal })
+  return platform?.has("resource", "track")
+    ? platform.invoke("resource", "track", { id }, { signal })
     : null;
 };
 
@@ -61,10 +61,11 @@ export const loadPlaylist = async (
   options: TrackListOptions,
 ): Promise<void> => {
   const platform = getPlatformAdapter(source);
-  if (!platform?.has("resource.playlist")) throw new Error("当前平台未提供歌单详情");
+  if (!platform?.has("resource", "playlist")) throw new Error("当前平台未提供歌单详情");
   const { fallbackName, accountPlaylist, signal } = options;
   return platform.invoke(
-    "resource.playlist",
+    "resource",
+    "playlist",
     { id, fallbackName, accountPlaylist },
     { signal, onProgress: listProgress(options) },
   );
@@ -85,9 +86,10 @@ export const loadLikedTracks = async (
 ): Promise<void> => {
   if (options.signal?.aborted) return;
   const platform = getPlatformAdapter(source);
-  if (platform?.has("library.likedTracks"))
+  if (platform?.has("library", "likedTracks"))
     return platform.invoke(
-      "library.likedTracks",
+      "library",
+      "likedTracks",
       { userId },
       { signal: options.signal, onProgress: listProgress(options) },
     );

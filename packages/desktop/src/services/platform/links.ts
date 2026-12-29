@@ -32,7 +32,7 @@ export const parsePlatformLink = async (
   signal?: AbortSignal,
 ): Promise<PlatformLink | null> => {
   try {
-    return await provider.invoke("link.parse", { url }, { signal });
+    return await provider.invoke("link", "parse", { url }, { signal });
   } catch (error) {
     if (!signal?.aborted) console.warn("[platform] 无法解析平台链接", error);
     return null;
@@ -86,9 +86,9 @@ export const handlePlatformLink = async (url: string): Promise<boolean> => {
  */
 export const shareLink = async (source: string, target: ShareTarget): Promise<string | null> => {
   const provider = getPlatformAdapter(source);
-  if (!provider?.has("link.share")) return null;
+  if (!provider?.has("link", "share")) return null;
   try {
-    return await provider.invoke("link.share", target);
+    return await provider.invoke("link", "share", target);
   } catch (error) {
     console.warn("[platform] 无法生成分享链接", error);
     return null;

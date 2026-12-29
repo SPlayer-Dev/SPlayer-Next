@@ -20,13 +20,12 @@ export const registerTestPlatforms = async (
       extensions: extensions[id] ?? [],
       options: {},
       hasSession: false,
-      capabilities: [
-        "playback.resolve",
-        "search.tracks",
-        "lyrics.search",
-        "lyrics.get",
-        "recommend.radio",
-      ],
+      capabilities: {
+        playback: ["resolve"],
+        search: ["tracks"],
+        lyrics: ["search", "get"],
+        recommend: ["radio"],
+      },
       lyrics: {
         formats: [(["yrc", "qrc", "krc"] as const)[index], "lrc"],
         ttmlPrefix: index < 2 ? id : undefined,

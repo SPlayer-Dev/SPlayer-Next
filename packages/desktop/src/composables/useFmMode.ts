@@ -24,7 +24,7 @@ export const useFmMode = () => {
       return;
     }
     const adapter = getPlatformAdapter(provider);
-    if (!adapter?.has("recommend.radio")) return;
+    if (!adapter?.has("recommend", "radio")) return;
     const account = accounts.getProfile(provider);
     if (adapter.auth && !account) {
       toast.warning(t("player.fm.needLogin"));

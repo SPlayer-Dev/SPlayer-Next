@@ -41,9 +41,10 @@ export const loadArtist = async (
   const adapter = getPlatformAdapter(source);
   if (options.signal?.aborted) return;
   const artistId = decodeURIComponent(id);
-  const result = adapter?.has("resource.artist")
+  const result = adapter?.has("resource", "artist")
     ? await adapter.invoke(
-        "resource.artist",
+        "resource",
+        "artist",
         { id: artistId, fallbackName: options.fallbackName ?? artistId },
         { signal: options.signal },
       )
@@ -62,10 +63,11 @@ export const loadMoreArtistSongs = async (
   signal: AbortSignal,
 ): Promise<ArtistProfile> => {
   const platform = getPlatformAdapter(current.source);
-  if (!platform?.has("resource.artistSongs") || !current.hasMoreSongs || signal.aborted)
+  if (!platform?.has("resource", "artistSongs") || !current.hasMoreSongs || signal.aborted)
     return current;
   const page = await platform.invoke(
-    "resource.artistSongs",
+    "resource",
+    "artistSongs",
     { id: current.id, offset: current.tracks.length },
     { signal },
   );

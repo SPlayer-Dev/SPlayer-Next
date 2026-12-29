@@ -17,7 +17,7 @@ const settings = useSettingsStore();
 const providers = computed(() =>
   getPlatformAdapter(player.audioPlatform.value ?? media.track?.source)
     ?.providers()
-    .filter((item) => item.capabilities.includes("playback.resolve")),
+    .filter((item) => item.capabilities.playback?.includes("resolve")),
 );
 const canSwitchQuality = computed(() => !!providers.value?.length && !media.track?.cloud);
 

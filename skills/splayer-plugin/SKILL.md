@@ -10,7 +10,7 @@ description: 使用 @splayer/sdk 开发、调试或打包 SPlayer 插件。适�
 ## 选择入口
 
 - **新增平台**　在 `platforms` 中声明 `id`、`name` 和业务模块。仅提供搜索的独立服务也可以注册平台
-- **扩展已有平台**　在 `platforms` 中声明 `target` 和补充模块。先核对 SDK 的 `EXTENSION_CAPABILITIES`，避免重复注册主平台
+- **扩展已有平台**　在 `platforms` 中声明 `target` 和补充模块。从 SDK 的 `EXTENSION_CAPABILITIES` 按模块选择方法，避免重复注册主平台
 - **工具插件**　用 `menus`、`menuClick` 或 `events`、`activate`。不需要平台时省略 `platforms`
 
 涉及平台或扩展时，按需读 [平台接入与排查](references/platforms.md)。工具插件从 `PluginDefinition` 和 `PluginContext` 查起。菜单参数和返回值见 `MenuClickReq`、`MenuClickRes`，跨平台搜索见 `OnlineSearchOptions`、`OnlineSearchResult`，播放控制和事件见 `PluginPlayerApi`
@@ -36,7 +36,7 @@ pnpm install
 - `ui`　声明菜单和发送通知。按 `menuId` 区分菜单，按需返回 `copyText`、`openUrl` 或 `toast`
 - `control`　查询或控制播放、修改队列。只订阅事件时在 `events` 声明事件名，在 `activate` 内用 `context.player.on` 订阅即可
 - `library`　用 `context.music.searchLibrary` 搜索本地曲库
-- `search`　用 `context.music.searchOnline` 搜索其他插件提供的平台。自己实现 `search.tracks` 无需此权限
+- `search`　用 `context.music.searchOnline` 搜索其他插件提供的平台。给自己的 `search` 模块加 `tracks` 方法无需此权限
 - `web`　主平台通过 `context.web` 打开登录窗口或执行独立网页任务
 
 HTTP 请求使用 `context.fetch`，自动跟随播放器代理和任务取消。独立请求模块接收本次调用的 `fetch`，不要跨任务缓存。需要单独超时时传入 `signal: AbortSignal.timeout(ms)`，无需额外安装代理库或声明网络权限。插件共享一个 Node.js 进程，在 `deactivate` 里关闭自建连接、文件监听和定时器

@@ -33,12 +33,12 @@ export const hasTrackSource = (track: Track): boolean => {
   if (track.source === "local" || track.source === "streaming") return true;
   const platform = getPlatformAdapter(track.source);
   if (track.ownerId || track.cloud) {
-    const direct = !!platform?.capabilities.includes("playback.resolve");
+    const direct = !!platform?.capabilities.playback?.includes("resolve");
     if (track.ownerId)
       return direct && useAccountStore().getProfile(track.source)?.userId === track.ownerId;
     if (direct) return true;
   } else if (platform) {
-    if (platform.has("playback.resolve")) return true;
+    if (platform.has("playback", "resolve")) return true;
     if (
       useSettingsStore().player.multiSource &&
       audioMatchPlatforms.value.length &&

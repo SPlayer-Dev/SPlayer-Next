@@ -42,9 +42,10 @@ type EventListener = (data: never) => void;
  */
 const platformMethod = (
   entry: PlatformDefinition | PlatformExtension,
-  action: string,
+  action: InvokeOperation["action"],
 ): ((query: unknown, context: PlatformContext | ExtensionContext) => unknown) => {
-  const [group, name] = action.split(".");
+  if (action === "menuClick") throw new Error("无效的平台调用");
+  const { module: group, method: name } = action;
   const module = Reflect.get(entry, group);
   const method = module && Reflect.get(module, name);
   if (typeof method !== "function") throw new PlatformError("unsupported", "平台未提供此能力");

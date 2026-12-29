@@ -16,7 +16,7 @@ const option = computed(() => {
   const methods = provider.value?.auth?.qrMethods;
   return methods?.find((item) => item.key === props.qrKey) ?? methods?.[0];
 });
-const hasQr = computed(() => provider.value?.has("auth.qrCreate"));
+const hasQr = computed(() => provider.value?.has("auth", "qrCreate"));
 let login: AbortController | undefined;
 const qrDialogRef = useTemplateRef("qrDialogRef");
 const loading = ref(false);
@@ -54,7 +54,7 @@ const handleQrSuccess = async (confirmed?: PlatformProfile): Promise<void> => {
 /** 经用户确认后打开当前平台的登录窗口 */
 const startAutoFetch = async (): Promise<void> => {
   const adapter = provider.value;
-  if (loading.value || !adapter?.has("auth.web")) return;
+  if (loading.value || !adapter?.has("auth", "web")) return;
   loading.value = true;
   try {
     const ok = await dialog.confirm({
@@ -66,7 +66,7 @@ const startAutoFetch = async (): Promise<void> => {
     if (!ok || !props.open || adapter.instance !== provider.value?.instance) return;
     qrDialogRef.value?.stopAttempt();
     login = new AbortController();
-    if (await adapter.invoke("auth.web", undefined, { signal: login.signal })) {
+    if (await adapter.invoke("auth", "web", undefined, { signal: login.signal })) {
       await finishLogin();
     }
   } catch {
@@ -90,10 +90,10 @@ const openManualCookie = (): void => {
 const submitCookie = async (value: string): Promise<boolean> => {
   try {
     const adapter = provider.value;
-    if (!adapter?.has("auth.login")) return false;
+    if (!adapter?.has("auth", "login")) return false;
     qrDialogRef.value?.stopAttempt();
     login = new AbortController();
-    if (!(await adapter.invoke("auth.login", { value }, { signal: login.signal }))) {
+    if (!(await adapter.invoke("auth", "login", { value }, { signal: login.signal }))) {
       toast.error(t("settings.platformLogin.toast.cookieInvalid"));
       return false;
     }
@@ -112,8 +112,8 @@ watch(
       return;
     }
     if (hasQr.value) return;
-    if (provider.value?.has("auth.web")) void startAutoFetch();
-    else if (provider.value?.has("auth.login")) openManualCookie();
+    if (provider.value?.has("auth", "web")) void startAutoFetch();
+    else if (provider.value?.has("auth", "login")) openManualCookie();
     else emit("update:open", false);
   },
   { immediate: true },
@@ -145,13 +145,13 @@ onBeforeUnmount(() => login?.abort());
     :adapter="provider"
     :method-key="option?.key ?? 'default'"
     :method="option?.label"
-    :auto-fetch="provider.has('auth.web') ? startAutoFetch : undefined"
-    :cookie-login="provider?.has('auth.login') ? openManualCookie : undefined"
+    :auto-fetch="provider.has('auth', 'web') ? startAutoFetch : undefined"
+    :cookie-login="provider?.has('auth', 'login') ? openManualCookie : undefined"
     @update:open="emit('update:open', $event)"
     @success="handleQrSuccess"
   />
   <LoginCookieDialog
-    v-if="provider?.has('auth.login')"
+    v-if="provider?.has('auth', 'login')"
     v-model:open="cookieDialogOpen"
     :platform="platform"
     :hint="provider?.auth?.cookieHint"

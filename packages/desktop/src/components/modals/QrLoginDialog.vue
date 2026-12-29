@@ -68,7 +68,7 @@ const refresh = async (): Promise<void> => {
   attempt = current;
   try {
     const { adapter, methodKey: method } = props;
-    const result = await adapter.invoke("auth.qrCreate", { method }, { signal: current.signal });
+    const result = await adapter.invoke("auth", "qrCreate", { method }, { signal: current.signal });
     if (attempt !== current || !props.open) return;
     if (!result.key || !result.content) throw new Error("QR code unavailable");
     key.value = result.key;
@@ -76,7 +76,7 @@ const refresh = async (): Promise<void> => {
       "abort",
       () => {
         if (state.value === "success") return;
-        void adapter.invoke("auth.qrCancel", { key: result.key, method }).catch(() => {});
+        void adapter.invoke("auth", "qrCancel", { key: result.key, method }).catch(() => {});
       },
       { once: true },
     );
@@ -111,11 +111,11 @@ const poll = async (): Promise<void> => {
   checking = true;
   try {
     const query = { key: qrKey, method: props.methodKey };
-    const result = await adapter.invoke("auth.qrCheck", query, { signal: current.signal });
+    const result = await adapter.invoke("auth", "qrCheck", query, { signal: current.signal });
     if (attempt !== current || !props.open || props.paused) return;
     if (result.state === "success") {
       committing.value = true;
-      const profile = await adapter.invoke("auth.qrCommit", query, { signal: current.signal });
+      const profile = await adapter.invoke("auth", "qrCommit", query, { signal: current.signal });
       if (attempt !== current || !props.open || props.paused) return;
       state.value = "success";
       emit("success", profile);

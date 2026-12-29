@@ -58,13 +58,13 @@ export const useAccountStore = defineStore(
     const refresh = async (platform: Platform): Promise<void> => {
       const adapter = getPlatformAdapter(platform);
       const snapshot = snapshots.value[platform];
-      if (!adapter?.has("auth.refresh") || !snapshot) return;
+      if (!adapter?.has("auth", "refresh") || !snapshot) return;
       const last = Math.max(snapshot.lastRefreshAt ?? 0, lastAttempts.get(platform) ?? 0);
       if (Date.now() - last <= REFRESH_INTERVAL_MS) return;
       lastAttempts.set(platform, Date.now());
       try {
         if (
-          (await adapter.invoke("auth.refresh", undefined)) &&
+          (await adapter.invoke("auth", "refresh", undefined)) &&
           snapshot === snapshots.value[platform]
         )
           snapshot.lastRefreshAt = Date.now();
@@ -81,14 +81,14 @@ export const useAccountStore = defineStore(
      */
     const checkStatus = (platform: Platform, reloadContent = true): Promise<AccountStatus> => {
       const adapter = getPlatformAdapter(platform);
-      if (!adapter?.has("auth.status")) return Promise.resolve({ state: "unavailable" });
+      if (!adapter?.has("auth", "status")) return Promise.resolve({ state: "unavailable" });
       if (reloadContent) contentRequested.add(platform);
       const active = checks.get(platform);
       if (active) return active;
       if (clearing.has(platform)) return Promise.resolve({ state: "unavailable" });
       const previous = getProfile(platform);
       const task: Promise<AccountStatus> = adapter
-        .invoke("auth.status", undefined)
+        .invoke("auth", "status", undefined)
         .catch((): AccountStatus => ({ state: "unavailable" }))
         .then(async (result): Promise<AccountStatus> => {
           if (checks.get(platform) !== task) return { state: "unavailable" };
@@ -150,7 +150,7 @@ export const useAccountStore = defineStore(
       const adapter = getPlatformAdapter(platform);
       if (!adapter?.auth) return Promise.resolve();
       reset(platform);
-      const task = adapter.invoke("auth.logout", undefined).finally(() => {
+      const task = adapter.invoke("auth", "logout", undefined).finally(() => {
         if (clearing.get(platform) === task) clearing.delete(platform);
       });
       clearing.set(platform, task);
@@ -167,7 +167,7 @@ export const useAccountStore = defineStore(
       const { id, pluginId, hasSession } = provider;
       const snapshot = snapshots.value[id];
       if (snapshot && (!hasSession || snapshot.pluginId !== pluginId)) reset(id);
-      if (!hasSession || !provider.has("auth.status")) return;
+      if (!hasSession || !provider.has("auth", "status")) return;
       const userId = getProfile(id)?.userId;
       if (userId) void providers.get(id)?.assets.hydrateContent?.(userId);
       void checkStatus(id);
@@ -222,7 +222,7 @@ export const useAccountStore = defineStore(
     const canCheckIn = (platform: Platform): boolean => {
       const provider = getPlatformAdapter(platform);
       return (
-        !!provider?.has("account.checkIn") &&
+        !!provider?.has("account", "checkIn") &&
         Object.entries(provider.account?.checkInWhen ?? {}).every(
           ([key, value]) => provider.options[key] === value,
         )
@@ -263,7 +263,8 @@ export const useAccountStore = defineStore(
       try {
         const result = await adapter
           .invoke(
-            "account.checkIn",
+            "account",
+            "checkIn",
             { userId: snapshot.profile.userId, claimed: snapshot.claimedDay === day },
             { signal: controller.signal },
           )

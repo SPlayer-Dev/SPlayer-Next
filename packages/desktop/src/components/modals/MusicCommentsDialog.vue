@@ -33,7 +33,7 @@ const sourceTabs = computed(() =>
   platformAdapters.value.flatMap((platform) => {
     const track = status.commentsTrack;
     if (
-      !platform.has("comments.list") ||
+      !platform.has("comments", "list") ||
       track?.ownerId ||
       (track?.cloud && track.source !== platform.id)
     )
@@ -147,7 +147,7 @@ const handleVoiceSeek = (item: MusicCommentItem, value: number): void => {
  * @returns 是否可以继续加载回复
  */
 const canExpandReplies = (item: MusicCommentItem): boolean =>
-  Boolean(selectedSource.value?.has("comments.replies") && item.hasMoreReply && item.replyTotal);
+  Boolean(selectedSource.value?.has("comments", "replies") && item.hasMoreReply && item.replyTotal);
 
 /**
  * 加载某条评论的楼中楼回复
@@ -157,7 +157,7 @@ const canExpandReplies = (item: MusicCommentItem): boolean =>
 const fetchReplies = async (item: MusicCommentItem, loadMore: boolean): Promise<void> => {
   const track = status.commentsTrack;
   const source = selectedSource.value;
-  if (!track || !source?.has("comments.replies")) return;
+  if (!track || !source?.has("comments", "replies")) return;
 
   const state = (floorReplies[item.id] ??= reactive<FloorReplyState>({
     list: [],
@@ -174,7 +174,8 @@ const fetchReplies = async (item: MusicCommentItem, loadMore: boolean): Promise<
   const { signal } = request;
   try {
     const data = await source.invoke(
-      "comments.replies",
+      "comments",
+      "replies",
       {
         track: toRaw(track),
         commentId: item.id,
@@ -227,7 +228,8 @@ const fetchPage = async (): Promise<void> => {
   error.value = "";
   try {
     const data = await source.invoke(
-      "comments.list",
+      "comments",
+      "list",
       {
         sort: currentSort.value,
         track: toRaw(track),

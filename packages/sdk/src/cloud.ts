@@ -1,5 +1,22 @@
 import type { Track } from "./media.js";
 
+/** 云盘上传参数 */
+export interface CloudUploadQuery {
+  /** 用户选择的本地文件路径 */
+  path: string;
+  /** 上传任务标识 */
+  uploadId: string;
+  /** 宿主从所选文件中读取的音频标签 */
+  tags?: {
+    /** 标题 */
+    title?: string;
+    /** 歌手 */
+    artist?: string;
+    /** 专辑 */
+    album?: string;
+  };
+}
+
 /** 云盘列表及容量 */
 export interface CloudPage {
   /** 本页转换后的曲目 */

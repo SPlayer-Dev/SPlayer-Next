@@ -108,7 +108,7 @@ const handleDisconnect = async (): Promise<void> => {
       </SButton>
       <template v-else>
         <SButton
-          v-if="adapter?.has('auth.login')"
+          v-if="adapter?.has('auth', 'login')"
           variant="secondary"
           size="small"
           @click="cookieModalOpen = true"
@@ -134,7 +134,7 @@ const handleDisconnect = async (): Promise<void> => {
 
         <!-- 单扫码方式按钮 -->
         <SButton
-          v-else-if="adapter?.has('auth.qrCreate')"
+          v-else-if="adapter?.has('auth', 'qrCreate')"
           variant="secondary"
           size="small"
           type="primary"
@@ -144,7 +144,7 @@ const handleDisconnect = async (): Promise<void> => {
           {{ t("settings.platformLogin.loginQr") }}
         </SButton>
         <SButton
-          v-else-if="adapter?.has('auth.web')"
+          v-else-if="adapter?.has('auth', 'web')"
           variant="secondary"
           size="small"
           type="primary"

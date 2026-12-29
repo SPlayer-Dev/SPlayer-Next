@@ -293,19 +293,27 @@ export default definePlugin({
 
 :::
 
-如果只需要单独提取某个方法的入参或返回值类型，可以使用工具类型 `PlatformInput<"playback.resolve">` 和 `PlatformResult<"playback.resolve">`。注意主平台与平台扩展收到的 [上下文](/plugins/host#context) 类型不同。
+用 `PlatformInput` 和 `PlatformResult` 单独取出某个方法的参数和返回值类型
+
+```ts
+import type { PlatformInput, PlatformResult } from "@splayer/sdk";
+
+type Resolve = { module: "playback"; method: "resolve" };
+type Query = PlatformInput<Resolve>;
+type Result = PlatformResult<Resolve>;
+```
 
 ## 构建清单 {#manifest}
 
 执行 `pnpm build` 时，SDK 会自动提取平台声明生成 `dist/manifest.json`，并将实现代码打包到 `dist/index.mjs`。清单中的单条 `platforms` 记录格式如下：
 
 ```json
-{ "id": "demo", "name": "Demo", "capabilities": ["search.tracks"] }
+{ "id": "demo", "name": "Demo", "capabilities": { "playback": ["resolve"] } }
 ```
 
-| 自动生成的字段             | 来源                                                        |
-| -------------------------- | ----------------------------------------------------------- |
-| `version`                  | `package.json` 的 `version`，使用语义化版本号               |
-| `apiVersion`               | SDK 自动写入的插件接口版本。播放器只加载接口版本一致的插件  |
-| `entry`                    | 包根目录下的 ESM 入口，默认 `index.mjs`                     |
-| `platforms[].capabilities` | 从模块方法生成的能力标识，如 `playback.resolve`，按名称排序 |
+| 自动生成的字段             | 来源                                                       |
+| -------------------------- | ---------------------------------------------------------- |
+| `version`                  | `package.json` 的 `version`，使用语义化版本号              |
+| `apiVersion`               | SDK 自动写入的插件接口版本。播放器只加载接口版本一致的插件 |
+| `entry`                    | 包根目录下的 ESM 入口，默认 `index.mjs`                    |
+| `platforms[].capabilities` | 按模块列出已实现的方法，方法名按字母排序                   |

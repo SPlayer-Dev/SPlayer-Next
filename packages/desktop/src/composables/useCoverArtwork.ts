@@ -107,7 +107,7 @@ export const useCoverArtwork = (active: Readonly<Ref<boolean>>) => {
           : null;
       const online =
         source === "platform" || source === "amFirst"
-          ? await resolveOnlineCover(raw, "cover.motion")
+          ? await resolveOnlineCover(raw, "motion")
           : null;
       const src = online ?? (await am);
       if (resolvedVideo.value === request) resolvedVideo.value = { key, src };

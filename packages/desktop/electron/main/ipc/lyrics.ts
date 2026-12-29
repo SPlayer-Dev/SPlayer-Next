@@ -69,14 +69,14 @@ const lyricProvider = (id: Platform, pluginId?: string, track?: Track) => {
   const owner = !pluginId || pluginId === platform.pluginId;
   if (track?.cloud && (!owner || track.source !== id)) return;
   const handler = owner ? platform : platform.extensions.find((item) => item.pluginId === pluginId);
-  if (!handler?.capabilities.includes("lyrics.get")) return;
+  if (!handler?.capabilities.lyrics?.includes("get")) return;
   return {
     id,
     pluginId: handler.pluginId,
     key: mediaProviderKey(handler.pluginId, id),
     instance: platform.instance,
     provider: handler.instance,
-    canSearch: handler.capabilities.includes("lyrics.search"),
+    canSearch: handler.capabilities.lyrics?.includes("search"),
     ttml: owner ? platform.lyrics?.ttmlPrefix : undefined,
   };
 };
@@ -106,7 +106,7 @@ const resolveById = async (
       prefetchTTML(ttml, alternate && alternate !== id ? [alternate, id] : [id]);
     }
     const data = await withLyricCache(key, id, () =>
-      invokePlatform(platform, "lyrics.get", { id, track, extra }, target),
+      invokePlatform(platform, { module: "lyrics", method: "get" }, { id, track, extra }, target),
     );
     return { ok: true, data };
   } catch (err) {
@@ -129,7 +129,12 @@ const resolveByQuery = async (target: LyricProvider, track: Track): Promise<Lyri
     if (cached) return resolveById(target, cached.platformId, track, { extra: cached.extra });
     const keyword = buildLyricSearchKeyword(track);
     if (!keyword) return { ok: true, data: null };
-    const candidates = await invokePlatform(target.id, "lyrics.search", { keyword }, target);
+    const candidates = await invokePlatform(
+      target.id,
+      { module: "lyrics", method: "search" },
+      { keyword },
+      target,
+    );
     const match = pickBestCandidate(candidates, track);
     if (!match) return { ok: true, data: null };
     const { id, ...extra } = match.extra;
@@ -163,7 +168,7 @@ const resolveCandidates = async (
     )
       return { ok: true, data: [] };
     const candidates: LyricCandidate[] = target
-      ? await invokePlatform(platform, "lyrics.search", { keyword }, target)
+      ? await invokePlatform(platform, { module: "lyrics", method: "search" }, { keyword }, target)
       : (await searchTTMLCandidates(keyword, track)).map((song) => ({
           ...song,
           extra: { id: song.extra },

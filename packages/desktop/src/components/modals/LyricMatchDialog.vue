@@ -54,7 +54,7 @@ const sourceTabs = computed(() => {
     if (track.cloud && track.source !== platform.id) continue;
     const providers = platform
       .providers(track)
-      .filter((p) => p.capabilities.includes("lyrics.search"))
+      .filter((p) => p.capabilities.lyrics?.includes("search"))
       .map((p) => p.pluginId);
     if (providers.length) tabs.push({ key: platform.id, label: platform.name, providers });
   }

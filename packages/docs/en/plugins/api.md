@@ -293,14 +293,22 @@ export default definePlugin({
 
 :::
 
-To extract the input or return type of a single method, use `PlatformInput<"playback.resolve">` and `PlatformResult<"playback.resolve">`. Note that main platforms and extensions receive different [contexts](/en/plugins/host#context).
+Use `PlatformInput` and `PlatformResult` to look up a method’s input and result types.
+
+```ts
+import type { PlatformInput, PlatformResult } from "@splayer/sdk";
+
+type Resolve = { module: "playback"; method: "resolve" };
+type Query = PlatformInput<Resolve>;
+type Result = PlatformResult<Resolve>;
+```
 
 ## Generated manifest {#manifest}
 
 `pnpm build` writes platform declarations into `dist/manifest.json` and bundles your code into `dist/index.mjs`. A platform entry in the manifest looks like this:
 
 ```json
-{ "id": "demo", "name": "Demo", "capabilities": ["search.tracks"] }
+{ "id": "demo", "name": "Demo", "capabilities": { "playback": ["resolve"] } }
 ```
 
 | Generated field            | Source                                                                                        |
@@ -308,4 +316,4 @@ To extract the input or return type of a single method, use `PlatformInput<"play
 | `version`                  | Semantic version from `package.json`.                                                         |
 | `apiVersion`               | Plugin API version set by the SDK. The player only loads plugins with a matching API version. |
 | `entry`                    | ESM entry in the package root, `index.mjs` by default.                                        |
-| `platforms[].capabilities` | Sorted module and method names, such as `playback.resolve`.                                   |
+| `platforms[].capabilities` | Implemented methods grouped by module and sorted by name.                                     |

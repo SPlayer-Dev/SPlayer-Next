@@ -1,6 +1,6 @@
 import type { LyricFormat } from "lyric-kit";
 import type { ExtensionContext } from "./runtime.js";
-import type { PlatformActions, PlatformCapability, PlatformInput } from "./capabilities.js";
+import type { PlatformActions, PlatformCapabilities, PlatformHandler } from "./capabilities.js";
 import type { CommentSort } from "./comment.js";
 import type { PlatformSetting, SelectOption } from "./settings.js";
 import type { QualityLevel } from "./source.js";
@@ -97,55 +97,51 @@ export interface PlatformMetadata {
 /** 安装清单和运行时目录中的平台描述，不含任何可执行代码 */
 export interface PlatformDescriptor extends PlatformMetadata {
   /** 由实际实现的方法生成 */
-  capabilities: PlatformCapability[];
+  capabilities: PlatformCapabilities;
 }
 
-/** 从统一分发标识提取模块内的方法名，保留每个方法的参数及返回类型 */
-type ModuleMethods<Group extends string, Actions = PlatformActions> = {
-  [Key in keyof Actions as Key extends `${Group}.${infer Method}` ? Method : never]?: Actions[Key];
-};
-
 /** 登录与会话模块 */
-export type PlatformAuth = PlatformMetadata["auth"] & ModuleMethods<"auth">;
+export type PlatformAuth = PlatformMetadata["auth"] & Partial<PlatformActions["auth"]>;
 
 /** 账号签到模块 */
-export type PlatformAccount = PlatformMetadata["account"] & ModuleMethods<"account">;
+export type PlatformAccount = PlatformMetadata["account"] & Partial<PlatformActions["account"]>;
 
 /** 搜索与建议模块 */
-export type PlatformSearch = ModuleMethods<"search">;
+export type PlatformSearch = Partial<PlatformActions["search"]>;
 
 /** 音乐资源详情模块 */
-export type PlatformResource = ModuleMethods<"resource">;
+export type PlatformResource = Partial<PlatformActions["resource"]>;
 
 /** 播放、下载与听歌记录模块 */
-export type PlatformPlayback = PlatformMetadata["playback"] & ModuleMethods<"playback">;
+export type PlatformPlayback = PlatformMetadata["playback"] & Partial<PlatformActions["playback"]>;
 
 /** 歌词查询模块 */
-export type PlatformLyrics = PlatformMetadata["lyrics"] & ModuleMethods<"lyrics">;
+export type PlatformLyrics = PlatformMetadata["lyrics"] & Partial<PlatformActions["lyrics"]>;
 
 /** 评论与回复模块 */
-export type PlatformComments = PlatformMetadata["comments"] & ModuleMethods<"comments">;
+export type PlatformComments = PlatformMetadata["comments"] & Partial<PlatformActions["comments"]>;
 
 /** 封面与动态封面模块 */
-export type PlatformCover = ModuleMethods<"cover">;
+export type PlatformCover = Partial<PlatformActions["cover"]>;
 
 /** 个人音乐库模块 */
-export type PlatformLibrary = ModuleMethods<"library">;
+export type PlatformLibrary = Partial<PlatformActions["library"]>;
 
 /** 云盘模块 */
-export type PlatformCloud = ModuleMethods<"cloud">;
+export type PlatformCloud = Partial<PlatformActions["cloud"]>;
 
 /** 发现模块 */
-export type PlatformDiscover = ModuleMethods<"discover">;
+export type PlatformDiscover = Partial<PlatformActions["discover"]>;
 
 /** 个性推荐模块 */
-export type PlatformRecommend = PlatformMetadata["recommend"] & ModuleMethods<"recommend">;
+export type PlatformRecommend = PlatformMetadata["recommend"] &
+  Partial<PlatformActions["recommend"]>;
 
 /** 听歌识曲模块 */
-export type PlatformRecognition = ModuleMethods<"recognition">;
+export type PlatformRecognition = Partial<PlatformActions["recognition"]>;
 
 /** 链接解析与分享模块 */
-export type PlatformLinks = PlatformMetadata["link"] & ModuleMethods<"link">;
+export type PlatformLinks = PlatformMetadata["link"] & Partial<PlatformActions["link"]>;
 
 /** 主平台定义，可按需实现各业务模块 */
 export interface PlatformDefinition extends PlatformMetadata {
@@ -181,18 +177,15 @@ export interface PlatformDefinition extends PlatformMetadata {
   link?: PlatformLinks;
 }
 
-/** 允许平台扩展补充的 6 项公开媒体能力（账号与写操作仅限主平台） */
-export const EXTENSION_CAPABILITIES = [
-  "playback.resolve",
-  "playback.download",
-  "lyrics.get",
-  "lyrics.search",
-  "cover.get",
-  "cover.motion",
-] as const satisfies readonly PlatformCapability[];
+/** 扩展插件可补充的方法 */
+export const EXTENSION_CAPABILITIES = {
+  playback: ["resolve", "download"],
+  lyrics: ["get", "search"],
+  cover: ["get", "motion"],
+} as const satisfies PlatformCapabilities;
 
-/** 平台扩展可实现的能力标识 */
-export type ExtensionCapability = (typeof EXTENSION_CAPABILITIES)[number];
+type ExtensionMethods = typeof EXTENSION_CAPABILITIES;
+type ExtensionModule = keyof ExtensionMethods;
 
 /** 平台扩展元数据（依附于已有平台，不创建账号或独立来源） */
 interface ExtensionMetadata {
@@ -210,12 +203,13 @@ interface ExtensionMetadata {
   };
 }
 
-/** 扩展方法签名，接收不含账号会话的 `ExtensionContext` */
-type ExtensionActions = {
-  [K in ExtensionCapability]: (
-    query: PlatformInput<K>,
-    context: ExtensionContext,
-  ) => ReturnType<PlatformActions[K]>;
+/** 扩展沿用平台方法的入参和结果，不提供账号会话 */
+type ExtensionActions<M extends ExtensionModule> = {
+  [K in ExtensionMethods[M][number]]?: K extends keyof PlatformActions[M]
+    ? PlatformActions[M][K] extends PlatformHandler<infer Input, infer Result>
+      ? (query: Input, context: ExtensionContext) => Result | Promise<Result>
+      : never
+    : never;
 };
 
 /** 平台扩展定义，用于为已有平台补充播放、歌词或封面能力 */
@@ -223,15 +217,15 @@ export interface PlatformExtension extends ExtensionMetadata {
   /** 平台扩展不可同时声明 `id` */
   id?: never;
   /** 补充播放与下载地址 */
-  playback?: ExtensionMetadata["playback"] & ModuleMethods<"playback", ExtensionActions>;
+  playback?: ExtensionMetadata["playback"] & ExtensionActions<"playback">;
   /** 补充歌词获取与匹配 */
-  lyrics?: ExtensionMetadata["lyrics"] & ModuleMethods<"lyrics", ExtensionActions>;
+  lyrics?: ExtensionMetadata["lyrics"] & ExtensionActions<"lyrics">;
   /** 补充静态或动态封面 */
-  cover?: ModuleMethods<"cover", ExtensionActions>;
+  cover?: ExtensionActions<"cover">;
 }
 
 /** 清单中的平台扩展描述 */
 export interface ExtensionDescriptor extends ExtensionMetadata {
   /** 从模块方法提取的能力标识列表 */
-  capabilities: ExtensionCapability[];
+  capabilities: { [M in ExtensionModule]?: ExtensionMethods[M][number][] };
 }

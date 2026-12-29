@@ -2,6 +2,7 @@ import { checkPlatformInput } from "@splayer/sdk";
 import type {
   AccountStatus,
   PlatformCapability,
+  PlatformCapabilities,
   PlatformInput,
   PlatformProgress,
   PlatformResult,
@@ -68,17 +69,19 @@ const loginFor = (
   query: unknown,
 ): LoginTransaction | undefined => {
   const { id, instance } = platform;
-  if (action === "auth.logout" || action === "auth.qrCancel") {
-    if (action === "auth.logout" || logins.get(id)?.key === (query as QrQuery).key) cancelLogin(id);
+  if (action.module !== "auth") return;
+  if (action.method === "logout" || action.method === "qrCancel") {
+    if (action.method === "logout" || logins.get(id)?.key === (query as QrQuery).key)
+      cancelLogin(id);
     return;
   }
-  if (action === "auth.qrCreate") {
+  if (action.method === "qrCreate") {
     const method = (query as QrQuery).method;
     const methods = platform.auth?.qrMethods;
     if (methods?.length ? !methods.some((item) => item.key === method) : method !== "default")
       throw new Error("扫码登录方式不可用");
   }
-  if (action === "auth.login" || action === "auth.web" || action === "auth.qrCreate") {
+  if (action.method === "login" || action.method === "web" || action.method === "qrCreate") {
     cancelLogin(id);
     const next = {
       instance,
@@ -88,7 +91,7 @@ const loginFor = (
     logins.set(id, next);
     return next;
   }
-  if (action === "auth.qrCheck" || action === "auth.qrCommit") {
+  if (action.method === "qrCheck" || action.method === "qrCommit") {
     const current = logins.get(id);
     const { key, method } = query as QrQuery;
     if (
@@ -108,11 +111,15 @@ const loginFor = (
  * @param method - 本次请求的能力
  * @returns 宿主等待的毫秒数，undefined 表示不另设超时
  */
-const deadline = (method: PlatformCapability): number | undefined => {
-  if (method.startsWith("auth.")) return undefined;
-  if (method === "cloud.upload") return 30 * 60_000;
-  if (method === "resource.playlist" || method === "library.likedTracks") return 120_000;
-  if (method === "playback.resolve" || method === "playback.download") return 20_000;
+const deadline = ({ module, method }: PlatformCapability): number | undefined => {
+  if (module === "auth") return undefined;
+  if (module === "cloud" && method === "upload") return 30 * 60_000;
+  if (
+    (module === "resource" && method === "playlist") ||
+    (module === "library" && method === "likedTracks")
+  )
+    return 120_000;
+  if (module === "playback" && method !== "record") return 20_000;
   return 15_000;
 };
 
@@ -146,12 +153,18 @@ const publicTrack = (track: Track, platform: string): Track => {
  * @param options - 页面实例、取消信号和可选的分批回调
  * @returns 经过来源绑定与结构校验的业务结果
  */
-export const invokePlatform = async <K extends PlatformCapability>(
+export function invokePlatform<K extends PlatformCapability>(
   id: string,
   action: K,
   input: PlatformInput<K>,
+  options?: RequestOptions,
+): Promise<PlatformResult<K>>;
+export async function invokePlatform(
+  id: string,
+  action: PlatformCapability,
+  input: unknown,
   options: RequestOptions = {},
-): Promise<PlatformResult<K>> => {
+): Promise<unknown> {
   const platform = pluginRegistry.platform(id);
   if (!platform || (options.instance !== undefined && options.instance !== platform.instance))
     throw pluginError(PluginErrorCodes.NOT_READY, "平台已停用或变更");
@@ -162,14 +175,13 @@ export const invokePlatform = async <K extends PlatformCapability>(
   options.signal?.throwIfAborted();
   const current = platformSession(owner, id);
   checkRequestOwner(platform, action, input, current.signedIn ? current.userId : undefined);
+  /** 判断提供方是否声明了本次方法 */
+  const supports = (capabilities: PlatformCapabilities): boolean =>
+    capabilities[action.module]?.some((method) => method === action.method) ?? false;
   if (options.provider !== undefined && options.provider !== platform.instance) {
     const provider = platform.extensions.find((p) => p.instance === options.provider);
     const extension = provider && pluginRegistry.getRuntime(provider.pluginId);
-    if (
-      !extension ||
-      extension.instance !== provider.instance ||
-      !provider.capabilities.includes(action)
-    )
+    if (!extension || extension.instance !== provider.instance || !supports(provider.capabilities))
       throw pluginError(PluginErrorCodes.ACTION_UNSUPPORTED, "补充能力已变更或不可用");
     const params =
       input && "track" in input && input.track
@@ -189,27 +201,31 @@ export const invokePlatform = async <K extends PlatformCapability>(
     signal.throwIfAborted();
     if (pluginRegistry.platform(id)?.instance !== platform.instance || !extension.enabled)
       throw pluginError(PluginErrorCodes.NOT_READY, "平台或补充插件已停用");
-    return checkResult(action, raw, id) as PlatformResult<K>;
+    return checkResult(action, raw, id);
   }
-  const implemented = platform.capabilities.includes(action);
+  const implemented = supports(platform.capabilities);
   const localCleanup =
-    (action === "auth.logout" && platform.auth) ||
-    (action === "auth.qrCancel" && platform.capabilities.includes("auth.qrCreate"));
+    (action.module === "auth" && action.method === "logout" && platform.auth) ||
+    (action.module === "auth" &&
+      action.method === "qrCancel" &&
+      platform.capabilities.auth?.includes("qrCreate"));
   if (!implemented && !localCleanup)
     throw pluginError(PluginErrorCodes.ACTION_UNSUPPORTED, "平台未提供此能力");
   const { version, credentials } = current;
-  if (action === "link.parse") {
-    const { url } = input as PlatformInput<"link.parse">;
+  if (action.module === "link" && action.method === "parse") {
+    if (!input || !("url" in input)) throw new Error("无效的链接");
+    const { url } = input;
     if (findLinkProvider(url, pluginRegistry.snapshot().platforms)?.id !== id)
       throw new Error("链接未归属当前平台");
   }
+  const auth = action.module === "auth" ? action.method : undefined;
   const login = loginFor(platform, action, input);
   // 先撤销旧会话，远端注销只能使用本次捕获的凭据，不能阻塞换号或恢复旧身份
-  if (action === "auth.logout") {
+  if (auth === "logout") {
     await commitSession(owner, id, version, { credentials: {}, reason: "logout" });
-    if (current.version !== version + 1) return undefined as PlatformResult<K>;
+    if (current.version !== version + 1) return undefined;
   }
-  if (!implemented) return undefined as PlatformResult<K>;
+  if (!implemented) return undefined;
   const signals = [current.lifetime.signal];
   if (options.signal) signals.push(options.signal);
   if (login) signals.push(login.lifetime.signal);
@@ -250,28 +266,27 @@ export const invokePlatform = async <K extends PlatformCapability>(
     );
     signal.throwIfAborted();
     const data = checkResult(action, raw, id, current.userId);
-    if (action === "auth.logout" || action === "auth.qrCancel") return data as PlatformResult<K>;
-    if (login && action === "auth.qrCreate") login.key = (data as QrCode).key;
+    if (auth === "logout" || auth === "qrCancel") return data;
+    if (login && auth === "qrCreate") login.key = (data as QrCode).key;
     // 登录候选校验未通过时保留正在使用的账号和设备信息
-    if (login && (action === "auth.login" || action === "auth.web") && data === false)
-      change = undefined;
+    if (login && (auth === "login" || auth === "web") && data === false) change = undefined;
     if (
       change?.reason === "login" &&
-      (!login || action === "auth.qrCheck" || action === "auth.qrCreate" || data === false)
+      (!login || auth === "qrCheck" || auth === "qrCreate" || data === false)
     )
       throw new Error("当前登录操作不可提交");
     if (
-      ((action === "auth.login" && data === true) ||
-        (action === "auth.web" && data === true) ||
-        action === "auth.qrCommit") &&
+      ((auth === "login" && data === true) ||
+        (auth === "web" && data === true) ||
+        auth === "qrCommit") &&
       change?.reason !== "login"
     )
       throw new Error("登录未提供有效会话");
-    const status = action === "auth.status" ? (data as AccountStatus) : undefined;
+    const status = auth === "status" ? (data as AccountStatus) : undefined;
     const profile =
       status?.state === "authenticated"
         ? status.profile
-        : action === "auth.qrCommit"
+        : auth === "qrCommit"
           ? (data as PlatformProfile | undefined)
           : undefined;
     if (status?.state === "expired" && !change?.reason)
@@ -290,13 +305,12 @@ export const invokePlatform = async <K extends PlatformCapability>(
         throw pluginError(PluginErrorCodes.NOT_READY, "平台已停用或变更");
     }
     keepLogin =
-      action === "auth.qrCreate" ||
-      (action === "auth.qrCheck" && (data as QrLoginStatus).state !== "expired");
-    return data as PlatformResult<K>;
+      auth === "qrCreate" || (auth === "qrCheck" && (data as QrLoginStatus).state !== "expired");
+    return data;
   } catch (error) {
-    if (action === "auth.logout") {
+    if (auth === "logout") {
       if (!signal.aborted) pluginLog.warn("远端退出未确认，已清除本地登录", id);
-      return undefined as PlatformResult<K>;
+      return undefined;
     }
     if (!signal.aborted && !login && change?.reason === "expired")
       await commitSession(owner, id, version, { credentials: {}, reason: "expired" });
@@ -304,7 +318,7 @@ export const invokePlatform = async <K extends PlatformCapability>(
   } finally {
     if (login && !keepLogin && logins.get(id) === login) cancelLogin(id);
   }
-};
+}
 
 /** 离开页面、插件停用或卸载后中止所属的登录事务 */
 export const releaseInactiveLogins = (): void => {

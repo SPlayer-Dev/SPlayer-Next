@@ -46,7 +46,8 @@ export const extend = (): Promise<void> | undefined => {
   if (!last || !isPlatform(provider) || last.track.source !== provider) return;
   const adapter = getPlatformAdapter(provider);
   const library = useAccountStore().getLibrary(provider);
-  if (!adapter?.has("recommend.heart") || !library?.isLoggedIn || !library.likedPlaylistId) return;
+  if (!adapter?.has("recommend", "heart") || !library?.isLoggedIn || !library.likedPlaylistId)
+    return;
   if (last.context?.originId !== library.likedPlaylistId) return;
   const signal = library.session;
   if (signal.aborted) return;
@@ -57,7 +58,8 @@ export const extend = (): Promise<void> | undefined => {
   const seed = current.source === provider && !current.ownerId ? current : last.track;
   const task = adapter
     .invoke(
-      "recommend.heart",
+      "recommend",
+      "heart",
       {
         seedId: seed.id,
         seed,

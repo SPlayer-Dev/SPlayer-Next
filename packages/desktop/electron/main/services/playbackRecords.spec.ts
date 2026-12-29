@@ -14,7 +14,7 @@ vi.mock("@main/plugins/registry", () => ({
             pluginId: "demo",
             id,
             instance: 1,
-            capabilities: ["playback.record"],
+            capabilities: { playback: ["record"] },
             playback: { recordSetting: "enabled" },
             options: { enabled: mocks.enabled },
           }
@@ -41,7 +41,10 @@ const track: Track = {
  */
 const reports = (phase: string) =>
   mocks.call.mock.calls
-    .filter(([, name, params]) => name === "playback.record" && params.phase === phase)
+    .filter(
+      ([, name, params]) =>
+        name.module === "playback" && name.method === "record" && params.phase === phase,
+    )
     .map(([, , params]) => params);
 beforeEach(async () => {
   vi.resetModules();

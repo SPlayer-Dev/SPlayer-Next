@@ -12,15 +12,15 @@ import { extractColorFromUrl } from "@/utils/color";
  */
 export const resolveOnlineCover = async (
   track: Track,
-  action: "cover.get" | "cover.motion",
+  action: "get" | "motion",
 ): Promise<string | null> => {
   if (isPrivateTrack(track)) return null;
   for (const platform of platformAdapters.value) {
-    if (!platform.has(action) || (track.cloud && track.source !== platform.id)) continue;
+    if (!platform.has("cover", action) || (track.cloud && track.source !== platform.id)) continue;
     for (const provider of platform.providers(track)) {
-      if (!provider.capabilities.includes(action)) continue;
+      if (!provider.capabilities.cover?.includes(action)) continue;
       const url = await platform
-        .invoke(action, { track }, { provider: provider.instance })
+        .invoke("cover", action, { track }, { provider: provider.instance })
         .catch(() => null);
       if (url) return url;
     }
@@ -39,7 +39,7 @@ let currentToken = 0;
 export const loadCoverForTrack = async (track: Track): Promise<void> => {
   const token = ++currentToken;
   if (track.cover || track.coverOriginal || track.cloud || isPrivateTrack(track)) return;
-  const url = await resolveOnlineCover(track, "cover.get");
+  const url = await resolveOnlineCover(track, "get");
   if (!url || token !== currentToken) return;
   const media = useMediaStore();
   if (!sameTrack(media.track, track)) return;

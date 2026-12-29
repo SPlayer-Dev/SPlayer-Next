@@ -75,8 +75,9 @@ const resolvePlatformLyric = async (
   provider: MediaProvider | undefined = getPlatformAdapter(platform),
 ): Promise<OnlineResult | null> => {
   if (
-    !provider?.capabilities.includes("lyrics.get") ||
-    (platform !== track.source && (track.cloud || !provider.capabilities.includes("lyrics.search")))
+    !provider?.capabilities.lyrics?.includes("get") ||
+    (platform !== track.source &&
+      (track.cloud || !provider.capabilities.lyrics?.includes("search")))
   )
     return null;
   const result = await requestPlatformLyric(platform, track, provider.pluginId);

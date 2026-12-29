@@ -55,7 +55,7 @@ export const useQuickActions = () => {
       desc: t("home.quickActions.luck.desc"),
       run: playLucky,
     },
-    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend.daily")
+    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend", "daily")
       ? [
           {
             icon: IconCalendarDays,
@@ -75,7 +75,7 @@ export const useQuickActions = () => {
           },
         ]
       : []),
-    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend.radio")
+    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend", "radio")
       ? [
           {
             icon: IconRadio,

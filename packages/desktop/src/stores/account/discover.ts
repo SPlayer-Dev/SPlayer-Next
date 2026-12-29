@@ -56,20 +56,23 @@ export const createDiscover = (
     const version = session.value;
     const loggedIn = isLoggedIn.value;
     pending = Promise.all([
-      adapter.has("discover.playlists")
+      adapter.has("discover", "playlists")
         ? safe(
             "recommend playlists",
-            adapter.invoke("discover.playlists", { loggedIn }, { signal: version }),
+            adapter.invoke("discover", "playlists", { loggedIn }, { signal: version }),
           )
         : undefined,
-      loggedIn && adapter.has("discover.radar")
-        ? safe("radar playlists", adapter.invoke("discover.radar", undefined, { signal: version }))
+      loggedIn && adapter.has("discover", "radar")
+        ? safe(
+            "radar playlists",
+            adapter.invoke("discover", "radar", undefined, { signal: version }),
+          )
         : undefined,
-      adapter.has("discover.artists")
-        ? safe("artists", adapter.invoke("discover.artists", undefined, { signal: version }))
+      adapter.has("discover", "artists")
+        ? safe("artists", adapter.invoke("discover", "artists", undefined, { signal: version }))
         : undefined,
-      adapter.has("discover.albums")
-        ? safe("new albums", adapter.invoke("discover.albums", undefined, { signal: version }))
+      adapter.has("discover", "albums")
+        ? safe("new albums", adapter.invoke("discover", "albums", undefined, { signal: version }))
         : undefined,
     ])
       .then(([recommend, radar, artistList, albums]) => {
