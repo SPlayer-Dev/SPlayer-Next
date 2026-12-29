@@ -18,13 +18,13 @@ Different entry points receive slightly different `context` types, all sharing t
 
 Common read-only fields:
 
-| Field        | Type          | Description                                                                                                                                                            |
-| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pluginId`   | `string`      | Current plugin ID.                                                                                                                                                     |
-| `locale`     | `string`      | Player locale at load time.                                                                                                                                            |
-| `appVersion` | `string`      | Player version.                                                                                                                                                        |
-| `proxy?`     | `string`      | Proxy URL for this call, absent on direct connections.                                                                                                                 |
-| `signal`     | `AbortSignal` | Aborted on deactivation for `activate`, or on cancellation, timeout or deactivation for a request. Pass it to cancellable operations such as `fetch(url, { signal })`. |
+| Field             | Type                      | Description                                                                                 |
+| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------- |
+| `pluginId`        | `string`                  | Current plugin ID.                                                                          |
+| `locale`          | `string`                  | Player locale at load time.                                                                 |
+| `appVersion`      | `string`                  | Player version.                                                                             |
+| [`fetch`](#fetch) | `typeof globalThis.fetch` | Sends requests using the player's current proxy settings.                                   |
+| `signal`          | `AbortSignal`             | Aborted when the task ends or the plugin stops. In `activate`, it lasts until deactivation. |
 
 ## Permissions {#grants}
 
@@ -38,7 +38,21 @@ Services that touch player state or cross-plugin data require grants declared on
 | `ui`      | Track menus and notifications.                                               |
 | `web`     | Web tasks and login windows for a main platform.                             |
 
-Making your own HTTP requests or implementing [`search.tracks`](/en/plugins/catalog#search-tracks) does **not** require `search`. Pass `context.signal` to `fetch`, and configure your HTTP client with `context.proxy` if you want to respect the player's proxy settings.
+Implementing [`search.tracks`](/en/plugins/catalog#search-tracks) does not require `search`.
+
+## HTTP requests {#fetch}
+
+`context.fetch(input, init?)` accepts the same arguments as native `fetch` and returns a `Promise<Response>`. No grant is required. Proxy changes apply to subsequent requests.
+
+```ts
+const response = await context.fetch(url, {
+  signal: AbortSignal.timeout(10_000),
+});
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
+const data = await response.json();
+```
+
+The host combines the optional timeout above with task cancellation. Await the response body before returning from a handler. Pass the current call’s `fetch` to helper functions. Global `fetch` and other HTTP clients do not automatically inherit these settings.
 
 ## Track search {#search}
 

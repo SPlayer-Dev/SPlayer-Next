@@ -39,7 +39,7 @@ pnpm install
 - `search`　用 `context.music.searchOnline` 搜索其他插件提供的平台。自己实现 `search.tracks` 无需此权限
 - `web`　主平台通过 `context.web` 打开登录窗口或执行独立网页任务
 
-HTTP 请求直接用 Node.js，传入本次调用的 `context.signal`，按需用 `context.proxy` 配置客户端。插件共享一个 Node.js 进程，在 `deactivate` 里关闭自建连接、文件监听和定时器
+HTTP 请求使用 `context.fetch`，自动跟随播放器代理和任务取消。独立请求模块接收本次调用的 `fetch`，不要跨任务缓存。需要单独超时时传入 `signal: AbortSignal.timeout(ms)`，无需额外安装代理库或声明网络权限。插件共享一个 Node.js 进程，在 `deactivate` 里关闭自建连接、文件监听和定时器
 
 ## 检查与交付
 

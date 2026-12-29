@@ -20,7 +20,6 @@ import { PluginErrorCodes, RESTART_MAX_ATTEMPTS } from "@shared/defaults/plugin-
 import { store } from "@main/store";
 import { getLocale } from "@main/utils/i18n";
 import { pluginLog } from "@main/utils/logger";
-import { getNetworkProxyUrl } from "@main/utils/proxy";
 import {
   invalidateSession,
   platformSession,
@@ -392,7 +391,6 @@ class PluginRegistry extends EventEmitter {
           settings: pluginSettings(definition),
           locale: getLocale(),
           appVersion: app.getVersion(),
-          proxy: getNetworkProxyUrl() ?? undefined,
         },
       );
       signal.throwIfAborted();
@@ -482,7 +480,6 @@ class PluginRegistry extends EventEmitter {
           action,
           params,
           scope,
-          proxy: getNetworkProxyUrl() ?? undefined,
         },
         timeout,
         options,

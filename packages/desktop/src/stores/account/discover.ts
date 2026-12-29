@@ -4,13 +4,14 @@ import type { CoverItem } from "@splayer/sdk";
 
 const CACHE_TTL = 30 * 60 * 1000;
 /**
- * 独立处理各推荐区块的加载失败
+ * 忽略已取消的推荐请求，独立记录各区块的加载失败
  * @param label - 区块名称
  * @param task - 推荐请求
  * @returns 推荐内容，请求失败时不覆盖已有内容
  */
 const safe = (label: string, task: Promise<CoverItem[]>): Promise<CoverItem[] | undefined> =>
   task.catch((error) => {
+    if (error instanceof Error && error.name === "AbortError") return undefined;
     console.warn(`[home] ${label} failed:`, error);
     return undefined;
   });

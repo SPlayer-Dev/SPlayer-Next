@@ -19,6 +19,7 @@ import {
   setExclusiveMode,
   syncEngineProxy,
 } from "@main/services/engine";
+import { pluginHost } from "@main/plugins/host-process";
 import { applyGlobalFetchProxy, applySessionsProxy } from "@main/utils/proxy";
 import {
   setTaskbarProgress,
@@ -161,6 +162,7 @@ const applyConfigChange = (
   }
   if (keyPath.startsWith("system.networkProxy")) {
     syncEngineProxy();
+    pluginHost.syncProxy();
     applyGlobalFetchProxy().catch((err) => systemLog.warn("[proxy] apply fetch proxy failed", err));
     applySessionsProxy().catch((err) => systemLog.warn("[proxy] apply sessions proxy failed", err));
   }

@@ -68,7 +68,7 @@ my-plugin/
 - `package.json` 定义插件版本、依赖和构建脚本，`tsconfig.json` 配置类型检查
 - `src/index.ts` 声明插件信息，导入并组合平台、菜单和事件处理器
 - `src/demo/index.ts` 声明平台 ID 和能力，把接口数据转换成 SDK 的 `Track` 等类型
-- `src/demo/api.ts` 处理服务地址、请求参数和原始响应。把本次调用的 `signal` 传给网络请求
+- `src/demo/api.ts` 处理服务地址、请求参数和原始响应。将本次调用的 [`context.fetch`](./host#fetch) 传给请求函数
 
 增加第二个平台时，在 `src/` 下增加同级目录，分别导出平台定义，在入口的 `platforms` 数组中注册。只有多个模块确实共用一段逻辑时，再把它提到上层
 

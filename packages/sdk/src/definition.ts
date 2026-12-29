@@ -9,8 +9,8 @@ import type { PluginGrant, PluginMenuItem, MenuClickReq, MenuClickRes } from "./
 import type { PluginContext } from "./runtime.js";
 import type { PluginSettingItem } from "./settings.js";
 
-/** 播放器与插件约定的接口版本，仅在不兼容变更时递增 */
-export const PLUGIN_API_VERSION = 2;
+/** 播放器与插件约定的接口版本，首次正式发布后仅在不兼容变更时递增 */
+export const PLUGIN_API_VERSION = 1;
 
 /** 插件基础信息与声明式配置 */
 export interface PluginMetadata {

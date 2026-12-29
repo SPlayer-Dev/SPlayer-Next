@@ -6,8 +6,8 @@ export const demo: PlatformDefinition = {
   name: "Demo",
   search: {
     /** 搜索单曲，将平台返回的歌曲字段映射为 Track */
-    async tracks(query, { platformId, signal }) {
-      const { songs, total } = await searchSongs(query, signal);
+    async tracks(query, { platformId, fetch }) {
+      const { songs, total } = await searchSongs(query, fetch);
       const items = songs.map<Track>((song) => ({
         source: platformId,
         id: song.id,
@@ -29,8 +29,8 @@ export const demo: PlatformDefinition = {
   lyrics: {
     formats: ["lrc"],
     /** 获取歌词，没有歌词时返回 null 让播放器继续匹配其他来源 */
-    async get({ id }, { platformId, signal }) {
-      const content = await getLyrics(id, signal);
+    async get({ id }, { platformId, fetch }) {
+      const content = await getLyrics(id, fetch);
       if (!content) return null;
       return { platform: platformId, format: "lrc", content };
     },

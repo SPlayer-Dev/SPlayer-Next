@@ -1,3 +1,4 @@
+import { PluginErrorCodes } from "@shared/defaults/plugin-api";
 import type {
   Credentials,
   PackageManifest,
@@ -41,7 +42,6 @@ export interface PluginLoadSpec {
   locale: string;
   appVersion: string;
   settings: Record<string, unknown>;
-  proxy?: string;
 }
 
 /** 补充请求仅绑定目标 ID，只有主平台请求传递账号与平台设置 */
@@ -76,7 +76,6 @@ export interface InvokeOperation extends InstanceMessage {
   action: PlatformCapability | "menuClick";
   params: unknown;
   scope?: PlatformScope;
-  proxy?: string;
 }
 
 /** 只有需要等待结果的操作才由宿主分配新请求号 */
@@ -88,6 +87,7 @@ export type WorkerOperation =
 /** 主进程发往插件执行进程 */
 export type WorkerRequest =
   | { kind: "ping" }
+  | { kind: "proxy"; url: string | null }
   | (WorkerOperation & { requestId: number })
   | (Request & { kind: "cancel" })
   | (InstanceMessage & {
@@ -121,16 +121,19 @@ export type WorkerResponse =
   | (InstanceMessage & { kind: "log"; level: "debug" | "info" | "warn" | "error"; args: string[] });
 
 /**
- * 跨进程只传稳定错误码和不含原始请求的公开说明
- * @param error - 执行过程中的异常
- * @param fallback - 不宜向调用方公开原始异常时使用的提示
- * @returns 只包含公开错误码和说明的结果
+ * 跨进程传递插件错误原文，缺少说明时显示错误码
+ * @param error - 插件抛出的异常
+ * @param fallbackCode - 异常未提供错误码时使用的默认值
+ * @returns 错误码和消息，不传递堆栈或请求对象
  */
-export const publicError = (error: unknown, fallback: string): PluginErrorPayload => {
+export const serializePluginError = (
+  error: unknown,
+  fallbackCode: string = PluginErrorCodes.HANDLER_ERROR,
+): PluginErrorPayload => {
+  const data = error && typeof error === "object" ? error : {};
+  const value = "code" in data ? data.code : undefined;
   const code =
-    error instanceof Error && "code" in error && typeof error.code === "string"
-      ? error.code
-      : "PLUGIN_HANDLER_ERROR";
-  const exposed = error instanceof Error && error.name === "PlatformError";
-  return { code, message: exposed ? error.message.slice(0, 240) : fallback };
+    typeof value === "number" || typeof value === "string" ? String(value) : fallbackCode;
+  const message = "message" in data ? data.message : error;
+  return { code, message: typeof message === "string" && message.trim() ? message : code };
 };

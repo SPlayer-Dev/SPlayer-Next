@@ -1,3 +1,4 @@
+import { createPluginFetch, setPluginProxy } from "./host-fetch";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -12,7 +13,7 @@ import {
   type PluginDefinition,
 } from "@splayer/sdk";
 import {
-  publicError,
+  serializePluginError,
   type HostCallMethod,
   type InvokeOperation,
   type PluginLoadSpec,
@@ -117,10 +118,9 @@ class Instance {
    * 绑定当前调用的取消信号，不向插件暴露其他实例
    * @param requestId - 平台调用编号，激活上下文使用零
    * @param signal - 本次调用的有效期限
-   * @param proxy - 本次请求可用的代理地址
    * @returns 不包含其他插件信息的宿主服务
    */
-  context(requestId: number, signal: AbortSignal, proxy?: string): PluginContext {
+  context(requestId: number, signal: AbortSignal): PluginContext {
     /**
      * 用当前调用的身份访问宿主
      * @param method - 宿主方法
@@ -162,7 +162,7 @@ class Instance {
       locale: this.spec.locale,
       appVersion: this.spec.appVersion,
       signal,
-      proxy,
+      fetch: createPluginFetch(signal),
       /**
        * 通过播放器显示系统通知
        * @param message - 通知正文
@@ -316,7 +316,7 @@ class Instance {
       throw new PlatformError("invalid", "插件导出与安装清单不一致");
     this.definition = plugin;
     for (const p of plugin.platforms ?? []) this.platforms.set(p.target ?? p.id, p);
-    await plugin.activate?.(this.context(0, this.lifetime.signal, this.spec.proxy));
+    await plugin.activate?.(this.context(0, this.lifetime.signal));
   }
 
   /**
@@ -368,7 +368,7 @@ class Instance {
     let session: SessionChange | undefined;
     let lastUploadProgress = 0;
     try {
-      const base = this.context(requestId, signal, msg.proxy);
+      const base = this.context(requestId, signal);
       let data: unknown;
       if (scope && !("credentials" in scope)) {
         const entry = this.platforms.get(scope.id);
@@ -460,7 +460,7 @@ class Instance {
           kind: "result",
           instance,
           requestId,
-          error: publicError(error, "插件调用失败"),
+          error: serializePluginError(error),
           session: session?.reason === "expired" ? session : undefined,
         });
     } finally {
@@ -475,6 +475,7 @@ class Instance {
  * @param msg - 从父进程收到的消息
  */
 const receive = async (msg: WorkerRequest): Promise<void> => {
+  if (msg.kind === "proxy") return setPluginProxy(msg.url);
   if (msg.kind === "ping") {
     send({ kind: "pong" });
     return;
@@ -492,7 +493,7 @@ const receive = async (msg: WorkerRequest): Promise<void> => {
         kind: "result",
         instance,
         requestId: msg.requestId,
-        error: publicError(error, "插件激活失败"),
+        error: serializePluginError(error),
       });
     }
     return;

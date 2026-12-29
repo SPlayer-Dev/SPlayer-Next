@@ -23,11 +23,11 @@ export default definePlugin({
       target: "demo",
       cover: {
         /** 检查同平台歌曲是否有对应封面 */
-        async get({ track }, { platformId, signal }) {
+        async get({ track }, { platformId, fetch }) {
           if (track.source !== platformId || !track.id) return null;
           const id = encodeURIComponent(track.id);
           const url = `http://127.0.0.1:8765/covers/${id}.jpg`;
-          const res = await fetch(url, { method: "HEAD", signal });
+          const res = await fetch(url, { method: "HEAD" });
           if (res.status === 404) return null;
           if (!res.ok) throw new Error(`封面请求失败 HTTP ${res.status}`);
           return url;

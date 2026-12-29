@@ -7,9 +7,10 @@ import {
   PLUGIN_LOAD_TIMEOUT,
   PluginErrorCodes,
 } from "@shared/defaults/plugin-api";
+import { getNetworkProxyUrl } from "@main/utils/proxy";
 import { pluginLog } from "@main/utils/logger";
 import {
-  publicError,
+  serializePluginError,
   type HostCall,
   type PluginLoadSpec,
   type WorkerOperation,
@@ -107,6 +108,11 @@ class PluginHost {
     child.stdout?.resume();
     child.stderr?.resume();
     return this.starting;
+  }
+
+  /** 进程就绪或播放器代理变更时同步地址，不为配置变更启动插件进程 */
+  syncProxy(): void {
+    if (this.child) this.send({ kind: "proxy", url: getNetworkProxyUrl() });
   }
 
   /** 健康时维持低频心跳，仅在没有收到回复时快速复核 */
@@ -297,7 +303,7 @@ class PluginHost {
       if (!signal.aborted) this.send({ kind: "reply", instance, callId, data });
     } catch (error) {
       if (!signal.aborted)
-        this.send({ kind: "reply", instance, callId, error: publicError(error, "宿主服务不可用") });
+        this.send({ kind: "reply", instance, callId, error: serializePluginError(error) });
     }
   }
 
@@ -309,6 +315,7 @@ class PluginHost {
     if (message.kind === "ready") {
       if (!this.ready) return;
       clearTimeout(this.startupTimer);
+      this.syncProxy();
       this.monitor();
       this.ready();
       this.ready = undefined;

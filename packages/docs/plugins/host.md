@@ -18,13 +18,13 @@ pageClass: plugin-api
 
 共有的只读字段：
 
-| 字段         | 类型          | 说明                                                                                                                   |
-| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `pluginId`   | `string`      | 当前插件 ID                                                                                                            |
-| `locale`     | `string`      | 插件加载时播放器的界面语言代码                                                                                         |
-| `appVersion` | `string`      | 播放器版本                                                                                                             |
-| `proxy?`     | `string`      | 本次调用的代理地址，直连时为空                                                                                         |
-| `signal`     | `AbortSignal` | `activate` 中随实例停用而中止，其他入口中随当前请求取消、超时或插件停用而中止。建议直接透传给 `fetch(url, { signal })` |
+| 字段              | 类型                      | 说明                                                          |
+| ----------------- | ------------------------- | ------------------------------------------------------------- |
+| `pluginId`        | `string`                  | 当前插件 ID                                                   |
+| `locale`          | `string`                  | 插件加载时播放器的界面语言代码                                |
+| `appVersion`      | `string`                  | 播放器版本                                                    |
+| [`fetch`](#fetch) | `typeof globalThis.fetch` | 按播放器当前的代理设置发送请求                                |
+| `signal`          | `AbortSignal`             | 任务结束或插件停用时中止。`activate` 中的信号在插件停用时中止 |
 
 ## 权限 {#grants}
 
@@ -38,7 +38,21 @@ pageClass: plugin-api
 | `ui`      | 歌曲菜单和系统通知                                     |
 | `web`     | 主平台使用独立网页执行环境和登录窗口                   |
 
-注意：插件自己发 HTTP 请求或实现 [`search.tracks`](/plugins/catalog#search-tracks) 时**不需要**声明 `search` 权限。使用 `fetch` 时传入 `context.signal` 即可响应取消；如果需要跟随播放器的代理设置，可以用 `context.proxy` 配置自己的 HTTP 客户端。
+实现 [`search.tracks`](/plugins/catalog#search-tracks) 无需声明 `search` 权限
+
+## 网络请求 {#fetch}
+
+`context.fetch(input, init?)` 的参数与原生 `fetch` 一致，返回 `Promise<Response>`。无需声明权限。修改播放器代理后，下一次请求就会使用新设置
+
+```ts
+const response = await context.fetch(url, {
+  signal: AbortSignal.timeout(10_000),
+});
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
+const data = await response.json();
+```
+
+示例中的 10 秒超时和当前任务的取消信号同时生效。请在方法返回前读完响应体。拆分请求模块时，传入本次调用的 `fetch`，避免跨任务缓存。全局 `fetch` 和其他 HTTP 客户端不会自动继承这些设置
 
 ## 歌曲搜索 {#search}
 
@@ -350,4 +364,4 @@ const lang = await context.web.evaluate<string>("navigator.language");
 - **云盘上传**：30 分钟
 - **`auth.*` 系列方法**：无统一硬超时
 
-当用户取消操作、切换平台或停用插件时，`context.signal` 会立即触发中止，建议在耗时循环和网络请求中及时检查或透传它。
+当用户取消操作、切换平台或停用插件时，`context.signal` 会立即触发中止，耗时循环中可用 `context.signal.throwIfAborted()` 及时退出。

@@ -201,9 +201,8 @@ export const webLogin: PlatformAuth["web"] = async (_, context) => {
   });
   if (!credentials) return false;
 
-  const res = await fetch("https://music.example.org/me", {
+  const res = await context.fetch("https://music.example.org/me", {
     headers: { Cookie: `session=${credentials.session}` },
-    signal: context.signal,
   });
   if (!res.ok) return false;
 

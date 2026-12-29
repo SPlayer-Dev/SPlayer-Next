@@ -5,10 +5,10 @@ import type { PlatformOptions } from "./settings.js";
 
 /** 每次插件调用或初始化收到的上下文 */
 export interface PluginContext extends HostApi {
-  /** 请求取消、超时或插件停用时触发中止，建议直接透传给 `fetch(url, { signal })` */
+  /** 请求取消、超时或插件停用时中止，可传给其他异步操作 */
   readonly signal: AbortSignal;
-  /** 播放器当前的代理地址，直连时为 `undefined` */
-  readonly proxy?: string;
+  /** 按播放器代理设置发送请求，自动合并当前任务和调用方的取消信号 */
+  readonly fetch: typeof globalThis.fetch;
 }
 
 /** 平台登录凭据字典（只读），由插件自行定义键值 */

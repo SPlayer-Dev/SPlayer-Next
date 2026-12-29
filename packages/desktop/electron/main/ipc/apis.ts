@@ -2,6 +2,7 @@ import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { getMainWindow } from "@main/window/main";
 import { sendToMain } from "@main/utils/broadcast";
 import { getSessionNotices, onSessionNotice } from "@main/services/platformSessions";
+import { serializePluginError } from "@main/plugins/protocol";
 import { pluginRegistry } from "@main/plugins/registry";
 import { invokePlatform, cancelLogin, releaseInactiveLogins } from "@main/plugins/platforms";
 import type { PlatformRequest } from "@shared/types/apis";
@@ -83,11 +84,7 @@ export const registerApisIpc = (): void => {
       });
       return { ok: true, data };
     } catch (error) {
-      const code = error instanceof Error && "code" in error ? String(error.code) : "unavailable";
-      return {
-        ok: false,
-        error: { code, message: error instanceof Error ? error.message : "平台请求失败" },
-      };
+      return { ok: false, error: serializePluginError(error, "unavailable") };
     } finally {
       if (pending.get(requestId) === ctrl) pending.delete(requestId);
     }

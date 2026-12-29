@@ -70,7 +70,7 @@ my-plugin/
 - `package.json` defines the version, dependencies and scripts. `tsconfig.json` configures type checking.
 - `src/index.ts` defines the plugin and combines platforms, menus and event handlers.
 - `src/demo/index.ts` registers the platform, implements its handlers and maps data to SDK types such as `Track`.
-- `src/demo/api.ts` owns the service URL, request parameters and raw responses. Pass the current `signal` to network calls.
+- `src/demo/api.ts` owns the service URL, request parameters and raw responses. Pass [`context.fetch`](./host#fetch) to the API client for each call.
 
 Add a sibling folder under `src/` for each additional platform and register its export in `platforms`. Move code into a shared module when multiple platforms use it.
 
