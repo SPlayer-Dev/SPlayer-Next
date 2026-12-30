@@ -568,13 +568,11 @@ class PluginRegistry extends EventEmitter {
   }
 
   /**
-   * 先撤销当前提供方，升级期间暂缓向共享进程分发新请求
+   * 停用当前实例，升级时在不打断其他插件请求的前提下回收宿主
    * @param rt - 即将停用或被替换的实例
-   * @param replacing - 是否需要释放同一入口的 ESM 模块缓存
+   * @param replacing - 是否正在替换已安装的插件
    */
   async detach(rt: PluginRuntime, replacing = false): Promise<void> {
-    if (replacing && rt.activation && pluginHost.busy())
-      throw new Error("插件仍在处理请求，请等待任务完成后更新");
     rt.enabled = false;
     rt.status = { state: "disabled" };
     this.emit("status", this.infoOf(rt));
@@ -583,6 +581,8 @@ class PluginRegistry extends EventEmitter {
       return this.stop(rt);
     }
     if (!rt.activation) return;
+    // 插件目录按内容哈希隔离，其他插件忙时可直接加载新版，旧模块随宿主退出释放
+    if (pluginHost.hasOtherRequests(rt.instance)) return this.stop(rt);
     this.restarting = this.restart().finally(() => {
       this.restarting = undefined;
     });

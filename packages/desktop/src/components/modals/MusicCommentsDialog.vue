@@ -494,10 +494,21 @@ onBeforeUnmount(() => {
 
       <div
         v-else-if="error && items.length === 0"
-        class="flex flex-1 flex-col items-center justify-center gap-3 px-5"
+        class="flex flex-1 items-center justify-center px-6"
       >
-        <div class="text-sm text-on-surface-variant">{{ error }}</div>
-        <SButton variant="outline" @click="refresh">{{ t("common.retry") }}</SButton>
+        <div class="flex flex-col items-center text-center">
+          <div class="mb-4 text-red-500/85">
+            <IconLucideTriangleAlert class="mx-auto mb-3 size-14 opacity-50" />
+            <div class="mb-1 text-sm font-medium">{{ t("comments.errorTitle") }}</div>
+            <div class="max-w-xs break-all text-xs opacity-80">{{ error }}</div>
+          </div>
+          <SButton variant="secondary" size="small" :loading="loading" @click="refresh">
+            <template #icon>
+              <IconLucideRotateCw class="size-3.5" />
+            </template>
+            {{ t("common.retry") }}
+          </SButton>
+        </div>
       </div>
 
       <div v-else class="min-h-0 flex-1">

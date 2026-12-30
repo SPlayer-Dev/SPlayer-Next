@@ -143,11 +143,14 @@ class PluginHost {
   private pong?: () => void;
 
   /**
-   * 检查是否有不可自动重放的在途操作
-   * @returns 是否需要暂缓版本切换
+   * 检查重启宿主是否会中断其他插件的请求
+   * @param instance - 即将停用的实例
    */
-  busy(): boolean {
-    return this.pending.size > 0;
+  hasOtherRequests(instance: number): boolean {
+    for (const task of this.pending.values()) {
+      if (task.instance !== instance) return true;
+    }
+    return false;
   }
 
   /**

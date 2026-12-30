@@ -7,6 +7,7 @@ import { invokeMenu } from "@main/plugins/menu";
 import { fetchMarket } from "@main/plugins/market";
 import { broadcast } from "@main/utils/broadcast";
 import { coreLog } from "@main/utils/logger";
+import { isWin } from "@main/utils/config";
 
 /**
  * 将插件管理操作的异常转为界面可显示的错误
@@ -57,6 +58,8 @@ export const registerPluginIpc = (): void => {
     }
     // 无边框主窗口作为模态父窗口时可能阻塞 Windows 文件选择器
     const res = await dialog.showOpenDialog({
+      // Windows 下用相对路径避免 Electron 强制打开下载目录，让系统恢复上次位置
+      defaultPath: isWin ? "." : undefined,
       filters: [{ name: "SPlayer", extensions: ["spkg"] }],
       properties: ["openFile"],
     });
