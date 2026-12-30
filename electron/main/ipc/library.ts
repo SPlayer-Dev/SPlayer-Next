@@ -19,6 +19,13 @@ import {
   getRandomTracks,
   upsertTracks,
 } from "@main/database";
+import {
+  clearLocalLikes,
+  getLocalLikedIds,
+  importLegacyLocalLikes,
+  removeLocalLikedIds,
+  toggleLocalLike,
+} from "@main/database/likes";
 import { startScan, cancelScan, isScanning, scannedToUpsert } from "@main/services/scanner";
 import { getEngine } from "@main/services/engine";
 import { fetchArtistAvatar, prefetchArtistAvatars } from "@main/apis/musicbrainz";
@@ -357,6 +364,57 @@ export const registerLibraryIpc = (): void => {
       return { success: true, data: { deleted: deleted.length, failed: failed.length } };
     } catch (error) {
       libraryLog.error("批量删除文件失败:", error);
+      return { success: false, error: ErrorCode.UNKNOWN };
+    }
+  });
+
+  // 获取本地喜欢曲目 ID 列表
+  ipcMain.handle("library:getLikedIds", () => {
+    try {
+      return { success: true, data: getLocalLikedIds() };
+    } catch (error) {
+      libraryLog.error("读取本地喜欢列表失败:", error);
+      return { success: false, error: ErrorCode.UNKNOWN };
+    }
+  });
+
+  // 原子切换单首本地曲目的喜欢状态
+  ipcMain.handle("library:toggleLike", (_event, trackId: string) => {
+    try {
+      return { success: true, data: toggleLocalLike(trackId) };
+    } catch (error) {
+      libraryLog.error("切换本地喜欢状态失败:", error);
+      return { success: false, error: ErrorCode.UNKNOWN };
+    }
+  });
+
+  // 批量移除本地喜欢记录
+  ipcMain.handle("library:removeLikedIds", (_event, trackIds: string[]) => {
+    try {
+      return { success: true, data: removeLocalLikedIds(trackIds) };
+    } catch (error) {
+      libraryLog.error("移除本地喜欢记录失败:", error);
+      return { success: false, error: ErrorCode.UNKNOWN };
+    }
+  });
+
+  // 幂等导入旧版 IndexedDB 本地喜欢记录
+  ipcMain.handle("library:importLegacyLikes", (_event, trackIds: string[]) => {
+    try {
+      return { success: true, data: importLegacyLocalLikes(trackIds) };
+    } catch (error) {
+      libraryLog.error("导入旧版本地喜欢记录失败:", error);
+      return { success: false, error: ErrorCode.UNKNOWN };
+    }
+  });
+
+  // 清空全部本地喜欢记录
+  ipcMain.handle("library:clearLikes", () => {
+    try {
+      clearLocalLikes();
+      return { success: true };
+    } catch (error) {
+      libraryLog.error("清空本地喜欢记录失败:", error);
       return { success: false, error: ErrorCode.UNKNOWN };
     }
   });

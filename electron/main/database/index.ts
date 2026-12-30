@@ -187,6 +187,13 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_playlists_type
       ON playlists(type, updated_at DESC);
 
+    CREATE TABLE IF NOT EXISTS local_likes (
+      track_id TEXT PRIMARY KEY,
+      added_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_local_likes_added_at
+      ON local_likes(added_at DESC);
+
     CREATE TABLE IF NOT EXISTS playlist_tracks (
       playlist_id TEXT NOT NULL,
       track_id TEXT NOT NULL,

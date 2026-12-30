@@ -89,7 +89,11 @@ export const useFavorite = () => {
       return;
     }
     if (track.source === "local") {
-      const next = library.toggleLike(track.id);
+      const next = await library.toggleLike(track.id);
+      if (next === null) {
+        toast.error(t("liked.toast.failed"));
+        return;
+      }
       recordFavoriteChange(track, next);
       syncLastfmLove(track, next);
       toast.success(t(next ? "liked.toast.added" : "liked.toast.removed"));

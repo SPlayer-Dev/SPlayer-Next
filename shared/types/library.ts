@@ -99,6 +99,16 @@ export interface LibraryApi {
   fetchArtistAvatar: (artistName: string) => Promise<IpcResponse<string | null>>;
   /** 批量预取歌手头像 */
   prefetchArtistAvatars: (artistNames: string[]) => Promise<IpcResponse<Record<string, string>>>;
+  /** 获取本地喜欢曲目 ID 列表（按收藏时间倒序） */
+  getLikedIds: () => Promise<IpcResponse<string[]>>;
+  /** 切换本地曲目喜欢状态 */
+  toggleLike: (trackId: string) => Promise<IpcResponse<{ liked: boolean; ids: string[] }>>;
+  /** 批量移除本地喜欢记录 */
+  removeLikedIds: (trackIds: string[]) => Promise<IpcResponse<number>>;
+  /** 导入旧版 IndexedDB 本地喜欢记录 */
+  importLegacyLikes: (trackIds: string[]) => Promise<IpcResponse<string[]>>;
+  /** 清空全部本地喜欢记录 */
+  clearLikes: () => Promise<IpcResponse>;
   /** 订阅扫描进度事件 */
   onScanProgress: (callback: (progress: ScanProgress) => void) => () => void;
 }
