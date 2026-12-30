@@ -1,0 +1,48 @@
+import { net } from "electron";
+import { INSTALL_URL_MAX_SIZE, INSTALL_URL_TIMEOUT } from "@shared/defaults/plugin-api";
+
+/**
+ * 下载发行包，读取过程中限制字节数，不接受用户凭据
+ * @param url - 插件发行包或市场索引地址
+ * @param redirect - 下载重定向策略
+ * @returns 满足大小限制的完整内容
+ */
+export const fetchPackage = async (
+  url: string,
+  redirect: RequestRedirect = "follow",
+): Promise<Buffer> => {
+  const parsed = new URL(url);
+  if (parsed.username || parsed.password) throw new Error("插件下载地址不能包含账号凭据");
+  const isLoopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
+    throw new Error(`protocol not allowed: ${parsed.protocol}`);
+  }
+  const resp = await net.fetch(url, {
+    method: "GET",
+    redirect,
+    credentials: "omit",
+    signal: AbortSignal.timeout(INSTALL_URL_TIMEOUT),
+  });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  // 实际读取时仍需累计字节数
+  const lenHeader = resp.headers.get("content-length");
+  if (lenHeader && Number(lenHeader) > INSTALL_URL_MAX_SIZE) {
+    await resp.body?.cancel();
+    throw new Error("插件包过大");
+  }
+  if (!resp.body) throw new Error("插件包为空");
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > INSTALL_URL_MAX_SIZE) {
+      await reader.cancel();
+      throw new Error("插件包过大");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total);
+};

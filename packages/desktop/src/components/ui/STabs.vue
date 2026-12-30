@@ -1,0 +1,269 @@
+<script setup lang="ts">
+export interface TabItem {
+  /** 唯一标识 */
+  key: string;
+  /** 显示文本（默认取 key） */
+  label?: string;
+  /** 禁用 */
+  disabled?: boolean;
+}
+
+export interface STabsProps {
+  /** 当前选项，传入 undefined 时等待用户选择，不自动切换 */
+  modelValue: string | undefined;
+  /** tab 列表 */
+  tabs: TabItem[];
+  /** 样式类型 */
+  type?: "bar" | "line" | "segment";
+  /** 尺寸 */
+  size?: "small" | "medium" | "large";
+  /** 主轴排列方式 */
+  justifyContent?:
+    "space-between" | "space-around" | "space-evenly" | "flex-start" | "center" | "flex-end";
+  /** 是否启用动画 */
+  animated?: boolean;
+  /** 圆角胶囊 */
+  round?: boolean;
+}
+
+const props = withDefaults(defineProps<STabsProps>(), {
+  type: "bar",
+  size: "medium",
+  animated: false,
+  round: false,
+});
+
+const emit = defineEmits<{
+  "update:modelValue": [value: string];
+}>();
+
+const slots = useSlots();
+
+/** tabs 头部容器 */
+const containerRef = shallowRef<HTMLElement | null>(null);
+/** 面板外层容器（用于高度过渡） */
+const tabsPaneWrapperRef = shallowRef<HTMLElement | null>(null);
+/** 非等宽标签需要测量文字所在的实际位置 */
+const measuredIndicator = shallowRef<{ left: string; width: string }>();
+/** 分段标签等宽，按比例定位可保留缩放时的小数像素 */
+const indicatorStyle = computed(() => {
+  if (props.type !== "segment") return measuredIndicator.value;
+  const index = props.tabs.findIndex((tab) => tab.key === props.modelValue);
+  if (index < 0) return;
+  const count = props.tabs.length;
+  return {
+    left: `${(index / count) * 100}%`,
+    right: `${((count - index - 1) / count) * 100}%`,
+  };
+});
+/** 面板高度（animated=true 时参与过渡） */
+const panelHeight = ref<string>("auto");
+/** 切换方向：next（向后）/ prev（向前） */
+const panelDirection = ref<"next" | "prev">("next");
+/** tab key -> tab 头部节点映射 */
+const tabRefs = shallowRef<Record<string, HTMLElement | null>>({});
+/** 高度动画的起始值（离场面板高度） */
+let fromHeight = 0;
+
+/** 记录每个 tab 头部节点 */
+const setTabRef = (key: string, el: unknown): void => {
+  tabRefs.value[key] = el instanceof HTMLElement ? el : null;
+};
+
+/** 当前是否有面板内容 */
+const hasContent = computed(() => props.modelValue !== undefined && !!slots[props.modelValue]);
+
+/** 测量普通标签的高亮条位置和宽度 */
+const updateIndicator = (): void => {
+  if (props.type === "segment" || !containerRef.value) return;
+  const active = props.modelValue === undefined ? undefined : tabRefs.value[props.modelValue];
+  if (!active) {
+    measuredIndicator.value = undefined;
+    return;
+  }
+  const width = props.type === "bar" ? 24 : active.offsetWidth;
+  measuredIndicator.value = {
+    left: `${active.offsetLeft + (active.offsetWidth - width) / 2}px`,
+    width: `${width}px`,
+  };
+};
+
+/** 面板离场前：锁定当前高度，作为过渡起点 */
+const onPanelBeforeLeave = (el: Element): void => {
+  if (!props.animated) return;
+  fromHeight = (el as HTMLElement).getBoundingClientRect().height;
+  panelHeight.value = `${fromHeight}px`;
+};
+
+/** 面板进场时：写入目标高度，交给 CSS transition 过渡 */
+const onPanelEnter = (el: Element): void => {
+  if (!props.animated) return;
+  const to = (el as HTMLElement).getBoundingClientRect().height;
+  if (Math.abs(fromHeight - to) < 1) {
+    panelHeight.value = "auto";
+    return;
+  }
+  void tabsPaneWrapperRef.value?.offsetHeight;
+  panelHeight.value = `${to}px`;
+};
+
+/** 面板进场结束后：恢复高度自适应 */
+const onPanelAfterEnter = (): void => {
+  if (!props.animated) return;
+  panelHeight.value = "auto";
+};
+
+/** 点击 tab 切换激活项 */
+const select = (tab: TabItem): void => {
+  if (tab.disabled || tab.key === props.modelValue) return;
+  emit("update:modelValue", tab.key);
+};
+
+watch(
+  () => props.tabs,
+  (value) => {
+    if (!value.length) return;
+    if (props.modelValue !== undefined && !value.some((tab) => tab.key === props.modelValue)) {
+      const fallback = value.find((tab) => !tab.disabled) ?? value[0];
+      if (fallback && fallback.key !== props.modelValue) {
+        emit("update:modelValue", fallback.key);
+      }
+    }
+    nextTick(updateIndicator);
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.modelValue,
+  (newValue, oldValue) => {
+    const oldIndex = props.tabs.findIndex((tab) => tab.key === oldValue);
+    const newIndex = props.tabs.findIndex((tab) => tab.key === newValue);
+    if (oldIndex >= 0 && newIndex >= 0) {
+      panelDirection.value = newIndex >= oldIndex ? "next" : "prev";
+    }
+    nextTick(updateIndicator);
+  },
+);
+
+useResizeObserver(() => (props.type === "segment" ? null : containerRef.value), updateIndicator);
+
+/** 尺寸到样式 class 的映射（line / bar 用：tab 自带高度） */
+const sizeClasses: Record<string, string> = {
+  small: "text-xs h-7 px-2.5",
+  medium: "text-sm h-8 px-3",
+  large: "text-base h-10 px-3.5",
+};
+
+/** 分段标签的字号与外框高度 */
+const segmentClasses: Record<string, string> = {
+  small: "text-xs h-8",
+  medium: "text-sm h-9",
+  large: "text-base h-10",
+};
+
+/** 根据切换方向生成过渡 class */
+const panelTransitionClasses = computed(() => {
+  const active = "transition-[transform,opacity] duration-240 ease-[cubic-bezier(0.4,0,0.2,1)]";
+  if (panelDirection.value === "next") {
+    return {
+      enterActive: active,
+      leaveActive: `${active} absolute top-0 left-0 right-0`,
+      enterFrom: "translate-x-4 opacity-0",
+      leaveTo: "-translate-x-4 opacity-0",
+    };
+  }
+  return {
+    enterActive: active,
+    leaveActive: `${active} absolute top-0 left-0 right-0`,
+    enterFrom: "-translate-x-4 opacity-0",
+    leaveTo: "translate-x-4 opacity-0",
+  };
+});
+</script>
+
+<template>
+  <div
+    ref="containerRef"
+    role="tablist"
+    class="relative items-center select-none"
+    :style="(type === 'line' || type === 'bar') && justifyContent ? { justifyContent } : undefined"
+    :class="[
+      type === 'segment' && [
+        'flex w-full gap-1 p-0.5 bg-on-surface/3 border border-solid border-on-surface/15',
+        segmentClasses[size],
+        round ? 'rounded-full' : 'rounded-lg',
+      ],
+      type === 'line' &&
+        (justifyContent ? 'flex w-full pb-1' : 'flex w-full justify-start gap-3 pb-1'),
+      type === 'bar' && (justifyContent ? 'flex w-full pb-1' : 'inline-flex shrink-0 gap-3 pb-1'),
+    ]"
+  >
+    <div v-if="type === 'line'" class="absolute inset-x-0 bottom-0 h-0.5 bg-outline-variant/65" />
+
+    <div
+      v-if="indicatorStyle"
+      :class="[
+        'absolute pointer-events-none transition-[left,right,width] duration-320 ease-[cubic-bezier(0.4,0,0.2,1)]',
+        type === 'segment'
+          ? ['inset-y-0 m-0.5 bg-primary/12', round ? 'rounded-full' : 'rounded-md']
+          : 'bottom-0.5 h-[3px] bg-primary rounded-full',
+      ]"
+      :style="indicatorStyle"
+    />
+
+    <div
+      v-for="tab in tabs"
+      :key="tab.key"
+      :ref="(el) => setTabRef(tab.key, el)"
+      role="tab"
+      :aria-selected="modelValue === tab.key"
+      :aria-disabled="tab.disabled ? 'true' : 'false'"
+      class="relative z-1 inline-flex items-center justify-center whitespace-nowrap outline-none transition-colors duration-200"
+      :class="[
+        type === 'segment' ? 'flex-1 min-w-0 h-full px-1' : sizeClasses[size],
+        tab.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
+        modelValue === tab.key
+          ? {
+              bar: 'text-primary font-medium',
+              line: 'text-primary font-medium',
+              segment: 'text-on-surface font-medium',
+            }[type]
+          : {
+              bar: 'text-on-surface-variant',
+              line: 'text-on-surface-variant',
+              segment: 'text-on-surface',
+            }[type],
+      ]"
+      @click="select(tab)"
+    >
+      <span :class="{ truncate: type === 'segment' }">{{ tab.label ?? tab.key }}</span>
+    </div>
+  </div>
+
+  <div
+    v-if="hasContent"
+    ref="tabsPaneWrapperRef"
+    :style="animated ? { height: panelHeight } : undefined"
+    :class="
+      animated
+        ? 'relative overflow-hidden transition-[height] duration-240 ease-[cubic-bezier(0.4,0,0.2,1)]'
+        : ''
+    "
+  >
+    <Transition
+      :css="animated"
+      :enter-active-class="panelTransitionClasses.enterActive"
+      :leave-active-class="panelTransitionClasses.leaveActive"
+      :enter-from-class="panelTransitionClasses.enterFrom"
+      :leave-to-class="panelTransitionClasses.leaveTo"
+      @before-leave="onPanelBeforeLeave"
+      @enter="onPanelEnter"
+      @after-enter="onPanelAfterEnter"
+    >
+      <div :key="modelValue" class="motion-enter">
+        <slot :name="modelValue" />
+      </div>
+    </Transition>
+  </div>
+</template>

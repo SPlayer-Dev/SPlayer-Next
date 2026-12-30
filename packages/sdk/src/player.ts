@@ -1,0 +1,222 @@
+import type { Track, TrackSource } from "./media.js";
+import type { LyricLine } from "lyric-kit";
+
+/**
+ * 播放器当前所处的状态
+ * - `idle` 播放器已初始化，尚未开始播放
+ * - `loading` 正在加载音源
+ * - `playing` 正在播放
+ * - `paused` 已暂停，可以从当前位置继续
+ * - `stopped` 播放已停止或曲目已结束
+ */
+export type PlayerState = "idle" | "loading" | "playing" | "paused" | "stopped";
+
+/** 循环模式，`list` 按队列顺序循环播放，`one` 循环播放当前曲目 */
+export type RepeatMode = "list" | "one";
+
+/** 随机模式，`off` 保持队列原有顺序，`on` 使用打乱后的播放顺序 */
+export type ShuffleMode = "off" | "on";
+
+/** 调用 `player.getStatus()` 时的播放状态和队列位置 */
+export interface PlaybackStatusSnapshot {
+  /** 当前播放状态 */
+  state: PlayerState;
+  /** 当前曲目已播放的时间（毫秒） */
+  positionMs: number;
+  /** 当前曲目的总时长（毫秒） */
+  durationMs: number;
+  /** 播放器音量，范围为 0 到 1，0 表示静音 */
+  volume: number;
+  /** 当前曲目的音频是否已全部播放完毕 */
+  isFinished: boolean;
+  /** 当前项在整个队列中的索引，从 0 开始，无当前项时为 -1 */
+  currentIndex: number;
+  /** 曲目结束后采用的循环模式 */
+  repeat: RepeatMode;
+  /** 是否启用随机播放顺序 */
+  shuffle: ShuffleMode;
+}
+
+/** 当前曲目及歌词状态的轻量快照，不包含歌词正文 */
+export interface NowPlayingInfo {
+  /** 当前曲目，未播放或正在播放私人曲目时为空 */
+  track: Track | null;
+  /** 最近一次同步的播放进度，单位为毫秒 */
+  position: number;
+  /** 播放器的完整状态，可区分空闲、加载、播放、暂停和停止 */
+  state: PlayerState;
+  /** 当前是否正在播放，用于判断是否需要推算进度 */
+  playing: boolean;
+  /** 当前播放倍速，1 为原速 */
+  speed: number;
+  /** 当前曲目的歌词偏移量，单位为毫秒，正值使歌词提前 */
+  lyricOffsetMs: number;
+  /** 是否已加载至少一行歌词 */
+  lyricAvailable: boolean;
+  /** 已加载的歌词总行数 */
+  lyricLineCount: number;
+  /** 进度采样时的 Unix 毫秒时间戳，可结合倍速补偿传输延迟 */
+  sendTimestamp: number;
+}
+
+/** 播放器接受播放请求后返回的曲目标识 */
+export interface PlayTrackResult {
+  /** 已接收的曲目 ID */
+  id: string;
+  /** 与曲目 ID 一起标识曲目的来源 */
+  source: TrackSource;
+}
+
+/** 提交曲目到队列后的结果 */
+export interface AddToQueueResult {
+  /** 本次加入队列的曲目数 */
+  count: number;
+}
+
+/** 播放队列分页参数 */
+export interface PlaybackQueueOptions {
+  /** 读取前跳过的队列项数，非负整数，默认 0 */
+  offset?: number;
+  /** 本次最多读取的曲目数，取 1 至 100 的整数，默认 50 */
+  limit?: number;
+}
+
+/** 按当前播放顺序读取的队列快照 */
+export interface PlaybackQueueSnapshot {
+  /** 本页曲目按播放顺序排列，插件不可见的私人曲目以 null 保留队列位置 */
+  tracks: (Track | null)[];
+  /** 整个播放队列中的曲目数 */
+  total: number;
+  /** 当前项在整个队列中的索引，从 0 开始，可能位于本页之外，无当前项时为 -1 */
+  currentIndex: number;
+  /** 本页起点相对队列开头的偏移量，从 0 开始 */
+  offset: number;
+}
+
+/**
+ * 插件可订阅的播放事件
+ * - `trackChange` 当前曲目切换或清空
+ * - `lyricChange` 歌词内容更新
+ * - `lineChange` 当前歌词行改变
+ * - `playStateChange` 播放、暂停或停止状态改变
+ */
+export type PlaybackEventKind = keyof PlaybackEventData;
+
+/** 播放事件中的状态，`playing` 表示播放中，`paused` 包含暂停、空闲和加载中，`stopped` 表示已停止 */
+export type PluginPlayState = "playing" | "paused" | "stopped";
+
+/** 按播放事件名区分的回调参数，插件就绪时宿主也会推送已订阅的当前状态 */
+export interface PlaybackEventData {
+  /** 当前曲目发生变化 */
+  trackChange: {
+    /** 切换后的曲目，没有当前曲目时为 `null` */
+    track: Track | null;
+  };
+  /** 歌词重新加载或清空 */
+  lyricChange: {
+    /** 按播放顺序排列的歌词行，没有歌词时为空数组 */
+    lines: LyricLine[];
+  };
+  /** 播放进度或歌词偏移使当前行发生变化 */
+  lineChange: {
+    /** 应用歌词偏移后的行索引，从 0 开始，尚未进入任何行时为 -1 */
+    index: number;
+    /** 触发切行时的播放进度，单位为毫秒，不含歌词偏移 */
+    position: number;
+  };
+  /** 播放状态变化 */
+  playStateChange: {
+    /** 事件触发时的播放状态 */
+    state: PluginPlayState;
+    /** 状态改变时的播放进度，单位为毫秒 */
+    position: number;
+  };
+}
+
+/**
+ * 播放器事件订阅、状态查询与控制接口（除 `on` 外均需声明 `control` 权限）
+ * 注意：控制类方法只负责发出指令，实际状态变更请通过 `on` 或 `getStatus()` 确认
+ */
+export interface PluginPlayerApi {
+  /**
+   * 订阅在顶层 `events` 中声明过的播放事件；插件激活后会立即推送一次当前快照，停用时自动清理
+   * @param kind - 事件名
+   * @param handler - 事件回调
+   */
+  on<K extends PlaybackEventKind>(kind: K, handler: (data: PlaybackEventData[K]) => void): void;
+  /** 继续播放 */
+  play(): void;
+  /** 暂停播放（保留当前进度） */
+  pause(): void;
+  /** 切换下一首 */
+  next(): void;
+  /** 切换上一首 */
+  prev(): void;
+  /** 跳转到指定播放位置（毫秒，非负有限数字） */
+  seek(positionMs: number): void;
+  /** 设置输出音量（0 为静音，1 为最大音量） */
+  setVolume(volume: number): void;
+  /** 获取当前播放进度（毫秒） */
+  getPosition(): Promise<number>;
+  /** 停止播放并释放当前音源 */
+  stop(): Promise<void>;
+  /**
+   * 立即播放指定曲目（可直接传入搜索结果返回的 `Track`）
+   * @param track - 曲目对象，需保留 `id`、`source`、`title`、`artists` 和 `duration`
+   */
+  playTrack(track: Track): Promise<PlayTrackResult>;
+  /**
+   * 批量加入播放队列，不会打断当前播放
+   * @param tracks - 1–50 首曲目，按数组顺序提交
+   * @param position - `next` 插入当前曲目后（默认），`end` 追加到队尾
+   */
+  addToQueue(tracks: Track[], position?: "next" | "end"): Promise<AddToQueueResult>;
+  /**
+   * 修改循环或随机播放模式（至少指定一项，省略字段保持不变）
+   */
+  setPlayMode(mode: {
+    /** 循环模式 */
+    repeat?: RepeatMode;
+    /** 随机模式 */
+    shuffle?: ShuffleMode;
+  }): Promise<void>;
+  /**
+   * 分页读取当前播放队列（默认返回前 50 项）
+   * @param options - 分页偏移与条数
+   */
+  getQueue(options?: PlaybackQueueOptions): Promise<PlaybackQueueSnapshot>;
+  /** 获取完整的播放状态、进度、音量与模式快照 */
+  getStatus(): Promise<PlaybackStatusSnapshot>;
+  /** 获取当前曲目、倍速与歌词加载状态（歌词正文需订阅 `lyricChange`） */
+  getNowPlaying(): Promise<NowPlayingInfo>;
+}
+
+/** 播放来源类型 */
+export type PlaybackOriginType = "track" | "playlist" | "album" | "artist" | "radio" | "page";
+
+/** 曲目所属的播放来源上下文 */
+export interface PlaybackContext {
+  /** 心动模式推荐元数据，仅随队列项保存 */
+  heartMode?: {
+    /** 平台定义的推荐类型，上报听歌记录时原样传回 */
+    source: string;
+    /** 推荐算法标识 */
+    algorithm?: string;
+  };
+  /** 来源平台 */
+  provider?: TrackSource;
+  /** 来源资源 ID */
+  originId: string;
+  /** 来源资源类型 */
+  originType: PlaybackOriginType;
+  /** 来源名称 */
+  originName?: string;
+}
+
+/** 播放队列项 */
+export interface PlaybackQueueItem {
+  /** 曲目信息 */
+  track: Track;
+  /** 该曲目关联的播放来源上下文 */
+  context?: PlaybackContext;
+}

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img alt="SPlayer-Next logo" width="120" height="120" src="public/icons/favicon.png" />
+<img alt="SPlayer-Next logo" width="120" height="120" src="packages/desktop/public/icons/favicon.png" />
 
 <h2>SPlayer-Next</h2>
 
@@ -35,10 +35,12 @@
 
 ## 开发
 
+[桌面端](packages/desktop)、[文档站](packages/docs) 和 [SDK](packages/sdk) 由同一个 pnpm 工作区管理，以下命令均在仓库根目录执行
+
 ### 环境要求
 
-- **Node.js** >= 22
-- **pnpm** >= 10
+- **Node.js** >= 24
+- **pnpm** 12.15.0
 - **Rust 工具链**（构建原生模块所需，见下）
 
 ### 原生模块
@@ -78,7 +80,9 @@ pnpm build:linux   # 打包 Linux（AppImage / deb / rpm / tar.gz / pacman）
 ### 其他脚本
 
 ```bash
-pnpm typecheck        # tsc + vue-tsc（node + web 双目标）
+pnpm typecheck        # 检查桌面端、文档站和 SDK
+pnpm docs:dev         # 启动文档站
+pnpm build:sdk        # 构建 SDK
 pnpm lint             # ESLint
 pnpm format           # Prettier
 pnpm build:native     # 仅构建 Rust 原生模块（加 `--dev` 为 debug 构建）

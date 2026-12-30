@@ -1,6 +1,6 @@
 <div align="center">
 
-<img alt="SPlayer-Next logo" width="120" height="120" src="public/icons/favicon.png" />
+<img alt="SPlayer-Next logo" width="120" height="120" src="packages/desktop/public/icons/favicon.png" />
 
 <h2>SPlayer-Next</h2>
 
@@ -35,10 +35,12 @@
 
 ## Development
 
+The [desktop app](packages/desktop), [documentation site](packages/docs) and [SDK](packages/sdk) share a pnpm workspace. Run commands from the repository root.
+
 ### Requirements
 
-- **Node.js** >= 22
-- **pnpm** >= 10
+- **Node.js** >= 24
+- **pnpm** 12.15.0
 - **Rust toolchain** (required to build the native modules; see below)
 
 ### Native Modules
@@ -78,7 +80,9 @@ pnpm build:linux   # Package for Linux (AppImage / deb / rpm / tar.gz / pacman)
 ### Other Scripts
 
 ```bash
-pnpm typecheck        # tsc + vue-tsc (node + web targets)
+pnpm typecheck        # Check the desktop app, docs and SDK
+pnpm docs:dev         # Start the documentation site
+pnpm build:sdk        # Build the SDK
 pnpm lint             # ESLint
 pnpm format           # Prettier
 pnpm build:native     # Build the Rust native modules only (add `--dev` for debug)

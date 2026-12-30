@@ -60,7 +60,7 @@ if (require.main === module) {
     process.exit(1);
   }
 
-  const pkgPath = resolve(process.cwd(), "package.json");
+  const pkgPath = resolve(__dirname, "../packages/desktop/package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
   const match = /^(\d+\.\d+\.\d+)/.exec(pkg.version);
   if (!match) {

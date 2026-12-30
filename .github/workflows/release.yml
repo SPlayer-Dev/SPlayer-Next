@@ -84,7 +84,7 @@ jobs:
           VERSION="${RELEASE_TAG#v}"
           case "$VERSION" in
             *-beta.*)
-              npm pkg set version="$VERSION"
+              npm --prefix packages/desktop pkg set version="$VERSION"
               echo "UPDATE_CHANNEL=beta" >> "$GITHUB_ENV"
               ;;
             *-*)
@@ -92,8 +92,8 @@ jobs:
               exit 1
               ;;
             *)
-              if [ "$(node -p "require('./package.json').version")" != "$VERSION" ]; then
-                echo "标签 $RELEASE_TAG 与 package.json 版本不一致"
+              if [ "$(node -p "require('./packages/desktop/package.json').version")" != "$VERSION" ]; then
+                echo "标签 $RELEASE_TAG 与 packages/desktop/package.json 版本不一致"
                 exit 1
               fi
               echo "UPDATE_CHANNEL=latest" >> "$GITHUB_ENV"
@@ -112,7 +112,7 @@ jobs:
       # 清理旧构建产物
       - name: Clean workspace
         shell: bash
-        run: rm -rf dist out
+        run: rm -rf packages/desktop/dist packages/desktop/out
 
       # CI 不需要国内镜像
       - name: 移除 .npmrc
@@ -159,7 +159,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: SPlayer-Next-${{ matrix.name }}
-          path: dist/*.*
+          path: packages/desktop/dist/*.*
           compression-level: 0
           if-no-files-found: error
 
@@ -194,8 +194,8 @@ jobs:
               exit 1
               ;;
             *)
-              if [ "$(node -p "require('./package.json').version")" != "$VERSION" ]; then
-                echo "标签 $RELEASE_TAG 与 package.json 版本不一致"
+              if [ "$(node -p "require('./packages/desktop/package.json').version")" != "$VERSION" ]; then
+                echo "标签 $RELEASE_TAG 与 packages/desktop/package.json 版本不一致"
                 exit 1
               fi
               echo "UPDATE_CHANNEL=latest" >> "$GITHUB_ENV"

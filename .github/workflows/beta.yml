@@ -49,7 +49,7 @@ jobs:
 
           node --test scripts/gen-version.test.cjs
           node scripts/gen-version.cjs beta
-          TAG="v$(node -p "require('./package.json').version")"
+          TAG="v$(node -p "require('./packages/desktop/package.json').version")"
 
           git tag "$TAG"
           git push origin "$TAG"

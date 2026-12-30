@@ -1,0 +1,36 @@
+{
+  "name": "@splayer/create-plugin",
+  "version": "0.1.0",
+  "description": "SPlayer 插件项目脚手架",
+  "license": "AGPL-3.0",
+  "type": "module",
+  "bin": {
+    "create-plugin": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "templates"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --external:@inquirer/prompts --outfile=dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "8.7.3"
+  },
+  "devDependencies": {
+    "@splayer/sdk": "workspace:*",
+    "esbuild": "0.28.2",
+    "@types/node": "^24.19.2",
+    "typescript": "6.0.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SPlayer-Dev/SPlayer-Next",
+    "directory": "packages/create-plugin"
+  }
+}

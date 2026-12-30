@@ -1,0 +1,2664 @@
+{
+  "update": {
+    "dialogTitle": "New Version Available",
+    "later": "Later",
+    "download": "Download",
+    "downloading": "Downloading",
+    "installNow": "Restart & Install",
+    "goDownload": "Go to Download",
+    "goStore": "Update in Store",
+    "upToDate": "No newer version is available on this channel",
+    "readyToast": "Update ready — restart to install",
+    "failed": "Update failed, please try again later",
+    "installing": "Starting installer"
+  },
+  "onboarding": {
+    "next": "Next",
+    "back": "Back",
+    "finish": "Finish",
+    "footer": "You can adjust anything skipped here anytime in Settings",
+    "welcome": {
+      "title": "Welcome to SPlayer-Next",
+      "subtitle": "A modern desktop music player — a few quick steps and you're ready",
+      "start": "Get Started",
+      "features": {
+        "local": {
+          "title": "Local Library",
+          "desc": "Scan folders, organize your library automatically"
+        },
+        "quality": {
+          "title": "Lossless Audio",
+          "desc": "Native audio engine with broad lossless format support"
+        },
+        "streaming": {
+          "title": "Streaming Servers",
+          "desc": "Subsonic / Jellyfin / Emby and more"
+        },
+        "lyrics": {
+          "title": "Rich Lyrics",
+          "desc": "AMLL word-by-word lyrics, plus desktop, Dynamic Island and taskbar lyrics"
+        }
+      }
+    },
+    "agreement": {
+      "title": "User Agreement & Disclaimer",
+      "subtitle": "Please read and accept the agreement before continuing",
+      "scrollHint": "Scroll to the end before you can accept",
+      "agree": "I have read and agree to the User Agreement & Disclaimer",
+      "accept": "Agree & Continue"
+    },
+    "library": {
+      "title": "Local Music Library",
+      "subtitle": "Add folders to scan and SPlayer-Next will index them automatically. You can add more later."
+    },
+    "streaming": {
+      "title": "Streaming Servers",
+      "subtitle": "Connect to Subsonic-compatible services, Jellyfin or Emby for seamless access to your home music server.",
+      "hint": "After finishing setup, head to Settings → Media Sources → Streaming to add a server and test the connection.",
+      "servers": {
+        "subsonic": "Subsonic",
+        "navidrome": "Navidrome",
+        "jellyfin": "Jellyfin",
+        "emby": "Emby"
+      }
+    },
+    "preferences": {
+      "title": "Language & Theme",
+      "subtitle": "Pick your interface language and theme. You can fine-tune everything later in Settings.",
+      "languageLabel": "Interface Language",
+      "modeLabel": "Theme Mode",
+      "colorLabel": "Accent Color"
+    },
+    "hotkeys": {
+      "title": "Keyboard Shortcuts",
+      "subtitle": "SPlayer-Next ships with complete playback shortcuts you can use whenever you need them.",
+      "tips": {
+        "global": {
+          "title": "Global shortcuts",
+          "desc": "Control playback even when the window isn't focused — including media keys"
+        },
+        "local": {
+          "title": "In-app shortcuts",
+          "desc": "Space to play/pause, arrow keys to skip, Ctrl+F to search, and more"
+        },
+        "customize": {
+          "title": "Fully customizable",
+          "desc": "See and rebind every shortcut in Settings → Shortcuts"
+        }
+      }
+    }
+  },
+  "agreementUpdate": {
+    "title": "User Agreement & Disclaimer Updated",
+    "subtitle": "The agreement has changed. Please re-read and accept to continue",
+    "accept": "I've read and agree, continue",
+    "reject": "Decline & Exit"
+  },
+  "common": {
+    "back": "Back",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "close": "Close",
+    "configure": "Configure",
+    "manage": "Manage",
+    "more": "More",
+    "save": "Save",
+    "add": "Add",
+    "clearList": "Clear list",
+    "enterKeyword": "Enter keyword",
+    "edit": "Edit",
+    "delete": "Delete",
+    "enable": "Enable",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "active": "Active",
+    "saveAndRelaunch": "Save & Relaunch",
+    "reset": "Reset",
+    "retry": "Retry",
+    "prev": "Previous",
+    "next": "Next",
+    "search": "Search",
+    "loading": "Loading",
+    "noData": "No data",
+    "noMore": "No more ~",
+    "refreshCache": "Refresh cache",
+    "success": "Success",
+    "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "playAll": "Play All",
+    "totalSongs": "{count} songs",
+    "totalAlbums": "{count} albums",
+    "totalArtists": "{count} artists",
+    "totalPlaylists": "{count} playlists"
+  },
+  "comments": {
+    "sort": {
+      "recommended": "Recommended",
+      "hot": "Most popular",
+      "new": "Newest first"
+    },
+    "name": "Song Comments",
+    "title": "Comments for \"{name}\"",
+    "loading": "Loading comments...",
+    "loadMore": "Load more comments",
+    "loadingMore": "Loading more comments...",
+    "noMore": "All comments loaded",
+    "empty": "No comments yet",
+    "errorTitle": "Failed to load comments",
+    "noSource": "No comment source available",
+    "location": "From {location}",
+    "expandReplies": "View {count} replies",
+    "loadMoreReplies": "Load more replies",
+    "collapseReplies": "Hide replies",
+    "expandTranscript": "Show more",
+    "collapseTranscript": "Show less",
+    "voiceFailed": "Failed to play voice comment"
+  },
+  "vocalBalance": {
+    "backing": "Instrumental",
+    "original": "Original mix",
+    "vocals": "Vocals",
+    "reset": "Restore original",
+    "towardBacking": "{amount}% toward instrumental",
+    "towardVocals": "{amount}% toward vocals",
+    "openSettings": "Open settings",
+    "loadFailed": "Status unavailable",
+    "writeFailed": "Adjustment failed",
+    "waiting": "Waiting for playback",
+    "component": {
+      "missing": "Components not downloaded",
+      "downloading": "Downloading components",
+      "error": "Installation failed",
+      "unsupported": "Unavailable on this system"
+    },
+    "status": {
+      "idle": "Original mix",
+      "preparing": "Separating",
+      "ready": "Adjustment active",
+      "slow": "Catching up · Original mix",
+      "error": "Separation failed"
+    }
+  },
+  "equalizer": {
+    "title": "Equalizer",
+    "preamp": "Preamp",
+    "preset": {
+      "label": "Preset",
+      "flat": "Default",
+      "pop": "Pop",
+      "rock": "Rock",
+      "classical": "Classical",
+      "electronic": "Electronic",
+      "bass": "Bass Boost",
+      "vocal": "Vocal",
+      "dance": "Dance",
+      "soft": "Soft",
+      "custom": "Custom"
+    }
+  },
+  "speed": {
+    "title": "Playback Speed",
+    "speed": "Speed",
+    "pitchSync": "Preserve pitch",
+    "pitchSyncTip": "Keep original pitch when changing speed",
+    "pitch": "Pitch",
+    "semitone": "{n} st"
+  },
+  "autoClose": {
+    "title": "Sleep Timer",
+    "duration": "Duration",
+    "unitHint": "minutes",
+    "custom": "Custom",
+    "minute": "{n} min",
+    "waitSongEnd": "Wait for current song to finish",
+    "waitSongEndTip": "When time is up, finish the current track before stopping",
+    "remaining": "Time left",
+    "start": "Start",
+    "update": "Update",
+    "stop": "Turn off"
+  },
+  "abLoop": {
+    "title": "A-B Loop",
+    "enable": "Enable loop",
+    "enableTip": "Set both A and B points, with B greater than A",
+    "pointA": "Point A",
+    "pointB": "Point B",
+    "setCurrent": "Set current",
+    "clear": "Clear",
+    "minus": "-{n}s",
+    "plus": "+{n}s",
+    "warningBLessThanA": "B must be later than A; loop disabled"
+  },
+  "uiZoom": {
+    "title": "Interface Zoom",
+    "range": "Range: 50% - 200%",
+    "reset": "Reset to default"
+  },
+  "nav": {
+    "home": "Home",
+    "library": "Library",
+    "liked": "Liked Songs",
+    "history": "Play History",
+    "download": "Downloads",
+    "favorites": "Favorites",
+    "cloud": "My Cloud",
+    "streaming": "Media Sources",
+    "stats": "Stats",
+    "reload": "Reload",
+    "devtools": "Developer Tools",
+    "globalSettings": "Global Settings",
+    "searchPlaceholder": "Search songs, artists or albums",
+    "searchGoto": "Search for \"{keyword}\"",
+    "searchCommandHint": "Search songs, or type / for commands",
+    "searchCommandTip": "Type to jump to a setting or page, or run a common action",
+    "searchSection": {
+      "quick": "Quick",
+      "history": "Recent searches",
+      "pages": "Pages",
+      "actions": "Actions"
+    },
+    "searchHistoryClearConfirm": "Clear all search history?",
+    "searchFooter": {
+      "select": "Select",
+      "run": "Run",
+      "command": "Commands"
+    },
+    "searchMenu": {
+      "copy": "Copy",
+      "paste": "Paste",
+      "pasteSearch": "Paste and Search"
+    },
+    "menu": {
+      "hideFromSidebar": "Hide from sidebar",
+      "customizeSidebar": "Customize sidebar"
+    },
+    "link": {
+      "open": "Open music link",
+      "song": "Play [{id}]",
+      "album": "Go to album [{id}]",
+      "artist": "Go to artist [{id}]",
+      "playlist": "Go to playlist [{id}]"
+    }
+  },
+  "recognition": {
+    "title": "Music Recognition",
+    "entry": "Recognize",
+    "description": "Identify the music currently playing",
+    "start": "Start Recognition",
+    "sourceLabel": "Audio source",
+    "hint": {
+      "system": "We will capture a short audio sample from your system to identify the music",
+      "microphone": "Move closer to the source and keep the room quiet for better results"
+    },
+    "source": {
+      "system": "System Audio",
+      "microphone": "Microphone"
+    },
+    "phase": {
+      "capturing": "Listening…",
+      "fingerprinting": "Generating fingerprint…",
+      "matching": "Matching library…"
+    },
+    "empty": "No song identified, move closer to the sound source and retry",
+    "retry": "Try Again",
+    "cancel": "Cancel",
+    "play": "Play",
+    "unavailable": "Music recognition is not supported on this device",
+    "searching": "Search this song",
+    "error": {
+      "unsupported": "System audio capture is not supported on this platform",
+      "no-device": "No audio input device found",
+      "permission-denied": "Allow SPlayer to record {source} in system settings",
+      "capture-failed": "Audio capture failed",
+      "silent-input": "No sound detected, please check audio output",
+      "silent-system-mac": "No system audio detected. Play audio in another app and allow SPlayer to record system audio in System Settings under Privacy & Security",
+      "network": "Matching service unavailable, please try again later",
+      "afp-unavailable": "Audio fingerprint library unavailable",
+      "unknown": "Recognition failed, please try again"
+    }
+  },
+  "home": {
+    "greetingLine": "{greeting}, {name}",
+    "greeting": {
+      "dawn": "Good morning",
+      "morning": "Good morning",
+      "noon": "Good afternoon",
+      "afternoon": "Good afternoon",
+      "evening": "Good evening"
+    },
+    "stats": {
+      "weekDuration": "This week",
+      "newFavorites": "New favorites",
+      "listenStreak": "Streak",
+      "unitHour": "h",
+      "unitSong": "songs",
+      "unitDay": "days"
+    },
+    "duration": {
+      "hm": "{hours} h {minutes} min",
+      "hours": "{hours} h",
+      "minutes": "{minutes} min"
+    },
+    "subtitle": {
+      "plain1": "May good music keep you company today",
+      "plain2": "Put on your headphones and let the world quiet down",
+      "plain3": "Music's ready — pick a track to start",
+      "streak": "You've listened {days} days straight, keep it up",
+      "weekListened": "You've listened for {duration} this week",
+      "weekMore": "That's {duration} more than last week",
+      "weekLess": "That's {duration} less than last week",
+      "favorites": "You added {count} new favorites this week",
+      "recent": "What to play today? Pick up your {count} recently played"
+    },
+    "quickActions": {
+      "pluginRequired": "Please use a plugin that supports this feature",
+      "luck": {
+        "title": "Feeling lucky",
+        "desc": "Play a random track",
+        "empty": "No tracks available yet"
+      },
+      "daily": {
+        "title": "Daily picks",
+        "desc": "Fresh picks every day"
+      },
+      "heartMode": {
+        "title": "Heart mode",
+        "desc": "Smart play by your taste"
+      },
+      "fm": {
+        "title": "Personal FM",
+        "desc": "Endless recommendations"
+      }
+    },
+    "continue": {
+      "repeatTitle": "On Repeat",
+      "repeatSubtitle": "Your {count} most-played tracks",
+      "continueTitle": "Continue Listening",
+      "continueSubtitle": "{count} tracks you recently played",
+      "empty": "No play history yet — go listen to something",
+      "playCount": "Played {count} time | Played {count} times"
+    },
+    "recommend": {
+      "localTitle": "My Playlists",
+      "localSubtitle": "Recently updated local playlists",
+      "title": "Made For You",
+      "titleGuest": "Recommended Playlists",
+      "subtitle": "Playlists handpicked for your taste",
+      "subtitleGuest": "Popular playlists everyone's listening to"
+    },
+    "radar": {
+      "title": "Radar",
+      "subtitle": "Keeps recommending music for your taste"
+    },
+    "artists": {
+      "frequent": "Frequently Played Artists",
+      "localSubtitle": "From your local library",
+      "title": "Artists",
+      "subtitle": "Discover artists you may like"
+    },
+    "albums": {
+      "localTitle": "Album Picks",
+      "localSubtitle": "Explore random albums from your library",
+      "title": "New Releases",
+      "subtitle": "Freshly released albums"
+    },
+    "hero": {
+      "play": "Play now",
+      "addQueue": "Add to queue",
+      "empty": "No playable tracks",
+      "added": "Added {count} tracks to the queue",
+      "guest": {
+        "tag": "Song picks",
+        "title": "Start with “{song}”",
+        "subtitle": "Today’s picks · {count} tracks"
+      },
+      "daily": {
+        "tag": "Daily Mix",
+        "title": "Start with “{song}”",
+        "subtitle": "Picked for your taste · {count} tracks"
+      },
+      "local": {
+        "tag": "Local",
+        "title": "Randomly landed on “{song}”",
+        "subtitle": "Random picks from your library · {count} tracks"
+      },
+      "liked": {
+        "tag": "Favorites",
+        "title": "Revisit your favorites~",
+        "subtitle": "All your liked music · {count} tracks"
+      }
+    }
+  },
+  "login": {
+    "sourceUnavailable": "The platform for this link is unavailable",
+    "noPlatform": "No online platforms available",
+    "unavailable": "This feature is not available on {name} yet",
+    "platformTitle": "Log in to {name}",
+    "qrTipMethod": "Scan the QR code with {name}",
+    "qrTipWaiting": "Scan the QR code with the mobile app",
+    "qrScanned": "QR code scanned",
+    "qrTipScanned": "Scanned, please confirm in the app",
+    "qrTipExpired": "QR code expired, refreshing",
+    "qrTipDone": "Signed in",
+    "qrTipUnknown": "Unknown state, please retry",
+    "qrLoadFailed": "Couldn't load the QR code",
+    "qrCheckFailed": "Couldn't check the sign-in status",
+    "qrRefresh": "Refresh QR code",
+    "autoFetch": "Auto fetch",
+    "autoFetchTitle": "Before you continue",
+    "autoFetchTip": "This feature can't guarantee account safety — use it at your own discretion. If the official page goes blank or unresponsive, close it and try again.",
+    "autoFetchConfirm": "I understand",
+    "cookieConfirm": "Sign in",
+    "success": "Signed in",
+    "failed": "Sign-in failed, please try again",
+    "unknownUser": "Unknown user",
+    "switchPlatform": "Switch platform",
+    "logout": "Sign out",
+    "logoutConfirmTitle": "Sign out",
+    "logoutConfirmDesc": "Sign out of the current account?",
+    "logoutDone": "Signed out"
+  },
+  "search": {
+    "title": "Search",
+    "titleSuffix": "search results",
+    "emptyKeyword": "Type a keyword to start searching",
+    "noResults": "No matching results",
+    "noResultsHint": "Try another keyword or switch the source",
+    "errorTitle": "Search failed",
+    "tabs": {
+      "songs": "Songs",
+      "albums": "Albums",
+      "artists": "Artists",
+      "playlists": "Playlists"
+    }
+  },
+  "streaming": {
+    "favoritesOnly": "Favorites only",
+    "hint": "Connect to Media Source",
+    "hintDetail": "Add a personal streaming server with encrypted configuration",
+    "errorCode": {
+      "auth": "Authentication failed",
+      "network": "Network error",
+      "protocol": "Protocol error",
+      "unknown": "Unknown error"
+    },
+    "tabs": {
+      "songs": "Songs",
+      "albums": "Albums",
+      "artists": "Artists",
+      "playlists": "Playlists"
+    },
+    "empty": {
+      "noFavorites": "No favorite songs on this server",
+      "noServer": "No streaming server configured",
+      "addHint": "Click the button at the top right to add one",
+      "goToSettings": "Go to settings",
+      "notConnected": "Not connected to any server",
+      "noResults": "No results"
+    },
+    "server": {
+      "type": "Type",
+      "name": "Name",
+      "namePlaceholder": "Friendly name for this server",
+      "url": "Server URL",
+      "username": "Username",
+      "password": "Password",
+      "test": "Test connection",
+      "testOk": "Connection succeeded",
+      "testFail": "Connection failed",
+      "add": "Add media source",
+      "edit": "Edit server",
+      "added": "Server added",
+      "updated": "Server updated",
+      "removed": "Server removed",
+      "deleteConfirmTitle": "Delete server",
+      "deleteConfirm": "Delete server \"{name}\"? This cannot be undone.",
+      "connect": "Connect",
+      "connected": "Connected",
+      "connectFailed": "Connection failed",
+      "disconnect": "Disconnect",
+      "disconnected": "Disconnected",
+      "active": "Active",
+      "lastConnected": "Last connected",
+      "errors": {
+        "nameEmpty": "Please enter a server name",
+        "urlInvalid": "Please enter a valid URL (http:// or https://)",
+        "usernameEmpty": "Please enter a username",
+        "passwordEmpty": "Please enter a password"
+      }
+    },
+    "actions": {
+      "settings": "Streaming settings"
+    }
+  },
+  "player": {
+    "prev": "Previous",
+    "next": "Next",
+    "transitioning": "Crossfade",
+    "automixing": "AutoMix",
+    "heartMode": {
+      "needLogin": "Sign in to use Heart Mode",
+      "noSeed": "No seed track available for Heart Mode",
+      "loading": "Starting Heart Mode…",
+      "entered": "Heart Mode started",
+      "already": "Already in Heart Mode",
+      "failed": "Failed to start Heart Mode, please try again later"
+    },
+    "fm": {
+      "needLogin": "Sign in to use Personal FM",
+      "loading": "Starting Personal FM…",
+      "entered": "Personal FM started",
+      "already": "Already in Personal FM",
+      "failed": "Failed to start Personal FM, please try again later",
+      "modeSettings": "Personal FM Mode",
+      "modeTooltip": "FM Mode & Scene",
+      "modeSettingsTip": "Select preferred recommendation mode and scene",
+      "modes": "Recommendation mode",
+      "scenes": "Scenes and styles",
+      "switched": "Switched to {mode}"
+    },
+    "lyricOffset": {
+      "title": "Lyric Offset",
+      "hint": "Positive values advance lyrics, in milliseconds"
+    },
+    "lyricMatch": {
+      "title": "Match Lyrics",
+      "searchPlaceholder": "Enter a song or artist name",
+      "search": "Search",
+      "searchFailed": "Search failed. Please try again later",
+      "saveFailed": "Could not save. Please try again later",
+      "noSource": "No lyric sources available",
+      "noResults": "No candidates found",
+      "noLyric": "This song has no available lyrics",
+      "previewHint": "Select a candidate to preview its lyrics",
+      "current": "Current",
+      "tagBest": "Best match",
+      "tagName": "Title match",
+      "tagArtist": "Artist match",
+      "tagDuration": "Similar length",
+      "currentPick": "Manually selected: {name} ({platform})",
+      "restoreAuto": "Restore auto match",
+      "preferenceIgnored": "Lyrics manually selected",
+      "apply": "Use these lyrics"
+    },
+    "lyricCredit": "Lyrics by",
+    "collapse": "Collapse Player",
+    "copyLyric": {
+      "title": "Copy Lyrics",
+      "contentLabel": "Content to copy",
+      "translation": "Translation",
+      "romaji": "Romaji",
+      "emptyLine": "Blank line",
+      "songName": "Title",
+      "artist": "Artist",
+      "selectAll": "Select all",
+      "deselectAll": "Deselect all",
+      "invert": "Invert",
+      "selected": "{n} selected",
+      "copy": "Copy",
+      "copyRaw": "Copy original",
+      "exportImage": "Export image",
+      "saveDialogTitle": "Save lyrics image",
+      "saved": "Saved to the selected location",
+      "fileSuffix": "Lyrics",
+      "exportFailed": "Failed to export image",
+      "empty": "Nothing to copy"
+    },
+    "repeatMode": {
+      "list": "Repeat all",
+      "one": "Repeat one"
+    },
+    "shuffleMode": {
+      "on": "Shuffle on",
+      "off": "Shuffle off"
+    }
+  },
+  "songList": {
+    "title": "Title",
+    "album": "Album",
+    "actions": "Actions",
+    "size": "Size",
+    "duration": "Duration",
+    "noResults": "No matching songs",
+    "explicitTagLabel": "Explicit content",
+    "sort": {
+      "mode": "Sort Mode",
+      "order": "Sort Order",
+      "default": "Default",
+      "asc": "Ascending",
+      "desc": "Descending",
+      "byTitle": "Sort by Title",
+      "byArtist": "Sort by Artist",
+      "byPath": "Sort by Local Path",
+      "byAlbum": "Sort by Album",
+      "byDuration": "Sort by Duration",
+      "bySize": "Sort by Size",
+      "byMtime": "Sort by Modified Time",
+      "byCtime": "Sort by Created Time",
+      "byName": "Sort by Name",
+      "byTrackCount": "Sort by Song Count",
+      "byTrack": "Sort by Track Number"
+    },
+    "context": {
+      "play": "Play",
+      "playNext": "Play Next",
+      "showInExplorer": "Open Location",
+      "copyFile": "Copy Song File",
+      "copyPath": "Copy File Path",
+      "editTags": "Edit Metadata",
+      "download": "Download Song",
+      "deleteFile": "Delete File",
+      "searchSame": "Search by Name",
+      "more": "More",
+      "copyTitle": "Copy Title",
+      "copyId": "Copy Song ID",
+      "copyUrl": "Share Song Link"
+    },
+    "batch": {
+      "manage": "Batch Manage",
+      "selected": "{count} selected",
+      "invert": "Invert",
+      "addToQueue": "Add to Queue",
+      "download": "Batch Download",
+      "exit": "Exit"
+    },
+    "delete": {
+      "removeConfirmOne": "Remove \"{title}\" from {type}?",
+      "removeConfirm": "Remove {count} songs from {type}?",
+      "fileTitle": "Delete File",
+      "fileConfirmOne": "Permanently delete \"{title}\" from disk? This cannot be undone",
+      "fileConfirm": "Permanently delete {count} files from disk? This cannot be undone"
+    },
+    "toast": {
+      "addedToNext": "Added to play next"
+    }
+  },
+  "quality": {
+    "outputInfo": "Output Information",
+    "outputSection": "Output Information",
+    "outputMode": "Output Mode",
+    "dspSection": "Audio Processing",
+    "details": "Audio Details",
+    "codec": "Codec",
+    "sampleRate": "Sample Rate",
+    "bitDepth": "Bit Depth",
+    "bitRate": "Bit Rate",
+    "channels": "Channels",
+    "stereo": "Stereo",
+    "mono": "Mono",
+    "multiChannel": "Multi-channel",
+    "tempoPitch": "Speed & Pitch",
+    "limiter": "Output Limiter",
+    "resampling": "Resampling"
+  },
+  "playlist": {
+    "title": "Playlist",
+    "sourceUnavailable": "Source unavailable",
+    "empty": "Playlist is empty",
+    "unknownArtist": "Unknown Artist",
+    "clearList": "Clear All",
+    "locateCurrent": "Now Playing",
+    "clearConfirmTitle": "Clear Playlist",
+    "clearConfirmContent": "Are you sure you want to clear the entire playlist? This cannot be undone."
+  },
+  "liked": {
+    "loadFailed": "Could not load liked songs",
+    "title": "Liked Songs",
+    "tabs": {
+      "local": "Local",
+      "online": "Online"
+    },
+    "empty": {
+      "local": "No liked songs yet — click the heart next to a song to add it",
+      "online": "No liked online songs yet"
+    },
+    "needLogin": "Sign in to view your online liked songs",
+    "toast": {
+      "added": "Added to liked",
+      "removed": "Removed from liked",
+      "needLogin": "Please sign in to {name} first",
+      "unsupported": "This source does not support liking",
+      "failed": "Action failed, please try again"
+    }
+  },
+  "cloud": {
+    "title": "My Cloud",
+    "empty": "No songs in your cloud yet",
+    "failed": "Couldn't load your cloud library. Refresh to try again.",
+    "needLogin": "Sign in to view your cloud library",
+    "removeAction": "Remove from cloud",
+    "removeTitle": "Remove from Cloud",
+    "removeConfirmOne": "Remove \"{title}\" from your cloud? This cannot be undone.",
+    "removeConfirm": "Remove {count} songs from your cloud? This cannot be undone.",
+    "match": {
+      "action": "Match song info",
+      "title": "Match Cloud Song Info",
+      "sourceId": "Source Song ID",
+      "targetId": "Target Song ID",
+      "targetIdPlaceholder": "Enter the song ID to match",
+      "verify": "Verify",
+      "verified": "Verified",
+      "confirm": "Confirm Match",
+      "inputRequired": "Please enter a song ID to match",
+      "invalidId": "Please enter a valid numeric song ID",
+      "notFound": "Song not found, please try again",
+      "verifySuccess": "Verification succeeded",
+      "verifyFailed": "Verification failed, please try again",
+      "sameId": "Target ID is the same as the source song ID",
+      "needVerify": "Please verify the target song ID first",
+      "success": "Cloud song info matched successfully",
+      "failed": "Match failed, please try again"
+    },
+    "upload": {
+      "button": "Upload",
+      "title": "Upload to Cloud",
+      "selectFile": "Select files",
+      "emptyHint": "Click Select files to add songs",
+      "clearFinished": "Clear finished",
+      "instant": "Instant",
+      "done": "Done",
+      "reading": "Reading",
+      "retry": "Retry",
+      "remove": "Remove",
+      "capacityFull": "Not enough cloud space",
+      "riskTip": "Uploading may get your account flagged or restricted, so use it with care. After uploading, the cloud needs some time to match the song — refresh again later to check.",
+      "error": "Upload failed",
+      "errorWithCode": "Upload failed ({code})"
+    }
+  },
+  "history": {
+    "title": "Play History",
+    "empty": "No playback history yet — play something to get started",
+    "clear": "Clear history",
+    "clearConfirmTitle": "Clear Play History",
+    "clearConfirmContent": "Clear all play history? This cannot be undone."
+  },
+  "download": {
+    "title": "Downloads",
+    "activeCount": "{count} in progress",
+    "clearFinished": "Clear finished",
+    "clearConfirmTitle": "Clear finished tasks",
+    "clearConfirmContent": "This removes all completed and failed task records from the list. Downloaded files on disk are kept. Continue?",
+    "tabActive": "Queue",
+    "tabError": "Errors",
+    "tabDone": "Completed",
+    "colStatus": "Status",
+    "colSize": "Size",
+    "empty": "No download tasks",
+    "emptyDone": "No completed downloads yet",
+    "qualityDefault": "Follow Default",
+    "cancel": "Cancel",
+    "retry": "Retry",
+    "openFolder": "Show in folder",
+    "remove": "Remove",
+    "deleteFile": "Delete file",
+    "deleteConfirmTitle": "Delete downloaded file",
+    "deleteConfirmContent": "This permanently deletes the song file from disk and cannot be undone. Delete it?",
+    "tagWarning": "Failed to write tags; file saved",
+    "resolveFailed": "Cannot download: {title}",
+    "alreadyQueued": "Already in the download queue",
+    "alreadyDownloaded": "Already downloaded",
+    "started": "Added to downloads: {title}",
+    "enqueued": "Added {count} to downloads",
+    "status": {
+      "queued": "Queued",
+      "downloading": "Downloading",
+      "done": "Done",
+      "failed": "Failed",
+      "canceled": "Canceled",
+      "interrupted": "Interrupted"
+    }
+  },
+  "daily": {
+    "title": "Daily Recommend",
+    "tagline": "Based on your music taste",
+    "today": "Today",
+    "refresh": "Refresh",
+    "empty": "No daily recommendations available",
+    "needLogin": "Sign in to see daily recommendations"
+  },
+  "favorites": {
+    "loadFailed": "Could not load favorites",
+    "title": "Favorites",
+    "empty": "Nothing here yet — go explore and save something you like",
+    "notLogin": "Sign in to see your favorites",
+    "tabs": {
+      "playlist": "Playlists",
+      "album": "Albums",
+      "artist": "Artists"
+    }
+  },
+  "library": {
+    "title": "Library",
+    "empty": "Library is empty",
+    "emptyHint": "Add a music folder to get started",
+    "noLocalData": "No local content",
+    "noLocalDataHint": "Add songs to your library to see them aggregated here",
+    "goLibrary": "Go to Library",
+    "addFolder": "Add Folder",
+    "scanAll": "Full Scan",
+    "scanning": "Scanning...",
+    "scanProgress": "Scanning {scanned}/{total}",
+    "folders": "Music Directories",
+    "foldersDescription": "Songs are automatically synced when added or removed",
+    "removeFolder": "Remove Directory",
+    "removeFolderConfirm": "Removing this directory will delete its songs from the library!",
+    "nestedHint": "Folder is nested with an existing one; skipped"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Tailor your experience",
+    "search": "Search settings...",
+    "group": {
+      "general": "General",
+      "player": "Player",
+      "lyric": "Lyrics",
+      "externalLyric": "External Lyrics",
+      "platformConfig": "Platform Config",
+      "appearance": "Appearance",
+      "hotkeys": "Hotkey Settings",
+      "services": "Services",
+      "aiIntegration": "AI Integration",
+      "mediaSource": "Media Sources",
+      "download": "Downloads",
+      "localCache": "Local & Cache",
+      "plugins": "Plugin Manager",
+      "other": "Other",
+      "about": "About"
+    },
+    "section": {
+      "onlinePlatform": "Online platform",
+      "platform": "{name} Platform",
+      "network": "Network & Proxy",
+      "aboutApp": "About",
+      "specialThanks": "Special Thanks",
+      "developers": "Developers",
+      "community": "Community",
+      "update": "Update",
+      "language": "Language",
+      "playControl": "Playback Control",
+      "vocalBalance": "Vocal Separation",
+      "playBehavior": "Playback Behavior",
+      "playbackTransition": "Playback Transition",
+      "audioSource": "Audio Source",
+      "lyricContent": "Lyric Content",
+      "lyricExtensions": "Lyric Extensions",
+      "lyricExclude": "Metadata Stripping",
+      "lyricGeneral": "Content & Style",
+      "lyricDisplay": "Display Effects",
+      "lyricAMLLOptimize": "Lyric Optimization",
+      "lyricSpring": "Spring Animation",
+      "lyricLayout": "Layout & Opacity",
+      "desktopLyric": "Desktop Lyric",
+      "dynamicIsland": "Dynamic Island Lyric",
+      "taskbarLyric": "Taskbar Lyric",
+      "theme": "Theme",
+      "appearanceStyle": "Appearance Style",
+      "layout": "Layout",
+      "softwareAnimations": "Transitions & Animations",
+      "font": "Fonts",
+      "playerBar": "Player Bar",
+      "fullPlayer": "Player",
+      "playerBackground": "Player Background",
+      "media": "Media Controls",
+      "device": "Output Device",
+      "hotkeys": "Hotkeys",
+      "musicSpectrum": "Music Spectrum",
+      "discord": "Discord RPC",
+      "lastfm": "Last.fm",
+      "externalApi": "External API",
+      "mcp": "MCP",
+      "aiModel": "AI Models",
+      "localLibrary": "Local library",
+      "systemConfig": "System",
+      "pluginManage": "Import Plugins",
+      "pluginsList": "Plugin Management",
+      "streaming": "Media Source Config",
+      "mediaServerManagement": "Media Source Management",
+      "songCache": "Song Cache",
+      "cacheLimits": "Cache Limits",
+      "downloadLocation": "Download Settings",
+      "downloadGeneral": "Download Options",
+      "downloadTags": "What to Write",
+      "cache": "Cache Management",
+      "database": "Database Management",
+      "backupReset": "Backup & Reset",
+      "debug": "Debug",
+      "preset": "OCD Settings",
+      "envInfo": "Environment Info"
+    },
+    "about": {
+      "checkUpdate": "Check for Updates",
+      "checking": "Checking",
+      "newVersion": "Update Available",
+      "openLogs": "Open Logs",
+      "officialSite": "Official Site",
+      "showMore": "More Contributors",
+      "collapse": "Collapse",
+      "commit": "Commit",
+      "date": "Date",
+      "dependencies": {
+        "lyrics": "AM-style lyrics display library",
+        "neteaseApi": "NCM API backup and enhancements"
+      }
+    },
+    "storeVersion": "Store",
+    "language": {
+      "label": "Language",
+      "description": "Switch the display language"
+    },
+    "autoPlay": {
+      "label": "Auto Play",
+      "description": "Automatically start playback after loading a track"
+    },
+    "skipKeywordsSongs": {
+      "label": "Skip Songs by Keywords",
+      "description": "Automatically skip tracks when title or artist matches specified keywords",
+      "enable": "Enable Skip by Keywords",
+      "enableDesc": "Automatically skip to next track when keywords match"
+    },
+    "skipKeywordsRules": {
+      "label": "Keyword List",
+      "description": "Customize song keywords to skip",
+      "hint": "Tracks containing these keywords in title or artist will be skipped",
+      "empty": "No keywords configured",
+      "duplicate": "Keyword already exists"
+    },
+    "hideVipTag": {
+      "label": "Hide VIP Tag",
+      "description": "Don't show VIP tags in song list"
+    },
+    "hideQualityTag": {
+      "label": "Hide Quality Tag",
+      "description": "Don't show quality tags in song list"
+    },
+    "hideExplicitTag": {
+      "label": "Hide Explicit Tag",
+      "description": "Don't show Explicit tags"
+    },
+    "showSubtitle": {
+      "label": "Show Subtitle",
+      "description": "Show alias and other subtitle info in song list"
+    },
+    "rememberLastTrack": {
+      "label": "Remember Progress",
+      "description": "Restore playback position on startup"
+    },
+    "searchPlayBehavior": {
+      "label": "Search Playback",
+      "description": "Configure what double-clicking a track on the search page does",
+      "current": "Play Current Track Only",
+      "all": "Play All Results"
+    },
+    "songListPlayBehavior": {
+      "label": "Song Play Button Behavior",
+      "description": "Configure the play button at the start of each song row",
+      "current": "Play Current Track Only",
+      "all": "Play Whole List"
+    },
+    "barLyricMode": {
+      "label": "Player Bar Lyric Mode",
+      "description": "Choose lyric content and highlighting; long lines scroll with playback progress",
+      "lyric": "Lyrics",
+      "translation": "Lyrics + Translation",
+      "word": "Word by Word"
+    },
+    "showLyricInBar": {
+      "label": "Show Lyric While Playing",
+      "description": "Replace artist name with current lyric in the bottom player bar"
+    },
+    "showPlaybackSource": {
+      "label": "Show Playback Source",
+      "description": "Show the current source in the full player and open its page when clicked"
+    },
+    "fadeEnabled": {
+      "label": "Fade In/Out",
+      "description": "Audio fade on play and pause"
+    },
+    "fadeDuration": {
+      "label": "Fade Duration",
+      "description": "Fade in/out duration (ms)"
+    },
+    "loudnessNormalization": {
+      "label": "Loudness Normalization",
+      "description": "Automatically balance volume levels between tracks"
+    },
+    "transitionMode": {
+      "label": "Transition mode",
+      "description": "Adjust how songs sound when they change",
+      "none": "No transition",
+      "crossfade": "Crossfade",
+      "automix": "AutoMix"
+    },
+    "automixCrossfadeFallback": {
+      "label": "Crossfade when mixing fails",
+      "description": "Crossfade when tracks can't be mixed"
+    },
+    "automixComponents": {
+      "label": "AutoMix model management",
+      "description": "Models for the AutoMix effect; falls back to the default effect when required models aren't ready",
+      "configure": "Configure models",
+      "download": "Download",
+      "ready": "Installed",
+      "unsupported": "Unavailable",
+      "missing": "Not installed",
+      "error": "Installation failed"
+    },
+    "vocalSeparationEnabled": {
+      "label": "Enable vocal separation",
+      "description": "Enable vocal separation features"
+    },
+    "vocalSeparationModel": {
+      "label": "Vocal Separation Components",
+      "description": "Download the model and runtime before first use. Removing them restores the original mix.",
+      "hint": "Download the model and runtime for offline use.",
+      "manage": "Manage components",
+      "download": "Download components",
+      "missing": "Not installed",
+      "ready": "Installed",
+      "downloading": "Downloading",
+      "error": "Installation failed",
+      "unsupported": "Unavailable on this device",
+      "unavailable": "Couldn’t check installation status",
+      "cancelFailed": "Couldn’t cancel. Try again.",
+      "removeFailed": "Couldn’t delete the components. Try again."
+    },
+    "keepVocalBalanceOnTrackChange": {
+      "label": "Keep vocal separation when switching tracks",
+      "description": "Turn this off to restore the original mix on the next track"
+    },
+    "transitionPreference": {
+      "label": "Mix handoff preference",
+      "description": "Adjust when the transition starts and how long songs overlap; Eager starts earlier and lasts longer",
+      "conservative": "Conservative",
+      "standard": "Standard",
+      "eager": "Eager"
+    },
+    "songLevel": {
+      "label": "Online Audio Quality",
+      "description": "Preferred quality for online tracks; the actual level depends on what your account supports",
+      "switchTitle": "Switch Quality",
+      "switchHint": "Subject to your account permissions",
+      "unsupportedHint": "Quality switching is not supported for this track",
+      "lq": "Standard (LQ)",
+      "sq": "Higher (SQ)",
+      "hq": "Extreme (HQ)",
+      "lossless": "Lossless",
+      "hi-res": "Hi-Res"
+    },
+    "multiSource": {
+      "label": "Multi-source playback",
+      "description": "Match the same song on other platforms if the original platform and its extensions cannot play the full track"
+    },
+    "audioSourceOrder": {
+      "label": "Playback source priority",
+      "description": "Choose the order for trying other platforms",
+      "hint": "Drag to reorder alternatives. The original platform is always tried first."
+    },
+    "allowTrialPlay": {
+      "label": "Allow Trial Playback",
+      "description": "Play a preview when no full track is available"
+    },
+    "preloadNextTrack": {
+      "label": "Preload next track",
+      "description": "Cache and decode the next track in advance, which may increase network usage"
+    },
+    "outputDevice": {
+      "label": "Output Device",
+      "description": "Select audio output device",
+      "default": "System Default"
+    },
+    "rememberDeviceVolume": {
+      "label": "Remember Device Volume",
+      "description": "Independently save and restore volume for each audio output device"
+    },
+    "audioOutputMode": {
+      "label": "Audio Output Mode",
+      "description": "Select the current Windows WASAPI audio output mode",
+      "shared": "Shared Mode",
+      "exclusive": "WASAPI Exclusive Mode",
+      "fallback": {
+        "deviceBusy": "The device could not be opened exclusively and has fallen back to shared mode",
+        "formatUnsupported": "The device does not support the required exclusive-mode format, falling back to shared mode",
+        "unavailable": "Exclusive mode is currently unavailable, falling back to shared mode"
+      }
+    },
+    "pauseOnDeviceSwitch": {
+      "label": "Pause on Device Switch",
+      "description": "Pause playback when switching the output device, e.g. when a Bluetooth device disconnects"
+    },
+    "timeFormat": {
+      "label": "Time Display Format",
+      "description": "How to display time in the player bar and full player (click to quickly toggle)",
+      "currentTotal": "Elapsed / Total",
+      "remainingTotal": "Remaining / Total",
+      "currentRemaining": "Elapsed / Remaining"
+    },
+    "showProgressTooltip": {
+      "label": "Show Progress Tooltip",
+      "description": "Show a tooltip when dragging the progress bar"
+    },
+    "showProgressLyric": {
+      "label": "Show Lyric in Tooltip",
+      "description": "Display the current lyric line in the progress tooltip"
+    },
+    "snapToLyric": {
+      "label": "Snap to Nearest Lyric",
+      "description": "Automatically snap to the nearest lyric line when adjusting progress"
+    },
+    "enableSpectrum": {
+      "label": "Enable Spectrum",
+      "description": "Real-time spectrum analysis adds some CPU load — consider disabling on lower-power devices"
+    },
+    "spectrumBarWidth": {
+      "label": "Bar Width",
+      "description": "Smaller values give thinner, denser bars"
+    },
+    "reverseSpectrum": {
+      "label": "Reverse Spectrum",
+      "description": "When enabled, the frequency of the bars decreases from the center toward the sides; otherwise it increases."
+    },
+    "lyricSourcePreference": {
+      "label": "Lyric Source Preference",
+      "description": "Platform priority when matching online lyrics",
+      "auto": "Smart",
+      "prefer": "Prefer {name}",
+      "self": "Follow Self"
+    },
+    "lyricSourceOrder": {
+      "label": "Lyric source priority",
+      "description": "Choose the order for retrieving lyrics",
+      "hint": "The track's own platform goes first. With auto mode and auto-upgrade off, the rest are tried top-down; with auto-upgrade on, they are requested together and picked by format priority"
+    },
+    "lyricFormatOrder": {
+      "label": "Lyric Format Priority",
+      "description": "Customize lyric format priority",
+      "hint": "Picks the highest-ranked when multiple formats are available — e.g. multiple external lyric files, or TTML upgrade"
+    },
+    "smartPreferOnline": {
+      "label": "Auto-Upgrade Lyric Format",
+      "description": "Fetch a higher-ranked format from other platforms, replacing only when the content matches the current lyrics"
+    },
+    "preferPluginLyric": {
+      "label": "Prefer supplemental lyrics",
+      "description": "Request supplemental lyrics in parallel and prefer a better format. When off, try them only if no lyrics are found"
+    },
+    "detectBackgroundLyrics": {
+      "label": "Auto-Detect Background Lyrics",
+      "description": "Detect backing vocals from brackets. Disable this if lyrics are misdetected"
+    },
+    "cjkTransform": {
+      "label": "Chinese Conversion",
+      "description": "Convert lyric text between Simplified and Traditional Chinese or Japanese Kanji",
+      "none": "Off",
+      "s2t": "Simplified → Traditional",
+      "t2s": "Traditional → Simplified",
+      "s2tw": "Simplified → Traditional (Taiwan)",
+      "tw2s": "Traditional (Taiwan) → Simplified",
+      "s2hk": "Simplified → Traditional (Hong Kong)",
+      "hk2s": "Traditional (Hong Kong) → Simplified",
+      "s2twp": "Simplified → Traditional (Taiwan)",
+      "tw2sp": "Traditional (Taiwan) → Simplified",
+      "t2tw": "Traditional → Traditional (Taiwan)",
+      "tw2t": "Traditional (Taiwan) → Traditional",
+      "t2hk": "Traditional → Traditional (Hong Kong)",
+      "hk2t": "Traditional (Hong Kong) → Traditional",
+      "jp2t": "Japanese Shinjitai → Traditional",
+      "t2jp": "Traditional → Japanese Shinjitai"
+    },
+    "enableOnlineTTMLLyric": {
+      "label": "Enable Online TTML Lyrics",
+      "description": "Fetch lyrics from AMLL TTML DB. Supports word-level timing, translation, and romanization."
+    },
+    "amllDbServer": {
+      "label": "AMLL TTML DB Server",
+      "description": "Make sure the URL is correct, otherwise lyric fetch will fail",
+      "placeholder": "Leave empty to use the official API",
+      "warning": "If you do not know what this does, please leave it as default",
+      "hint": "Leave empty to use the official AMLL API; a mirror URL must contain %s",
+      "placeholders": "%s is the song ID (required), %p is the platform path (optional)",
+      "docsHint": "More info at",
+      "invalid": "Invalid URL — %s placeholder missing"
+    },
+    "enableExcludeLyrics": {
+      "label": "Enable Lyric Exclusion",
+      "description": "Strip metadata lines (e.g. lyricist, composer, arranger, producer) from the head and tail of the lyrics"
+    },
+    "excludeLyricsRules": {
+      "label": "Custom Rules",
+      "description": "Append keywords and regex patterns on top of the built-in defaults",
+      "hint": "User rules are merged with the built-in defaults",
+      "tabKeywords": "Keywords",
+      "tabRegexes": "Regex Patterns",
+      "keywordHint": "Keyword filter — matches the content before the colon",
+      "regexHint": "JavaScript regex — compiled with the case-insensitive flag",
+      "regexPlaceholder": "Enter regex pattern",
+      "remove": "Remove",
+      "empty": "No rules configured",
+      "duplicate": "Rule already exists",
+      "invalidRegex": "Invalid regex pattern"
+    },
+    "hotkeys": {
+      "label": "Hotkeys",
+      "description": "Manage in-app and global keyboard shortcuts",
+      "globalEnabled": "Enable global shortcuts",
+      "globalEnabledHint": "Fire even when the app is not focused. May conflict with the OS or other apps.",
+      "colAction": "Action",
+      "colInApp": "In-App",
+      "colGlobal": "Global",
+      "unbound": "Unbound",
+      "recording": "Press a shortcut",
+      "resetRow": "Reset to default",
+      "resetAll": "Reset all",
+      "resetAllHint": "Restore every action's shortcut to its default",
+      "confirmResetTitle": "Reset to defaults?",
+      "confirmResetDesc": "All shortcuts will be reset and any customizations will be overwritten!",
+      "duplicateWith": "Conflicts with \"{action}\"",
+      "crossScopeWith": "Same as the in-app binding of \"{action}\"; will fire twice",
+      "osOccupied": "Already taken by the OS or another app",
+      "osDuplicate": "Already used by another global shortcut",
+      "invalid": "Invalid key combination",
+      "groups": {
+        "player": "Playback",
+        "window": "Windows",
+        "view": "Views"
+      },
+      "actions": {
+        "togglePlay": "Play / Pause",
+        "next": "Next track",
+        "prev": "Previous track",
+        "seekForward": "Seek forward 5s",
+        "seekBack": "Seek back 5s",
+        "volumeUp": "Volume up",
+        "volumeDown": "Volume down",
+        "cycleRepeat": "Cycle repeat mode",
+        "toggleShuffle": "Toggle shuffle",
+        "toggleDesktopLyric": "Toggle desktop lyric",
+        "toggleDynamicIsland": "Toggle Dynamic Island",
+        "toggleTaskbarLyric": "Toggle taskbar lyric",
+        "openPlayer": "Open player view",
+        "closePlayer": "Close player view",
+        "togglePlayer": "Expand / collapse player view",
+        "togglePlaylist": "Show / hide playlist",
+        "openSearch": "Open search",
+        "searchInPage": "Search in page",
+        "openSettings": "Open settings"
+      }
+    },
+    "engine": {
+      "label": "Lyric Engine",
+      "description": "Choose the engine type used for lyric rendering and scrolling"
+    },
+    "lyricEngine": {
+      "physics": "Default",
+      "amll": "AMLL"
+    },
+    "confirm": {
+      "highResourceTitle": "Resource-Intensive Feature",
+      "highResourceContent": "Enabling it may noticeably increase memory and CPU usage, and could cause stuttering on lower-end devices. Enable it anyway?",
+      "transitionHighResourceContent": "Playback transitions are resource-intensive and are intended for users with higher-performance devices.\nThis feature is still in testing, and for some tracks the transition may currently sound worse than a plain track change.\nEnabling it also turns on track preloading, song caching and streaming caching, which increases memory, CPU, network and disk usage. Enable it anyway?",
+      "restartRequiredTitle": "Restart Required",
+      "restartRequiredContent": "This setting requires an app restart. Save and relaunch now?",
+      "testChannelTitle": "Switch to a Test Channel",
+      "testChannelContent": "Beta and Nightly channels receive test releases early. Nightly releases may be highly unstable. Switch anyway?",
+      "exclusiveModeTitle": "Switch to Exclusive Mode",
+      "exclusiveModeContent": "Exclusive mode bypasses the system mixer and prefers the source sample rate and bit depth, making it suitable for external DACs / Hi-Fi gear. Player volume, EQ and other processing still apply, so bit-perfect output is not guaranteed. Other apps may be unable to play audio while exclusive. If exclusive mode is unavailable, shared mode will be attempted; it may also fail if another app holds the device exclusively. Switch anyway?",
+      "preloadCacheTitle": "Enable the caches required for preloading?",
+      "preloadCacheContent": "Preloading requires caching the next track's audio. Continuing will enable both song caching and streaming caching, which may increase network traffic and disk usage",
+      "disableSongCacheTitle": "Disable Song Cache?",
+      "disableSongCacheContent": "Preloading and crossfade depend on the song cache and will be disabled as well"
+    },
+    "useAMSpring": {
+      "label": "Spring Animation Debug Switch",
+      "description": "Enable spring bounce and active line scaling effects for applemusic-like-lyrics"
+    },
+    "amllVerticalSpringMass": {
+      "label": "Vertical Spring Mass",
+      "description": "Mass of the vertical scrolling physics spring. Larger mass increases spring inertia."
+    },
+    "amllVerticalSpringDamping": {
+      "label": "Vertical Spring Damping",
+      "description": "Damping of the vertical scrolling physics spring. Larger damping reduces oscillation and settles faster."
+    },
+    "amllVerticalSpringStiffness": {
+      "label": "Vertical Spring Stiffness",
+      "description": "Stiffness of the vertical scrolling physics spring. Larger stiffness pulls harder and bounces quicker."
+    },
+    "amllVerticalSpringSoft": {
+      "label": "Vertical Soft Spring",
+      "description": "Forces the vertical scrolling to use a softer spring profile."
+    },
+    "amllScaleSpringMass": {
+      "label": "Scale Spring Mass",
+      "description": "Mass of the active line scale animation. Larger mass increases scale bounce inertia."
+    },
+    "amllScaleSpringDamping": {
+      "label": "Scale Spring Damping",
+      "description": "Damping of the active line scale animation. Larger damping reduces scale jitter and settles faster."
+    },
+    "amllScaleSpringStiffness": {
+      "label": "Scale Spring Stiffness",
+      "description": "Stiffness of the active line scale animation. Larger stiffness responds and scales quicker."
+    },
+    "amllScaleSpringSoft": {
+      "label": "Scale Soft Spring",
+      "description": "Forces the active line scale animation to use a softer spring profile."
+    },
+    "amllCleanUnintentionalOverlaps": {
+      "label": "Clean Unintentional Overlaps",
+      "description": "Automatically trim minor unintentional timestamp overlaps between lines to avoid multiple active lines"
+    },
+    "amllTryAdvanceStartTime": {
+      "label": "Advance Animation Start Time",
+      "description": "Advance lyric entry animation (up to 1s) for smoother transitions"
+    },
+    "amllSyncMainAndBackgroundLines": {
+      "label": "Sync Background Lines Timing",
+      "description": "Synchronize timing between main lines and background vocal lines"
+    },
+    "amllNormalizeSpaces": {
+      "label": "Normalize Spaces",
+      "description": "Collapse consecutive spaces in lyrics into a single space"
+    },
+    "amllResetLineTimestamps": {
+      "label": "Reset Line Timestamps",
+      "description": "Force line-level timestamps to match word-level timestamp boundaries"
+    },
+    "autoCenterCover": {
+      "label": "Auto Center Cover",
+      "description": "Center cover and hide lyric area when no lyrics available"
+    },
+    "adaptiveFontSize": {
+      "label": "Adaptive Font Size",
+      "description": "Adjust lyric size with window height"
+    },
+    "fontSize": {
+      "label": "Font Size",
+      "description": "Main lyric text size"
+    },
+    "translationFontSizeFollowMain": {
+      "label": "Follow Main Lyric Font Size",
+      "description": "Use half the main lyric font size"
+    },
+    "translationFontSize": {
+      "label": "Translation Font Size",
+      "description": "Used when following main size is off"
+    },
+    "fontWeight": {
+      "label": "Font Weight",
+      "description": "Lyric text weight"
+    },
+    "lyricBlendMode": {
+      "label": "Lyric Blend Mode",
+      "description": "Controls how lyrics blend with the background",
+      "normal": "Normal",
+      "screen": "Screen",
+      "plusLighter": "Plus Lighter"
+    },
+    "followCoverColor": {
+      "label": "Follow Cover Color",
+      "description": "Lyric color follows the current cover art"
+    },
+    "motionCover": {
+      "label": "Animated Cover",
+      "description": "Play the album's animated cover in the full player",
+      "off": "Off",
+      "platform": "Online Platforms Only",
+      "am": "AM Only",
+      "amFirst": "Prefer AM"
+    },
+    "autoImmersive": {
+      "label": "Auto Immersive Mode",
+      "description": "Hide top/bottom bars and the cursor when the mouse is idle or leaves the window"
+    },
+    "keepScreenAwake": {
+      "label": "Keep screen awake during playback",
+      "description": "Only while Now Playing is expanded"
+    },
+    "showTranslation": {
+      "label": "Show Translation",
+      "description": "Display translated lyrics"
+    },
+    "showRuby": {
+      "label": "Show Ruby",
+      "description": "Display ruby annotation text (furigana/pinyin) above words"
+    },
+    "showRomanization": {
+      "label": "Show Line Romanization",
+      "description": "Display romanized lyrics for each line"
+    },
+    "showWordRomanization": {
+      "label": "Show Word Romanization",
+      "description": "Display romanized lyrics for each word in word-by-word lyrics"
+    },
+    "enableScale": {
+      "label": "Lyric Scale",
+      "description": "Scale down inactive lines slightly to highlight current line"
+    },
+    "enableBalancedWrap": {
+      "label": "Balanced Line Wrap",
+      "description": "Wrap long lines into lines of similar length, breaking at punctuation and spaces first"
+    },
+    "lyricAlignment": {
+      "label": "Lyric Alignment",
+      "description": "Automatically place singers on opposite sides, or align all lines left, center, or right",
+      "auto": "Auto",
+      "left": "Left",
+      "center": "Center",
+      "right": "Right"
+    },
+    "bgAlwaysBelow": {
+      "label": "Background Lyrics Always Below",
+      "description": "Always place background vocal lines below the main lyric line"
+    },
+    "autoGenerateWordByWord": {
+      "label": "Auto-generate Word Effect",
+      "description": "Generate word-by-word effects for line-timed lyrics"
+    },
+    "enableWordHighlight": {
+      "label": "Word Highlight",
+      "description": "Show word-by-word lyric highlight progress"
+    },
+    "enableFloatAnimation": {
+      "label": "Word Float",
+      "description": "Active words float up slightly"
+    },
+    "enableEmphasizeEffect": {
+      "label": "Emphasize Effect",
+      "description": "Scale and glow animation for long syllables"
+    },
+    "enableBlur": {
+      "label": "Line Blur",
+      "description": "Gradually blur lines further from the active line"
+    },
+    "hidePassedLines": {
+      "label": "Hide Passed Lines",
+      "description": "Auto-hide lyrics lines that have been played"
+    },
+    "springPreset": {
+      "label": "Spring Preset",
+      "description": "Physics preset for lyric scroll spring animation",
+      "default": "Default",
+      "smooth": "Smoother",
+      "responsive": "Fast Responsive",
+      "jello": "Jello",
+      "heavy": "Heavy & Slow",
+      "noBounce": "No Bounce",
+      "custom": "Custom"
+    },
+    "springMass": {
+      "label": "Mass",
+      "description": "Higher values make motion sluggish with more inertia"
+    },
+    "springDamping": {
+      "label": "Damping",
+      "description": "Higher values decay oscillation faster, smoother motion"
+    },
+    "springStiffness": {
+      "label": "Stiffness",
+      "description": "Higher values make spring snap back faster"
+    },
+    "alignPosition": {
+      "label": "Align Position",
+      "description": "Vertical position of active line (0 = top, 1 = bottom)"
+    },
+    "wordFadeWidth": {
+      "label": "Fade Width",
+      "description": "Gradient width ratio for word highlight mask"
+    },
+    "inactiveAlpha": {
+      "label": "Inactive Opacity",
+      "description": "Base opacity for non-active lines, also applied to translations and romanizations"
+    },
+    "desktopLyricEnabled": {
+      "label": "Enable Desktop Lyric",
+      "description": "Show a floating lyric window on desktop"
+    },
+    "desktopLyricFontSize": {
+      "label": "Font Size",
+      "description": "Desktop lyric text size (px)"
+    },
+    "desktopLyricFontWeight": {
+      "label": "Font Weight",
+      "description": "Desktop lyric text weight"
+    },
+    "desktopLyricShowTranslation": {
+      "label": "Show Translation",
+      "description": "Display translated lyrics on desktop lyric"
+    },
+    "desktopLyricDoubleLine": {
+      "label": "Double Line",
+      "description": "Show current and next line together"
+    },
+    "desktopLyricOrientation": {
+      "label": "Orientation",
+      "description": "Switch desktop lyric between horizontal and vertical layout",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
+    "desktopLyricAlign": {
+      "label": "Alignment",
+      "description": "Horizontal alignment of lyric text",
+      "left": "Left",
+      "center": "Center",
+      "right": "Right",
+      "top": "Top",
+      "bottom": "Bottom",
+      "justify": "Justify"
+    },
+    "desktopLyricWordByWord": {
+      "label": "Word by Word",
+      "description": "Render highlight progress per word"
+    },
+    "desktopLyricPlayedColor": {
+      "label": "Played Color",
+      "description": "Color of played lyric text"
+    },
+    "desktopLyricUnplayedColor": {
+      "label": "Unplayed Color",
+      "description": "Color of unplayed lyric text"
+    },
+    "desktopLyricStrokeColor": {
+      "label": "Stroke Color",
+      "description": "Outline color of lyric text; transparent means stroke is off"
+    },
+    "desktopLyricBackgroundMask": {
+      "label": "Text Background Mask",
+      "description": "Add a translucent background block behind each lyric line for readability"
+    },
+    "desktopLyricBackgroundMaskColor": {
+      "label": "Mask Color",
+      "description": "Color and opacity of the text background mask"
+    },
+    "desktopLyricAlwaysShowSongInfo": {
+      "label": "Always Show Song Info",
+      "description": "Always show track title and artist; otherwise show only on hover"
+    },
+    "desktopLyricAnimation": {
+      "label": "Line Transition",
+      "description": "Enable slide-in / slide-out animation when lyric line switches"
+    },
+    "desktopLyricLimitBounds": {
+      "label": "Confine to Screen",
+      "description": "Clamp window position within the current display's work area while dragging"
+    },
+    "desktopLyricAlwaysOnTop": {
+      "label": "Always On Top",
+      "description": "Keep desktop lyric window above others"
+    },
+    "desktopLyricLocked": {
+      "label": "Lock Window",
+      "description": "Make window click-through and non-draggable"
+    },
+    "desktopLyricUseCSSDrag": {
+      "label": "Enable CSS Drag",
+      "description": "Enable CSS-based drag, recommended for Wayland environments"
+    },
+    "dynamicIslandEnabled": {
+      "label": "Enable Dynamic Island",
+      "description": "Show a compact floating lyric window at the top of the screen; drag it anywhere"
+    },
+    "dynamicIslandScale": {
+      "label": "Scale",
+      "description": "Scale window height and font size together; 100% is the default size"
+    },
+    "dynamicIslandFontWeight": {
+      "label": "Font Weight",
+      "description": "Lyric text weight in the Dynamic Island"
+    },
+    "dynamicIslandWordByWord": {
+      "label": "Word Highlight",
+      "description": "Render progressive word-by-word highlight"
+    },
+    "dynamicIslandTransition": {
+      "label": "Transition",
+      "description": "Choose how the island width and lyric lines transition",
+      "bounce": "Dynamic Bounce",
+      "smooth": "Smooth Transition"
+    },
+    "dynamicIslandDoubleLine": {
+      "label": "Always Two Lines",
+      "description": "Keep two-line layout even when no translation is available"
+    },
+    "dynamicIslandShowTranslation": {
+      "label": "Show Translation",
+      "description": "Show translation as the secondary line when available"
+    },
+    "dynamicIslandPlayedColor": {
+      "label": "Played Color",
+      "description": "Color of already-sung lyric text"
+    },
+    "dynamicIslandUnplayedColor": {
+      "label": "Unplayed Color",
+      "description": "Color of upcoming lyric text and artist name"
+    },
+    "dynamicIslandBackgroundColor": {
+      "label": "Background Color",
+      "description": "Background color and opacity of the island"
+    },
+    "dynamicIslandAlwaysOnTop": {
+      "label": "Always On Top",
+      "description": "Keep the Dynamic Island window above others"
+    },
+    "dynamicIslandNotchFusion": {
+      "label": "Notch Fusion",
+      "description": "Expand the island from the physical MacBook notch"
+    },
+    "dynamicIslandSnapCentered": {
+      "label": "Center When Snapped",
+      "description": "When off, snapping to the top keeps the dragged horizontal position"
+    },
+    "dynamicIslandNonOcclusive": {
+      "label": "Non-Occlusive Mode",
+      "description": "Click-through window; hide on hover"
+    },
+    "dynamicIslandUseCSSDrag": {
+      "label": "Enable CSS Drag",
+      "description": "Enable CSS-based drag, recommended for Wayland environments"
+    },
+    "taskbarLyricEnabled": {
+      "label": "Enable Taskbar Lyric",
+      "description": "Embed lyrics into the Windows taskbar"
+    },
+    "taskbarLyricPosition": {
+      "label": "Position",
+      "description": "Lyric position in the taskbar. Auto mode picks based on taskbar alignment",
+      "auto": "Auto",
+      "left": "Left",
+      "right": "Right"
+    },
+    "taskbarLyricAutoMaxWidth": {
+      "label": "Auto Width",
+      "description": "Use the available taskbar area as the maximum width; disable to set it manually"
+    },
+    "taskbarLyricAutoAdjustOccupiedSpace": {
+      "label": "Shrink Window to Content",
+      "description": "Within the automatic width, shrink the actual window to the primary lyric and hover controls"
+    },
+    "taskbarLyricMaxWidth": {
+      "label": "Max Width",
+      "description": "Capped by available space to avoid squeezing"
+    },
+    "taskbarLyricLeftMargin": {
+      "label": "Left Margin",
+      "description": "Gap between the lyric and the left edge of available space, to avoid other taskbar widgets"
+    },
+    "taskbarLyricRightMargin": {
+      "label": "Right Margin",
+      "description": "Gap between the lyric and the right edge of available space, to avoid other taskbar widgets"
+    },
+    "taskbarLyricColorMode": {
+      "label": "Color Mode",
+      "description": "Text and background color scheme of the taskbar lyric",
+      "taskbar": "Follow Taskbar",
+      "taskbarInverse": "Follow Taskbar (Inverted)",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "taskbarLyricShowBackground": {
+      "label": "Show Background",
+      "description": "Show a translucent background while focused"
+    },
+    "taskbarLyricFontSize": {
+      "label": "Font Size",
+      "description": "Taskbar lyric text size (px)"
+    },
+    "taskbarLyricFontWeight": {
+      "label": "Font Weight",
+      "description": "Taskbar lyric text weight"
+    },
+    "taskbarLyricShowCover": {
+      "label": "Show Cover",
+      "description": "Show the current track's cover thumbnail beside the lyric"
+    },
+    "taskbarLyricDoubleLine": {
+      "label": "Double Line",
+      "description": "Show current lyric together with translation or next line"
+    },
+    "taskbarLyricShowTranslation": {
+      "label": "Show Translation",
+      "description": "In double-line mode, prefer translation; fall back to the next line when unavailable"
+    },
+    "taskbarLyricWordByWord": {
+      "label": "Word by Word",
+      "description": "Render highlight progress per word"
+    },
+    "playerBgType": {
+      "label": "Background Style",
+      "description": "Background type of the full-screen player",
+      "blur": "Blur",
+      "solid": "Solid",
+      "animation": "Fluid"
+    },
+    "playerBgRenderer": {
+      "label": "Render Engine",
+      "description": "Select the rendering engine for fluid animation background",
+      "mesh": "Mesh Gradient Renderer",
+      "isolation": "Isolation Renderer",
+      "titanium": "Titanium Renderer"
+    },
+    "playerBgFlowSpeed": {
+      "label": "Flow Speed",
+      "description": "Animation flow speed of the fluid background"
+    },
+    "playerBgRenderScale": {
+      "label": "Render Scale",
+      "description": "Higher values reduce edge aliasing for a smoother look, but increase GPU load"
+    },
+    "playerBgFps": {
+      "label": "Frame Rate",
+      "description": "Render frame rate of the fluid background; higher is smoother but heavier"
+    },
+    "playerBgFreezeOnPause": {
+      "label": "Freeze When Paused",
+      "description": "Stop the fluid background animation while playback is paused"
+    },
+    "playerBgBeat": {
+      "label": "Beat Pulse",
+      "description": "Make the fluid background pulse with the low-frequency beat of the music"
+    },
+    "playerBgTitaniumPaletteAlgorithm": {
+      "label": "Palette Algorithm",
+      "auto": "Auto (K-Means / Octree)",
+      "kmeans": "K-Means",
+      "octtree": "Octree"
+    },
+    "playerBgTitaniumGrain": {
+      "label": "Grain Strength"
+    },
+    "playerBgTitaniumSparkle": {
+      "label": "Sparkle Strength"
+    },
+    "playerBgTitaniumSheen": {
+      "label": "Metallic Sheen"
+    },
+    "playerBgTitaniumMetalness": {
+      "label": "Metalness"
+    },
+    "playerBgTitaniumCrestShiftMs": {
+      "label": "Crest Shift Duration",
+      "description": "Duration of the crest shift when the cover changes (ms)"
+    },
+    "playerBgTitaniumDithering": {
+      "label": "Dithering",
+      "description": "Add very faint noise to remove banding caused by grain"
+    },
+    "playerLayout": {
+      "label": "Player Layout",
+      "description": "Overall layout of the full-screen player",
+      "classic": "Classic",
+      "fullCover": "Fullscreen Cover",
+      "fullLyric": "Fullscreen Lyrics",
+      "apple": "AM Style"
+    },
+    "coverLyricRatio": {
+      "label": "Cover/Lyrics Ratio",
+      "description": "Width ratio between cover and lyric areas in the classic layout"
+    },
+    "themeMode": {
+      "label": "Theme Mode",
+      "description": "Application color theme",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "themeSource": {
+      "label": "Theme Color Source",
+      "description": "How the theme color is determined",
+      "default": "Default Color",
+      "custom": "Custom Color",
+      "cover": "From Cover / Background",
+      "solid": "No Theme Color"
+    },
+    "customColor": {
+      "label": "Custom Theme Color",
+      "description": "Primary color used by the custom source"
+    },
+    "globalTint": {
+      "label": "Global Tint",
+      "description": "Apply theme color tint to the entire interface"
+    },
+    "appearanceStyle": {
+      "label": "Appearance Style",
+      "description": "How the application background is rendered",
+      "solid": "Solid color",
+      "image": "Custom image"
+    },
+    "backgroundImage": {
+      "label": "Background Image",
+      "description": "Pick a local image as the app background",
+      "select": "Choose image",
+      "replace": "Replace",
+      "clear": "Clear"
+    },
+    "backgroundBlur": {
+      "label": "Background Blur",
+      "description": "Gaussian blur applied to the background image"
+    },
+    "backgroundDim": {
+      "label": "Dim Overlay",
+      "description": "Black overlay opacity for foreground readability"
+    },
+    "backgroundScale": {
+      "label": "Scale",
+      "description": "Background image scale factor"
+    },
+    "layoutMode": {
+      "label": "Layout Mode",
+      "description": "Application layout style",
+      "default": "Classic",
+      "sidebarFull": "Immersive Sidebar",
+      "floating": "Dynamic Floating"
+    },
+    "songListStyle": {
+      "label": "Song List Style",
+      "description": "Display density of song lists",
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    },
+    "routeTransition": {
+      "label": "Page Transition",
+      "description": "Animation effect when switching pages",
+      "none": "None",
+      "fade": "Fade",
+      "slide": "Slide",
+      "zoom": "Zoom"
+    },
+    "reduceMotion": {
+      "label": "Reduce Motion",
+      "description": "Reduce interface motion and resource usage"
+    },
+    "seamlessTransition": {
+      "label": "Shared Element Transitions",
+      "description": "Seamlessly transition elements between two pages"
+    },
+    "sidebarCollapsed": {
+      "label": "Collapse Sidebar",
+      "description": "Collapse the sidebar to icon-only mode"
+    },
+    "sidebarPlaylistCover": {
+      "label": "Show Playlist Covers",
+      "description": "Show playlist covers instead of default icons in the sidebar"
+    },
+    "sidebarCustomize": {
+      "label": "Customize Sidebar",
+      "description": "Group, reorder and toggle sidebar navigation items",
+      "hint": "Drag handles to reorder and regroup; click the eye to toggle visibility",
+      "nav": "Navigation",
+      "groups": "Playlist Groups",
+      "group": "Group {n}",
+      "addGroup": "Add Group",
+      "emptyGroup": "Drag items here",
+      "noPlaylists": "No playlists",
+      "keepEmptyDivider": "Keep dividers for empty groups",
+      "nameWithDivider": "Show dividers alongside group names",
+      "showName": "Show group name in sidebar",
+      "confirmResetTitle": "Reset to defaults?",
+      "confirmResetDesc": "Groups, names, order and visibility will be reset to defaults!",
+      "featureDisabled": "Feature disabled"
+    },
+    "showQualitySwitch": {
+      "label": "Show Quick Quality Switch",
+      "description": "Show the online audio quality tag in the player bar for quick switching"
+    },
+    "fontConfig": {
+      "label": "Font Settings",
+      "description": "Configure fonts for the app, lyrics, and external lyric windows",
+      "title": "Font Settings",
+      "loading": "Loading system fonts",
+      "placeholder": "Enter a font name",
+      "useSystem": "System default",
+      "useGlobal": "Follow global",
+      "useLyric": "Follow lyric",
+      "modeLabel": "Input method",
+      "modeHint": "All fields below use this method",
+      "modeSelect": "Manual pick",
+      "modeCustom": "Custom font",
+      "resetRow": "Reset to default",
+      "fieldLabel": "{name} font",
+      "groups": {
+        "general": "General",
+        "appLyric": "Lyric Font",
+        "externalLyric": "External Lyric Windows"
+      },
+      "fields": {
+        "global": "global",
+        "lyric": "lyrics",
+        "lyricChinese": "Chinese lyrics",
+        "lyricJapanese": "Japanese lyrics",
+        "lyricKorean": "Korean lyrics",
+        "lyricLatin": "English / Latin-script lyrics",
+        "desktopLyric": "desktop lyric",
+        "dynamicIsland": "dynamic island lyric",
+        "taskbarLyric": "taskbar lyric"
+      }
+    },
+    "systemMediaControls": {
+      "label": "System Media Controls",
+      "description": "Show playback info in system media controls"
+    },
+    "discordEnabled": {
+      "label": "Discord Status",
+      "description": "Show playback status on Discord"
+    },
+    "discordShowWhenPaused": {
+      "label": "Show When Paused",
+      "description": "Keep Discord status visible when paused"
+    },
+    "discordDisplayMode": {
+      "label": "Brief Status Display",
+      "description": "Text shown below username when detailed panel is not open",
+      "name": "App Name",
+      "details": "Song Name",
+      "state": "Artist Name"
+    },
+    "lastfmEnabled": {
+      "label": "Last.fm",
+      "description": "Connect your Last.fm account to scrobble and sync loves"
+    },
+    "lastfmScrobble": {
+      "label": "Scrobbling",
+      "description": "Record a play to Last.fm after listening for a while"
+    },
+    "lastfmNowPlaying": {
+      "label": "Now Playing",
+      "description": "Send the currently playing track to Last.fm"
+    },
+    "lastfmLoveSync": {
+      "label": "Sync Loves",
+      "description": "Mirror your likes as Last.fm Love / Unlove"
+    },
+    "lastfmAccount": {
+      "label": "Last.fm Account"
+    },
+    "lastfm": {
+      "connect": "Connect account",
+      "connecting": "Finish authorization in your browser…",
+      "cancel": "Cancel",
+      "disconnect": "Disconnect",
+      "connectedAs": "Connected: {name}",
+      "notConnected": "No Last.fm account connected",
+      "connectHint": "Clicking connect opens the authorization page in your browser",
+      "toast": {
+        "connected": "Connected to Last.fm: {name}",
+        "timeout": "Authorization timed out, please retry",
+        "canceled": "Authorization canceled",
+        "failed": "Connection failed, please retry",
+        "disconnected": "Disconnected from Last.fm"
+      }
+    },
+    "activeProviderId": {
+      "label": "Current platform",
+      "description": "Switch the account in the top bar and your music library."
+    },
+    "platformLogin": {
+      "label": "{name} Account",
+      "title": "Log in to {name} Account",
+      "desc": "Log in to use this platform’s music features",
+      "loginQr": "QR Login",
+      "qrTitle": "Scan to Log In",
+      "manualCookie": "Cookie Login",
+      "logout": "Log Out",
+      "logoutTitle": "Log Out from {name}",
+      "logoutConfirm": "Are you sure you want to log out of current {name} account ({user})?",
+      "cookieTitle": "{name} Cookie Login",
+      "cookiePlaceholder": "Please enter Cookie",
+      "toast": {
+        "loginSuccess": "{name} login successful: {user}",
+        "loginFailed": "{name} login failed, please try again",
+        "logoutFailed": "Could not confirm sign-out from {name}. Check your account status.",
+        "logoutDone": "Logged out from {name}",
+        "cookieSuccess": "{name} Cookie set successfully",
+        "locked": "Could not read the saved {name} session. It has been preserved. Unlock your system key store and restart the app.",
+        "temporary": "System encryption is unavailable. New {name} sign-ins will only last until the app closes.",
+        "requestFailed": "Could not apply request settings for {name}. Restart the app and try again.",
+        "writeFailed": "Could not save the {name} session. Its previous state may return on restart. Check disk space and your system key store.",
+        "expired": "Your {name} session has expired. Please sign in again.",
+        "cookieInvalid": "Invalid Cookie, please check and retry"
+      }
+    },
+    "musicFolders": {
+      "label": "Music folders",
+      "description": "Choose which folders to scan for local music"
+    },
+    "folderVisibility": {
+      "label": "Folder visibility",
+      "description": "Choose which folders appear in your local library",
+      "hint": "Hiding a folder also hides its subfolders. Showing it again restores their previous settings.",
+      "search": "Search by folder name or path",
+      "empty": "No folders scanned yet",
+      "failed": "Could not load folders"
+    },
+    "shortAudioFilter": {
+      "label": "Filter short audio",
+      "description": "Hide tracks shorter than the selected duration in your local library.",
+      "off": "No filter",
+      "seconds15": "15 seconds",
+      "seconds30": "30 seconds",
+      "seconds60": "60 seconds",
+      "seconds90": "90 seconds",
+      "seconds120": "120 seconds"
+    },
+    "artistSeparators": {
+      "label": "Artist separators",
+      "description": "Choose how to split multiple artists in local music tags",
+      "hint": "Clear the list to keep artist names together. After saving, run a full scan in your local library to update existing tracks.",
+      "placeholder": "Enter a separator",
+      "duplicate": "This separator already exists",
+      "empty": "Artist names will stay together",
+      "reset": "Restore defaults"
+    },
+    "rememberWindowState": {
+      "label": "Remember Window State",
+      "description": "Restore window size, position and maximized state on next launch"
+    },
+    "borderlessWindow": {
+      "label": "Enable Borderless Window",
+      "description": "Disable to use the system native window frame and title bar"
+    },
+    "autoCheckUpdate": {
+      "label": "Auto Check for Updates",
+      "description": "Check for new versions in the background on launch and periodically"
+    },
+    "updateChannel": {
+      "label": "Update Channel",
+      "description": "Choose which releases to receive. Switching channels never automatically downgrades the app.",
+      "stable": "Stable",
+      "beta": "Beta Preview",
+      "nightly": "Nightly Build"
+    },
+    "showPerformanceMonitor": {
+      "label": "Performance Monitor",
+      "description": "Floating widget showing FPS / frame time / memory. Click to switch"
+    },
+    "taskbarProgress": {
+      "label": "Taskbar Progress",
+      "description": "Show playback progress on the taskbar icon"
+    },
+    "taskbarThumbnailCover": {
+      "label": "Taskbar Cover Preview",
+      "description": "Use the album cover as the window preview when hovering the taskbar; disable to show the system's live window"
+    },
+    "networkProxyProtocol": {
+      "label": "Network Proxy",
+      "description": "Configure a manual proxy for online requests",
+      "off": "Proxy off",
+      "http": "HTTP proxy",
+      "https": "HTTPS proxy",
+      "socks5": "SOCKS5 proxy"
+    },
+    "networkProxyHost": {
+      "label": "Proxy server",
+      "description": "Enter the proxy server address, for example 127.0.0.1",
+      "placeholder": "127.0.0.1"
+    },
+    "networkProxyPort": {
+      "label": "Proxy port",
+      "description": "Enter the proxy server port, for example 7890"
+    },
+    "networkProxyTest": {
+      "label": "Test proxy",
+      "description": "Test whether the proxy configuration can connect successfully",
+      "success": "Proxy is available",
+      "failed": "Proxy test failed. Check the configuration"
+    },
+    "checkIn": {
+      "completed": "Checked in",
+      "label": "Check in",
+      "failed": "Check-in was not confirmed. Try again later.",
+      "done": "Check-in successful",
+      "already": "Already checked in today",
+      "partial": "Check-in incomplete. Try again later.",
+      "verify": "Complete verification and try again."
+    },
+    "platformProtocol": {
+      "label": "Open {scheme} links in SPlayer",
+      "description": "Changes the default app for this protocol. Links may no longer open in the original app."
+    },
+    "streamingServerList": {
+      "label": "Media Source Management"
+    },
+    "streamingEnabled": {
+      "label": "Enable streaming",
+      "description": "When disabled, the media sources entry is hidden from the sidebar"
+    },
+    "externalApiEnabled": {
+      "label": "Allow external control",
+      "description": "Let external apps control the player via the API"
+    },
+    "externalApiWs": {
+      "label": "Enable WebSocket",
+      "description": "External apps can subscribe to events and send commands"
+    },
+    "externalApiAllowLan": {
+      "label": "Allow LAN access",
+      "description": "Other devices on your network can reach the API via this device's IP; when off, only this device can connect"
+    },
+    "externalApiPort": {
+      "label": "Listen port",
+      "description": "TCP port for the external API (1024–65535)"
+    },
+    "externalApi": {
+      "restart": "Restart server",
+      "restarted": "Server restarted",
+      "portInUse": "Port {port} is already in use, pick another",
+      "running": "Server is running",
+      "stopped": "Server not running"
+    },
+    "mcpEnabled": {
+      "label": "Enable MCP server",
+      "description": "Enable the local MCP server so AI Agents can join the app ecosystem and extend capabilities on demand"
+    },
+    "aiModelConfig": {
+      "label": "AI Models",
+      "description": "Configure AI models used by the app"
+    },
+    "aiModel": {
+      "hint": "AI Model Configuration",
+      "hintDetail": "Provides model support for selected AI features in the app",
+      "add": "Add model",
+      "editModel": "Edit model",
+      "empty": "No AI models configured",
+      "emptyHint": "Add an AI model configuration for the app to use",
+      "protocol": "Protocol",
+      "name": "Configuration name",
+      "namePlaceholder": "For example: OpenAI",
+      "baseUrl": "API URL",
+      "apiKey": "API Key",
+      "apiKeyPlaceholder": "Enter API Key",
+      "apiKeySavedPlaceholder": "Saved; leave blank to keep unchanged",
+      "model": "Model ID",
+      "added": "Model added",
+      "updated": "Model updated",
+      "removed": "Model deleted",
+      "activated": "Active model changed",
+      "deleteConfirmTitle": "Delete AI model?",
+      "deleteConfirm": "Delete “{name}”? Its saved API key will also be removed.",
+      "errors": {
+        "nameEmpty": "Enter a configuration name",
+        "urlInvalid": "Enter an API URL starting with http:// or https://",
+        "modelEmpty": "Enter a model ID",
+        "apiKeyEmpty": "Enter an API Key"
+      }
+    },
+    "mcpPort": {
+      "label": "Listen port",
+      "description": "After changing the port, click Restart server to apply it (1024–65535)"
+    },
+    "mcpConfigDetails": {
+      "label": "MCP configuration",
+      "description": "View and copy the MCP configuration required to connect an AI Agent"
+    },
+    "mcp": {
+      "restart": "Restart server",
+      "restarted": "MCP server restarted",
+      "portInUse": "Port {port} is already in use, pick another",
+      "running": "MCP server is running",
+      "stopped": "MCP server is not running",
+      "detectHint": "Detected the following AI Agents. Supported apps can be configured automatically.",
+      "inject": "Configure",
+      "notSupported": "Not supported yet",
+      "injected": "Configured",
+      "injectSuccess": "Configured successfully"
+    },
+    "closeAction": {
+      "label": "Close Button Action",
+      "description": "What to do when the title bar close button is clicked",
+      "quit": "Quit application",
+      "hide": "Minimize to tray"
+    },
+    "rememberCloseChoice": {
+      "label": "Remember Close Choice",
+      "description": "When off, asks every time the close button is clicked"
+    },
+    "closeDialog": {
+      "title": "Close Window",
+      "description": "Choose what to do this time",
+      "remember": "Remember my choice, don't ask again",
+      "quit": "Quit application",
+      "hide": "Minimize to tray"
+    },
+    "saveFailed": "Settings could not be saved. Please try again.",
+    "storageManager": {
+      "label": "Data Management",
+      "description": "Backup, restore, reset settings, or clear all data"
+    },
+    "backup": {
+      "label": "Backup Settings",
+      "description": "Export current settings to a backup file",
+      "button": "Backup",
+      "exported": "Backup saved",
+      "failed": "Backup failed"
+    },
+    "restore": {
+      "label": "Restore Settings",
+      "description": "Import settings from a backup file. Current settings will be overwritten.",
+      "button": "Restore",
+      "confirmTitle": "Restore settings and relaunch?",
+      "confirmDesc": "Your current settings will be overwritten by the backup file, and the app will relaunch immediately to apply them. Local library, playlists and playback history are not affected.",
+      "invalid": "Invalid backup file",
+      "failed": "Restore failed"
+    },
+    "resetSettings": {
+      "label": "Reset Settings",
+      "description": "Restore all settings to defaults. Playlists and local library are not affected.",
+      "button": "Reset",
+      "confirmTitle": "Reset settings and relaunch?",
+      "confirmDesc": "System settings, interface preferences and theme will be restored to their defaults, and the app will relaunch."
+    },
+    "resetAll": {
+      "label": "Clear All Data",
+      "description": "Wipe all playlists, sign-in state and caches, then reset settings",
+      "button": "Clear",
+      "confirmTitle": "Clear all data and relaunch?",
+      "confirmDesc": "All playlists, sign-in state and caches will be wiped, settings will be reset, and the app will relaunch. This cannot be undone."
+    },
+    "pluginImport": {
+      "label": "Import Plugins"
+    },
+    "pluginList": {
+      "label": "Installed Plugins"
+    },
+    "plugins": {
+      "switchTitle": "Switch platform provider",
+      "switchProvider": "{platform} will switch from {provider} to {name}.",
+      "securityWarningTitle": "Mind the security risks before installing",
+      "securityWarning": "Plugins run third-party code. Malicious plugins may access your data or perform harmful actions. Only install plugins from trusted sources.",
+      "hint": "Install from local file or URL",
+      "hintDetail": "Extend the app with plugins. See the",
+      "docs": "plugin docs",
+      "importLocal": "Local",
+      "importFromUrl": "From URL",
+      "importUrlTitle": "Install plugin from URL",
+      "importUrlPlaceholder": "Paste the HTTPS URL of a .spkg package",
+      "importUrlSubmit": "Install",
+      "importUrlInvalid": "Use an HTTPS URL or a local development URL",
+      "market": "Plugin Market",
+      "install": "Install",
+      "installed": "Installed",
+      "marketEmpty": "No plugins available",
+      "marketError": "Failed to load",
+      "publishHint": "Made a plugin?",
+      "publishAction": "Publish",
+      "importSuccess": "Plugin imported",
+      "importFailed": "Failed to import plugin",
+      "empty": "No plugins installed",
+      "emptyHint": "Install a plugin from local file or URL to enable extended features",
+      "uninstall": "Uninstall",
+      "configSubtitle": "Plugin settings",
+      "uninstallConfirmTitle": "Uninstall Plugin",
+      "uninstallConfirm": "Uninstall “{name}”? Sign-in credentials for this plugin will be cleared.",
+      "uninstallSuccess": "Plugin uninstalled",
+      "uninstallFailed": "Uninstall failed",
+      "by": "By",
+      "pendingUpdate": "Update",
+      "noChangelog": "No release notes",
+      "openUpdateUrl": "Open update page",
+      "checkUpdate": "Check update",
+      "checkUpdateFailed": "Update check failed",
+      "updateFound": "New version available",
+      "updateLatest": "Already up to date",
+      "update": "Update",
+      "updateSuccess": "Plugin updated",
+      "updateFailed": "Update failed, use \"Open update page\" to install manually",
+      "status": {
+        "ready": "Ready",
+        "error": "Error",
+        "disabled": "Disabled"
+      },
+      "detail": {
+        "title": "Plugin Details",
+        "grants": "Player permissions",
+        "contributes": "Capabilities",
+        "info": "Info",
+        "noDescription": "No description",
+        "grantNone": "This plugin requests no player permissions",
+        "events": "Events",
+        "settingsCount": "Settings",
+        "menus": "Menu items",
+        "id": "ID",
+        "author": "Author",
+        "installed": "Installed",
+        "updated": "Updated",
+        "homepage": "Homepage",
+        "apiVersion": "Plugin API version",
+        "platforms": "Platforms"
+      },
+      "grant": {
+        "search": {
+          "label": "Online search",
+          "desc": "Search for tracks on platforms provided by other plugins"
+        },
+        "control": {
+          "label": "Control",
+          "desc": "Can control the player"
+        },
+        "ui": {
+          "label": "Interface",
+          "desc": "Can add song menus and send system notifications"
+        },
+        "library": {
+          "label": "Library",
+          "desc": "Can search the local library and read track metadata"
+        },
+        "web": {
+          "label": "Web pages",
+          "desc": "Open a sign-in window or use a temporary web page to process requests"
+        }
+      },
+      "keepData": "Keep plugin preferences and data"
+    },
+    "pluginManager": {
+      "label": "Plugin Manager",
+      "description": "Import, enable, or uninstall plugins"
+    },
+    "enableLocalLyricOverride": {
+      "label": "Enable Local Lyrics Library",
+      "description": "Match lyric files in the chosen folders by song metadata or the song ID in the file name; takes priority over online lyrics when found"
+    },
+    "localLyricRepoDirs": {
+      "label": "Library Folders",
+      "description": "Choose folders containing lyric files (.ttml / .lrc / .lys / .ass / .srt); scans recursively by metadata, or by \"songID.ext\" / \"prefix.songID.ext\" to match online music platform song IDs",
+      "choose": "Add Folder",
+      "clear": "Remove",
+      "unset": "No folder added"
+    },
+    "fileCacheManager": {
+      "label": "Cache Manager",
+      "description": "Inspect cache usage and clear it"
+    },
+    "dbCacheManager": {
+      "label": "Database Manager",
+      "description": "Inspect database usage and clear it"
+    },
+    "cacheDir": {
+      "label": "Cache Directory",
+      "open": "Open in file manager",
+      "change": "Change",
+      "reset": "Reset",
+      "hint": "Covers, artist avatars and backgrounds live under this folder. Switching wipes the old caches; the new location must be an empty folder.",
+      "changedHint": "Cache directory switched",
+      "notEmpty": "The selected folder isn't empty. Please pick an empty folder.",
+      "switchConfirmTitle": "Switch cache directory?",
+      "switchConfirmDesc": "Current cover / artist / background caches will be cleared before the switch, and the new location must be an empty folder. Database-backed lyric caches are unaffected.",
+      "switchConfirmOk": "Pick Folder",
+      "resetConfirmTitle": "Reset to default cache directory?",
+      "resetConfirmDesc": "Current file caches will be cleared before resetting."
+    },
+    "cacheUsage": {
+      "label": "Usage",
+      "total": "Total",
+      "refresh": "Refresh"
+    },
+    "cacheCategory": {
+      "covers": "Cover Thumbnails",
+      "artists": "Artist Avatars",
+      "backgrounds": "Backgrounds",
+      "songs": "Song Files",
+      "motionCovers": "Animated Covers",
+      "lyric": "Lyric Content Cache",
+      "lyricTTML": "TTML Lyric Cache",
+      "lyricMatch": "Lyric Match Cache"
+    },
+    "enableSongCache": {
+      "label": "Song Cache",
+      "description": "Cache online tracks locally to improve loading speed"
+    },
+    "cacheStreaming": {
+      "label": "Cache Streaming Tracks",
+      "description": "Cache tracks from personal media servers locally during playback"
+    },
+    "songCacheSizeLimit": {
+      "label": "Song Files",
+      "description": "When over the limit, remove the least recently used song files first. ∞ means unlimited"
+    },
+    "motionCoverSizeLimit": {
+      "label": "Animated Covers",
+      "description": "When over the limit, remove the least recently used animated covers first"
+    },
+    "downloadEnabled": {
+      "label": "Enable Downloads"
+    },
+    "downloadDir": {
+      "label": "Download Folder",
+      "change": "Change"
+    },
+    "downloadQuality": {
+      "label": "Download Quality",
+      "description": "Preferred quality for downloads; actual availability depends on platform and account"
+    },
+    "downloadUsePlayback": {
+      "label": "Simulate Playback for Download",
+      "description": "Use the playback link as the audio source when downloading"
+    },
+    "downloadFileTemplate": {
+      "label": "Filename Format",
+      "description": "How downloaded files are named",
+      "titleOnly": "Title",
+      "artistTitle": "Artist - Title",
+      "titleArtist": "Title - Artist"
+    },
+    "downloadFolderScheme": {
+      "label": "Smart Foldering",
+      "description": "Organize downloads into subfolders by rule",
+      "none": "No subfolders",
+      "artist": "By artist",
+      "artistAlbum": "By artist / album"
+    },
+    "downloadOverwrite": {
+      "label": "Duplicate Handling",
+      "description": "What to do when the target file already exists",
+      "rename": "Keep both (add number)",
+      "overwrite": "Overwrite",
+      "skip": "Skip"
+    },
+    "downloadEmbedCover": {
+      "label": "Embed Cover",
+      "description": "Write the cover into the downloaded audio file"
+    },
+    "downloadEmbedMeta": {
+      "label": "Embed Metadata",
+      "description": "Write title, artist, album, track/disc number, year, genre, etc. into file tags"
+    },
+    "downloadEmbedLyric": {
+      "label": "Embed Lyrics",
+      "description": "Write lyrics into file tags"
+    },
+    "downloadWriteLrc": {
+      "label": "Save Lyric File",
+      "description": "Also save a lyric file alongside the audio when downloading"
+    },
+    "downloadLyricFormat": {
+      "label": "Lyric File Format",
+      "description": "Format for saved and embedded lyrics",
+      "lrc": "LRC (line)",
+      "enhanced": "Enhanced LRC (word)"
+    },
+    "downloadSaveTtml": {
+      "label": "Also Save as TTML",
+      "description": "Export an extra TTML file containing original, translation and romanization in one file"
+    },
+    "cacheCategoryClear": {
+      "label": "Clear",
+      "confirmTitle": "Clear \"{name}\"?",
+      "confirmDesc": "All cached data in this category will be deleted. This cannot be undone."
+    },
+    "fileClearAll": {
+      "label": "Clear File Caches",
+      "description": "Clear all caches. This cannot be undone.",
+      "button": "Clear All",
+      "confirmTitle": "Clear all file caches?",
+      "confirmDesc": "All file caches above will be deleted and regenerated on next use. This cannot be undone."
+    },
+    "dbClearAll": {
+      "label": "Clear Database Caches",
+      "description": "Wipe lyric and matching caches stored in the database. Your local library and account data are not affected.",
+      "button": "Clear All",
+      "confirmTitle": "Clear all database caches?",
+      "confirmDesc": "All database caches above will be cleared. This cannot be undone."
+    },
+    "automixModels": {
+      "beat": {
+        "label": "Beat model (Beat This!)"
+      },
+      "demucs": {
+        "label": "Stem model (Demucs)"
+      },
+      "runtime": {
+        "label": "Analysis runtime"
+      }
+    }
+  },
+  "collection": {
+    "disc": "Disc {disc}",
+    "totalDuration": "About {time}",
+    "unknownAlbum": "Unknown Album",
+    "empty": "No songs",
+    "noDescription": "No description yet~",
+    "introduction": "{type} Description",
+    "viewIntroduction": "View full description",
+    "album": "Album",
+    "playlist": "Playlist",
+    "radio": "Radio",
+    "scope": {
+      "local": "Local",
+      "online": "Online"
+    },
+    "my": "My {type}s",
+    "subscribed": "Subscribed {type}s",
+    "localPlaylist": "Local Playlists",
+    "onlinePlaylist": "Online Playlists",
+    "playlistNamePlaceholder": "Enter a playlist name",
+    "create": "New {type}",
+    "name": "{type} Name",
+    "description": "Description",
+    "delete": "Delete {type}",
+    "deleteConfirm": "Delete {type} \"{title}\"? This cannot be undone",
+    "addTo": "Add to {type}",
+    "removeFrom": "Remove from {type}",
+    "tracksAdded": "Added successfully, {count} songs",
+    "alreadyInPlaylist": "Already in the playlist",
+    "edit": "Edit {type}",
+    "follow": "Follow",
+    "unfollow": "Unfollow",
+    "subscribe": "Subscribe",
+    "unsubscribe": "Unsubscribe",
+    "privacy": {
+      "private": "Make private"
+    },
+    "context": {
+      "more": "More",
+      "album": {
+        "copyTitle": "Copy Album Title",
+        "copyId": "Copy Album ID",
+        "copyUrl": "Share Album Link"
+      },
+      "playlist": {
+        "copyTitle": "Copy Playlist Title",
+        "copyId": "Copy Playlist ID",
+        "copyUrl": "Share Playlist Link"
+      },
+      "radio": {
+        "copyTitle": "Copy Radio Title",
+        "copyId": "Copy Radio ID",
+        "copyUrl": "Share Radio Link"
+      },
+      "cloud": {
+        "copyTitle": "Copy Cloud Title",
+        "copyId": "Copy Cloud ID",
+        "copyUrl": "Share Cloud Link"
+      }
+    }
+  },
+  "artist": {
+    "label": "Artists",
+    "songs": "Songs",
+    "totalArtists": "{count} artists",
+    "albums": "Albums"
+  },
+  "album": {
+    "label": "Albums"
+  },
+  "folder": {
+    "label": "Folders",
+    "totalFolders": "{count} folders",
+    "resizeTree": "Resize folder tree"
+  },
+  "stats": {
+    "label": "Stats",
+    "songs": "Songs",
+    "albums": "Albums",
+    "artists": "Artists",
+    "totalDuration": "Total Duration",
+    "totalSize": "Total Size",
+    "topSongs": "Most Played Songs",
+    "topAlbums": "Most Played Albums",
+    "topArtists": "Most Played Artists",
+    "plays": "{count} plays",
+    "playsUnit": "plays",
+    "noData": "No play data yet",
+    "noDataHint": "No data yet, go listen to some songs",
+    "unknown": "Unknown",
+    "less": "Less",
+    "more": "More",
+    "audioQuality": "Audio Formats",
+    "formatCount": "{count} formats",
+    "losslessRatio": "Lossless",
+    "trackUnit": "tracks",
+    "listeningHours": "Listening Hours",
+    "peakListening": "Most played",
+    "favoriteHour": "You listen most often at {hour}:00, with {count} tracks in total",
+    "noPlayHistory": "No listening-hour data yet",
+    "listeningActivity": "Listening Activity",
+    "last90Days": "Last 90 days"
+  },
+  "errors": {
+    "PERMISSION_DENIED": "This account does not have permission to perform this action",
+    "dialogTitle": "Something went wrong",
+    "deviceHint": "Check your headphones or speakers, or select another output device in Settings and try again.",
+    "DEVICE_NOT_FOUND": "No audio output device found",
+    "DEVICE_INIT_FAILED": "Failed to initialize audio device",
+    "FILE_NOT_FOUND": "File not found or inaccessible",
+    "FILE_NO_AUDIO_STREAM": "No audio stream found in file",
+    "FILE_DECODE_ERROR": "Audio decode failed",
+    "FILE_NOT_SELECTED": "No file selected",
+    "NETWORK_ERROR": "Failed to reach audio source, check network or try another",
+    "NETWORK_TIMEOUT": "Audio source timed out, check network or try another",
+    "PLAYBACK_FAILED": "Playback couldn't continue",
+    "URL_RESOLVE_FAILED": "Failed to get playback URL",
+    "NO_PLUGIN_AVAILABLE": "No playback source available",
+    "PLATFORM_LOGIN_EXPIRED": "Login expired; switched to guest mode",
+    "PLATFORM_VIP_REQUIRED": "This track requires a membership or separate purchase",
+    "PLATFORM_TRIAL_DISABLED": "Only a trial is available; enable trial playback in settings",
+    "PLATFORM_UNAVAILABLE": "No source is currently available for this track",
+    "SCAN_NO_DIRS": "No scan directories configured",
+    "SCAN_DIR_EXISTS": "Directory already exists",
+    "SCAN_DIR_NOT_FOUND": "Directory not found",
+    "SCAN_DIR_NOT_SELECTED": "No directory selected",
+    "TAG_READ_FAILED": "Failed to read tags",
+    "TAG_WRITE_FAILED": "Failed to write tags",
+    "MAX_CONSECUTIVE_FAILURES": "Too many consecutive playback failures",
+    "UNKNOWN": "Operation failed"
+  },
+  "tagEditor": {
+    "title": "Edit Metadata",
+    "replaceCover": "Replace Cover",
+    "onlineMatch": "Auto Match Tags",
+    "matchHint": "Don't want to fill tags manually?",
+    "noMatches": "No matches found",
+    "lyricsPlaceholder": "Plain text lyrics, written to the file tag as-is",
+    "saveSuccess": "Metadata saved",
+    "saveFailed": "Save failed",
+    "fields": {
+      "title": "Title",
+      "artist": "Artist",
+      "album": "Album",
+      "albumArtist": "Album Artist",
+      "year": "Year",
+      "genre": "Genre",
+      "trackNumber": "Track No.",
+      "discNumber": "Disc No.",
+      "lyrics": "Embedded Lyrics"
+    }
+  }
+}

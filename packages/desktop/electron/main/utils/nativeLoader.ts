@@ -1,0 +1,32 @@
+import { app } from "electron";
+import { createRequire } from "module";
+import path from "path";
+import { nativeLog } from "./logger";
+
+const requireNative = createRequire(import.meta.url);
+
+/**
+ * 加载一个原生插件
+ * @param fileName - 编译后的文件名 (例如: "audio-engine.node")
+ * @param devDirName - 工作区根目录 native/ 下的模块名
+ */
+export const loadNativeModule = <T = unknown>(fileName: string, devDirName: string): T | null => {
+  let nativeModulePath: string;
+
+  if (app.isPackaged) {
+    // 打包后: resources/native/audio-engine.node
+    nativeModulePath = path.join(process.resourcesPath, "native", fileName);
+  } else {
+    // 开发时: native/audio-engine/audio-engine.node
+    nativeModulePath = path.resolve(app.getAppPath(), "../../native", devDirName, fileName);
+  }
+
+  try {
+    const mod = requireNative(nativeModulePath) as T;
+    nativeLog.debug(`加载 ${fileName} 成功`);
+    return mod;
+  } catch (error) {
+    nativeLog.error(`加载 ${fileName} 失败:`, error);
+    return null;
+  }
+};

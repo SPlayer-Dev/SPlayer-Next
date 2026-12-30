@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { writeFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 
-const version = process.env.APP_VERSION || require("../package.json").version;
+const version = process.env.APP_VERSION || require("../packages/desktop/package.json").version;
 const repo = process.env.GITHUB_REPOSITORY || "SPlayer-Dev/SPlayer-Next";
 const prevSha = process.env.PREV_COMMIT_SHA;
 

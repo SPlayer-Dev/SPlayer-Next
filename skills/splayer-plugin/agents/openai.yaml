@@ -1,0 +1,4 @@
+interface:
+  display_name: "SPlayer 插件开发"
+  short_description: "使用 SPlayer SDK 开发在线音源、平台扩展与播放器工具插件"
+  default_prompt: "使用 $splayer-plugin 为我的 SPlayer 插件添加一个复制歌名的右键菜单，并检查生成的安装包"

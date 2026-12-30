@@ -32,5 +32,6 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
-        env:
-          SKIP_NATIVE_BUILD: true
+
+      - name: Build docs
+        run: pnpm docs:build

@@ -5,7 +5,10 @@ on:
   push:
     branches: [dev]
     paths:
-      - "docs/**"
+      - "packages/docs/**"
+      - "packages/desktop/shared/types/update.ts"
+      - "packages/desktop/public/fonts/logo.woff2"
+      - "pnpm-workspace.yaml"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/docs.yml"
@@ -39,13 +42,13 @@ jobs:
         uses: actions/configure-pages@v5
       # 文档构建无需原生模块，跳过 postinstall（electron-rebuild）
       - name: Install dependencies
-        run: pnpm install --ignore-scripts
+        run: pnpm --filter @splayer/docs install --frozen-lockfile --ignore-scripts
       - name: Build with VitePress
         run: pnpm run docs:build
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4
         with:
-          path: docs/.vitepress/dist
+          path: packages/docs/.vitepress/dist
 
   deploy:
     environment:

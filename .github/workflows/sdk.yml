@@ -1,0 +1,104 @@
+name: SDK Release
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "packages/sdk/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/sdk.yml"
+  pull_request:
+    paths:
+      - "packages/sdk/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/sdk.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 发布版本号（例如 0.2.0）
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  pack:
+    name: 打包与校验
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: 设置发布版本
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: packages/sdk
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/dev || ! "$VERSION" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]; then
+            echo "::error::请从 dev 分支发布，版本号格式为 0.2.0"
+            exit 1
+          fi
+          current=$(node -p "require('./package.json').version")
+          if [[ "$VERSION" == "$current" || "$(printf '%s\n' "$current" "$VERSION" | sort -V | head -1)" != "$current" ]]; then
+            echo "::error::发布版本须高于当前版本 $current"
+            exit 1
+          fi
+          npm version "$VERSION" --no-git-tag-version --ignore-scripts
+
+      - run: pnpm --filter @splayer/sdk install --frozen-lockfile --ignore-scripts
+      - name: 打包 SDK
+        run: pnpm --filter @splayer/sdk pack --pack-destination "$RUNNER_TEMP"
+      - name: 验证 SDK 入口和命令行工具
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir smoke && cd smoke
+          echo '{"private":true}' > package.json
+          pnpm add --ignore-scripts ../splayer-sdk-*.tgz
+          node --input-type=module -e 'import { definePlugin } from "@splayer/sdk"; if (typeof definePlugin !== "function") process.exit(1)'
+          test -x node_modules/.bin/splayer-plugin
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk
+          path: ${{ runner.temp }}/splayer-sdk-*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: 发布到 npm
+    if: github.event_name == 'workflow_dispatch'
+    needs: pack
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: 提交版本并创建标签
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          (cd packages/sdk && npm version "$VERSION" --no-git-tag-version --ignore-scripts)
+          git commit -m "chore: 发布 @splayer/sdk $VERSION" -- packages/sdk/package.json
+          git tag "sdk-v$VERSION"
+          git push --atomic origin HEAD:refs/heads/dev "sdk-v$VERSION"
+      - name: 发布已校验的 SDK
+        run: npm publish "./splayer-sdk-$VERSION.tgz" --access public --provenance
