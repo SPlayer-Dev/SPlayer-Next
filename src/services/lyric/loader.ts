@@ -30,44 +30,24 @@ import { consumePreloadedLyric } from "@/services/lyric/preload";
 let currentToken = 0;
 
 /**
- * 从外部歌词列表中选出最优格式的索引
- * @param lyrics - 外部歌词列表
- * @param priority - 自定义格式优先级
- * @returns 最优格式的索引，无可用歌词时返回 -1
- */
-const bestExternalIndex = (
-  lyrics: { format: LyricFormat }[],
-  priority?: readonly LyricFormat[],
-): number => {
-  if (lyrics.length === 0) return -1;
-  const order = priority && priority.length > 0 ? priority : DEFAULT_LYRIC_FORMAT_ORDER;
-  let bestIdx = 0;
-  let bestPriority = order.length;
-  for (let i = 0; i < lyrics.length; i++) {
-    const p = order.indexOf(lyrics[i].format);
-    const rank = p === -1 ? order.length : p;
-    if (rank < bestPriority) {
-      bestPriority = rank;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
-};
-
-/**
- * 读取本地歌词
+ * 按格式偏好读取外挂，文件不可读或为空时尝试下一项，最终回退到内嵌歌词
  * @param detail - 歌曲详细信息
  */
 const readLocal = async (
   detail: TrackDetail,
 ): Promise<{ source: NonNullable<LyricData>; content: string } | null> => {
-  const order = useSettingsStore().lyric.lyricFormatOrder ?? DEFAULT_LYRIC_FORMAT_ORDER;
-  const idx = bestExternalIndex(detail.externalLyrics, order);
-  if (idx !== -1) {
-    const ext = detail.externalLyrics[idx];
+  const configured = useSettingsStore().lyric.lyricFormatOrder;
+  const order = configured?.length ? configured : DEFAULT_LYRIC_FORMAT_ORDER;
+  /** 未配置的格式排在已有偏好之后 */
+  const rank = (format: LyricFormat): number => {
+    const index = order.indexOf(format);
+    return index < 0 ? order.length : index;
+  };
+  for (const ext of [...detail.externalLyrics].sort((a, b) => rank(a.format) - rank(b.format))) {
     const result = await window.api.player.readLyricFile(ext.path);
-    if (!result.success || result.data == null) return null;
-    return { source: { source: "external", format: ext.format }, content: result.data };
+    if (result.success && result.data?.trim()) {
+      return { source: { source: "external", format: ext.format }, content: result.data };
+    }
   }
   return embeddedLyricFromDetail(detail);
 };
@@ -349,10 +329,10 @@ const loadStreamingLyric = (
       shouldContinue: () => token === currentToken,
     });
     if (token !== currentToken) return;
-    const embeddedFallback = embeddedLyricFromDetail(detail);
     if (resolved) commitCandidate(token, track, resolved);
     if (token !== currentToken || useMediaStore().parsedLyric.length > 0) return;
     if (await tryPluginFallback(token, track)) return;
+    const embeddedFallback = embeddedLyricFromDetail(detail);
     if (embeddedFallback) {
       commitIfBetter(token, embeddedFallback.source, { content: embeddedFallback.content });
     } else if (useMediaStore().parsedLyric.length === 0) {

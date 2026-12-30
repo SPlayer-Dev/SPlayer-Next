@@ -68,8 +68,13 @@ export const resolveStreamingLyric = async (track: Track): Promise<ResolvedLyric
   return { source: { source: "external", format: detectFormat(text) }, input: { content: text } };
 };
 
-/** 提取内嵌歌词兜底 */
+/** 优先使用可解析的专用 TTML，其他内嵌歌词保持原有格式识别 */
 export const embeddedLyricFromDetail = (detail: TrackDetail | null): LocalLyric | null => {
+  for (const content of detail?.embeddedTtml ?? []) {
+    if (parseMainLines("ttml", content).length) {
+      return { source: { source: "embedded", format: "ttml" }, content };
+    }
+  }
   if (!detail?.embeddedLyric) return null;
   return {
     source: { source: "embedded", format: detectFormat(detail.embeddedLyric) },

@@ -98,6 +98,33 @@ describe("lyric loader", () => {
     window.api = mockWindowApi;
   });
 
+  const rich =
+    '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="3s"><span begin="1s" end="2s">逐字</span><span begin="2s" end="3s">歌词</span></p></div></body></tt>';
+  const legacy = "[00:01.00]普通";
+  it.each([
+    [["<tt/>", rich], legacy, null, "embedded", "ttml", "逐字"],
+    [[rich], undefined, "", "embedded", "ttml", "逐字"],
+    [["<tt/>"], legacy, null, "embedded", "lrc", "普通"],
+    [[rich], legacy, "[00:01.00]外挂", "external", "lrc", "外挂"],
+  ] as const)("本地歌词候选 %#", async (ttml, lrc, sidecar, source, format, text) => {
+    const media = useMediaStore();
+    media.track = createTrack("tagged", "local");
+    mockWindowApi.player.readLyricFile.mockResolvedValueOnce({
+      success: sidecar !== null,
+      data: sidecar,
+    });
+    await loadForTrack({
+      quality: { sampleRate: 44100, channels: 2, bitsPerSample: 16, bitRate: 0, codec: "flac" },
+      externalLyrics: [{ path: "tagged.lrc", format: "lrc" }],
+      embeddedTtml: [...ttml],
+      embeddedLyric: lrc,
+    });
+    expect(media.activeLyric).toMatchObject({ source, format });
+    expect(media.parsedLyric[0]?.words[0]?.word).toContain(text);
+    if (format === "ttml")
+      expect(media.parsedLyric[0].words.map((w) => w.startTime)).toEqual([1000, 2000]);
+  });
+
   it("相同快照与无关设置不会重载歌词，目录增删和重排各刷新一次", async () => {
     const settings = useSettingsStore();
     settings.system.localLyric.repoDirs = ["D:/lyrics"];
