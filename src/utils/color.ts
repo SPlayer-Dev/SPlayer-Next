@@ -21,6 +21,11 @@ const COVER_EDGE_MARGIN = 3;
 const MIN_COVER_CHROMA = 8;
 /** 彩色区域至少覆盖该比例，避免少量点缀色覆盖大面积中性色 */
 const MIN_COLORFUL_POPULATION_RATIO = 0.12;
+/** 色相环长度及相近色相的覆盖范围 */
+const COVER_HUE_COUNT = 360;
+const COVER_HUE_RADIUS = 30;
+/** 色系覆盖率接近时保留原有代表色偏好 */
+const COVER_HUE_NEAR_TIE_RATIO = 0.8;
 
 /** 将 ARGB 整数转为 HEX 字符串 */
 const argbToHex = (argb: number): string => {
@@ -46,25 +51,54 @@ const pickRepresentativeCoverColor = (colors: Map<number, number>): number | nul
   const entries = Array.from(colors);
   if (entries.length === 0) return null;
   const totalCount = entries.reduce((sum, [, count]) => sum + count, 0);
-  const colorfulEntries = entries.filter(([argb]) => {
-    const hct = Hct.fromInt(argb);
-    return hct.chroma >= MIN_COVER_CHROMA && hct.tone >= 10 && hct.tone <= 94;
-  });
-  const colorfulCount = colorfulEntries.reduce((sum, [, count]) => sum + count, 0);
+  const colorfulEntries = entries
+    .map(([argb, count]) => ({ argb, count, hct: Hct.fromInt(argb) }))
+    .filter(({ hct }) => hct.chroma >= MIN_COVER_CHROMA && hct.tone >= 10 && hct.tone <= 94);
+  const colorfulCount = colorfulEntries.reduce((sum, { count }) => sum + count, 0);
   if (colorfulCount / totalCount < MIN_COLORFUL_POPULATION_RATIO) return null;
-  const maxCount = Math.max(...colorfulEntries.map(([, count]) => count));
+  const maxCount = Math.max(...colorfulEntries.map(({ count }) => count));
 
-  let best: number | null = null;
-  let bestScore = 0;
-  for (const [argb, count] of colorfulEntries) {
-    const hct = Hct.fromInt(argb);
+  // 同色系的光影通常会被量化为多个颜色，先汇总它们的覆盖率，避免集中而鲜艳的点缀色抢占主色
+  const hueCounts = new Uint32Array(COVER_HUE_COUNT);
+  for (const { hct, count } of colorfulEntries) {
+    hueCounts[Math.round(hct.hue) % COVER_HUE_COUNT] += count;
+  }
+
+  // 在色相环的三份连续副本上建立前缀和，统一处理跨越 0° 的颜色
+  const prefix = new Uint32Array(COVER_HUE_COUNT * 3 + 1);
+  for (let i = 0; i < prefix.length - 1; i++) {
+    prefix[i + 1] = prefix[i] + hueCounts[i % COVER_HUE_COUNT];
+  }
+
+  const scored = colorfulEntries.map(({ argb, count, hct }) => {
+    const center = (Math.round(hct.hue) % COVER_HUE_COUNT) + COVER_HUE_COUNT;
+    const wideCount = prefix[center + COVER_HUE_RADIUS + 1] - prefix[center - COVER_HUE_RADIUS];
+    const innerRadius = COVER_HUE_RADIUS / 2;
+    const nearCount = prefix[center + innerRadius + 1] - prefix[center - innerRadius];
+    const support = wideCount * 0.7 + nearCount * 0.3;
     const populationScore = Math.pow(count / maxCount, 0.72);
     const chromaScore = Math.min(hct.chroma / 52, 1);
     const toneScore = Math.max(0, 1 - Math.abs(hct.tone - 58) / 58);
     const score = populationScore * 0.58 + chromaScore * 0.28 + toneScore * 0.14;
-    if (score > bestScore) {
+    return { argb, wideCount, support, score };
+  });
+
+  // 大面积中性色上分散的小色块不应仅因彩色像素的总和达标就成为主色
+  const maxHueCount = Math.max(...scored.map(({ wideCount }) => wideCount));
+  if (colorfulCount / totalCount < 0.5 && maxHueCount / totalCount < MIN_COLORFUL_POPULATION_RATIO)
+    return null;
+
+  const maxSupport = Math.max(...scored.map(({ support }) => support));
+  const prior = scored.reduce((best, entry) => (entry.score > best.score ? entry : best));
+  if (prior.support / maxSupport >= COVER_HUE_NEAR_TIE_RATIO) return prior.argb;
+
+  let best = prior.argb;
+  let bestScore = -1;
+  for (const { argb, support, score } of scored) {
+    const weightedScore = (support / maxSupport) * 0.75 + score * 0.25;
+    if (weightedScore > bestScore || (weightedScore === bestScore && argb < best)) {
       best = argb;
-      bestScore = score;
+      bestScore = weightedScore;
     }
   }
   return best;
@@ -168,7 +202,7 @@ export const SOLID_PALETTE_DARK: ThemePalette = {
 
 /**
  * 从 HTMLImageElement 提取主色并应用
- * 缩放到 50×50 降低计算量，经 QuantizerCelebi 量化 + Score 评分
+ * 缩放到 64×64，经量化和色系覆盖率评分后提取代表色
  * @param img 封面图片元素，无封面传 null
  */
 export const extractColorFromImage = (img: HTMLImageElement | null): void => {
