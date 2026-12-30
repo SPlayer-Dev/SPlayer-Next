@@ -28,5 +28,7 @@ export const registerStatsIpc = (): void => {
   ipcMain.handle("stats:getPlayHistoryDaily", (_event, days: number) => getPlayHistoryDaily(days));
   ipcMain.handle("stats:getPlayHistoryHourly", () => getPlayHistoryHourly());
   ipcMain.handle("stats:getTopAlbums", (_event, limit: number) => getTopAlbums(limit));
-  ipcMain.handle("stats:getTopArtists", (_event, limit: number) => getTopArtists(limit));
+  ipcMain.handle("stats:getTopArtists", (_event, limit: number, source?: "local") =>
+    getTopArtists(limit, source),
+  );
 };

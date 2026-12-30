@@ -1,4 +1,4 @@
-import type { Track } from "@splayer/sdk";
+import { sample } from "es-toolkit";
 import { useAccountStore } from "@/stores/account";
 import { useMediaStore } from "@/stores/media";
 import { queueEntries } from "@/stores/queue";
@@ -18,32 +18,19 @@ export const useHeartMode = () => {
   const media = useMediaStore();
   const status = useStatusStore();
 
-  const canHeartMode = computed(
-    () =>
-      !!accounts.activeProviderId &&
-      !!getPlatformAdapter(accounts.activeProviderId)?.has("recommend", "heart"),
-  );
-
-  /**
-   * 进入当前平台的心动模式
-   * @param seed - 指定种子歌曲；缺省时取当前平台正在播放的歌曲，再退而取随机红心歌曲 id
-   */
-  const enterHeartMode = async (seed?: Track): Promise<void> => {
+  /** 使用当前平台的在播歌曲或随机红心歌曲开启心动模式 */
+  const enterHeartMode = useThrottleFn(async (): Promise<void> => {
     const provider = accounts.activeProviderId;
-    if (!provider) return;
-    const previousProvider = status.heartProvider;
-    if (previousProvider === provider) {
-      toast.info(t("player.heartMode.already"));
+    const adapter = getPlatformAdapter(provider);
+    const user = accounts.activeLibrary;
+    if (!provider || !adapter?.has("recommend", "heart") || !user) {
+      toast.info(t("home.quickActions.pluginRequired"), { icon: false });
       return;
     }
-    const user = accounts.activeLibrary;
-    const adapter = getPlatformAdapter(provider);
-    if (
-      !adapter?.has("recommend", "heart") ||
-      !user ||
-      (seed && (seed.source !== provider || seed.ownerId))
-    )
+    if (status.heartMode) {
+      toast.info(t("player.heartMode.already"), { icon: false });
       return;
+    }
     if (!user.isLoggedIn) {
       toast.warning(t("player.heartMode.needLogin"));
       return;
@@ -51,10 +38,9 @@ export const useHeartMode = () => {
     const session = user.session;
     const current = media.track;
     const previousQueue = queueEntries.value;
-    const selected =
-      seed ?? (current?.source === provider && !current.ownerId ? current : undefined);
+    const selected = current?.source === provider && !current.ownerId ? current : undefined;
     const id = ++requestId;
-    /** 加载期间用户可能已切歌、换号、退出旧心动队列或切换平台 */
+    /** 加载期间用户可能已切歌、换号、进入心动模式或切换平台 */
     const stale = () =>
       id !== requestId ||
       session.aborted ||
@@ -65,7 +51,7 @@ export const useHeartMode = () => {
             (entry, index) => !sameTrack(entry.track, queueEntries.value[index].track),
           ))) ||
       (media.track !== current && !sameTrack(media.track, current)) ||
-      status.heartProvider !== previousProvider;
+      status.heartMode;
     const loading = toast.loading(t("player.heartMode.loading"), { duration: 0 });
     try {
       if (
@@ -76,11 +62,7 @@ export const useHeartMode = () => {
       if (stale()) return;
       const playlistId = user.likedPlaylistId;
       const liked = user.likedPlaylistTracks;
-      const ids = selected || liked.length ? [] : [...user.likedSongIds];
-      const seedId =
-        selected?.id ??
-        liked[Math.floor(Math.random() * liked.length)]?.id ??
-        ids[Math.floor(Math.random() * ids.length)];
+      const seedId = selected?.id ?? sample(liked)?.id ?? sample([...user.likedSongIds]);
       if (!playlistId || !seedId) {
         toast.warning(t("player.heartMode.noSeed"));
         return;
@@ -113,7 +95,7 @@ export const useHeartMode = () => {
     } finally {
       loading.close();
     }
-  };
+  }, 800);
 
-  return { canHeartMode, enterHeartMode };
+  return { enterHeartMode };
 };

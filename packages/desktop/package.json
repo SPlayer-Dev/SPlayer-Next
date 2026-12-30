@@ -87,6 +87,7 @@
     "electron": "~44.10.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "es-toolkit": "^1.52.0",
     "happy-dom": "^21.0.4",
     "localforage": "^1.10.0",
     "lyric-dom": "^0.3.1",

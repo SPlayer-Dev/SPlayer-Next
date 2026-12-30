@@ -13,7 +13,6 @@ import { useDownloadStore } from "@/stores/download";
 import { useHeartMode } from "@/composables/useHeartMode";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
-import * as player from "@/core/player";
 import IconLucideListMusic from "~icons/lucide/list-music";
 import IconLucidePlus from "~icons/lucide/plus";
 import IconLucideChevronDown from "~icons/lucide/chevron-down";
@@ -32,19 +31,9 @@ const playlistStore = usePlaylistStore();
 const accounts = useAccountStore();
 const { activeLibrary, activeProviderId } = storeToRefs(accounts);
 const downloadStore = useDownloadStore();
-const { canHeartMode, enterHeartMode } = useHeartMode();
+const { enterHeartMode } = useHeartMode();
 const { sidebarCollapsed } = useResponsiveLayout();
 const settingsDialog = useSettingsDialog();
-
-/** 侧栏只切换当前浏览平台的心动模式 */
-const activeHeartMode = computed(
-  () => !!activeProviderId.value && status.heartProvider === activeProviderId.value,
-);
-/** 同一平台再次点击时退出，切换平台后按当前账号重新取曲 */
-const toggleHeartMode = useThrottleFn((): void => {
-  if (activeHeartMode.value) player.exitHeartMode();
-  else void enterHeartMode();
-}, 800);
 
 const sourceOptions = computed<SSelectOption[]>(() => [
   { value: "local", label: t("collection.localPlaylist") },
@@ -166,17 +155,18 @@ const subscribedItems = computed<SMenuItem[]>(() => {
   );
 });
 
-/** 「我喜欢」行尾显示当前平台的心动状态 */
+/** 「我喜欢」行尾提供心动模式入口，播放状态由播放器展示 */
 const renderHeartModeTrailing = () =>
   h(
     SButton,
     {
-      type: activeHeartMode.value ? "primary" : "default",
+      type: "primary",
       variant: "tertiary",
+      "aria-label": t("home.quickActions.heartMode.title"),
       size: 26,
       iconSize: 16,
       round: true,
-      onClick: toggleHeartMode,
+      onClick: enterHeartMode,
     },
     { icon: () => h(IconSpHeartMode) },
   );
@@ -206,7 +196,7 @@ const navItems = computed<SMenuItem[]>(() => {
       const entry = SIDEBAR_NAV_META[key];
       if (!entry || isNavFeatureOff(entry, systemSettings)) continue;
       const item: SMenuItem = { key, label: t(entry.labelKey), icon: markRaw(entry.icon) };
-      if (key === "/liked" && canHeartMode.value) item.trailing = renderHeartModeTrailing;
+      if (key === "/liked") item.trailing = renderHeartModeTrailing;
       if (key === "/download" && downloadStore.activeCount > 0)
         item.trailing = renderDownloadTrailing;
       items.push(item);

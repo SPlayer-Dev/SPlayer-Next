@@ -302,15 +302,16 @@ export const getTopAlbums = (limit: number): TopAlbum[] => {
 /**
  * 取本地与在线来源中最常播放的歌手
  * @param limit - 取前 N 条
+ * @param source - 传入 local 时只统计本地播放
  * @returns 歌手播放排行
  */
-export const getTopArtists = (limit: number): TopArtist[] => {
+export const getTopArtists = (limit: number, source?: "local"): TopArtist[] => {
   try {
     const rows = getDb()
       .prepare(
         `SELECT track_json, artist.value AS artist_json, COUNT(*) AS plays
          FROM play_history, json_each(play_history.track_json, '$.artists') artist
-         WHERE play_history.source != 'streaming'
+         WHERE play_history.source ${source === "local" ? "= 'local'" : "!= 'streaming'"}
            AND TRIM(COALESCE(json_extract(artist.value, '$.name'), '')) != ''
          GROUP BY play_history.source,
                   COALESCE(

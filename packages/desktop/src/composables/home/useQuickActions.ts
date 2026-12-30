@@ -1,3 +1,4 @@
+import { sample } from "es-toolkit";
 import { getPlatformAdapter } from "@/services/platform";
 import { useAccountStore } from "@/stores/account";
 import { useHeartMode } from "@/composables/useHeartMode";
@@ -16,7 +17,7 @@ export const useQuickActions = () => {
   const { t } = useI18n();
   const router = useRouter();
   const accounts = useAccountStore();
-  const { canHeartMode, enterHeartMode } = useHeartMode();
+  const { enterHeartMode } = useHeartMode();
   const { enterFmMode } = useFmMode();
 
   /** 试试手气 */
@@ -37,12 +38,18 @@ export const useQuickActions = () => {
       if (localTrack) await player.playNow(localTrack);
       return;
     }
-    const onlineTrack = online[Math.floor(Math.random() * online.length)];
+    const onlineTrack = sample(online);
     if (onlineTrack) await player.playNow(onlineTrack);
   }, 800);
 
-  /** 进入心动模式 */
-  const playHeartMode = useThrottleFn(() => enterHeartMode(), 800);
+  /** 打开每日推荐 */
+  const openDaily = () => {
+    if (getPlatformAdapter(accounts.activeProviderId)?.has("recommend", "daily")) {
+      void router.push("/daily");
+    } else {
+      toast.info(t("home.quickActions.pluginRequired"), { icon: false });
+    }
+  };
 
   /** 进入私人 FM */
   const playFm = useThrottleFn(() => enterFmMode(), 800);
@@ -55,36 +62,24 @@ export const useQuickActions = () => {
       desc: t("home.quickActions.luck.desc"),
       run: playLucky,
     },
-    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend", "daily")
-      ? [
-          {
-            icon: IconCalendarDays,
-            title: t("home.quickActions.daily.title"),
-            desc: t("home.quickActions.daily.desc"),
-            run: () => router.push("/daily"),
-          },
-        ]
-      : []),
-    ...(canHeartMode.value
-      ? [
-          {
-            icon: IconHeart,
-            title: t("home.quickActions.heartMode.title"),
-            desc: t("home.quickActions.heartMode.desc"),
-            run: playHeartMode,
-          },
-        ]
-      : []),
-    ...(getPlatformAdapter(accounts.activeProviderId)?.has("recommend", "radio")
-      ? [
-          {
-            icon: IconRadio,
-            title: t("home.quickActions.fm.title"),
-            desc: t("home.quickActions.fm.desc"),
-            run: playFm,
-          },
-        ]
-      : []),
+    {
+      icon: IconCalendarDays,
+      title: t("home.quickActions.daily.title"),
+      desc: t("home.quickActions.daily.desc"),
+      run: openDaily,
+    },
+    {
+      icon: IconHeart,
+      title: t("home.quickActions.heartMode.title"),
+      desc: t("home.quickActions.heartMode.desc"),
+      run: enterHeartMode,
+    },
+    {
+      icon: IconRadio,
+      title: t("home.quickActions.fm.title"),
+      desc: t("home.quickActions.fm.desc"),
+      run: playFm,
+    },
   ]);
 
   return { quickActions };

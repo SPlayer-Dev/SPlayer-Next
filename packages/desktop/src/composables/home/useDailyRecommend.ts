@@ -1,3 +1,4 @@
+import { randomInt } from "es-toolkit";
 import type { Track } from "@splayer/sdk";
 import { useAccountStore } from "@/stores/account";
 import { toast } from "@/composables/useToast";
@@ -33,12 +34,9 @@ const LOCAL_RANDOM_LIMIT = 50;
 /** hero 队列预览展示曲目数 */
 const HERO_PREVIEW_COUNT = 4;
 
-/** 随机下标 */
-const randomIndex = (length: number): number => Math.floor(Math.random() * length);
-
 /** 曲目组装成来源，空则返回 null */
 const toSource = (kind: HeroKind, tracks: Track[]): HeroSource | null =>
-  tracks.length > 0 ? { kind, featuredIndex: randomIndex(tracks.length), tracks } : null;
+  tracks.length > 0 ? { kind, featuredIndex: randomInt(tracks.length), tracks } : null;
 
 /**
  * 首页轮换展示个人日推、红心和本地曲目，未登录时可展示公开推荐
@@ -104,7 +102,7 @@ export const useDailyRecommend = () => {
     if (accounts.activeRecommendations?.isLoggedIn) kinds.push("daily");
     else if (accounts.activeRecommendations?.fetchGuestSongs) kinds.unshift("guest");
     if (accounts.activeLibrary?.likedPlaylistTracks.length) kinds.push("liked");
-    const start = kinds[0] === "guest" ? 0 : randomIndex(kinds.length);
+    const start = kinds[0] === "guest" ? 0 : randomInt(kinds.length);
     for (let offset = 0; offset < kinds.length; offset++) {
       const built = await tryBuild(kinds[(start + offset) % kinds.length]);
       if (current !== generation) return;

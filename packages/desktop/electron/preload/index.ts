@@ -1034,7 +1034,8 @@ const api = {
     // 取最常播放的专辑
     getTopAlbums: (limit: number) => ipcRenderer.invoke("stats:getTopAlbums", limit),
     // 取最常播放的歌手
-    getTopArtists: (limit: number) => ipcRenderer.invoke("stats:getTopArtists", limit),
+    getTopArtists: (limit: number, source?: "local") =>
+      ipcRenderer.invoke("stats:getTopArtists", limit, source),
   },
   hotkey: {
     getAll: () => ipcRenderer.invoke("hotkey:getAll"),

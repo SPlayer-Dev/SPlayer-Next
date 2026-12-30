@@ -27,6 +27,9 @@ interface Session {
   playingSince: number | null;
 }
 
+/** 仅在有效的本地播放记录写入时刷新首页排行 */
+export const localPlayRevision = ref(0);
+
 let session: Session | null = null;
 let installed = false;
 
@@ -51,6 +54,7 @@ const finalize = (): void => {
   session = null;
   if (listenedMs < MIN_RECORD_MS) return;
   window.api.stats.recordPlay({ track, startedAt, listenedMs });
+  if (track.source === "local") localPlayRevision.value++;
 };
 
 /**

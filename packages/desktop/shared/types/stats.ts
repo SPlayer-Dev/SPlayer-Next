@@ -123,5 +123,5 @@ export interface StatsApi {
   /** 取最常播放的专辑（按次数倒序） */
   getTopAlbums: (limit: number) => Promise<TopAlbum[]>;
   /** 取最常播放的歌手（按次数倒序） */
-  getTopArtists: (limit: number) => Promise<TopArtist[]>;
+  getTopArtists: (limit: number, source?: "local") => Promise<TopArtist[]>;
 }

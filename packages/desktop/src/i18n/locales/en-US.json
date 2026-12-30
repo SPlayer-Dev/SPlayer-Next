@@ -350,6 +350,7 @@
       "recent": "What to play today? Pick up your {count} recently played"
     },
     "quickActions": {
+      "pluginRequired": "Please use a plugin that supports this feature",
       "luck": {
         "title": "Feeling lucky",
         "desc": "Play a random track",
@@ -377,6 +378,8 @@
       "playCount": "Played {count} time | Played {count} times"
     },
     "recommend": {
+      "localTitle": "My Playlists",
+      "localSubtitle": "Recently updated local playlists",
       "title": "Made For You",
       "titleGuest": "Recommended Playlists",
       "subtitle": "Playlists handpicked for your taste",
@@ -387,10 +390,14 @@
       "subtitle": "Keeps recommending music for your taste"
     },
     "artists": {
+      "frequent": "Frequently Played Artists",
+      "localSubtitle": "From your local library",
       "title": "Artists",
       "subtitle": "Discover artists you may like"
     },
     "albums": {
+      "localTitle": "Album Picks",
+      "localSubtitle": "Explore random albums from your library",
       "title": "New Releases",
       "subtitle": "Freshly released albums"
     },
@@ -701,7 +708,7 @@
       "online": "Online"
     },
     "empty": {
-      "local": "No liked local songs yet — click the heart next to a song to add it",
+      "local": "No liked songs yet — click the heart next to a song to add it",
       "online": "No liked online songs yet"
     },
     "needLogin": "Sign in to view your online liked songs",

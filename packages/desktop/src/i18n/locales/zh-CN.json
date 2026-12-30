@@ -350,6 +350,7 @@
       "recent": "今天想听点什么？继续上次的 {count} 首最近播放吧"
     },
     "quickActions": {
+      "pluginRequired": "请使用支持此功能的插件",
       "luck": {
         "title": "试试手气",
         "desc": "随机播放一首",
@@ -377,6 +378,8 @@
       "playCount": "播放 {count} 次"
     },
     "recommend": {
+      "localTitle": "我的歌单",
+      "localSubtitle": "最近更新的本地歌单",
       "title": "专属歌单",
       "titleGuest": "推荐歌单",
       "subtitle": "为你量身定制的歌单精选",
@@ -387,10 +390,14 @@
       "subtitle": "持续推荐符合你的音乐口味"
     },
     "artists": {
+      "frequent": "常听歌手",
+      "localSubtitle": "来自你的本地曲库",
       "title": "歌手推荐",
       "subtitle": "发现你可能喜欢的音乐人"
     },
     "albums": {
+      "localTitle": "专辑推荐",
+      "localSubtitle": "随机探索曲库中的专辑",
       "title": "新碟上架",
       "subtitle": "新鲜出炉的专辑"
     },
@@ -701,7 +708,7 @@
       "online": "在线"
     },
     "empty": {
-      "local": "还没有收藏的本地歌曲，点击歌曲右侧的红心试试",
+      "local": "还没有收藏的歌曲，点击歌曲右侧的红心试试",
       "online": "还没有喜欢的在线音乐"
     },
     "needLogin": "登录后才能查看在线喜欢的音乐",

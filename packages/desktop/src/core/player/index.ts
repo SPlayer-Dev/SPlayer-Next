@@ -1,3 +1,4 @@
+import { clamp, randomInt } from "es-toolkit";
 import type {
   Platform,
   PlaybackContext,
@@ -25,6 +26,7 @@ import * as queue from "@/stores/queue";
 import * as fm from "./fm";
 import * as heart from "./heartMode";
 import * as playback from "@/services/playback";
+import { getPlatformAdapter } from "@/services/platform";
 import * as lyricLoader from "@/services/lyric/loader";
 import * as coverLoader from "@/services/coverLoader";
 import * as abLoop from "@/services/abLoop";
@@ -965,9 +967,8 @@ export const playFrom = async (
   const media = useMediaStore();
   leaveHeartMode(false);
   status.fmMode = false;
-  const start =
-    startIndex ?? (status.shuffleMode === "on" ? Math.floor(Math.random() * items.length) : 0);
-  const idx = Math.max(0, Math.min(start, items.length - 1));
+  const start = startIndex ?? (status.shuffleMode === "on" ? randomInt(items.length) : 0);
+  const idx = clamp(start, 0, items.length - 1);
   const isSameTrack = sameTrack(media.track, items[idx]);
   queue.setQueue(items, context);
   status.playIndex = idx;
@@ -1681,6 +1682,10 @@ export const initPlayer = async (): Promise<void> => {
     status.shuffleMode = queue.originalQueue.value ? "on" : "off";
     status.playIndex = queue.queueLength.value ? 0 : -1;
     status.position = 0;
+  } else if (resumed && !getPlatformAdapter(status.heartProvider)?.has("recommend", "heart")) {
+    // 原音源无法续推时，保留当前歌曲并恢复普通队列
+    status.heartMode = false;
+    status.restorePreviousQueue(status.currentTrack);
   }
   stopQueueIndexSync = watch(
     () => status.currentIndex,

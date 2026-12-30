@@ -40,12 +40,14 @@ const {
 /** 推荐内容：推荐歌单 / 雷达 / 歌手 / 新碟 */
 const {
   recommendPlaylists,
-  recommendTitle,
-  recommendSubtitle,
+  playlistHeading,
   radarPlaylists,
   artists,
   newAlbums,
-  load: loadDiscover,
+  localPlaylists,
+  localArtists,
+  localAlbums,
+  frequent,
 } = useHomeDiscover();
 
 onMounted(() => {
@@ -63,7 +65,7 @@ const recommendations = watch(
   ],
   () => {
     void loadHero();
-    void loadDiscover();
+    void accounts.activeDiscover?.load();
   },
   { immediate: true },
 );
@@ -76,19 +78,32 @@ const artistName = (track: Track): string => track.artists.map((artist) => artis
 /** 序号补零为两位 */
 const trackNo = (index: number): string => String(index + 1).padStart(2, "0");
 
-/** 打开歌单详情 */
-const openPlaylist = (item: CoverItem): void => {
-  navigateToPlaylist(item.id, { source: accounts.activeProviderId, name: item.title });
+/**
+ * 打开歌单详情，雷达歌单始终属于当前平台
+ * @param item - 歌单卡片
+ * @param local - 是否为本地歌单
+ */
+const openPlaylist = (item: CoverItem, local = false): void => {
+  navigateToPlaylist(item.id, {
+    source: local ? "local" : accounts.activeProviderId,
+    name: item.title,
+  });
 };
 
 /** 打开歌手页 */
 const openArtist = (item: CoverItem): void => {
-  navigateToArtist(item.title, { source: accounts.activeProviderId, artistId: item.id });
+  navigateToArtist(item.title, {
+    source: localArtists.value ? "local" : accounts.activeProviderId,
+    artistId: item.id,
+  });
 };
 
 /** 打开专辑页 */
 const openAlbum = (item: CoverItem): void => {
-  navigateToAlbum(item.title, { source: accounts.activeProviderId, albumId: item.id });
+  navigateToAlbum(item.title, {
+    source: localAlbums.value ? "local" : accounts.activeProviderId,
+    albumId: item.id,
+  });
 };
 </script>
 
@@ -175,10 +190,7 @@ const openAlbum = (item: CoverItem): void => {
         </div>
       </SCard>
       <!-- 快捷入口 -->
-      <section
-        class="grid gap-3"
-        :class="quickActions.length === 1 ? 'grid-cols-1' : 'grid-cols-4'"
-      >
+      <section class="grid grid-cols-4 gap-3">
         <SCard
           v-for="action in quickActions"
           :key="action.title"
@@ -251,10 +263,15 @@ const openAlbum = (item: CoverItem): void => {
       <!-- 推荐歌单 / 专属歌单 -->
       <section v-if="recommendPlaylists.length > 0" class="flex flex-col gap-3">
         <div>
-          <h3 class="text-lg font-semibold text-on-surface">{{ recommendTitle }}</h3>
-          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ recommendSubtitle }}</p>
+          <h3 class="text-lg font-semibold text-on-surface">{{ playlistHeading.title }}</h3>
+          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ playlistHeading.subtitle }}</p>
         </div>
-        <CoverList :items="recommendPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
+        <CoverList
+          :items="recommendPlaylists"
+          :virtual="false"
+          :gap="16"
+          @click="openPlaylist($event, localPlaylists)"
+        />
       </section>
       <!-- 雷达歌单 -->
       <section v-if="radarPlaylists.length > 0" class="flex flex-col gap-3">
@@ -267,8 +284,12 @@ const openAlbum = (item: CoverItem): void => {
       <!-- 歌手推荐 -->
       <section v-if="artists.length > 0" class="flex flex-col gap-3">
         <div>
-          <h3 class="text-lg font-semibold text-on-surface">{{ t("home.artists.title") }}</h3>
-          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.artists.subtitle") }}</p>
+          <h3 class="text-lg font-semibold text-on-surface">
+            {{ t(localArtists && frequent ? "home.artists.frequent" : "home.artists.title") }}
+          </h3>
+          <p class="mt-0.5 text-xs text-on-surface-variant/50">
+            {{ t(localArtists ? "home.artists.localSubtitle" : "home.artists.subtitle") }}
+          </p>
         </div>
         <CoverList
           :items="artists"
@@ -282,8 +303,12 @@ const openAlbum = (item: CoverItem): void => {
       <!-- 新碟上架 -->
       <section v-if="newAlbums.length > 0" class="flex flex-col gap-3">
         <div>
-          <h3 class="text-lg font-semibold text-on-surface">{{ t("home.albums.title") }}</h3>
-          <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.albums.subtitle") }}</p>
+          <h3 class="text-lg font-semibold text-on-surface">
+            {{ t(localAlbums ? "home.albums.localTitle" : "home.albums.title") }}
+          </h3>
+          <p class="mt-0.5 text-xs text-on-surface-variant/50">
+            {{ t(localAlbums ? "home.albums.localSubtitle" : "home.albums.subtitle") }}
+          </p>
         </div>
         <CoverList :items="newAlbums" :virtual="false" :gap="16" @click="openAlbum" />
       </section>

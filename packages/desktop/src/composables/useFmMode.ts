@@ -18,13 +18,15 @@ export const useFmMode = () => {
    */
   const enterFmMode = async (options?: RadioOptions): Promise<void> => {
     const provider = accounts.activeProviderId;
-    if (!provider) return;
+    const adapter = getPlatformAdapter(provider);
+    if (!provider || !adapter?.has("recommend", "radio")) {
+      toast.info(t("home.quickActions.pluginRequired"), { icon: false });
+      return;
+    }
     if (status.fmMode && fmProvider.value === provider && !options && hasFmTrack()) {
       toast.info(t("player.fm.already"));
       return;
     }
-    const adapter = getPlatformAdapter(provider);
-    if (!adapter?.has("recommend", "radio")) return;
     const account = accounts.getProfile(provider);
     if (adapter.auth && !account) {
       toast.warning(t("player.fm.needLogin"));

@@ -1,3 +1,4 @@
+import { sample } from "es-toolkit";
 import type { PlayStatsSummary } from "@shared/types/stats";
 import { useAccountStore } from "@/stores/account";
 import { useHistoryStore } from "@/stores/history";
@@ -20,9 +21,6 @@ interface SubtitlePick {
 
 /** 始终可用的纯问候语 */
 const PLAIN_KEYS = ["home.subtitle.plain1", "home.subtitle.plain2", "home.subtitle.plain3"];
-
-/** 随机取数组一项 */
-const pickRandom = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 
 /**
  * 首页头部数据：按时段问候语、随机副标题、右侧统计
@@ -116,7 +114,7 @@ export const useHomeHeader = () => {
   };
 
   /** 随机挑中的副标题 */
-  const subtitlePick = ref<SubtitlePick>({ key: pickRandom(PLAIN_KEYS) });
+  const subtitlePick = ref<SubtitlePick>({ key: sample(PLAIN_KEYS) });
 
   /** 副标题文案 */
   const greetingSub = computed(() => {
@@ -136,7 +134,7 @@ export const useHomeHeader = () => {
     } catch (error) {
       console.warn("[home] getStatsSummary failed:", error);
     }
-    subtitlePick.value = pickRandom(buildSubtitles());
+    subtitlePick.value = sample(buildSubtitles());
   };
 
   return { greetingTitle, greetingSub, headerStats, load };

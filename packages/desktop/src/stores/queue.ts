@@ -1,3 +1,4 @@
+import { shuffle } from "es-toolkit";
 import type {
   PlaybackContext,
   PlaybackQueueItem,
@@ -10,15 +11,6 @@ import localforage from "localforage";
 
 /** 持久化存储实例 */
 const db = localforage.createInstance({ name: "splayer", storeName: "queue" });
-
-/** Fisher-Yates 洗牌 */
-const shuffleArray = <T>(arr: T[]): T[] => {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-};
 
 type PersistedQueueItem = Track | PlaybackQueueItem;
 
@@ -431,8 +423,7 @@ export const shuffleQueue = (keepIndex: number): void => {
   }
   const keepTrack = currentQueue[safeIndex];
   const rest = currentQueue.filter((_, index) => index !== safeIndex);
-  shuffleArray(rest);
-  queueEntries.value = [keepTrack, ...rest];
+  queueEntries.value = [keepTrack, ...shuffle(rest)];
   save();
 };
 
