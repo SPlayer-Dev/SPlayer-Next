@@ -139,6 +139,7 @@
     "loadingMore": "加载更多评论...",
     "noMore": "已加载全部评论",
     "empty": "暂无评论",
+    "errorTitle": "加载评论失败",
     "noSource": "没有可用的评论来源",
     "location": "来自{location}",
     "expandReplies": "展开 {count} 条回复",

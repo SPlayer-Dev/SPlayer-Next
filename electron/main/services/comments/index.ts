@@ -131,7 +131,7 @@ const getNeteaseComments = async (args: MusicCommentQuery): Promise<MusicComment
   const { body } = await callNetease("comment_music", {
     id,
     type: NETEASE_RESOURCE_TYPE,
-    sortType: args.sort === "new" ? 3 : args.sort === "hot" ? 2 : 1,
+    sortType: args.sort === "new" ? 3 : args.sort === "hot" ? 2 : 99,
     pageNo: args.page,
     pageSize: args.limit,
     cursor: args.cursor || "-1",

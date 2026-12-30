@@ -139,6 +139,7 @@
     "loadingMore": "Loading more comments...",
     "noMore": "All comments loaded",
     "empty": "No comments yet",
+    "errorTitle": "Failed to load comments",
     "noSource": "No comment source available",
     "location": "From {location}",
     "expandReplies": "View {count} replies",
