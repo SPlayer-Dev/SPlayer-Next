@@ -19,13 +19,12 @@ export const coverTransitionActive = shallowRef(false);
 
 /**
  * 按稳定标识查找封面，卡片重新挂载后仍能匹配
- * 标识只含媒体类型与 ID，页面与服务器身份由 listPath 校验和主内容区作用域保证
  * @param scope - 主内容容器
  * @param key - 卡片声明的稳定标识
  * @returns 当前页面内的封面元素
  */
 const findCover = (scope: HTMLElement, key: string): HTMLElement | null =>
-  scope.querySelector<HTMLElement>(`[data-cover-key="${key}"]`);
+  scope.querySelector<HTMLElement>(`[data-cover-key="${CSS.escape(key)}"]`);
 
 /**
  * 记录本次点击的封面，路由守卫只在当前事件引发详情跳转时消费
@@ -69,6 +68,7 @@ export const installCoverTransitions = (
   restoreScroll: () => void,
 ): (() => void) => {
   captureEnabled = true;
+  const root = document.documentElement;
   let returnNavigation: CoverNavigation | null = null;
   let navigation: CoverNavigation | null = null;
   let targetRoute: RouteLocationNormalized | null = null;
@@ -86,8 +86,8 @@ export const installCoverTransitions = (
     releaseNavigation?.();
     releaseNavigation = null;
     for (const cover of covers) cover.removeAttribute("data-cover-shared");
-    document.documentElement.removeAttribute("data-cover-transition");
-    getScope()?.style.removeProperty("--cover-transition-radius");
+    root.removeAttribute("data-cover-transition");
+    root.style.removeProperty("--cover-transition-radius");
     covers = [];
     preview = null;
     coverTransitionActive.value = false;
@@ -121,7 +121,7 @@ export const installCoverTransitions = (
       !scope ||
       !document.startViewTransition ||
       document.hidden ||
-      document.documentElement.hasAttribute("data-player-transition")
+      root.hasAttribute("data-player-transition")
     ) {
       return;
     }
@@ -135,7 +135,8 @@ export const installCoverTransitions = (
 
     covers.push(cover);
     cover.setAttribute("data-cover-shared", "");
-    scope.style.setProperty("--cover-transition-radius", getComputedStyle(cover).borderRadius);
+    // 过渡伪元素从根节点继承圆角
+    root.style.setProperty("--cover-transition-radius", getComputedStyle(cover).borderRadius);
     if (entering) preview = current;
     coverTransitionActive.value = true;
 
@@ -143,7 +144,7 @@ export const installCoverTransitions = (
     const { promise: started, resolve: release } = Promise.withResolvers<void>();
     finishUpdate = committed.resolve;
     releaseNavigation = release;
-    document.documentElement.setAttribute("data-cover-transition", entering ? "enter" : "back");
+    root.setAttribute("data-cover-transition", entering ? "enter" : "back");
     const active = document.startViewTransition(async () => {
       release();
       if (releaseNavigation === release) releaseNavigation = null;

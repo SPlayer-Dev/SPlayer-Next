@@ -43,8 +43,19 @@ const slots = useSlots();
 const containerRef = shallowRef<HTMLElement | null>(null);
 /** 面板外层容器（用于高度过渡） */
 const tabsPaneWrapperRef = shallowRef<HTMLElement | null>(null);
-/** 高亮条样式（left/width） */
-const indicatorStyle = ref<Record<string, string>>({});
+/** 非等宽标签需要测量文字所在的实际位置 */
+const measuredIndicator = shallowRef<{ left: string; width: string }>();
+/** 分段标签等宽，按比例定位可保留缩放时的小数像素 */
+const indicatorStyle = computed(() => {
+  if (props.type !== "segment") return measuredIndicator.value;
+  const index = props.tabs.findIndex((tab) => tab.key === props.modelValue);
+  if (index < 0) return;
+  const count = props.tabs.length;
+  return {
+    left: `${(index / count) * 100}%`,
+    right: `${((count - index - 1) / count) * 100}%`,
+  };
+});
 /** 面板高度（animated=true 时参与过渡） */
 const panelHeight = ref<string>("auto");
 /** 切换方向：next（向后）/ prev（向前） */
@@ -62,35 +73,19 @@ const setTabRef = (key: string, el: unknown): void => {
 /** 当前是否有面板内容 */
 const hasContent = computed(() => props.modelValue !== undefined && !!slots[props.modelValue]);
 
-/** 同步高亮条：用 offset* 对齐 absolute 的 padding-box 基准，避免 border / padding 推算误差 */
+/** 测量普通标签的高亮条位置和宽度 */
 const updateIndicator = (): void => {
-  if (!containerRef.value) return;
+  if (props.type === "segment" || !containerRef.value) return;
   const active = props.modelValue === undefined ? undefined : tabRefs.value[props.modelValue];
   if (!active) {
-    indicatorStyle.value = {};
+    measuredIndicator.value = undefined;
     return;
   }
-  if (props.type === "bar") {
-    const barWidth = 24;
-    const center = active.offsetLeft + active.offsetWidth / 2;
-    indicatorStyle.value = {
-      left: `${center - barWidth / 2}px`,
-      width: `${barWidth}px`,
-    };
-  } else if (props.type === "segment") {
-    // 整盒覆盖当前 tab，上下/左右间距由 container 的 padding 自动决定，绝对对称
-    indicatorStyle.value = {
-      left: `${active.offsetLeft}px`,
-      top: `${active.offsetTop}px`,
-      width: `${active.offsetWidth}px`,
-      height: `${active.offsetHeight}px`,
-    };
-  } else {
-    indicatorStyle.value = {
-      left: `${active.offsetLeft}px`,
-      width: `${active.offsetWidth}px`,
-    };
-  }
+  const width = props.type === "bar" ? 24 : active.offsetWidth;
+  measuredIndicator.value = {
+    left: `${active.offsetLeft + (active.offsetWidth - width) / 2}px`,
+    width: `${width}px`,
+  };
 };
 
 /** 面板离场前：锁定当前高度，作为过渡起点 */
@@ -151,12 +146,7 @@ watch(
   },
 );
 
-onMounted(() => {
-  nextTick(updateIndicator);
-  if (containerRef.value) {
-    useResizeObserver(containerRef, () => nextTick(updateIndicator));
-  }
-});
+useResizeObserver(() => (props.type === "segment" ? null : containerRef.value), updateIndicator);
 
 /** 尺寸到样式 class 的映射（line / bar 用：tab 自带高度） */
 const sizeClasses: Record<string, string> = {
@@ -165,18 +155,11 @@ const sizeClasses: Record<string, string> = {
   large: "text-base h-10 px-3.5",
 };
 
-/** segment 外框总高度，与 SButton / SInput 同套：h-8/h-9/h-10 */
-const segmentOuterHeight: Record<string, string> = {
-  small: "h-8",
-  medium: "h-9",
-  large: "h-10",
-};
-
-/** segment 模式 tab 仅控制字号与水平 padding，高度交给外框 */
-const segmentTabClasses: Record<string, string> = {
-  small: "text-xs px-2.5",
-  medium: "text-sm px-3",
-  large: "text-base px-3.5",
+/** 分段标签的字号与外框高度 */
+const segmentClasses: Record<string, string> = {
+  small: "text-xs h-8",
+  medium: "text-sm h-9",
+  large: "text-base h-10",
 };
 
 /** 根据切换方向生成过渡 class */
@@ -208,7 +191,7 @@ const panelTransitionClasses = computed(() => {
     :class="[
       type === 'segment' && [
         'flex w-full gap-1 p-0.5 bg-on-surface/3 border border-solid border-on-surface/15',
-        segmentOuterHeight[size],
+        segmentClasses[size],
         round ? 'rounded-full' : 'rounded-lg',
       ],
       type === 'line' &&
@@ -219,11 +202,11 @@ const panelTransitionClasses = computed(() => {
     <div v-if="type === 'line'" class="absolute inset-x-0 bottom-0 h-0.5 bg-outline-variant/65" />
 
     <div
-      v-if="indicatorStyle.width"
+      v-if="indicatorStyle"
       :class="[
-        'absolute pointer-events-none transition-[left,width] duration-320 ease-[cubic-bezier(0.4,0,0.2,1)]',
+        'absolute pointer-events-none transition-[left,right,width] duration-320 ease-[cubic-bezier(0.4,0,0.2,1)]',
         type === 'segment'
-          ? ['bg-primary/12', round ? 'rounded-full' : 'rounded-md']
+          ? ['inset-y-0 m-0.5 bg-primary/12', round ? 'rounded-full' : 'rounded-md']
           : 'bottom-0.5 h-[3px] bg-primary rounded-full',
       ]"
       :style="indicatorStyle"
@@ -238,7 +221,7 @@ const panelTransitionClasses = computed(() => {
       :aria-disabled="tab.disabled ? 'true' : 'false'"
       class="relative z-1 inline-flex items-center justify-center whitespace-nowrap outline-none transition-colors duration-200"
       :class="[
-        type === 'segment' ? ['flex-1 h-full', segmentTabClasses[size]] : sizeClasses[size],
+        type === 'segment' ? 'flex-1 min-w-0 h-full px-1' : sizeClasses[size],
         tab.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
         modelValue === tab.key
           ? {
@@ -254,7 +237,7 @@ const panelTransitionClasses = computed(() => {
       ]"
       @click="select(tab)"
     >
-      <span>{{ tab.label ?? tab.key }}</span>
+      <span :class="{ truncate: type === 'segment' }">{{ tab.label ?? tab.key }}</span>
     </div>
   </div>
 

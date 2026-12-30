@@ -39,7 +39,8 @@ const contentActive = computed(
 const layout = ref(settings.player.layout);
 watch(
   () => settings.player.layout,
-  (value) => switchPlayerLayout(() => (layout.value = value)),
+  // 已跳过的过渡仍会调用更新回调，执行时只读取最新布局
+  () => switchPlayerLayout(() => (layout.value = settings.player.layout)),
   { flush: "sync" },
 );
 

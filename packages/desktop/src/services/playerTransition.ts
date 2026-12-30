@@ -71,6 +71,7 @@ export const switchPlayerLayout = (update: () => void): void => {
 
 /** 释放播放器快照和临时标记，取消尚未完成的封面匹配 */
 export const cancelPlayerTransition = (): void => {
+  skipLayoutTransition();
   const active = playerTransition.value;
   if (!active) return;
   playerTransition.value = null;
@@ -89,7 +90,6 @@ export const cancelPlayerTransition = (): void => {
  */
 export const setPlayerExpanded = (expanded: boolean): void => {
   cancelPlayerTransition();
-  skipLayoutTransition();
   const status = useStatusStore();
   if (status.isPlayerExpanded === expanded) return;
   const settings = useSettingsStore();

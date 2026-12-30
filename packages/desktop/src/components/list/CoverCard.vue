@@ -6,6 +6,8 @@ import { captureCover } from "@/services/coverTransition";
 export interface CoverCardProps {
   /** 卡片数据 */
   item: CoverItem;
+  /** 同页不同列表的封面过渡分组 */
+  coverGroup?: string;
   /** 类型：default / artist */
   type?: "default" | "artist";
   /** 封面圆角 class */
@@ -21,7 +23,7 @@ const props = withDefaults(defineProps<CoverCardProps>(), {
 
 const emit = defineEmits<{ click: [] }>();
 /** 稳定的封面标识：页面重新挂载后仍能匹配，不能用组件实例 ID */
-const coverKey = computed(() => `${props.type}:${props.item.id}`);
+const coverKey = computed(() => `${props.coverGroup ?? props.type}:${props.item.id}`);
 
 /** 记录封面后分发点击，由实际目标路由决定是否启用共享过渡 */
 const handleClick = (): void => {

@@ -270,6 +270,7 @@ const openAlbum = (item: CoverItem): void => {
           :items="recommendPlaylists"
           :virtual="false"
           :gap="16"
+          cover-group="playlist"
           @click="openPlaylist($event, localPlaylists)"
         />
       </section>
@@ -279,7 +280,13 @@ const openAlbum = (item: CoverItem): void => {
           <h3 class="text-lg font-semibold text-on-surface">{{ t("home.radar.title") }}</h3>
           <p class="mt-0.5 text-xs text-on-surface-variant/50">{{ t("home.radar.subtitle") }}</p>
         </div>
-        <CoverList :items="radarPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
+        <CoverList
+          :items="radarPlaylists"
+          :virtual="false"
+          :gap="16"
+          cover-group="radar"
+          @click="openPlaylist"
+        />
       </section>
       <!-- 歌手推荐 -->
       <section v-if="artists.length > 0" class="flex flex-col gap-3">
@@ -310,7 +317,13 @@ const openAlbum = (item: CoverItem): void => {
             {{ t(localAlbums ? "home.albums.localSubtitle" : "home.albums.subtitle") }}
           </p>
         </div>
-        <CoverList :items="newAlbums" :virtual="false" :gap="16" @click="openAlbum" />
+        <CoverList
+          :items="newAlbums"
+          :virtual="false"
+          :gap="16"
+          cover-group="album"
+          @click="openAlbum"
+        />
       </section>
     </div>
   </div>

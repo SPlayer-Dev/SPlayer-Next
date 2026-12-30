@@ -68,15 +68,19 @@ describe("封面共享过渡回归", () => {
     "%s 进入和返回时匹配原始导航，结束后清理状态",
     async (target) => {
       const { router, scope, start } = await setupNavigation();
+      const rootStyle = document.documentElement.style;
+      scope.querySelector<HTMLElement>("[data-cover-key]")!.style.borderRadius = "12px";
       captureCover(album, "cover");
       await router.push(target);
       await flushPromises();
       expect(getCoverPreview(target)?.title).toBe(album.title);
       expect(coverTransitionActive.value).toBe(true);
+      expect(rootStyle.getPropertyValue("--cover-transition-radius")).toBe("12px");
       expect(scope.querySelector("[data-cover-hero][data-cover-shared]")).not.toBeNull();
       start.mock.results[0].value.skipTransition();
       await flushPromises();
       expect(coverTransitionActive.value).toBe(false);
+      expect(rootStyle.getPropertyValue("--cover-transition-radius")).toBe("");
       expect(scope.querySelector("[data-cover-shared]")).toBeNull();
       await router.push("/");
       await flushPromises();

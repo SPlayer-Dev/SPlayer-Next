@@ -6,6 +6,8 @@ import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 export interface CoverListProps {
   /** 列表数据 */
   items: CoverItem[];
+  /** 同页不同列表的封面过渡分组 */
+  coverGroup?: string;
   /** 列表类型 */
   type?: "default" | "artist";
   /** 是否虚拟滚动 */
@@ -153,6 +155,7 @@ const getRowKey = (row: Row): string => row.id;
           :key="item.id"
           :item="item"
           :type="type"
+          :cover-group="coverGroup"
           :rounded="rounded"
           :fallback="fallback"
           @click="emit('click', item)"
@@ -175,6 +178,7 @@ const getRowKey = (row: Row): string => row.id;
       :key="item.id"
       :item="item"
       :type="type"
+      :cover-group="coverGroup"
       :rounded="rounded"
       :fallback="fallback"
       @click="emit('click', item)"

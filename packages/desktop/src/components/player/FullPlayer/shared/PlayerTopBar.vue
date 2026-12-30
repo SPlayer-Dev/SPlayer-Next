@@ -15,7 +15,7 @@ const LAYOUT_OPTIONS: { value: PlayerLayout; labelKey: string }[] = [
 const { t } = useI18n();
 const settings = useSettingsStore();
 const { immersive, onBarEnter, onBarLeave } = useFullPlayer();
-const { isFullscreen, toggleFullscreen } = useWindowControls();
+const { isBorderless, isFullscreen, toggleFullscreen } = useWindowControls();
 
 /** 布局弹层是否打开；打开期间顶栏保持可见 */
 const layoutPopoverOpen = ref(false);
@@ -33,7 +33,7 @@ const selectLayout = (layout: PlayerLayout): void => {
 <template>
   <div
     data-player-layout="top-bar"
-    class="absolute top-0 inset-x-0 h-14 z-10 app-drag-region transition-opacity duration-400 flex items-center justify-between px-3"
+    class="absolute top-0 inset-x-0 h-14 z-10 app-drag-region transition-opacity duration-400 flex items-center justify-between px-3 pt-2"
     :class="immersive && !layoutPopoverOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'"
     @mouseenter="onBarEnter"
     @mouseleave="onBarLeave"
@@ -42,7 +42,7 @@ const selectLayout = (layout: PlayerLayout): void => {
       <!-- 左侧内容 -->
       <slot name="left" />
     </div>
-    <div class="app-no-drag flex items-center gap-3">
+    <div class="app-no-drag flex items-center gap-2 sm:gap-3">
       <SPopover
         v-model:open="layoutPopoverOpen"
         trigger="click"
@@ -124,6 +124,7 @@ const selectLayout = (layout: PlayerLayout): void => {
           <IconLucideMaximize v-else />
         </template>
       </SButton>
+      <SDivider v-if="isBorderless" vertical cover />
       <WindowControls cover />
     </div>
   </div>
