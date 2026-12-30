@@ -32,8 +32,6 @@ export default defineConfig({
   ],
   test: {
     environment: "happy-dom",
-    // 颜色工具库的 ESM 内部导入未带扩展名，使用 Vite 解析而非 Node 直接加载
-    server: { deps: { inline: ["@material/material-color-utilities"] } },
     include: [
       "electron/**/*.spec.ts",
       "src/**/*.spec.ts",
