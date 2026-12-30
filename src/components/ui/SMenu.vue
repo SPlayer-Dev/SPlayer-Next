@@ -14,6 +14,8 @@ export interface SMenuItem {
   disabled?: boolean;
   /** group 类型的自定义渲染内容 */
   render?: () => VNode;
+  /** 折叠模式下是否保留该分组头部 */
+  showWhenCollapsed?: boolean;
   /** item 类型的行尾自定义内容 */
   trailing?: () => VNode;
 }
@@ -96,7 +98,7 @@ const handleSelect = (item: SMenuItem) => {
       <div
         v-else-if="item.type === 'group' && item.render"
         class="overflow-hidden transition-[max-height,opacity] duration-300"
-        :class="collapsed ? 'max-h-0 opacity-0' : 'max-h-11 opacity-100'"
+        :class="collapsed && !item.showWhenCollapsed ? 'max-h-0 opacity-0' : 'max-h-11 opacity-100'"
       >
         <component :is="item.render" />
       </div>
