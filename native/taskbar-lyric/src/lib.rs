@@ -103,6 +103,64 @@ pub(crate) fn take_valid_hwnd(hwnd_ptr: usize) -> Option<HWND> {
     }
 }
 
+#[napi(object)]
+pub struct JsTaskbarPosition {
+    pub top: i32,
+    pub height: i32,
+    pub width: i32,
+    pub screen_height: i32,
+}
+
+/// 直接读取歌词窗口所属任务栏的物理位置，不等待 UIA 工作线程
+#[napi]
+pub fn taskbar_position(hwnd_ptr: f64) -> Option<JsTaskbarPosition> {
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::WindowsAndMessaging::{
+            GW_OWNER, GetSystemMetrics, GetWindow, GetWindowRect, SM_CYSCREEN,
+        },
+    };
+
+    let hwnd = take_valid_hwnd(hwnd_ptr as usize)?;
+    let mut rect = RECT::default();
+    // Explorer 重启时 owner 暂时为空，等待服务重新嵌入
+    unsafe {
+        let owner = GetWindow(hwnd, GW_OWNER).ok()?;
+        GetWindowRect(owner, &raw mut rect).ok()?;
+        Some(JsTaskbarPosition {
+            top: rect.top,
+            height: rect.bottom - rect.top,
+            width: rect.right - rect.left,
+            screen_height: GetSystemMetrics(SM_CYSCREEN),
+        })
+    }
+}
+
+/// 按屏幕物理像素移动歌词窗口，保留合成面尺寸、焦点和任务栏层级
+#[napi]
+pub fn move_window(hwnd_ptr: f64, x: i32, y: i32) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    };
+
+    let Some(hwnd) = take_valid_hwnd(hwnd_ptr as usize) else {
+        return false;
+    };
+    // SAFETY: 句柄已校验，SWP_NOSIZE 和 SWP_NOZORDER 使尺寸和插入位置参数无效
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .is_ok()
+    }
+}
+
 // --- NAPI Watcher 绑定 ---
 
 #[napi(js_name = "UiaWatcher")]

@@ -11,6 +11,7 @@ import type { TaskbarLyricPosition } from "@shared/types/settings";
 import type {
   JsRect,
   JsTaskbarLayout,
+  JsTaskbarPosition,
   RegistryWatcher,
   TaskbarCreatedWatcher,
   TaskbarService,
@@ -51,6 +52,8 @@ interface ActiveWindowRegion {
 
 let activeWindowRegion: ActiveWindowRegion | null = null;
 let contentWidth: number | null = null;
+let slide: { layout: JsTaskbarLayout; position: JsTaskbarPosition; x: number } | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** 从设置读取当前歌词宽度（Win10 据此从 tasklist 划空间，Win11 忽略） */
 const resolveLyricWidth = (): number => {
@@ -139,18 +142,48 @@ const pickSpace = (layout: JsTaskbarLayout): PickedSpace | null => {
   return null;
 };
 
-/** 首次 applyLayout 成功后才 show 窗口——避免初始 3000x200 大窗口闪现 */
-let firstLayoutDone = false;
-
 /** 空间不足时安静隐藏窗口，避免残留旧位置的歌词残影 */
 const hideIfVisible = (win: BrowserWindow): void => {
+  activeWindowRegion = null;
   if (win.isVisible()) win.hide();
 };
 
-/** Rust 布局回调：把物理像素空间转为 DIP，<阈值则隐藏，≥阈值则 setBounds 并 show */
+/** 任务栏收起时只剩约 2 个物理像素，给缩放取整留出余量 */
+const parkIfCollapsed = (win: BrowserWindow, position: JsTaskbarPosition): boolean => {
+  if (position.screenHeight - position.top > 4) return false;
+  // 空数组会把形状重置为整窗。将裁剪区放到窗口外，并阻止迟到的内容宽度回报恢复命中区
+  activeWindowRegion = null;
+  win.setShape([{ x: -2, y: -2, width: 1, height: 1 }]);
+  if (!win.isVisible()) win.showInactive();
+  return true;
+};
+
+/** 扫描只提供横向空间，应用结果时重新读取位置，避免慢扫描把窗口拉回旧帧 */
 const applyLayout = (layout: JsTaskbarLayout): void => {
   const win = getTaskbarLyricWindow();
   if (!win) return;
+  const hwnd = Number(win.getNativeWindowHandle().readBigUInt64LE());
+  if (layout.extra.systemType === "win11" && nativeModule) {
+    const position = nativeModule.taskbarPosition(hwnd);
+    if (!position || position.height !== layout.space.left.height) {
+      slide = null;
+      hideIfVisible(win);
+      return;
+    }
+    // 滑动中 UIA 可能只看到部分图标，沿用同一尺寸下的横向布局，避免中途换侧
+    if (
+      refreshTimer &&
+      slide &&
+      position.width === slide.position.width &&
+      position.height === slide.position.height
+    ) {
+      layout = slide.layout;
+    }
+    slide = { layout, position, x: 0 };
+    if (parkIfCollapsed(win, position)) return;
+  } else {
+    slide = null;
+  }
 
   const picked = pickSpace(layout);
   if (!picked) {
@@ -170,7 +203,8 @@ const applyLayout = (layout: JsTaskbarLayout): void => {
   const leftMargin = store.get("taskbarLyric.leftMargin") ?? 0;
   const rightMargin = store.get("taskbarLyric.rightMargin") ?? 0;
   const availX = Math.round(rect.x / dpi) + leftMargin;
-  const availY = Math.round(rect.y / dpi);
+  const y = slide?.position.top ?? rect.y;
+  const availY = Math.round(y / dpi);
   const availWidth = Math.round(rect.width / dpi) - leftMargin - rightMargin;
   const availHeight = Math.round(rect.height / dpi);
 
@@ -184,6 +218,18 @@ const applyLayout = (layout: JsTaskbarLayout): void => {
   const windowWidth = autoMaxWidth ? availWidth : Math.min(maxWidth, availWidth);
   const windowX = anchor === "right" ? availX + availWidth - windowWidth : availX;
 
+  // 动画中只平移，避免逐帧重设窗口尺寸。横向位置包含用户边距和右锚定偏移
+  const bounds = { x: windowX, y: availY, width: windowWidth, height: availHeight };
+  const resize =
+    activeWindowRegion?.maxWidth !== windowWidth || activeWindowRegion.height !== availHeight;
+  if (slide && nativeModule) {
+    if (resize) win.setBounds(bounds);
+    slide.x = rect.x + Math.round((windowX - availX + leftMargin) * dpi);
+    if (!nativeModule.moveWindow(hwnd, slide.x, y) && !resize) win.setBounds(bounds);
+  } else {
+    win.setBounds(bounds);
+  }
+
   activeWindowRegion = {
     x: windowX,
     y: availY,
@@ -191,15 +237,8 @@ const applyLayout = (layout: JsTaskbarLayout): void => {
     height: availHeight,
     anchor,
   };
-  win.setBounds({ x: windowX, y: availY, width: windowWidth, height: availHeight });
   applyContentShape();
-
-  if (!firstLayoutDone) {
-    firstLayoutDone = true;
-    win.showInactive();
-  } else if (!win.isVisible()) {
-    win.showInactive();
-  }
+  if (!win.isVisible()) win.showInactive();
 
   win.webContents.send("taskbarLyric:layout", {
     isCentered: layout.extra.isCentered,
@@ -211,9 +250,36 @@ const applyLayout = (layout: JsTaskbarLayout): void => {
   });
 };
 
-/** Watcher 回调——任何任务栏相关变化都回到这里重算布局 */
+/** 请求工作线程扫描图标和托盘布局 */
 const onLayoutChange = (): void => {
   service?.update(resolveLyricWidth());
+};
+
+/** 任务栏位移不排队等待 UIA，停稳后再核对横向空间 */
+const onTrayChange = (): void => {
+  const win = getTaskbarLyricWindow();
+  if (!win || !slide || !nativeModule) return onLayoutChange();
+  const hwnd = Number(win.getNativeWindowHandle().readBigUInt64LE());
+  const position = nativeModule.taskbarPosition(hwnd);
+  clearTimeout(refreshTimer);
+  if (
+    !position ||
+    position.width !== slide.position.width ||
+    position.height !== slide.position.height
+  ) {
+    slide = null;
+    hideIfVisible(win);
+    return onLayoutChange();
+  }
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined;
+    onLayoutChange();
+  }, 150);
+  slide.position = position;
+  if (parkIfCollapsed(win, position)) return;
+  if (!activeWindowRegion || !nativeModule.moveWindow(hwnd, slide.x, position.top)) {
+    applyLayout(slide.layout);
+  }
 };
 
 /** 安全创建原生 watcher，失败只 warn 不中断启动 */
@@ -237,11 +303,14 @@ const startWatchers = (mod: TaskbarLyricNative): void => {
     () => new mod.RegistryWatcher(REG_SUBKEY_PERSONALIZE, onLayoutChange),
   );
   uiaWatcher = tryStart("UiaWatcher", () => new mod.UiaWatcher(onLayoutChange));
-  trayWatcher = tryStart("TrayWatcher", () => new mod.TrayWatcher(onLayoutChange));
+  trayWatcher = tryStart("TrayWatcher", () => new mod.TrayWatcher(onTrayChange));
 };
 
 /** 停止布局相关的四个 watcher（不包含 TaskbarCreatedWatcher） */
 const stopLayoutWatchers = (): void => {
+  clearTimeout(refreshTimer);
+  refreshTimer = undefined;
+  slide = null;
   advancedRegWatcher?.stop();
   advancedRegWatcher = null;
   themeRegWatcher?.stop();
@@ -346,7 +415,6 @@ export const createTaskbarLyricWindow = (): BrowserWindow | null => {
 
   taskbarLyricWindow.on("closed", () => {
     taskbarLyricWindow = null;
-    firstLayoutDone = false;
     activeWindowRegion = null;
     contentWidth = null;
     cleanupWatchers();

@@ -64,3 +64,16 @@ export interface JsTaskbarLayout {
   space: JsAvailableSpace
   extra: JsExtraLayoutInfo
 }
+
+export interface JsTaskbarPosition {
+  top: number
+  height: number
+  width: number
+  screenHeight: number
+}
+
+/** 按屏幕物理像素移动歌词窗口，保留合成面尺寸、焦点和任务栏层级 */
+export declare function moveWindow(hwndPtr: number, x: number, y: number): boolean
+
+/** 直接读取歌词窗口所属任务栏的物理位置，不等待 UIA 工作线程 */
+export declare function taskbarPosition(hwndPtr: number): JsTaskbarPosition | null
