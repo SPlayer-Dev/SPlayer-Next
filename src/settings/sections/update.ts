@@ -5,7 +5,7 @@ import { useUpdateStore } from "@/stores/update";
 
 export const updateSection: SettingSection = {
   id: "update",
-  visible: () => !IS_APPX,
+  visible: () => !IS_APPX && useUpdateStore().mode !== "disabled",
   items: [
     {
       key: "updateChannel",
