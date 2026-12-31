@@ -6,6 +6,7 @@ import type {
   SidebarPlaylistOrder,
   SpringPreset,
   PresetSettings,
+  SearchSettings,
 } from "@/types/settings";
 import {
   DEFAULT_LYRIC_FORMAT_ORDER,
@@ -127,6 +128,11 @@ export const useSettingsStore = defineStore(
       rememberCloseChoice: false,
       fontFamily: "",
       showPerformanceMonitor: false,
+    });
+
+    /** 搜索 */
+    const search = reactive<SearchSettings>({
+      retainQuery: false,
     });
 
     const systemMotion = usePreferredReducedMotion();
@@ -253,6 +259,7 @@ export const useSettingsStore = defineStore(
     const defaultPreferences = structuredClone({
       locale: locale.value,
       appearance: toRaw(appearance),
+      search: toRaw(search),
       player: toRaw(player),
       preset: toRaw(preset),
       lyric: toRaw(lyric),
@@ -263,6 +270,7 @@ export const useSettingsStore = defineStore(
       const defaults = structuredClone(defaultPreferences);
       locale.value = defaults.locale;
       Object.assign(appearance, defaults.appearance);
+      Object.assign(search, defaults.search);
       Object.assign(player, defaults.player);
       Object.assign(preset, defaults.preset);
       Object.assign(lyric, defaults.lyric);
@@ -453,6 +461,7 @@ export const useSettingsStore = defineStore(
     return {
       locale,
       appearance,
+      search,
       reducedMotion,
       player,
       preset,
@@ -472,7 +481,7 @@ export const useSettingsStore = defineStore(
   {
     persist: {
       storage: localStorage,
-      pick: ["locale", "appearance", "player", "preset", "lyric"],
+      pick: ["locale", "appearance", "search", "player", "preset", "lyric"],
       afterHydrate: ({ store }) => {
         const { lyric, appearance, player } = store as unknown as {
           lyric: LyricSettings;

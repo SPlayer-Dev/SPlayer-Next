@@ -120,6 +120,7 @@ describe("系统配置同步", () => {
     await settings.syncSystem();
     settings.appearance.closeAction = "quit";
     settings.player.outputDevice = "external";
+    settings.search.retainQuery = true;
     settings.isDesktopLyricOpen = true;
     mocks.reset.mockResolvedValue(structuredClone(defaultSystemConfig));
 
@@ -128,6 +129,7 @@ describe("系统配置同步", () => {
     settings.$persist();
     const saved = JSON.parse(localStorage.getItem("settings")!);
     expect(saved.appearance.closeAction).toBe("hide");
+    expect(saved.search.retainQuery).toBe(false);
     expect(saved.player.outputDevice).toBeNull();
     expect(saved.system).toBeUndefined();
     expect(saved.isDesktopLyricOpen).toBeUndefined();
