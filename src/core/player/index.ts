@@ -20,6 +20,7 @@ import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
 import { useHistoryStore } from "@/stores/history";
 import { useLibraryStore } from "@/stores/library";
+import { useUserStore } from "@/stores/user";
 import * as queue from "@/stores/queue";
 import * as fm from "./fm";
 import * as playback from "@/services/playback";
@@ -1626,6 +1627,7 @@ export const restoreLastTrack = async (): Promise<void> => {
     return;
   }
   const token = invalidatePlaybackOperation();
+  const restoreUserId = useUserStore().profile?.userId;
   playRequested = settings.system.player.autoPlay;
   const lastPosition = status.position;
   status.trackLoading = true;
@@ -1640,6 +1642,10 @@ export const restoreLastTrack = async (): Promise<void> => {
     });
     if (loaded.status === "cancelled") return;
     if (loaded.status === "loaded") {
+      // 冷启动恢复成功的在线曲目按本地真实时间临时置顶，未登录冷启动时不写入后续登录账号
+      if (restoreUserId !== undefined) {
+        void useHistoryStore().pinRestoredOnlineTrack(lastTrack, restoreUserId);
+      }
       if (loaded.source.cacheRequest)
         cacheScheduler.schedule(lastTrack.id, loaded.source.cacheRequest);
     } else {

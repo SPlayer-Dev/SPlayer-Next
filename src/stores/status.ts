@@ -90,6 +90,8 @@ export const useStatusStore = defineStore(
     const myPlaylistSource = ref<ContentScope>("local");
     /** 「我喜欢的音乐」页当前 tab */
     const likedPageTab = ref<ContentScope>("local");
+    /** 「播放历史」页当前 tab */
+    const historyPageTab = ref<ContentScope>("local");
     /** 设置弹窗上次手动选择的大分类 */
     const settingsCategory = ref("");
     /** 文件树宽度（px） */
@@ -182,6 +184,7 @@ export const useStatusStore = defineStore(
       searchPlatform,
       myPlaylistSource,
       likedPageTab,
+      historyPageTab,
       settingsCategory,
       folderTreeWidth,
       sortPreferences,
@@ -207,6 +210,7 @@ export const useStatusStore = defineStore(
         "searchPlatform",
         "myPlaylistSource",
         "likedPageTab",
+        "historyPageTab",
         "settingsCategory",
         "folderTreeWidth",
         "sortPreferences",

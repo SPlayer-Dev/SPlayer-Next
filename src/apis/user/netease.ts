@@ -1,7 +1,28 @@
-import type { Album, Artist, Playlist } from "@shared/types/player";
+import type { Album, Artist, Playlist, Track } from "@shared/types/player";
+import type { NeteaseSong } from "@shared/types/platform/netease";
 import type { UserSubcount } from "@/types/user";
 import { netease as neteaseApi } from "@/apis/netease";
-import { ensureOk, toAlbum, toArtist, toPlaylist, toSubcount } from "@/utils/format/netease";
+import {
+  ensureOk,
+  songToTrack,
+  toAlbum,
+  toArtist,
+  toPlaylist,
+  toSubcount,
+} from "@/utils/format/netease";
+
+/** 最近播放歌曲记录 */
+export interface RecentSongRecord {
+  /** 曲目信息 */
+  track: Track;
+  /** 最近一次播放时间（unix ms） */
+  playedAt: number;
+}
+
+interface RawRecentSongItem {
+  playTime?: number;
+  data?: NeteaseSong;
+}
 
 const PAGE_SIZE = 50;
 
@@ -108,4 +129,24 @@ export const fetchUserLevel = async (): Promise<number | undefined> => {
   const body = ensureOk(await neteaseApi.user_level());
   const level = body?.data?.level;
   return typeof level === "number" ? level : undefined;
+};
+
+/**
+ * 获取当前登录账号的最近播放歌曲
+ * @param limit - 最大返回条数
+ * @returns 按服务端返回顺序整理的播放记录
+ */
+export const fetchRecentSongs = async (limit = 300): Promise<RecentSongRecord[]> => {
+  const body = ensureOk(await neteaseApi.record_recent_song({ limit }));
+  const list = body?.data?.list;
+  if (!Array.isArray(list)) return [];
+  const records: RecentSongRecord[] = [];
+  for (const item of list as RawRecentSongItem[]) {
+    if (!item?.data?.id) continue;
+    records.push({
+      track: songToTrack(item.data),
+      playedAt: typeof item.playTime === "number" ? item.playTime : 0,
+    });
+  }
+  return records;
 };
