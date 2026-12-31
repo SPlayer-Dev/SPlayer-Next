@@ -1,12 +1,15 @@
 import { createCipheriv } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ fetch: vi.fn(), web: vi.fn() }));
+const api = vi.hoisted(() => ({ fetch: vi.fn(), web: vi.fn(), warn: vi.fn() }));
 vi.mock("@main/utils/proxy", () => ({ fetchWithProxy: api.fetch }));
+vi.mock("@main/utils/logger", () => ({ neteaseLog: { warn: api.warn } }));
 vi.mock("./webClient", () => ({ requestWithWebClient: api.web }));
 vi.mock("./device", () => ({ getAnonymousToken: () => "", getDeviceId: () => "device" }));
 
 import { eapiReqDecrypt } from "./crypto";
+import { OS_MAP } from "./config";
+import loginRefresh from "../modules/login_refresh";
 import { createRequest } from "./request";
 
 describe("平台请求协议与解析", () => {
@@ -93,6 +96,61 @@ describe("平台请求协议与解析", () => {
       const [, init] = api.fetch.mock.calls[0];
       expect(init.headers["User-Agent"]).toContain(expectedUa);
     }
+  });
+
+  const linuxIdentities: Record<string, string>[] = [
+    { ...OS_MAP.linux, osver: "Linux 7.3.9" },
+    ...(process.platform === "linux" ? [{}] : []),
+  ];
+  it.each(linuxIdentities)(
+    "Linux 登录续期使用完整 PC 客户端标识且不修改原会话",
+    async (identity) => {
+      const cookie: Record<string, string> = {
+        ...identity,
+        MUSIC_U: "old-session",
+        deviceId: "existing-device",
+        NMTID: "test-nmtid",
+      };
+      const original = { ...cookie };
+      const response = new Response('{"code":200}');
+      // 浏览器测试环境会屏蔽 Set-Cookie，模拟 Node 主进程的响应头读取
+      Object.defineProperty(response.headers, "getSetCookie", {
+        value: () => ["MUSIC_U=renewed-session; Path=/"],
+      });
+      api.fetch.mockResolvedValueOnce(response);
+
+      const renewed = await loginRefresh({ cookie }, createRequest);
+      const [url, init] = api.fetch.mock.calls[0];
+      const params = new URLSearchParams(init.body);
+      expect(url).toBe("https://interfacepc.music.163.com/eapi/login/token/refresh");
+      expect(eapiReqDecrypt(params.get("params")!)?.data).toMatchObject({
+        header: {
+          ...OS_MAP.pc,
+          MUSIC_U: "old-session",
+          deviceId: "existing-device",
+          NMTID: "test-nmtid",
+        },
+      });
+      expect(init.headers["User-Agent"]).toContain("NeteaseMusicDesktop");
+      expect(init.headers.Cookie).toContain("os=pc");
+      expect(renewed.body.cookie).toContain("MUSIC_U=renewed-session");
+      expect(cookie).toEqual(original);
+      expect(api.warn).not.toHaveBeenCalled();
+
+      await createRequest("/api/playlist/detail", { id: 1 }, { cookie });
+      expect(api.fetch.mock.calls[1][1].headers.Cookie).toContain("os=linux");
+    },
+  );
+
+  it("非 Linux 登录续期保持原客户端标识；无 MUSIC_U 时记录不含凭据的警告", async () => {
+    const cookie = { ...OS_MAP.osx, MUSIC_U: "test-session" };
+    const result = await loginRefresh({ cookie }, createRequest);
+    const [, init] = api.fetch.mock.calls[0];
+    const params = new URLSearchParams(init.body);
+    expect(eapiReqDecrypt(params.get("params")!)?.data).toMatchObject({ header: OS_MAP.osx });
+    expect(result.cookie).toEqual([]);
+    expect(result.body.cookie).toBe("");
+    expect(api.warn).toHaveBeenCalledExactlyOnceWith("登录续期未下发 MUSIC_U");
   });
 
   it("HTTP 200 的 HTML 错误页面不能伪装为成功响应", async () => {
