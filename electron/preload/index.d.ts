@@ -10,6 +10,7 @@ import {
 } from "@shared/types/settings";
 import { LibraryApi } from "@shared/types/library";
 import { NowPlayingApi } from "@shared/types/nowPlaying";
+import { MiniPlayerApi } from "@shared/types/miniPlayer";
 import { PluginsApi } from "@shared/types/plugin";
 import { ApisApi } from "@shared/types/apis";
 import { LyricsApi } from "@shared/types/lyrics";
@@ -79,6 +80,7 @@ declare global {
       library: LibraryApi;
       playlist: PlaylistApi;
       window: WindowApi;
+      mini: MiniPlayerApi;
       desktopLyric: DesktopLyricApi;
       dynamicIsland: DynamicIslandApi;
       taskbarLyric: TaskbarLyricApi;

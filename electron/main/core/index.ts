@@ -4,6 +4,7 @@ import {
   createMainWindow,
   restoreLyricWindows,
   getMainWindow,
+  getMiniWindow,
   focusMainWindow,
   getDesktopLyricWindow,
   getDynamicIslandWindow,
@@ -58,6 +59,7 @@ const logProcessMemory = (): void => {
   const windowPids = new Map<number, string>();
   const namedWindows: Array<[string, Electron.BrowserWindow | null]> = [
     ["main", getMainWindow()],
+    ["mini", getMiniWindow()],
     ["desktop-lyric", getDesktopLyricWindow()],
     ["dynamic-island", getDynamicIslandWindow()],
     ["taskbar-lyric", getTaskbarLyricWindow()],

@@ -4,6 +4,7 @@ import { registerConfigIpc } from "./config";
 import { registerLibraryIpc } from "./library";
 import { registerNowPlayingIpc } from "./nowPlaying";
 import { registerWindowIpc } from "./window";
+import { registerMiniIpc } from "./mini";
 import { registerPluginIpc } from "./plugin";
 import { registerApisIpc } from "./apis";
 import { registerLyricsIpc } from "./lyrics";
@@ -40,6 +41,7 @@ export const registerIpcHandlers = (onStartupComplete: () => void): void => {
   registerLibraryIpc();
   registerNowPlayingIpc();
   registerWindowIpc(onStartupComplete);
+  registerMiniIpc();
   registerPluginIpc();
   registerApisIpc();
   registerCloudIpc();
