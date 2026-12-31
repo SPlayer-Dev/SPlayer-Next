@@ -20,12 +20,12 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, HBITMAP, HGDIOBJ, SelectObject,
+    DeleteDC, DeleteObject, GdiFlush, HBITMAP, HGDIOBJ, SelectObject,
 };
 use windows::Win32::Storage::Xps::{PW_CLIENTONLY, PrintWindow};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, IsIconic, IsWindow, SC_MINIMIZE, WA_INACTIVE, WM_ACTIVATE, WM_SYSCOMMAND,
+    GetClientRect, IsIconic, IsWindow, SC_MINIMIZE, WM_SYSCOMMAND,
 };
 
 /// DWM 请求缩略图位图（lParam 低 32 位打包了请求尺寸，宽高顺序与常规相反）
@@ -212,13 +212,25 @@ unsafe fn capture_window_preview(hwnd: HWND) -> Option<HBITMAP> {
     }
 
     if let Some(byte_len) = expected_bgra_len(w, h) {
-        let snapshot = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), byte_len) }.to_vec();
+        let _ = unsafe { GdiFlush() };
+        let src = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), byte_len) };
         LAST_WINDOW_PREVIEW.with(|cell| {
-            *cell.borrow_mut() = Some(CoverData {
-                bgra: snapshot,
-                width: w,
-                height: h,
-            });
+            let mut guard = cell.borrow_mut();
+            match guard.as_mut() {
+                Some(preview) => {
+                    preview.bgra.resize(byte_len, 0);
+                    preview.bgra.copy_from_slice(src);
+                    preview.width = w;
+                    preview.height = h;
+                }
+                None => {
+                    *guard = Some(CoverData {
+                        bgra: src.to_vec(),
+                        width: w,
+                        height: h,
+                    });
+                }
+            }
         });
     }
     Some(hbmp)
@@ -253,12 +265,6 @@ unsafe extern "system" fn subclass_proc(
     _ref_data: usize,
 ) -> LRESULT {
     match msg {
-        WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
-            if let Some(hbmp) = unsafe { capture_window_preview(hwnd) } {
-                let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
-            }
-            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
-        }
         WM_SYSCOMMAND if (wparam.0 & 0xFFF0) as u32 == SC_MINIMIZE => {
             if let Some(hbmp) = unsafe { capture_window_preview(hwnd) } {
                 let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
@@ -310,9 +316,6 @@ pub fn enable(hwnd_ptr: f64) -> bool {
         let ok = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0).as_bool();
         if ok {
             TARGET_HWND.with(|cell| *cell.borrow_mut() = Some(hwnd));
-            if let Some(hbmp) = capture_window_preview(hwnd) {
-                let _ = DeleteObject(HGDIOBJ(hbmp.0));
-            }
         }
         ok
     }
