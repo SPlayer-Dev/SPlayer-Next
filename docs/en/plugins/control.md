@@ -259,9 +259,11 @@ Adds tracks to the playback queue.
 **Parameters:**
 
 - `tracks` (`Track[]`): 1–50 complete track objects
-- `position` (`"next" | "end"`): Optional; default `next` (after the current track), or `end`
+- `position` (`"next" | "end" | { beforeTrackId: string }`) defaults to `next` (after the current track). Use `end` to append.
 
-**Returns:** `Promise<{ count: number }>`, with the number of tracks submitted.
+Pass `{ beforeTrackId: track.id }` to insert before the first matching track after the current one. The player looks up the ID when it handles the request, starting at the front if no track is selected. If no upcoming track matches, the player skips the entire batch.
+
+**Returns:** `Promise<{ count: number }>`, with the number of tracks submitted. Use `getQueue()` to check the resulting queue.
 
 ```js
 const { tracks } = await splayer.music.searchLibrary("demo", 10);

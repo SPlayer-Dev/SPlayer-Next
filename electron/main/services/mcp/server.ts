@@ -9,6 +9,7 @@ import {
   searchOnline,
   searchLibrary,
   trackSchema,
+  queuePositionSchema,
   queueQuerySchema,
   onlineSearchSchema,
 } from "@main/services/music";
@@ -154,10 +155,10 @@ const createServer = (): McpServer => {
     {
       title: "添加到播放队列",
       description:
-        "将完整 Track 数组加入播放队列，一次最多 50 首。position 为 next（默认，插入当前歌曲之后）或 end（追加到队列末尾）。",
+        "一次提交 1–50 首完整 Track。position 为 next（默认，当前曲目之后）、end（队尾）或 { beforeTrackId }（指定待播曲目之前）。目标不在待播队列时跳过本次插入。count 为提交数量，可用 get_queue 核对结果。",
       inputSchema: {
         tracks: z.array(trackSchema).min(1).max(50),
-        position: z.enum(["next", "end"]).default("next"),
+        position: queuePositionSchema.default("next"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },

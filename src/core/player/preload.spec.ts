@@ -810,7 +810,7 @@ describe("交叉过渡的队列交接", () => {
   });
 });
 
-describe("列表播放起点", () => {
+describe("播放队列", () => {
   const tracks = ["a", "b", "c"].map((id) => ({ ...mocks.track, id }) as Track);
   const context: PlaybackContext = {
     originId: "playlist",
@@ -849,6 +849,34 @@ describe("列表播放起点", () => {
         },
       },
     });
+  });
+
+  it("按调整后的待播顺序定位目标，批量插入时去重并保留当前曲目", async () => {
+    const { useStatusStore } = await import("@/stores/status");
+    const queue = await import("@/stores/queue");
+    const { insertManyToQueue } = await import("./index");
+    const status = useStatusStore();
+    queue.setQueue(tracks, context);
+    status.playIndex = 0;
+    queue.moveInQueue(1, 2);
+    const d = { ...tracks[0], id: "d" };
+    const e = { ...tracks[0], id: "e" };
+
+    expect(insertManyToQueue([d, tracks[2], d, e], { beforeTrackId: "b" })).toBe(2);
+    expect(queue.queue.value.map(({ id }) => id)).toEqual(["a", "c", "d", "e", "b"]);
+    expect(status.currentTrack?.id).toBe("a");
+    expect(status.currentPlaybackContext).toEqual(context);
+  });
+
+  it.each(["a", "b", "missing"])("目标 %s 不在待播区时保持队列不变", async (beforeTrackId) => {
+    const { useStatusStore } = await import("@/stores/status");
+    const queue = await import("@/stores/queue");
+    const { insertManyToQueue } = await import("./index");
+    queue.setQueue(tracks);
+    useStatusStore().playIndex = 1;
+
+    expect(insertManyToQueue([{ ...tracks[0], id: "d" }], { beforeTrackId })).toBe(0);
+    expect(queue.queue.value).toEqual(tracks);
   });
 
   it.each([

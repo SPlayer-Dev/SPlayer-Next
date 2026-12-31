@@ -259,9 +259,11 @@ playFirst("demo").catch((error) => splayer.log.error(error));
 **参数：**
 
 - `tracks`（`Track[]`）：1–50 个完整曲目对象
-- `position`（`"next" | "end"`）：可选，默认 `next`（当前曲目之后），`end` 为队列末尾
+- `position`（`"next" | "end" | { beforeTrackId: string }`）：可选，默认 `next`（当前曲目之后），`end` 为队列末尾
 
-**返回：** `Promise<{ count: number }>`，`count` 为提交入队的曲目数。
+传入 `{ beforeTrackId: track.id }` 时，播放器从当前曲目的下一首开始查找，在首个 ID 匹配的曲目之前插入。未选中当前曲目时从队首查找。找不到目标时跳过整批插入。
+
+**返回：** `Promise<{ count: number }>`，`count` 为提交入队的曲目数。可用 `getQueue()` 核对实际队列。
 
 ```js
 const { tracks } = await splayer.music.searchLibrary("demo", 10);

@@ -4,6 +4,7 @@ import type {
   PlayerEvent,
   PlaybackFailure,
   PlaybackContext,
+  QueueInsertPosition,
   RepeatMode,
   ShuffleMode,
   Track,
@@ -1422,18 +1423,26 @@ export const insertToQueue = (
  * 批量插入曲目，一次性切片落盘，避免逐首插入的卡顿
  * 跳过队列中已存在的（含当前播放曲目）与传入列表内部的重复
  * @param items - 要插入的曲目
- * @param position - 插入到当前曲目之后或队列末尾
+ * @param position - 插入当前曲目之后、队尾或指定待播曲目之前，找不到待播目标时跳过整批
  * @param context - 播放来源上下文
  * @returns 实际插入的数量
  */
 export const insertManyToQueue = (
   items: readonly Track[],
-  position: "next" | "end" = "next",
+  position: QueueInsertPosition = "next",
   context?: PlaybackContext,
 ): number => {
   if (items.length === 0) return 0;
-  const status = useStatusStore();
-  const seen = new Set(queue.queue.value.map((track) => track.id));
+  const list = queue.queue.value;
+  const nextIndex = useStatusStore().playIndex + 1;
+  let insertAt = position === "end" ? list.length : nextIndex;
+  if (typeof position === "object") {
+    insertAt = list.findIndex(
+      (track, index) => index >= nextIndex && track.id === position.beforeTrackId,
+    );
+    if (insertAt === -1) return 0;
+  }
+  const seen = new Set(list.map((track) => track.id));
   const fresh: Track[] = [];
   for (const item of items) {
     if (seen.has(item.id)) continue;
@@ -1441,7 +1450,6 @@ export const insertManyToQueue = (
     fresh.push(item);
   }
   if (fresh.length === 0) return 0;
-  const insertAt = position === "end" ? queue.queue.value.length : status.playIndex + 1;
   queue.insertManyToQueue(fresh, insertAt, context);
   return fresh.length;
 };

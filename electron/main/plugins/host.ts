@@ -17,7 +17,12 @@ import {
 } from "./storage";
 import { playerControl } from "@main/services/playerControl";
 import { z } from "zod/v4";
-import { searchOnline, searchLibrary, trackSchema } from "@main/services/music";
+import {
+  searchOnline,
+  searchLibrary,
+  trackSchema,
+  queuePositionSchema,
+} from "@main/services/music";
 import { callPlatformApi } from "@main/services/platformApi";
 import { Notification } from "electron";
 import * as nowPlaying from "@main/services/nowPlaying";
@@ -160,7 +165,7 @@ export const dispatchHostCall = async (
       }
       case "player.addToQueue": {
         const tracks = z.array(trackSchema).min(1).max(50).parse(args[0]);
-        const position = z.enum(["next", "end"]).parse(args[1] ?? "next");
+        const position = queuePositionSchema.parse(args[1] ?? "next");
         playerControl.addToQueue(tracks, position);
         data = { count: tracks.length };
         break;
