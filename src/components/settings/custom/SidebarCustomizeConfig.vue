@@ -292,6 +292,7 @@ const handleConfirm = (): void => {
     myOnline: [...playlistOrder.value.myOnline],
     subscribed: [...playlistOrder.value.subscribed],
   };
+  status.myPlaylistSource = mySource.value;
   open.value = false;
 };
 

@@ -19,9 +19,12 @@ import IconLucidePlus from "~icons/lucide/plus";
 import IconLucideChevronDown from "~icons/lucide/chevron-down";
 import IconLucideEyeOff from "~icons/lucide/eye-off";
 import IconLucideSettings2 from "~icons/lucide/settings-2";
+import IconLucideHardDrive from "~icons/lucide/hard-drive";
+import IconLucideGlobe from "~icons/lucide/globe";
 import IconSpHeartMode from "~icons/sp/heart-mode";
 import SButton from "@/components/ui/SButton.vue";
 import SPopselect from "@/components/ui/SPopselect.vue";
+import STooltip from "@/components/ui/STooltip.vue";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -46,6 +49,21 @@ const sourceOptions = computed<SSelectOption[]>(() => [
   { value: "online", label: t("collection.onlinePlaylist") },
 ]);
 
+/** 当前「我的歌单」来源的展示名称 */
+const sourceLabel = computed(
+  () => sourceOptions.value.find((option) => option.value === status.myPlaylistSource)?.label ?? "",
+);
+
+/** 当前「我的歌单」来源的图标 */
+const sourceIcon = computed(() =>
+  status.myPlaylistSource === "local" ? IconLucideHardDrive : IconLucideGlobe,
+);
+
+/** 切换「我的歌单」来源 */
+const handleSourceChange = (value: string | number | boolean): void => {
+  status.myPlaylistSource = value as ContentScope;
+};
+
 const createDialogOpen = ref(false);
 const createMode = ref<ContentScope>("local");
 
@@ -60,9 +78,45 @@ const handleCreated = (playlistId: string, scope: ContentScope): void => {
   router.push(`/collection/${scope === "local" ? "local" : "netease"}/playlist/${playlistId}`);
 };
 
-/** 我的歌单分组头部 */
-const renderMyHeader = () =>
-  h("div", { class: "flex items-center justify-between gap-2 pl-3 pr-1 min-h-10" }, [
+/** 我的歌单分组头部，折叠时保留紧凑的来源切换入口 */
+const renderMyHeader = () => {
+  if (sidebarCollapsed.value) {
+    return h(
+      STooltip,
+      { content: sourceLabel.value, side: "right", sideOffset: 12, closeOnClick: true },
+      {
+        default: () =>
+          h("div", { class: "flex items-center justify-center" }, [
+            h(
+              SPopselect,
+              {
+                modelValue: status.myPlaylistSource,
+                options: sourceOptions.value,
+                side: "right",
+                align: "start",
+                sideOffset: 8,
+                "onUpdate:modelValue": handleSourceChange,
+              },
+              {
+                trigger: () =>
+                  h(
+                    SButton,
+                    {
+                      variant: "ghost",
+                      size: 40,
+                      iconSize: 20,
+                      class: "w-full",
+                      "aria-label": sourceLabel.value,
+                    },
+                    { icon: () => h(sourceIcon.value) },
+                  ),
+              },
+            ),
+          ]),
+      },
+    );
+  }
+  return h("div", { class: "flex items-center justify-between gap-2 pl-3 pr-1 min-h-10" }, [
     h(
       SPopselect,
       {
@@ -70,7 +124,7 @@ const renderMyHeader = () =>
         options: sourceOptions.value,
         side: "bottom",
         align: "start",
-        "onUpdate:modelValue": (value) => (status.myPlaylistSource = value as ContentScope),
+        "onUpdate:modelValue": handleSourceChange,
       },
       {
         trigger: () =>
@@ -93,6 +147,7 @@ const renderMyHeader = () =>
       { icon: () => h(IconLucidePlus, { class: "size-3.5" }) },
     ),
   ]);
+};
 
 /** 「收藏的歌单」分组头部 */
 const renderSubscribedHeader = () =>
@@ -225,7 +280,12 @@ const menuItems = computed<SMenuItem[]>(() => {
   if ((showMy || showSubscribed) && items[items.length - 1]?.type !== "divider")
     items.push({ key: "divider-playlist", type: "divider" });
   if (showMy) {
-    items.push({ key: "my-playlist-group", type: "group", render: renderMyHeader });
+    items.push({
+      key: "my-playlist-group",
+      type: "group",
+      render: renderMyHeader,
+      showWhenCollapsed: true,
+    });
     items.push(...myPlaylistItems.value);
   }
   if (showSubscribed) {
