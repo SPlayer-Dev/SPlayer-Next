@@ -19,6 +19,9 @@ const theme = useThemeStore();
 const update = useUpdateStore();
 const { isBorderless } = useWindowControls();
 
+/** 唤起独立的迷你播放器 */
+const openMini = (): void => window.api.mini.open();
+
 /** 界面缩放弹窗开关 */
 const uiZoomOpen = ref(false);
 
@@ -99,6 +102,17 @@ const onMenuSelect = (key: string): void => {
     <!-- 右侧 -->
     <div class="flex items-center gap-2 sm:gap-3 shrink-0">
       <NavUser />
+      <SButton
+        class="app-no-drag shrink-0"
+        variant="tertiary"
+        circle
+        :size="40"
+        :title="t('mini.title')"
+        :aria-label="t('mini.title')"
+        @click="openMini"
+      >
+        <template #icon><IconLucidePictureInPicture2 /></template>
+      </SButton>
       <SDropdownMenu :items="menuItems" @select="onMenuSelect">
         <template #trigger>
           <SButton class="app-no-drag shrink-0" variant="tertiary" circle :size="40">

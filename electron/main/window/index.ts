@@ -5,6 +5,7 @@ import { createDynamicIslandWindow } from "./dynamicIsland";
 import { createTaskbarLyricWindow } from "./taskbarLyric";
 
 export { createWindow } from "./create";
+export { getMiniWindow } from "./mini";
 export {
   createMainWindow,
   getMainWindow,

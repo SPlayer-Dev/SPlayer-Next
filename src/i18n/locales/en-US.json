@@ -513,6 +513,22 @@
       "settings": "Streaming settings"
     }
   },
+  "mini": {
+    "title": "Mini Player",
+    "compact": "Compact view",
+    "art": "Artwork view",
+    "main": "Show or hide main window",
+    "pin": "Keep on top",
+    "unpin": "Unpin window",
+    "empty": "Nothing playing",
+    "like": "Like",
+    "unlike": "Unlike",
+    "volume": "Volume",
+    "position": "Position",
+    "width": "Window width",
+    "lyrics": "Lyrics",
+    "queue": "Queue"
+  },
   "player": {
     "prev": "Previous",
     "next": "Next",

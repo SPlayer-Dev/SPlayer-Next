@@ -8,6 +8,7 @@ import {
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { getCurrentTime } from "@/services/playback";
+import { prepareAmllLines } from "@/utils/lyric/amll";
 import "@applemusic-like-lyrics/core/style.css";
 
 const props = withDefaults(
@@ -83,33 +84,7 @@ const isPreviousHidden = ref(false);
 const nextFrame = (): Promise<void> =>
   new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
-// 处理多语言显隐及音译偏好的本地高效清洗
-const processedLyrics = computed(() => {
-  if (!props.lyricLines) return [];
-  return props.lyricLines.map((line) => {
-    const hasWordRoman = line.words.some((w) => Boolean(w.romanWord?.trim()));
-    const showWordRomanForLine = props.showWordRomanization && hasWordRoman;
-    const showLineRomanForLine = props.showRomanization && !showWordRomanForLine;
-    const newLine = {
-      ...line,
-      translatedLyric: props.showTranslation ? line.translatedLyric : "",
-      romanLyric: showLineRomanForLine ? line.romanLyric : "",
-    };
-    if (line.words) {
-      newLine.words = line.words.map((word) => {
-        const newWord = { ...word };
-        if (!props.showWordRomanization) {
-          delete newWord.romanWord;
-        }
-        if (!props.showRuby) {
-          delete newWord.ruby;
-        }
-        return newWord;
-      });
-    }
-    return newLine;
-  });
-});
+const processedLyrics = computed(() => prepareAmllLines(props.lyricLines ?? [], props));
 
 // 行点击事件回调
 const handleLineClick = (event: Event) => {

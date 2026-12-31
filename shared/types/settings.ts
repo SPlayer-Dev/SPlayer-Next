@@ -1,4 +1,5 @@
 import type { PluginsConfig, PluginQuality } from "./plugin";
+import type { MiniWindowState } from "./miniPlayer";
 import type { HotkeyBindingsMap } from "./hotkey";
 import type { DownloadLyricFormat, DownloadFolderScheme } from "./download";
 
@@ -425,6 +426,7 @@ export interface TaskbarLyricWindowState {
 /** 窗口几何状态 */
 export interface WindowStates {
   main: MainWindowState;
+  miniPlayer: MiniWindowState;
   desktopLyric: DesktopLyricWindowState;
   dynamicIsland: DynamicIslandWindowState;
   taskbarLyric: TaskbarLyricWindowState;

@@ -49,6 +49,7 @@ import type {
 } from "@shared/types/playlist";
 import type { CjkTransformMode } from "@shared/types/opencc";
 import type { DownloadTrackIdentity } from "@shared/types/download";
+import type { MiniPlayerApi } from "@shared/types/miniPlayer";
 import type {
   AutoMixComponentStatus,
   AutoMixComponentId,
@@ -457,6 +458,20 @@ const api = {
     hide: () => ipcRenderer.send("window:hide"),
     quit: () => ipcRenderer.send("window:quit"),
   },
+  mini: {
+    open: () => ipcRenderer.send("mini:open"),
+    close: () => ipcRenderer.send("mini:close"),
+    toggleMain: () => ipcRenderer.send("mini:toggleMain"),
+    layout: (patch) => ipcRenderer.invoke("mini:layout", patch),
+    command: (action) => ipcRenderer.send("mini:command", action),
+    onControls: (callback) => subscribe("mini:controls", callback),
+    onQueue: (callback) => subscribe("mini:queue", callback),
+    onConnected: (callback) => subscribe("mini:connected", callback),
+    onCommand: (callback) => subscribe("mini:command", callback),
+    sendControls: (data) => ipcRenderer.send("mini:controls", data),
+    sendQueue: (data) => ipcRenderer.send("mini:queue", data),
+    connect: () => ipcRenderer.send("mini:connect"),
+  } satisfies MiniPlayerApi,
   desktopLyric: {
     // 订阅桌面歌词配置变化
     onConfigChange: (callback: (config: DesktopLyricSettings) => void) =>

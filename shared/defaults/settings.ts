@@ -177,6 +177,7 @@ export const defaultSystemConfig: SystemConfig = {
     registerOrpheusProtocol: false,
   },
   windowStates: {
+    miniPlayer: { x: null, y: null, width: 360, view: "compact", pinned: true },
     main: {
       width: 1280,
       height: 800,

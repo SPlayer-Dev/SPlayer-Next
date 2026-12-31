@@ -513,6 +513,22 @@
       "settings": "流媒体配置"
     }
   },
+  "mini": {
+    "title": "迷你播放器",
+    "compact": "收起为小卡片",
+    "art": "展开封面",
+    "main": "显示或隐藏主窗口",
+    "pin": "窗口置顶",
+    "unpin": "取消置顶",
+    "empty": "暂无播放",
+    "like": "喜欢",
+    "unlike": "取消喜欢",
+    "volume": "音量",
+    "position": "播放进度",
+    "width": "窗口宽度",
+    "lyrics": "歌词",
+    "queue": "待播清单"
+  },
   "player": {
     "prev": "上一首",
     "next": "下一首",
