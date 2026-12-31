@@ -16,6 +16,7 @@ features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_Xps",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ]
