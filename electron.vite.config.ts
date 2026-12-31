@@ -97,6 +97,7 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           index: resolve(__dirname, "index.html"),
+          mini: resolve(__dirname, "windows/mini/index.html"),
           "desktop-lyric": resolve(__dirname, "windows/desktop-lyric/index.html"),
           "dynamic-island": resolve(__dirname, "windows/dynamic-island/index.html"),
           "taskbar-lyric": resolve(__dirname, "windows/taskbar-lyric/index.html"),

@@ -1,0 +1,363 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  font: 14px var(--app-font);
+  color: #fff;
+  user-select: none;
+  background: #202026;
+}
+main {
+  --base: color-mix(in srgb, var(--tint) 42%, #090910);
+  --ease: 240ms cubic-bezier(0.22, 0.8, 0.2, 1);
+  position: relative;
+  height: 100vh;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 0 0, #ffffff1c, transparent 78%), var(--base);
+  transition: background-color 380ms;
+}
+button,
+input {
+  app-region: no-drag;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.drag {
+  app-region: drag;
+  flex: 1;
+}
+button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font-size: 17px;
+  border-radius: 50%;
+  background: none;
+  transition:
+    background-color 160ms,
+    scale 140ms,
+    opacity 180ms;
+}
+button:hover,
+button[aria-pressed="true"],
+button[aria-expanded="true"] {
+  background: #ffffff26;
+}
+button:active {
+  scale: 0.92;
+}
+:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.cover-button {
+  position: absolute;
+  top: 49px;
+  left: 19px;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: 9px;
+  box-shadow: 0 4px 12px #0002;
+  transition: all var(--ease);
+}
+.compact .cover-button {
+  top: 11px;
+  left: 11px;
+  width: 58px;
+  height: 58px;
+}
+.artwork .cover-button {
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vw;
+  border-radius: 0;
+  box-shadow: none;
+}
+.wash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    #0006,
+    transparent 17%,
+    transparent 39%,
+    #0008 53%,
+    color-mix(in srgb, var(--base) 95%, transparent) 75%,
+    var(--base) 78%
+  );
+  transition:
+    opacity var(--ease),
+    background-color 380ms;
+}
+.artwork .wash {
+  opacity: 1;
+}
+header,
+footer,
+.transport,
+.metadata,
+.times {
+  display: flex;
+  align-items: center;
+}
+header,
+footer,
+.transport,
+.metadata,
+.seek {
+  position: absolute;
+}
+header {
+  inset: 0 0 auto;
+  padding: 7px 10px;
+  gap: 4px;
+  app-region: drag;
+  height: 46px;
+}
+header button,
+.dismiss {
+  background: #16161a70;
+  font-size: 16px;
+}
+header button:hover,
+header button[aria-pressed="true"] {
+  background: #ffffffed;
+  color: #222;
+}
+.dismiss {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  width: 23px;
+  height: 23px;
+  font-size: 14px;
+}
+.artwork header,
+.dismiss {
+  opacity: 0;
+  transition: opacity 200ms;
+}
+main:hover header,
+main:hover .dismiss,
+main:focus-within header,
+.dismiss:focus-visible {
+  opacity: 1;
+}
+.metadata {
+  top: 49px;
+  height: 52px;
+  left: 84px;
+  right: 16px;
+  gap: 10px;
+  transition: all var(--ease);
+}
+.labels {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+.labels > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.labels strong {
+  font-size: 16px;
+  font-weight: 650;
+}
+.labels span {
+  opacity: 0.73;
+  font-size: 13px;
+}
+.compact .metadata {
+  top: 0;
+  height: 80px;
+  left: 81px;
+  right: 111px;
+}
+.compact .labels strong {
+  font-size: 14px;
+}
+.compact .labels span {
+  font-size: 12px;
+}
+.artwork .metadata {
+  top: calc(100% - 209px);
+  left: 22px;
+  text-shadow: 0 1px 8px #0004;
+}
+.artwork .labels strong {
+  font-size: 20px;
+}
+.artwork .labels span {
+  font-size: 14px;
+}
+.love {
+  font-size: 22px;
+}
+.love[aria-pressed="true"] {
+  background: none;
+  color: #ff748e;
+}
+.seek {
+  bottom: 121px;
+  left: 22px;
+  right: 22px;
+}
+.times {
+  justify-content: space-between;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+input[type="range"] {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 20px;
+  background: transparent;
+}
+input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #ffffffe6 var(--fill, 0%), #ffffff38 var(--fill, 0%));
+}
+input::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0;
+}
+input:hover::-webkit-slider-thumb,
+input:focus-visible::-webkit-slider-thumb,
+.menu input::-webkit-slider-thumb {
+  opacity: 1;
+}
+.compact .seek {
+  bottom: -7px;
+  left: 0;
+  right: 0;
+}
+.transport {
+  left: 7%;
+  right: 7%;
+  bottom: 58px;
+  justify-content: space-between;
+}
+.previous,
+.next {
+  width: 44px;
+  height: 44px;
+  font-size: 23px;
+}
+.play svg *,
+.previous svg *,
+.next svg * {
+  fill: currentColor;
+}
+.play {
+  background: #fff;
+  color: #18181f;
+  width: 52px;
+  height: 52px;
+  font-size: 24px;
+}
+.play:hover {
+  background: #ffffffdb;
+}
+.compact .transport {
+  left: auto;
+  right: 7px;
+  bottom: 22px;
+}
+.compact .play {
+  width: 36px;
+  height: 36px;
+  font-size: 17px;
+}
+.compact .previous,
+.compact .next {
+  width: 32px;
+  height: 32px;
+  font-size: 17px;
+}
+.compact .previous {
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    width 180ms,
+    opacity 180ms;
+}
+.compact:is(:hover, :focus-within) .previous {
+  width: 32px;
+  opacity: 1;
+}
+.compact:is(:hover, :focus-within) .metadata {
+  right: 143px;
+}
+footer {
+  bottom: 12px;
+  left: 23px;
+  right: 16px;
+  gap: 8px;
+  font-size: 17px;
+}
+footer svg {
+  flex: none;
+}
+footer input {
+  margin-right: 8px;
+}
+footer button {
+  font-size: 19px;
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: #0003;
+  app-region: no-drag;
+}
+.menu {
+  position: absolute;
+  bottom: 54px;
+  right: 14px;
+  width: 214px;
+  padding: 15px;
+  border: 1px solid #ffffff21;
+  border-radius: 14px;
+  font-size: 13px;
+  background: #222228;
+  box-shadow: 0 8px 38px #0004;
+}
+.menu label {
+  display: grid;
+  gap: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
