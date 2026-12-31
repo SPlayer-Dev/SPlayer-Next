@@ -557,6 +557,9 @@
       "currentPick": "已手动选择：{name}（{platform}）",
       "restoreAuto": "恢复自动匹配",
       "preferenceIgnored": "已手动选择歌词",
+      "writeTag": "写入标签",
+      "overwriteHint": "将替换「{file}」中的内嵌歌词，其他标签保持不变",
+      "confirmWrite": "确认写入",
       "apply": "使用此歌词"
     },
     "lyricCredit": "歌词制作",

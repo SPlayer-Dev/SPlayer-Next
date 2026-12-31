@@ -557,6 +557,9 @@
       "currentPick": "Manually selected: {name} ({platform})",
       "restoreAuto": "Restore auto match",
       "preferenceIgnored": "Lyrics manually selected",
+      "writeTag": "Write to file",
+      "overwriteHint": "Replace the embedded lyrics in “{file}” and keep all other tags.",
+      "confirmWrite": "Confirm write",
       "apply": "Use these lyrics"
     },
     "lyricCredit": "Lyrics by",
