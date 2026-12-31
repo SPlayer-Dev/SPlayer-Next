@@ -14,6 +14,14 @@ export const DEFAULT_LYRIC_FORMAT_ORDER: readonly LyricFormat[] = [
   "srt",
 ];
 
+/** 播放页和迷你播放器共用的辅助歌词显示偏好 */
+export interface LyricDisplayOptions {
+  showTranslation: boolean;
+  showRomanization: boolean;
+  showWordRomanization: boolean;
+  showRuby: boolean;
+}
+
 /** 歌词来源 */
 export type LyricSource = "external" | "embedded" | "online";
 

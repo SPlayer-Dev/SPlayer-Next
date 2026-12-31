@@ -133,8 +133,10 @@ useEventListener("keydown", (event) => {
         v-if="snapshot?.lyric.length && controls"
         :lines="snapshot.lyric"
         :playing="playing"
-        :translated="controls.translated"
-        :romanized="controls.romanized"
+        :show-translation="controls.showTranslation"
+        :show-romanization="controls.showRomanization"
+        :show-word-romanization="controls.showWordRomanization"
+        :show-ruby="controls.showRuby"
         :clock="lyricTime"
         @seek="seek($event - offset)"
       />

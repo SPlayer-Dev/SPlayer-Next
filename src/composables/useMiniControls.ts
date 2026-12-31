@@ -71,8 +71,10 @@ export const useMiniControls = (): void => {
       fm: status.fmMode,
       heart: status.heartMode,
       canDownload: canDownload.value,
-      translated: settings.lyric.showTranslation,
-      romanized: settings.lyric.showRomanization,
+      showTranslation: settings.lyric.showTranslation,
+      showRomanization: settings.lyric.showRomanization,
+      showWordRomanization: settings.lyric.showWordRomanization,
+      showRuby: settings.lyric.showRuby,
     });
   });
 

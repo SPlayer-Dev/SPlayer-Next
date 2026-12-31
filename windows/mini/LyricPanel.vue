@@ -2,14 +2,16 @@
 import { LyricPlayer, type LyricLineMouseEvent } from "@applemusic-like-lyrics/core";
 import "@applemusic-like-lyrics/core/style.css";
 import type { LyricLine } from "lyric-kit";
+import type { LyricDisplayOptions } from "@shared/types/lyrics";
+import { prepareAmllLines } from "@/utils/lyric/amll";
 
-const props = defineProps<{
-  lines: LyricLine[];
-  playing: boolean;
-  translated: boolean;
-  romanized: boolean;
-  clock: () => number;
-}>();
+const props = defineProps<
+  LyricDisplayOptions & {
+    lines: LyricLine[];
+    playing: boolean;
+    clock: () => number;
+  }
+>();
 const emit = defineEmits<{ seek: [time: number] }>();
 const container = ref<HTMLElement>();
 const visible = useDocumentVisibility();
@@ -40,13 +42,8 @@ onMounted(() => {
   player.setEnableSpring(!matchMedia("(prefers-reduced-motion: reduce)").matches);
   player.addEventListener("line-click", select);
   watch(
-    () => [props.lines, props.translated, props.romanized],
-    () => {
-      const lines = props.lines.map((line) => ({
-        ...line,
-        translatedLyric: props.translated ? line.translatedLyric : "",
-        romanLyric: props.romanized ? line.romanLyric : "",
-      }));
+    () => prepareAmllLines(props.lines, props),
+    (lines) => {
       last = props.clock();
       player.setLyricLines(lines, last);
       player.setCurrentTime(last, true);

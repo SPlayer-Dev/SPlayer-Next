@@ -1,4 +1,5 @@
 import type { PluginQuality } from "./plugin";
+import type { LyricDisplayOptions } from "./lyrics";
 import type { LocaleCode } from "./settings";
 
 export const miniViews = ["compact", "artwork", "lyrics", "queue"] as const;
@@ -16,7 +17,7 @@ export interface MiniWindowState extends MiniLayout {
 }
 
 /** 仅同步独立播放快照中没有的界面状态 */
-export interface MiniControls {
+export interface MiniControls extends LyricDisplayOptions {
   locale: LocaleCode;
   color: string | null;
   trackKey: string;
@@ -29,8 +30,6 @@ export interface MiniControls {
   fm: boolean;
   heart: boolean;
   canDownload: boolean;
-  translated: boolean;
-  romanized: boolean;
 }
 
 export const MINI_PAGE_SIZE = 40;
