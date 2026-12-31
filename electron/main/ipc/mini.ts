@@ -22,7 +22,10 @@ export const registerMiniIpc = (): void => {
   ipcMain.on("mini:connect", ({ sender }) => {
     const main = getMainWindow()?.webContents;
     const mini = getMiniWindow()?.webContents;
-    if (mini && (sender === mini || sender === main)) main?.send("mini:connected", true);
+    if (mini && (sender === mini || sender === main)) {
+      main?.send("mini:connected", true);
+      if (sender === main) mini.send("mini:connected", true);
+    }
   });
   ipcMain.on("mini:command", ({ sender }, action: MiniAction) => {
     if (sender === getMiniWindow()?.webContents && action && typeof action.type === "string") {

@@ -51,7 +51,8 @@ onScopeDispose(() => clearTimeout(shrink));
 
 /** 置顶和宽度使用主进程校正后的值 */
 const configure = async (patch: Partial<MiniLayout>): Promise<void> => {
-  layout.value = await api.layout(patch);
+  const saved = await api.layout(patch);
+  layout.value = { ...saved, view: layout.value.view };
 };
 
 /** 仅松开进度滑块时定位 */

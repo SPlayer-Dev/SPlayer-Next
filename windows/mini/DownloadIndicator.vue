@@ -42,7 +42,12 @@ onScopeDispose(() => {
 <template>
   <Transition name="notice">
     <aside v-if="status" role="status">
-      <span v-if="status === 'downloading'" class="progress" :style="{ width: percent + '%' }" />
+      <span
+        v-if="status === 'downloading'"
+        class="progress"
+        :class="{ unknown: !progress?.total }"
+        :style="{ width: percent + '%' }"
+      />
       <span v-else class="result">
         <IconLucideCheck v-if="status === 'done'" />
         {{ t("download.status." + status) }}
@@ -63,9 +68,18 @@ aside {
   background: #93fed2;
   transition: width 250ms;
 }
+.progress.unknown {
+  min-width: 35%;
+  animation: pending 1.1s ease-in-out infinite alternate;
+}
+@keyframes pending {
+  to {
+    transform: translateX(185%);
+  }
+}
 .result {
   position: absolute;
-  bottom: 13px;
+  bottom: 55px;
   right: 8px;
   border-radius: 14px;
   padding: 6px 10px;
@@ -74,6 +88,13 @@ aside {
   align-items: center;
   background: #18181dfa;
   font-size: 12px;
+}
+.compact .result {
+  bottom: 5px;
+  right: auto;
+  left: 8px;
+  padding: 3px 6px;
+  font-size: 11px;
 }
 .notice-leave-active {
   transition: opacity 280ms;

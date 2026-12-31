@@ -12,7 +12,7 @@ body {
   font: 14px var(--app-font);
   color: #fff;
   user-select: none;
-  background: #202026;
+  background: transparent;
 }
 main {
   --base: color-mix(in srgb, var(--tint) 42%, #090910);
@@ -20,8 +20,22 @@ main {
   position: relative;
   height: 100vh;
   overflow: hidden;
+  border-radius: 16px;
   background: radial-gradient(ellipse at 0 0, #ffffff1c, transparent 78%), var(--base);
-  transition: --tint 380ms;
+  transition:
+    --tint 380ms,
+    height var(--ease);
+}
+main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff1a;
+}
+main.compact {
+  height: 82px;
 }
 button,
 input {
@@ -276,15 +290,26 @@ input:focus-visible::-webkit-slider-thumb,
   opacity: 1;
 }
 .compact .seek {
-  bottom: -7px;
-  left: 0;
-  right: 0;
+  bottom: -5px;
+  left: 14px;
+  right: 14px;
+}
+.compact .seek input::-webkit-slider-runnable-track {
+  height: 2px;
 }
 .transport {
   left: 7%;
   right: 7%;
   bottom: 58px;
   justify-content: space-between;
+}
+.transport,
+footer {
+  transition: opacity 160ms ease;
+}
+.artwork:not(:hover, :focus-within) :is(.transport, footer) {
+  opacity: 0.68;
+  transition-delay: 900ms;
 }
 .previous,
 .next {

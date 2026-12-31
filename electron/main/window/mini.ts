@@ -1,4 +1,4 @@
-import { screen, type BrowserWindow } from "electron";
+import { screen, type BrowserWindow, type Rectangle } from "electron";
 import { join } from "node:path";
 import { is } from "@electron-toolkit/utils";
 import { store } from "@main/store";
@@ -11,6 +11,8 @@ import { miniBounds, normalizeMiniLayout } from "./miniBounds";
 
 let mini: BrowserWindow | null = null;
 let restoreMain = false;
+/** 展开时系统可能校正位置，收起时回到用户最后拖动的坐标 */
+let anchor: Pick<Rectangle, "x" | "y"> | undefined;
 
 /** 获取仍可接收指令的小窗 */
 export const getMiniWindow = (): BrowserWindow | null =>
@@ -38,7 +40,10 @@ export const setMiniLayout = (patch?: Partial<MiniLayout>): MiniLayout => {
   const layout = normalizeMiniLayout({ ...saved, ...patch });
   if (!win || !patch) return layout;
   const current = win.getBounds();
-  const bounds = miniBounds({ ...current, ...layout }, screen.getDisplayMatching(current).workArea);
+  if (!anchor || current.x !== saved.x || current.y !== saved.y) {
+    anchor = { x: current.x, y: current.y };
+  }
+  const bounds = miniBounds({ ...anchor, ...layout }, screen.getDisplayMatching(current).workArea);
   if (win.isAlwaysOnTop() !== layout.pinned) win.setAlwaysOnTop(layout.pinned);
   win.setBounds(bounds);
   store.set("windowStates.miniPlayer", { ...layout, x: bounds.x, y: bounds.y });
@@ -71,7 +76,9 @@ export const openMiniWindow = (): void => {
     maximizable: false,
     fullscreenable: false,
     alwaysOnTop: layout.pinned,
-    backgroundColor: "#202026",
+    transparent: true,
+    roundedCorners: false,
+    backgroundColor: "#00000000",
     webPreferences: { disableDialogs: true },
   });
   mini = win;
@@ -90,6 +97,7 @@ export const openMiniWindow = (): void => {
   });
   win.on("closed", () => {
     mini = null;
+    anchor = undefined;
     screen.off("display-removed", relocate);
     screen.off("display-metrics-changed", relocate);
     if (!isAppQuitting()) {

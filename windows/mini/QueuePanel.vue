@@ -11,8 +11,10 @@ const request = (start: number | null): void => api.command({ type: "page", star
 const unsubscribe = api.onQueue((value) => {
   page.value = value;
 });
+const reconnect = api.onConnected(() => request(-1));
 request(-1);
 onScopeDispose(() => {
+  reconnect();
   unsubscribe();
   request(null);
 });
