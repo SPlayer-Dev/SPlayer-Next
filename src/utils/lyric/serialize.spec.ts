@@ -71,3 +71,48 @@ describe("下载歌词格式兼容", () => {
     expect(content).toContain("[00:02.000]");
   });
 });
+
+describe("内嵌歌词的辅助行选项", () => {
+  it.each(["lrc", "enhanced-lrc", "ttml"] as const)("%s 可单独去掉翻译，保留音译", (target) => {
+    const content = buildDownloadLyric(
+      {
+        content: "[00:01]主行",
+        translation: "[00:01]译文",
+        romaji: "[00:01]读音",
+      },
+      "lrc",
+      target,
+      { translation: false, romaji: true },
+    );
+    expect(parseLyric(content!).lines[0]).toMatchObject({
+      translatedLyric: "",
+      romanLyric: "读音",
+    });
+  });
+
+  it("写入 TTML 时合并外部翻译", () => {
+    const original =
+      '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="2s">主行</p></div></body></tt>';
+    const content = buildDownloadLyric(
+      { content: original, translation: "[00:01]译文" },
+      "ttml",
+      "ttml",
+      { translation: true, romaji: true },
+    );
+    expect(parseLyric(content!).lines[0].translatedLyric).toBe("译文");
+  });
+
+  it("原始 TTML 内含的音译也遵循选项", () => {
+    const input = { content: "[00:01]主行", translation: "[00:01]译文", romaji: "[00:01]读音" };
+    const original = buildDownloadLyric(input, "lrc", "ttml")!;
+    expect(parseLyric(original).lines[0].romanLyric).toBe("读音");
+    const content = buildDownloadLyric({ content: original }, "ttml", "ttml", {
+      translation: true,
+      romaji: false,
+    });
+    expect(parseLyric(content!).lines[0]).toMatchObject({
+      translatedLyric: "译文",
+      romanLyric: "",
+    });
+  });
+});

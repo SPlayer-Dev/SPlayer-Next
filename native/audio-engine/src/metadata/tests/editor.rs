@@ -237,3 +237,50 @@ fn invalid_file_leaves_original_intact() {
         .count();
     assert_eq!(leftovers, 0);
 }
+
+/// 验证覆盖已有歌词时，播放端不会继续读到旧字段或拼接后的两份歌词
+#[test]
+#[ignore = "需要本机 FFmpeg 生成临时音频"]
+fn overwrite_embedded_lyrics_without_leaving_old_values() {
+    for ext in ["m4a", "flac"] {
+        let path = temp_path(&std::env::temp_dir().join("splayer-lyrics")).with_extension(ext);
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc",
+                "-t",
+                "0.2",
+                "-metadata",
+                "lyrics=旧歌词",
+                "-metadata",
+                "title=原标题",
+            ])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let request = TagWriteRequest {
+            path: path.to_string_lossy().into_owned(),
+            lyrics: Some("[00:01]新歌词".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            read_tags(&request.path).unwrap().lyrics.as_deref(),
+            Some("旧歌词")
+        );
+        write_tags(&request).unwrap();
+        let file = open_tagged(&path).unwrap();
+        let tag = file.primary_tag().unwrap();
+        let lyrics: Vec<_> = tag
+            .get_strings(ItemKey::Lyrics)
+            .chain(tag.get_strings(ItemKey::UnsyncLyrics))
+            .collect();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(lyrics, ["[00:01]新歌词"], "{ext}");
+        assert_eq!(tag.title().as_deref(), Some("原标题"));
+    }
+}

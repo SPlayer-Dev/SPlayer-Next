@@ -198,11 +198,20 @@ fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
         Some(disk) => tag.set_disk(disk),
     }
     apply_text(tag, ItemKey::AlbumArtist, &request.album_artist);
-    // ID3v2 只认 UnsyncLyrics（USLT），其他格式两者等价；清除时两个键都清
-    if request.lyrics.as_deref() == Some("") {
+    // MP4 的两个歌词键都映射到 ©lyr，Vorbis 则优先读取 LYRICS。
+    // 显式改歌词时替换旧值，避免重读时仍显示旧歌词；其他编辑保留原字段。
+    if let Some(lyrics) = &request.lyrics {
+        let key = if tag.get_string(ItemKey::Lyrics).is_some() {
+            ItemKey::Lyrics
+        } else {
+            ItemKey::UnsyncLyrics
+        };
         tag.remove_key(ItemKey::Lyrics);
+        tag.remove_key(ItemKey::UnsyncLyrics);
+        if !lyrics.is_empty() {
+            tag.insert_text(key, lyrics.clone());
+        }
     }
-    apply_text(tag, ItemKey::UnsyncLyrics, &request.lyrics);
 
     if let Some(ref data) = request.cover {
         // from_reader 校验图片签名并识别 mime，非图片数据直接报错

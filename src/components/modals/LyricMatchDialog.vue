@@ -6,6 +6,7 @@ import type {
   LyricMatchSource,
   LyricSearchCandidate,
 } from "@shared/types/lyrics";
+import type { DownloadLyricFormat } from "@shared/types/download";
 import type { Track } from "@shared/types/player";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME } from "@shared/types/platform";
 import { useMediaStore } from "@/stores/media";
@@ -15,7 +16,9 @@ import { toast } from "@/composables/useToast";
 import { usePlaybackTime } from "@/composables/usePlaybackTime";
 import { loadForTrack } from "@/services/lyric/loader";
 import { invalidatePreloadedLyric } from "@/services/lyric/preload";
-import { requestManualLyric } from "@/services/lyric/resolve";
+import { saveTrackTags } from "@/core/player";
+import { buildDownloadLyric } from "@/utils/lyric/serialize";
+import { requestManualLyric, type ResolvedLyric } from "@/services/lyric/resolve";
 import { parseMainLines } from "@/services/lyric/verify";
 import { formatTime } from "@/utils/time";
 
@@ -72,6 +75,18 @@ const previewRef = useTemplateRef<HTMLElement>("previewRef");
 const previewFormat = ref("");
 const previewing = ref(false);
 const saving = ref(false);
+const previewLyric = shallowRef<ResolvedLyric | null>(null);
+const writing = ref(false);
+const tagFormat = ref<DownloadLyricFormat | "ttml">("lrc");
+const includeTranslation = ref(true);
+const includeRomaji = ref(true);
+
+/** 只允许写入正在预览的本地独立文件，CUE 分轨共用音频文件 */
+const writablePath = computed(() => {
+  const track = target.value;
+  if (track?.source !== "local" || track.cuePath || track.path !== media.track?.path) return;
+  return track.path;
+});
 
 let searchToken = 0;
 let previewToken = 0;
@@ -156,6 +171,10 @@ const { start: startTick, stop: stopTick } = usePlaybackTime((currentMs) => {
 const showCurrentLyric = (): void => {
   previewToken++;
   previewing.value = false;
+  previewLyric.value =
+    media.activeLyric?.source === "online" && media.lyricContent
+      ? { source: media.activeLyric, input: media.lyricContent }
+      : null;
   previewFormat.value = media.lyricFormat?.toUpperCase() ?? "";
   previewLines.value = toPreviewLines(media.parsedLyric);
 };
@@ -223,19 +242,21 @@ const switchPlatform = (key: string): void => {
  */
 const previewMatch = async (match: LyricSearchCandidate): Promise<void> => {
   const track = target.value;
-  if (!track) return;
+  if (!track || writing.value) return;
   selected.value = match;
   if (isCurrent(match)) {
     showCurrentLyric();
     return;
   }
   const token = ++previewToken;
+  previewLyric.value = null;
   previewLines.value = [];
   previewing.value = true;
   const lyric = await requestManualLyric(track, match);
   if (token !== previewToken) return;
   previewing.value = false;
   if (!lyric) return;
+  previewLyric.value = lyric;
   previewFormat.value = lyric.source.format.toUpperCase();
   previewLines.value = toPreviewLines(parseMainLines(lyric.source.format, lyric.input.content));
 };
@@ -246,7 +267,7 @@ const previewMatch = async (match: LyricSearchCandidate): Promise<void> => {
  */
 const saveAndReload = async (write: (track: Track) => Promise<void>): Promise<void> => {
   const track = target.value;
-  if (!track || saving.value) return;
+  if (!track || saving.value || writing.value) return;
   saving.value = true;
   try {
     await write(track);
@@ -258,6 +279,38 @@ const saveAndReload = async (write: (track: Track) => Promise<void>): Promise<vo
     toast.error(t("player.lyricMatch.saveFailed"));
   } finally {
     saving.value = false;
+  }
+};
+
+/** 将已预览的在线歌词单独写入标签，保留手动匹配和其余文件元数据 */
+const handleWriteTag = async (): Promise<void> => {
+  const path = writablePath.value;
+  const lyric = previewLyric.value;
+  if (!path || !lyric || !previewLines.value.length || saving.value || writing.value) return;
+  writing.value = true;
+  try {
+    const lyrics = buildDownloadLyric(
+      { ...lyric.input, timeShiftMs: lyric.source.timeShiftMs },
+      lyric.source.format,
+      tagFormat.value,
+      { translation: includeTranslation.value, romaji: includeRomaji.value },
+    );
+    if (!lyrics?.trim()) {
+      toast.error(t("player.lyricMatch.noLyric"));
+      return;
+    }
+    const outcomes = await saveTrackTags([{ path, lyrics }]);
+    if (!outcomes?.[0]?.success) {
+      toast.error(t("tagEditor.saveFailed"));
+      return;
+    }
+    invalidatePreloadedLyric();
+    toast.success(t("tagEditor.saveSuccess"));
+    if (target.value?.path === path) emit("update:open", false);
+  } catch {
+    toast.error(t("tagEditor.saveFailed"));
+  } finally {
+    writing.value = false;
   }
 };
 
@@ -282,6 +335,10 @@ watch(
     previewToken++;
     results.value = {};
     selected.value = null;
+    previewLyric.value = null;
+    tagFormat.value = settings.system.download.lyricFileFormat;
+    includeTranslation.value = true;
+    includeRomaji.value = true;
     currentMatch.value = null;
     previewLines.value = [];
     previewing.value = false;
@@ -408,6 +465,51 @@ watch(
             <STag v-if="previewingCurrent" size="tiny">
               {{ t("player.lyricMatch.current") }}
             </STag>
+            <div v-if="writablePath && previewLyric" class="ml-auto">
+              <SPopover align="end">
+                <template #trigger>
+                  <SButton size="tiny" variant="secondary" :disabled="saving" :loading="writing">
+                    {{ t("player.lyricMatch.writeTag") }}
+                  </SButton>
+                </template>
+                <div class="flex flex-col gap-3 w-64">
+                  <p class="m-0 text-xs text-on-surface/70 break-words">
+                    {{
+                      t("player.lyricMatch.overwriteHint", {
+                        file: writablePath.split(/[/\\]/).pop(),
+                      })
+                    }}
+                  </p>
+                  <SSelect
+                    v-model="tagFormat"
+                    :options="[
+                      { value: 'lrc', label: t('settings.downloadLyricFormat.lrc') },
+                      { value: 'enhanced-lrc', label: t('settings.downloadLyricFormat.enhanced') },
+                      { value: 'ttml', label: TTML_LABEL },
+                    ]"
+                  />
+                  <div class="flex gap-4">
+                    <SCheckbox
+                      v-model:checked="includeTranslation"
+                      :label="t('player.copyLyric.translation')"
+                    />
+                    <SCheckbox
+                      v-model:checked="includeRomaji"
+                      :label="t('player.copyLyric.romaji')"
+                    />
+                  </div>
+                  <SButton
+                    type="primary"
+                    size="small"
+                    :loading="writing"
+                    :disabled="saving"
+                    @click="handleWriteTag"
+                  >
+                    {{ t("player.lyricMatch.confirmWrite") }}
+                  </SButton>
+                </div>
+              </SPopover>
+            </div>
           </div>
           <div
             ref="previewRef"
@@ -469,7 +571,12 @@ watch(
           })
         }}
       </span>
-      <SButton v-if="currentMatch" variant="secondary" :disabled="saving" @click="handleRestore">
+      <SButton
+        v-if="currentMatch"
+        variant="secondary"
+        :disabled="saving || writing"
+        @click="handleRestore"
+      >
         {{ t("player.lyricMatch.restoreAuto") }}
       </SButton>
       <SButton variant="secondary" @click="emit('update:open', false)">
@@ -478,7 +585,7 @@ watch(
       <SButton
         type="primary"
         :loading="saving"
-        :disabled="previewingCurrent || previewLines.length === 0"
+        :disabled="writing || previewingCurrent || previewLines.length === 0"
         @click="handleApply"
       >
         {{ t("player.lyricMatch.apply") }}
