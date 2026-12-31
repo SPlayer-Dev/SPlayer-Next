@@ -105,6 +105,18 @@ html[data-appearance-style="image"] [role="alertdialog"] .bg-field {
   backdrop-filter: none;
 }
 
+/* 吸顶分碟标题条（仅作用于吸顶外壳，避免列表静态行重复模糊开销） */
+html[data-appearance-style="image"] .disc-sticky-shell {
+  background-color: rgb(var(--s-surface-panel) / 0.8);
+  backdrop-filter: blur(12px) saturate(1.3);
+  border-bottom: 1px solid rgb(var(--s-outline-variant) / 0.35);
+}
+
+html[data-appearance-style="image"] .disc-sticky-shell .disc-header-bar {
+  background-color: rgb(var(--s-on-surface) / 0.05);
+  color: rgb(var(--s-on-surface) / 0.88);
+}
+
 ::selection {
   background: rgb(var(--s-primary) / 0.3);
   color: rgb(var(--s-on-surface));
