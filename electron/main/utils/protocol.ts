@@ -1,11 +1,44 @@
 import path from "node:path";
 import { net, protocol, session } from "electron";
+import { coreLog } from "./logger";
 import { getAppCacheDir } from "./config";
 
 /** cache:// 协议方案名 */
 const SCHEME = "cache";
 const STREAMING_COVER_SCHEME = "streaming-cover";
 export const MAIN_PARTITION = "persist:main";
+
+/** 按协议实例记录已注册的 scheme，避免重复注册抛错 */
+const registeredSchemesByProtocol = new WeakMap<object, Set<string>>();
+
+/**
+ * 仅在未注册时绑定协议处理函数
+ * @param target - 目标协议对象（全局 protocol 或 session.protocol）
+ * @param scheme - 协议名
+ * @param handler - 请求处理函数
+ * @param scopeLabel - 日志作用域标识
+ * @returns 本次是否执行了注册
+ */
+export const handleProtocolOnce = (
+  target: Electron.Protocol,
+  scheme: string,
+  handler: (request: Request) => Response | Promise<Response>,
+  scopeLabel = "default",
+): boolean => {
+  const registered = registeredSchemesByProtocol.get(target);
+  const alreadyHandled = Boolean(target.isProtocolHandled?.(scheme) || registered?.has(scheme));
+  if (alreadyHandled) {
+    coreLog.debug(`协议 ${scheme}:// 在 ${scopeLabel} 已注册，跳过重复注册`);
+    return false;
+  }
+  target.handle(scheme, handler);
+  if (registered) {
+    registered.add(scheme);
+  } else {
+    registeredSchemesByProtocol.set(target, new Set([scheme]));
+  }
+  return true;
+};
 
 /**
  * 注册 cache:// 协议方案
@@ -59,14 +92,15 @@ const cacheHandler = (request: Request): Response | Promise<Response> => {
  * 格式：cache://covers/xxx.jpg、cache://artists/xxx.jpg
  */
 export const handleCacheProtocol = (): void => {
-  protocol.handle(SCHEME, cacheHandler);
+  handleProtocolOnce(protocol, SCHEME, cacheHandler, "default");
 };
 
 /**
  * 在指定 partition 的 session 上注册 cache:// 协议处理
+ * @param partition - 会话分区名称
  */
 export const handleCacheProtocolOnPartition = (partition: string): void => {
-  session.fromPartition(partition).protocol.handle(SCHEME, cacheHandler);
+  handleProtocolOnce(session.fromPartition(partition).protocol, SCHEME, cacheHandler, partition);
 };
 
 /**

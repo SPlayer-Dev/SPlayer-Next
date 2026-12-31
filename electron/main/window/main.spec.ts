@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   main: null as any,
   order: [] as string[],
   settings: {} as Record<string, unknown>,
+  quitting: false,
   createWindow: vi.fn(),
 }));
 
@@ -29,12 +30,13 @@ vi.mock("@main/store", () => ({
 vi.mock("@main/utils/protocol", () => ({
   MAIN_PARTITION: "persist:main",
 }));
-vi.mock("@main/utils/lifecycle", () => ({ isAppQuitting: () => false }));
+vi.mock("@main/utils/lifecycle", () => ({ isAppQuitting: () => mocks.quitting }));
 vi.mock("@main/utils/broadcast", () => ({ broadcast: vi.fn() }));
 
 beforeEach(() => {
   vi.resetModules();
   mocks.order = [];
+  mocks.quitting = false;
   mocks.settings = { "system.onboardingCompleted": true, "system.agreedAgreementVersion": 100 };
   mocks.main = Object.assign(new EventEmitter(), {
     webContents: Object.assign(new EventEmitter(), {
@@ -154,21 +156,115 @@ describe("主窗口启动交接", () => {
   });
 });
 
-it("macOS 全屏隐藏等待退出全屏事件，避免留下黑色空间", async () => {
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  Object.defineProperty(process, "platform", { value: "darwin" });
-  try {
-    const service = await import("./main");
-    mocks.main.isFullScreen = () => true;
-    mocks.main.setFullScreen = vi.fn();
-    mocks.main.hide = vi.fn();
-    service.createMainWindow();
-    service.hideMainWindow();
-    expect(mocks.main.setFullScreen).toHaveBeenCalledWith(false);
-    expect(mocks.main.hide).not.toHaveBeenCalled();
-    mocks.main.emit("leave-full-screen");
-    expect(mocks.main.hide).toHaveBeenCalledOnce();
-  } finally {
-    Object.defineProperty(process, "platform", platform);
-  }
+describe("macOS 全屏隐藏加固", () => {
+  it("macOS 全屏隐藏等待退出全屏事件，避免留下黑色空间", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    try {
+      const service = await import("./main");
+      mocks.main.isFullScreen = () => true;
+      mocks.main.setFullScreen = vi.fn();
+      mocks.main.hide = vi.fn();
+      service.createMainWindow();
+      service.hideMainWindow();
+      expect(mocks.main.setFullScreen).toHaveBeenCalledWith(false);
+      expect(mocks.main.hide).not.toHaveBeenCalled();
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
+  it("连续调用 hideMainWindow 只绑定一次 leave-full-screen 并在退出后复位标记", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    try {
+      const service = await import("./main");
+      mocks.main.isFullScreen = () => true;
+      mocks.main.setFullScreen = vi.fn();
+      mocks.main.hide = vi.fn();
+      service.createMainWindow();
+
+      service.hideMainWindow();
+      service.hideMainWindow();
+      service.hideMainWindow();
+
+      expect(mocks.main.listenerCount("leave-full-screen")).toBe(2);
+      expect(mocks.main.setFullScreen).toHaveBeenCalledTimes(1);
+
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).toHaveBeenCalledTimes(1);
+
+      // 标记复位后再次触发全屏隐藏可正常重新监听
+      service.hideMainWindow();
+      expect(mocks.main.setFullScreen).toHaveBeenCalledTimes(2);
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
+  it("等待退出全屏期间应用进入退出或窗口销毁时安全跳过隐藏", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    try {
+      const service = await import("./main");
+      mocks.main.isFullScreen = () => true;
+      mocks.main.setFullScreen = vi.fn();
+      mocks.main.hide = vi.fn();
+      service.createMainWindow();
+
+      service.hideMainWindow();
+      mocks.quitting = true;
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).not.toHaveBeenCalled();
+
+      // 退出标记恢复后测试窗口销毁保护
+      mocks.quitting = false;
+      service.hideMainWindow();
+      mocks.main.isDestroyed = () => true;
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).not.toHaveBeenCalled();
+
+      // 窗口 closed 复位后重建主窗口可再次正常隐藏
+      mocks.main.emit("closed");
+      mocks.main.isDestroyed = () => false;
+      service.createMainWindow();
+      service.hideMainWindow();
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
+  it("等待 leave-full-screen 期间调用 focusMainWindow 会取消待隐藏，后续仍可再次隐藏", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    try {
+      const service = await import("./main");
+      mocks.main.isFullScreen = () => true;
+      mocks.main.setFullScreen = vi.fn();
+      mocks.main.hide = vi.fn();
+      service.createMainWindow();
+      mocks.main.emit("ready-to-show");
+      await service.showReadyMainWindow();
+
+      service.hideMainWindow();
+      expect(mocks.main.setFullScreen).toHaveBeenCalledTimes(1);
+
+      service.focusMainWindow();
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).not.toHaveBeenCalled();
+
+      service.hideMainWindow();
+      expect(mocks.main.setFullScreen).toHaveBeenCalledTimes(2);
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
 });
