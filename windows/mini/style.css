@@ -1,3 +1,8 @@
+@property --tint {
+  syntax: "<color>";
+  initial-value: #6b618c;
+  inherits: true;
+}
 * {
   box-sizing: border-box;
 }
@@ -16,7 +21,7 @@ main {
   height: 100vh;
   overflow: hidden;
   background: radial-gradient(ellipse at 0 0, #ffffff1c, transparent 78%), var(--base);
-  transition: background-color 380ms;
+  transition: --tint 380ms;
 }
 button,
 input {
@@ -121,6 +126,24 @@ footer,
 .metadata,
 .seek {
   position: absolute;
+}
+.panel {
+  position: absolute;
+  inset: 115px 0 166px;
+  overflow: hidden;
+  animation: panel-in 240ms ease-out;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.empty {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  opacity: 0.72;
 }
 header {
   inset: 0 0 auto;

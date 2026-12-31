@@ -3,10 +3,14 @@ import { type MiniLayout, type MiniView } from "@shared/types/miniPlayer";
 import { formatTime } from "@/utils/time";
 import { usePlayback } from "./usePlayback";
 import Artwork from "./Artwork.vue";
+import QueuePanel from "./QueuePanel.vue";
+
+const LyricPanel = defineAsyncComponent(() => import("./LyricPanel.vue"));
 
 const api = window.api.mini;
 const { t } = useI18n();
-const { controls, track, key, playing, position, duration, seek } = usePlayback();
+const { controls, snapshot, track, key, playing, position, duration, offset, lyricTime, seek } =
+  usePlayback();
 const layout = shallowRef<MiniLayout>({ view: "compact", width: 360, pinned: true });
 const view = computed(() => layout.value.view);
 const compact = computed(() => view.value === "compact");
@@ -115,6 +119,19 @@ useEventListener("keydown", (event) => {
       </button>
     </div>
 
+    <template v-if="view === 'lyrics'">
+      <LyricPanel
+        v-if="snapshot?.lyric.length && controls"
+        :lines="snapshot.lyric"
+        :playing="playing"
+        :translated="controls.translated"
+        :romanized="controls.romanized"
+        :clock="lyricTime"
+        @seek="seek($event - offset)"
+      />
+      <section v-else class="panel empty">{{ t("player.lyricMatch.noLyric") }}</section>
+    </template>
+    <QueuePanel v-if="view === 'queue'" />
     <div class="seek" :style="{ '--fill': (duration ? (time / duration) * 100 : 0) + '%' }">
       <input
         :aria-label="t('mini.position')"
@@ -196,6 +213,20 @@ useEventListener("keydown", (event) => {
           api.command({ type: 'volume', value: ($event.target as HTMLInputElement).valueAsNumber })
         "
       />
+      <button
+        :title="t('mini.lyrics')"
+        :aria-pressed="view === 'lyrics'"
+        @click="changeView('lyrics')"
+      >
+        <IconLucideCaptions />
+      </button>
+      <button
+        :title="t('mini.queue')"
+        :aria-pressed="view === 'queue'"
+        @click="changeView('queue')"
+      >
+        <IconLucideListMusic />
+      </button>
       <button :title="t('common.more')" :aria-expanded="menu" @click="menu = !menu">
         <IconLucideEllipsis />
       </button>
