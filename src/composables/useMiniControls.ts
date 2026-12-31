@@ -127,7 +127,10 @@ export const useMiniControls = (): void => {
         }
         break;
       case "page":
-        if (action.start === null || Number.isSafeInteger(action.start)) page.value = action.start;
+        if (action.start !== null && !Number.isSafeInteger(action.start)) break;
+        // 手动滚动后再次定位当前曲目，即使页码没变也要让小窗重新居中
+        if (action.start === -1 && page.value === -1) triggerRef(page);
+        else page.value = action.start;
         break;
       case "play":
         if (

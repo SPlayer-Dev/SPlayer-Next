@@ -66,6 +66,12 @@ describe("小窗主界面订阅", () => {
       command({ type: "page", start: -1 });
       await nextTick();
       expect(sendQueue).toHaveBeenCalledOnce();
+      command({ type: "page", start: -1 });
+      await nextTick();
+      expect(sendQueue).toHaveBeenCalledTimes(2);
+      command({ type: "page", start: null });
+      await nextTick();
+      expect(sendQueue).toHaveBeenCalledTimes(2);
       const key = miniTrackKey(track);
       command({ type: "like", key: "stale" });
       command({ type: "play", index: 0, key: "stale" });
