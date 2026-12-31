@@ -23,6 +23,17 @@ const isInternalNavigation = (url: string): boolean => {
 let mainWindow: BrowserWindow | null = null;
 let firstPaint: Promise<void> = Promise.resolve();
 let startupShown = false;
+const restoreListeners = new Set<() => void>();
+
+/**
+ * 注册主窗口显示或从最小化恢复时的同步回调
+ * @param listener - 回调函数
+ * @returns 取消订阅函数
+ */
+export const onMainWindowRestore = (listener: () => void): (() => void) => {
+  restoreListeners.add(listener);
+  return () => restoreListeners.delete(listener);
+};
 
 /**
  * 创建主窗口
@@ -66,10 +77,27 @@ export const createMainWindow = (): BrowserWindow => {
     initThumbar(mainWindow!);
   });
 
-  mainWindow.on("show", () => setMainWindowVisible(!mainWindow!.isMinimized()));
+  const notifyWindowRestored = (visible: boolean): void => {
+    setMainWindowVisible(visible);
+    if (!startupShown || !visible) return;
+    for (const listener of restoreListeners) {
+      listener();
+    }
+  };
+
+  mainWindow.on("show", () => {
+    const win = mainWindow;
+    if (!win || win.isDestroyed()) return;
+    notifyWindowRestored(!win.isMinimized());
+  });
   mainWindow.on("hide", () => setMainWindowVisible(false));
   mainWindow.on("minimize", () => setMainWindowVisible(false));
-  mainWindow.on("restore", () => setMainWindowVisible(mainWindow!.isVisible()));
+  mainWindow.on("restore", () => {
+    const win = mainWindow;
+    if (!win || win.isDestroyed()) return;
+    const visible = typeof win.isVisible === "function" ? win.isVisible() : !win.isMinimized();
+    notifyWindowRestored(visible && !win.isMinimized());
+  });
   mainWindow.webContents.on("render-process-gone", () => setPlayerExpanded(false));
   mainWindow.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) setPlayerExpanded(false);

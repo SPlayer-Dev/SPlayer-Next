@@ -152,23 +152,54 @@ describe("主窗口启动交接", () => {
     await expect(shown).rejects.toThrow("主窗口已关闭");
     expect(mocks.main.show).not.toHaveBeenCalled();
   });
-});
+  it("macOS 全屏隐藏等待退出全屏事件，避免留下黑色空间", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    try {
+      const service = await import("./main");
+      mocks.main.isFullScreen = () => true;
+      mocks.main.setFullScreen = vi.fn();
+      mocks.main.hide = vi.fn();
+      service.createMainWindow();
+      service.hideMainWindow();
+      expect(mocks.main.setFullScreen).toHaveBeenCalledWith(false);
+      expect(mocks.main.hide).not.toHaveBeenCalled();
+      mocks.main.emit("leave-full-screen");
+      expect(mocks.main.hide).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
 
-it("macOS 全屏隐藏等待退出全屏事件，避免留下黑色空间", async () => {
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  Object.defineProperty(process, "platform", { value: "darwin" });
-  try {
+  it("主窗口首次绘制之后恢复显示或取消最小化时触发恢复回调", async () => {
     const service = await import("./main");
-    mocks.main.isFullScreen = () => true;
-    mocks.main.setFullScreen = vi.fn();
-    mocks.main.hide = vi.fn();
+    const onRestore = vi.fn();
+    const unsub = service.onMainWindowRestore(onRestore);
+
+    mocks.main.isVisible = () => true;
     service.createMainWindow();
-    service.hideMainWindow();
-    expect(mocks.main.setFullScreen).toHaveBeenCalledWith(false);
-    expect(mocks.main.hide).not.toHaveBeenCalled();
-    mocks.main.emit("leave-full-screen");
-    expect(mocks.main.hide).toHaveBeenCalledOnce();
-  } finally {
-    Object.defineProperty(process, "platform", platform);
-  }
+
+    // 首次就绪前隐藏态的 show/restore 不应提前触发
+    mocks.main.emit("restore");
+    expect(onRestore).not.toHaveBeenCalled();
+
+    mocks.main.emit("ready-to-show");
+    await service.showReadyMainWindow();
+    expect(onRestore).toHaveBeenCalledTimes(1);
+
+    mocks.main.emit("restore");
+    expect(onRestore).toHaveBeenCalledTimes(2);
+
+    // 窗口仍处于最小化或已销毁时不触发
+    mocks.main.isMinimized = () => true;
+    mocks.main.emit("show");
+    expect(onRestore).toHaveBeenCalledTimes(2);
+
+    mocks.main.isMinimized = () => false;
+    mocks.main.isDestroyed = () => true;
+    mocks.main.emit("show");
+    expect(onRestore).toHaveBeenCalledTimes(2);
+
+    unsub();
+  });
 });

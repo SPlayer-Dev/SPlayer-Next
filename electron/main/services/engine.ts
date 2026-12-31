@@ -49,6 +49,9 @@ export const onPlayerCreated = (callback: (inst: PlayerInstance) => void): void 
   onCreatedCallbacks.push(callback);
 };
 
+/** 获取已创建的播放器实例（不触发懒加载） */
+export const getExistingPlayer = (): PlayerInstance | null => playerInstance;
+
 /** 获取播放器实例 */
 export const getPlayer = (): PlayerInstance => {
   if (!playerInstance) {

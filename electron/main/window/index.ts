@@ -8,6 +8,7 @@ export { createWindow } from "./create";
 export {
   createMainWindow,
   getMainWindow,
+  onMainWindowRestore,
   focusMainWindow,
   showReadyMainWindow,
   setTaskbarProgress,

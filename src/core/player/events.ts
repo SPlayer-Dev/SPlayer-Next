@@ -14,6 +14,7 @@ import { setDeviceVolume } from "@/services/deviceVolume";
 import * as playStats from "./stats";
 import {
   applySavedVolumeForActiveDevice,
+  clearSeekTarget,
   confirmPlaybackProgress,
   deferTrackEnd,
   getActiveDeviceId,
@@ -92,10 +93,13 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       ) {
         invalidatePlaybackOperation();
       }
+      if (event.data.state === "idle" || event.data.state === "stopped") {
+        clearSeekTarget();
+      }
       status.state = event.data.state;
-      // seek 期间不从 status 事件更新 position，避免回跳；position 更新统一由 position 事件负责
+      // seek 期间不从 status 事件更新 position，避免回跳；其余情况直接按快照对齐
       if (!isSeeking()) {
-        status.position = playback.setCurrentTime(event.data.position);
+        status.position = playback.setCurrentTime(event.data.position, { force: true });
       }
       status.duration = event.data.duration;
       if (status.volume !== event.data.volume) {
@@ -133,10 +137,14 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
     case "position": {
       // 歌曲加载中不更新进度
       if (status.trackLoading) break;
-      // seek 后丢弃旧位置，直到后端推送的位置到达 seek 目标附近
-      if (!hasReachedSeekTarget(event.data.position)) break;
+      const wasSeeking = isSeeking();
+      // seek 后丢弃旧位置，直到后端推送的位置到达 seek 目标推进窗口或超时释放
+      if (!hasReachedSeekTarget(event.data.position, status.speed)) break;
       confirmPlaybackProgress(event.data.position, status.position);
-      const adjusted = playback.setCurrentTime(event.data.position);
+      const adjusted = playback.setCurrentTime(
+        event.data.position,
+        wasSeeking ? { force: true } : undefined,
+      );
       status.position = adjusted;
       if (event.data.duration > 0) {
         status.duration = event.data.duration;
@@ -144,10 +152,12 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       }
       // 歌词索引叠加用户设置的偏移；进度条仍走 adjusted 不受影响
       useMediaStore().updateLyricIndex(adjusted + status.lyricOffsetMs);
-      // AB 循环：到达 B 点 seek 回 A
-      abLoop.checkLoop(adjusted);
-      // 推进延时缓存调度
-      cacheScheduler.tick(adjusted);
+      if (status.isPlaying) {
+        // AB 循环：到达 B 点 seek 回 A
+        abLoop.checkLoop(adjusted);
+        // 推进延时缓存调度
+        cacheScheduler.tick(adjusted);
+      }
       void trySmartTransition(adjusted).catch((error) => {
         console.warn("[player] 播放过渡失败", error);
       });
@@ -162,6 +172,7 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       playback.setFftFrame(event.data.ldata, event.data.rdata);
       break;
     case "ended": {
+      clearSeekTarget();
       if (status.trackLoading || isSmartTransitionActive()) deferTrackEnd(event.generation);
       else await finishCurrentTrack(event.generation);
       break;

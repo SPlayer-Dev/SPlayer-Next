@@ -67,4 +67,27 @@ describe("playback", () => {
     expect(playback.getCurrentTime()).toBe(1_600);
     expect(playback.isPlaying()).toBe(false);
   });
+
+  it("非播放态收到位置同步直接采用权威值，不走 20% 缓收敛", () => {
+    playback.setDuration(10_000);
+    playback.setCurrentTime(1_000, { force: true });
+    playback.setPlaying(false);
+    playback.setCurrentTime(1_000);
+
+    expect(playback.setCurrentTime(1_400)).toBe(1_400);
+    expect(playback.getCurrentTime()).toBe(1_400);
+  });
+
+  it("退出 seek 状态时标记下一帧强制重锚，小偏差直接对齐", () => {
+    playback.setDuration(10_000);
+    playback.setCurrentTime(1_000, { force: true });
+    playback.setPlaying(true);
+    playback.setCurrentTime(1_000);
+
+    playback.setSeeking(true);
+    playback.setCurrentTime(2_000);
+    playback.setSeeking(false);
+
+    expect(playback.setCurrentTime(2_600)).toBe(2_600);
+  });
 });

@@ -13,6 +13,7 @@ import type { PlaybackTransitionMode } from "@shared/types/automix";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import { handleEvent } from "./events";
+import { createSeekStateMachine } from "./seekState";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
@@ -188,8 +189,7 @@ export const load = async (
   // 切歌即清空 AB 循环（per-song 状态）
   if (!options.preservePlayback) abLoop.reset();
   // 清除上一次 seek 残留
-  seekTarget = null;
-  playback.setSeeking(false);
+  clearSeekTarget();
   resetForLoad(meta?.duration ?? 0, options.transitionResult?.data?.playback);
   // 非本地并行歌词与取色
   const isOnline = meta?.source !== "local";
@@ -721,6 +721,7 @@ export const stop = async (): Promise<void> => {
   stoppedByUser = true;
   activeSourceProvider = undefined;
   const token = invalidatePlaybackOperation();
+  clearSeekTarget();
   invalidateNextTrackPreload();
   const status = useStatusStore();
   status.trackLoading = false;
@@ -733,30 +734,32 @@ export const stop = async (): Promise<void> => {
   }
 };
 
-/**
- * seek 目标位置（毫秒），非 null 表示正在 seek，
- * 后端推送的 position 必须接近此值才会被接受
- */
-let seekTarget: number | null = null;
+/** 连续未确认 seek 期间的统一回滚基准（仅记录首次发起 seek 时的已确认位置） */
+let pendingRollbackPosition: number | null = null;
 
-/**
- * 判断后端推送的 position 是否已到达 seek 目标附近
- * @param position - 后端推送的播放位置（毫秒）
- * @returns 是否已到达 seek 目标
- */
-export const hasReachedSeekTarget = (position: number): boolean => {
-  if (seekTarget === null) return true;
-  // 容差：后端推送的位置在 seek 目标 ±1s 内视为已到达
-  if (Math.abs(position - seekTarget) < 1000) {
-    seekTarget = null;
-    playback.setSeeking(false);
-    return true;
-  }
-  return false;
+const seekState = createSeekStateMachine({
+  setSeeking: (seeking) => {
+    playback.setSeeking(seeking);
+    if (!seeking) pendingRollbackPosition = null;
+  },
+});
+
+/** 清理过期 seek 目标与兜底定时器 */
+export const clearSeekTarget = (): void => {
+  seekState.clear();
 };
 
+/**
+ * 判断后端推送的 position 是否已到达 seek 目标推进窗口
+ * @param position - 后端推送的播放位置（毫秒）
+ * @param speed - 当前播放倍速
+ * @returns 是否已到达 seek 目标
+ */
+export const hasReachedSeekTarget = (position: number, speed = 1): boolean =>
+  seekState.hasReachedTarget(position, speed);
+
 /** 当前是否正在 seek */
-export const isSeeking = (): boolean => seekTarget !== null;
+export const isSeeking = (): boolean => seekState.isSeeking();
 
 /**
  * 跳转到指定播放位置
@@ -770,27 +773,38 @@ export const seek = async (posMs: number, restartRound = false): Promise<boolean
   // 且 seekTarget 残留会让加载完成后的 position 推送被持续丢弃
   if (status.trackLoading) return false;
   const token = invalidatePlaybackOperation();
-  const previousPosition = status.position;
-  // 先冻结插值，再写入位置
-  playback.setSeeking(true);
+  if (!seekState.isSeeking()) pendingRollbackPosition = status.position;
+  const rollbackPosition = pendingRollbackPosition ?? status.position;
+  // 先冻结插值，再写入目标位置与门控状态
+  const seekGeneration = seekState.beginSeek(posMs);
   status.position = posMs;
   playback.setCurrentTime(posMs);
 
-  // 设置 seek 目标，屏蔽旧 position 推送
-  seekTarget = posMs;
-
-  const result = await (restartRound
-    ? window.api.player.seek(posMs, true)
-    : window.api.player.seek(posMs));
-  if (token !== trackToken) return false;
+  let result: IpcResponse;
+  try {
+    result = await (restartRound
+      ? window.api.player.seek(posMs, true)
+      : window.api.player.seek(posMs));
+  } catch (error) {
+    if (token === trackToken) {
+      seekState.clear(seekGeneration);
+      status.position = playback.setCurrentTime(rollbackPosition, { force: true });
+    }
+    throw error;
+  }
+  if (token !== trackToken) {
+    seekState.clear(seekGeneration);
+    return false;
+  }
   if (result.success) {
+    pendingRollbackPosition = null;
     status.position = posMs;
-    playback.setCurrentTime(posMs);
+    playback.setCurrentTime(posMs, { force: true });
+    seekState.commitSeek(seekGeneration, status.isPlaying || restartRound);
     return true;
   }
-  seekTarget = null;
-  playback.setSeeking(false);
-  status.position = playback.setCurrentTime(previousPosition, { force: true });
+  seekState.clear(seekGeneration);
+  status.position = playback.setCurrentTime(rollbackPosition, { force: true });
   if (result.error !== ErrorCode.LOAD_SUPERSEDED) {
     return recoverFromSourceFailure(
       { error: result.error ?? ErrorCode.UNKNOWN, position: posMs, httpStatus: result.httpStatus },
@@ -1256,6 +1270,7 @@ export const prevTrack = async (): Promise<void> => {
 /** 队列播放结束，通知主进程停止并更新状态 */
 const onQueueEnded = async (): Promise<void> => {
   const token = invalidatePlaybackOperation();
+  clearSeekTarget();
   invalidateNextTrackPreload();
   const status = useStatusStore();
   status.trackLoading = false;
@@ -1653,6 +1668,7 @@ export const restoreLastTrack = async (): Promise<void> => {
 
 /** 清理事件订阅 */
 export const disposePlayer = (): void => {
+  clearSeekTarget();
   disposeNextTrackPreload();
   stopQueueIndexSync?.();
   stopQueueIndexSync = null;
