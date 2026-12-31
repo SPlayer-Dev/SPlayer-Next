@@ -47,11 +47,24 @@ const {
   load: loadDiscover,
 } = useHomeDiscover();
 
+/** 跳过首次挂载紧随其后的 activated，避免重复拉取 */
+let skipInitialActivated = false;
+
 onMounted(() => {
+  skipInitialActivated = true;
   void loadHeader();
   void loadHero();
   void loadContinue();
   void loadDiscover();
+});
+
+onActivated(() => {
+  if (skipInitialActivated) {
+    skipInitialActivated = false;
+    return;
+  }
+  void loadHeader();
+  void loadContinue();
 });
 
 /** 拼接歌手名 */
