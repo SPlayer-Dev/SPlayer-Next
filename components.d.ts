@@ -25,6 +25,7 @@ declare module 'vue' {
     AutoMixComponents: typeof import('./src/components/settings/custom/AutoMixComponents.vue')['default']
     BackgroundImagePicker: typeof import('./src/components/settings/custom/BackgroundImagePicker.vue')['default']
     BackgroundRender: typeof import('./src/components/player/FullPlayer/background/BackgroundRender.vue')['default']
+    BackgroundVideoPicker: typeof import('./src/components/settings/custom/BackgroundVideoPicker.vue')['default']
     BottomSpectrum: typeof import('./src/components/player/FullPlayer/background/BottomSpectrum.vue')['default']
     ClassicLayout: typeof import('./src/components/player/FullPlayer/layouts/standard/ClassicLayout.vue')['default']
     CloudMatchDialog: typeof import('./src/components/modals/CloudMatchDialog.vue')['default']

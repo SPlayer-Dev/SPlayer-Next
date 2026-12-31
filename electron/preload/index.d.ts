@@ -96,6 +96,10 @@ declare global {
       theme: {
         pickBackgroundImage: () => Promise<string | null>;
         clearBackgroundImages: () => Promise<void>;
+        pickBackgroundVideo: () => Promise<string | null>;
+        addBackgroundVideos: () => Promise<Array<{ src: string; name: string }>>;
+        removeBackgroundVideo: (cacheUrl: string) => Promise<void>;
+        clearBackgroundVideos: () => Promise<void>;
       };
       cache: {
         getStats: () => Promise<{ id: string; kind: "file" | "db"; path: string; size: number }[]>;
