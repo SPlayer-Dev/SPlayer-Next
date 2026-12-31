@@ -8,6 +8,23 @@ This page covers the basics of SPlayer-Next. See [Download](/en/download) for in
 - **Queue:** Use sequential, shuffle, and repeat-one modes, and drag tracks to reorder them.
 - **Quality and effects:** Select audio quality and enable fades, loudness normalization, the equalizer, playback speed, and pitch controls in Settings.
 
+### Mini Player
+
+Select **Mini Player** next to Settings at the top right of the main window. Both windows share playback and the queue. Music keeps playing when you close the Mini Player.
+
+![Compact Mini Player](/mini-player/compact.png)
+
+Click the artwork to expand the player. Choose **Lyrics** or **Queue** at the bottom right. Click a lyric line to seek or the page numbers above the queue to find the current track. Hover over the top of the window to pin the player, show or hide the main window, or return to compact view. Adjust the window width under **More**.
+
+::: details Artwork and lyrics views
+
+<div style="display: flex; gap: 3%; align-items: flex-start">
+  <img src="/mini-player/artwork.png" alt="Album artwork and playback controls" width="48%" />
+  <img src="/mini-player/lyrics.png" alt="Synced lyrics in the Mini Player" width="48%" />
+</div>
+
+:::
+
 ## Local music
 
 1. Open **Settings → Local Music** or the library page and add folders to scan.
