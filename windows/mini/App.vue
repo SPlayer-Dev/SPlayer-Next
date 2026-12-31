@@ -4,6 +4,8 @@ import { formatTime } from "@/utils/time";
 import { usePlayback } from "./usePlayback";
 import Artwork from "./Artwork.vue";
 import QueuePanel from "./QueuePanel.vue";
+import DownloadIndicator from "./DownloadIndicator.vue";
+import { QUALITY_LABELS, type QualityLevel } from "@/utils/quality";
 
 const LyricPanel = defineAsyncComponent(() => import("./LyricPanel.vue"));
 
@@ -56,6 +58,12 @@ const configure = async (patch: Partial<MiniLayout>): Promise<void> => {
 const commitSeek = (event: Event): void => {
   seek((event.target as HTMLInputElement).valueAsNumber);
   preview.value = undefined;
+};
+
+/** 仅针对点击时显示的曲目发起下载 */
+const download = (quality?: QualityLevel): void => {
+  menu.value = false;
+  api.command({ type: "download", key: key.value, quality });
 };
 
 useEventListener("keydown", (event) => {
@@ -231,9 +239,21 @@ useEventListener("keydown", (event) => {
         <IconLucideEllipsis />
       </button>
     </footer>
+    <DownloadIndicator v-if="controls?.canDownload" :track-key="key" />
     <template v-if="menu">
       <div class="scrim" @click="menu = false" />
       <div class="menu">
+        <template v-if="hasTrack && controls?.canDownload">
+          <button class="download" @click="download()">
+            <IconLucideDownload />
+            {{ t("songList.context.download") }}
+          </button>
+          <div class="qualities">
+            <button v-for="(label, level) in QUALITY_LABELS" :key="level" @click="download(level)">
+              {{ label }}
+            </button>
+          </div>
+        </template>
         <label>
           {{ t("mini.width") }}
           <input

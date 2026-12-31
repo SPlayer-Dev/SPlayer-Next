@@ -376,6 +376,28 @@ footer button {
   display: grid;
   gap: 6px;
 }
+.menu .download,
+.qualities button {
+  border-radius: 8px;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  background: #ffffff12;
+  font-size: 13px;
+}
+.qualities {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-block: 6px 15px;
+  gap: 6px;
+}
+.qualities button:last-child {
+  grid-column: span 2;
+}
+.menu button:hover {
+  background: #ffffff28;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
