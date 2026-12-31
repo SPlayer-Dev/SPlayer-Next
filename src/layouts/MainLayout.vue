@@ -4,6 +4,7 @@ import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useOrpheusProtocol } from "@/composables/useOrpheusProtocol";
 import { useExternalFileHandler } from "@/composables/useExternalFileHandler";
+import { useMiniControls } from "@/composables/useMiniControls";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useRouteScrollMemory } from "@/composables/useRouteScrollMemory";
 import { coverTransitionActive, installCoverTransitions } from "@/services/coverTransition";
@@ -22,6 +23,7 @@ const { sidebarCollapsed } = useResponsiveLayout();
 // 接入 orpheus 协议唤起与外部音频文件播放
 useOrpheusProtocol();
 useExternalFileHandler();
+useMiniControls();
 
 /** 有歌曲信息时显示播放栏 */
 const showPlayerBar = computed(() => !!useMediaStore().track);
