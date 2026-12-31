@@ -62,6 +62,9 @@ export const initDatabase = (): void => {
       track INTEGER,
       artists TEXT NOT NULL DEFAULT '[]',
       album TEXT,
+      release_date TEXT,
+      genre TEXT,
+      comment TEXT,
       duration INTEGER NOT NULL,
       cover TEXT,
       codec TEXT,
@@ -177,10 +180,11 @@ export const initDatabase = (): void => {
 
     CREATE TABLE IF NOT EXISTS playlists (
       id TEXT PRIMARY KEY,
-      type TEXT NOT NULL CHECK(type = 'local'),
+      type TEXT NOT NULL CHECK(type IN ('local', 'smart')),
       title TEXT NOT NULL,
       description TEXT,
       cover TEXT,
+      rules_json TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );

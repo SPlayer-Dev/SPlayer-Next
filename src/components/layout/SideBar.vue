@@ -15,6 +15,7 @@ import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import * as player from "@/core/player";
 import IconLucideListMusic from "~icons/lucide/list-music";
+import IconLucideSparkles from "~icons/lucide/sparkles";
 import IconLucidePlus from "~icons/lucide/plus";
 import IconLucideChevronDown from "~icons/lucide/chevron-down";
 import IconLucideEyeOff from "~icons/lucide/eye-off";
@@ -106,19 +107,27 @@ const renderSubscribedHeader = () =>
 
 const hiddenKeys = computed(() => new Set(appearance.sidebarHiddenKeys));
 
+/** 智能歌单封面模式下的行尾标识图标 */
+const renderSmartTrailing = () =>
+  h(IconLucideSparkles, { class: "size-3.5 shrink-0 text-primary/70" });
+
 /** 我的歌单 */
 const myPlaylistItems = computed<SMenuItem[]>(() => {
   const showCover = appearance.sidebarPlaylistCover;
   const hidden = hiddenKeys.value;
   const local = status.myPlaylistSource === "local";
   const items: SMenuItem[] = local
-    ? playlistStore.playlists.map((pl) => ({
-        key: `/collection/local/playlist/${pl.id}`,
-        label: pl.title,
-        icon: markRaw(IconLucideListMusic),
-        cover: pl.cover ?? "",
-        showCover,
-      }))
+    ? playlistStore.playlists.map((pl) => {
+        const isSmart = pl.type === "smart";
+        return {
+          key: `/collection/local/playlist/${pl.id}`,
+          label: pl.title,
+          icon: markRaw(isSmart ? IconLucideSparkles : IconLucideListMusic),
+          cover: pl.cover ?? "",
+          showCover,
+          trailing: isSmart && showCover ? renderSmartTrailing : undefined,
+        };
+      })
     : userStore.createdPlaylists.slice(1).map((pl) => ({
         key: `/collection/netease/playlist/${pl.id}`,
         label: pl.name,

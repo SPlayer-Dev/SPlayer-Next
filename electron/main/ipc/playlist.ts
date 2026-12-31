@@ -3,6 +3,7 @@ import type {
   LegacyPlaylistRecord,
   PlaylistCreateInput,
   PlaylistUpdateInput,
+  SmartPlaylistRules,
 } from "@shared/types/playlist";
 import {
   addPlaylistTracks,
@@ -15,6 +16,8 @@ import {
   removePlaylistTracks,
   updatePlaylist,
 } from "@main/database/playlists";
+import { previewSmartPlaylist } from "@main/database/smartPlaylist";
+
 /** 注册统一歌单 IPC */
 export const registerPlaylistIpc = (): void => {
   ipcMain.handle("playlist:list", getPlaylists);
@@ -29,6 +32,9 @@ export const registerPlaylistIpc = (): void => {
   );
   ipcMain.handle("playlist:removeTracks", (_event, id: string, trackIds: string[]) =>
     removePlaylistTracks(id, trackIds),
+  );
+  ipcMain.handle("playlist:previewSmart", (_event, rules: SmartPlaylistRules) =>
+    previewSmartPlaylist(rules),
   );
   ipcMain.handle("playlist:importLegacy", (_event, records: LegacyPlaylistRecord[]) =>
     importLegacyPlaylists(records),

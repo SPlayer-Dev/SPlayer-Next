@@ -1,4 +1,5 @@
 import type { Track, Artist, TrackSource } from "@shared/types/player";
+import type { PlaylistType, SmartPlaylistRules } from "@shared/types/playlist";
 
 /** 本地与在线内容范围 */
 export type ContentScope = "local" | "online";
@@ -10,6 +11,10 @@ export type CollectionType = "album" | "playlist" | "radio" | "cloud";
 export interface Collection {
   id: string;
   type: CollectionType;
+  /** 本地歌单子类型：普通歌单或智能歌单 */
+  playlistType?: PlaylistType;
+  /** 智能歌单规则配置 */
+  rules?: SmartPlaylistRules;
   /** 数据来源 */
   source: TrackSource;
   /** 标题 */

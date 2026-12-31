@@ -443,6 +443,12 @@ export interface JsScannedTrack {
   album?: string
   /** 音轨编号 */
   track?: number
+  /** 完整发行日期（如 2018-11-21） */
+  date?: string
+  /** 流派/风格 */
+  genre?: string
+  /** 备注/注释 */
+  comment?: string
   /** 时长（秒） */
   duration: number
   codec: string
@@ -470,8 +476,12 @@ export interface JsTagWriteRequest {
   artist?: string
   album?: string
   albumArtist?: string
+  /** 完整发行日期，空串表示清除 */
+  date?: string
   year?: number
   genre?: string
+  /** 备注/注释，空串表示清除 */
+  comment?: string
   trackNumber?: number
   discNumber?: number
   lyrics?: string
@@ -494,8 +504,12 @@ export interface JsTrackTags {
   artist?: string
   album?: string
   albumArtist?: string
+  /** 完整发行日期（如 2018-11-21 / 2023/02/15 / 2015） */
+  date?: string
   year?: number
   genre?: string
+  /** 备注/注释 */
+  comment?: string
   trackNumber?: number
   discNumber?: number
   /** 内嵌歌词纯文本 */

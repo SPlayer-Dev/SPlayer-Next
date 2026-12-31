@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlaylistSummary } from "@shared/types/playlist";
+import type { PlaylistSummary, SmartPlaylistRules } from "@shared/types/playlist";
 
 const legacyStorage = vi.hoisted(() => ({
   records: [] as unknown[],
@@ -18,9 +18,9 @@ vi.mock("localforage", () => ({
 
 import { usePlaylistStore } from "./playlist";
 
-const summary = (id: string): PlaylistSummary => ({
+const summary = (id: string, type: "local" | "smart" = "local"): PlaylistSummary => ({
   id,
-  type: "local",
+  type,
   title: id,
   trackCount: 0,
   createTime: 1,
@@ -36,6 +36,7 @@ describe("playlist store", () => {
     remove: vi.fn(),
     addTracks: vi.fn(),
     removeTracks: vi.fn(),
+    previewSmart: vi.fn(),
     importLegacy: vi.fn(),
     clear: vi.fn(),
   };
@@ -82,6 +83,35 @@ describe("playlist store", () => {
     await expect(store.get("local")).resolves.toMatchObject({
       id: "local",
       type: "playlist",
+      playlistType: "local",
+      source: "local",
+    });
+  });
+
+  it("localPlaylists 仅保留普通歌单并屏蔽智能歌单，且支持创建与读取智能歌单", async () => {
+    const rules: SmartPlaylistRules = {
+      match: "all",
+      conditions: [{ field: "codec", operator: "equals", value: "flac" }],
+      sortBy: "scanned_at",
+      sortOrder: "desc",
+      limit: 50,
+    };
+    const smartItem: PlaylistSummary = { ...summary("smart-1", "smart"), rules, trackCount: 12 };
+    playlistApi.list.mockResolvedValue([summary("local-1", "local"), smartItem]);
+    playlistApi.get.mockResolvedValueOnce({ ...smartItem, tracks: [] });
+    playlistApi.previewSmart.mockResolvedValueOnce({ count: 12 });
+
+    const store = usePlaylistStore();
+    await store.load();
+
+    expect(store.playlists.map(({ id }) => id)).toEqual(["local-1", "smart-1"]);
+    expect(store.localPlaylists.map(({ id }) => id)).toEqual(["local-1"]);
+    await expect(store.previewSmart(rules)).resolves.toEqual({ count: 12 });
+    await expect(store.get("smart-1")).resolves.toMatchObject({
+      id: "smart-1",
+      type: "playlist",
+      playlistType: "smart",
+      rules,
       source: "local",
     });
   });

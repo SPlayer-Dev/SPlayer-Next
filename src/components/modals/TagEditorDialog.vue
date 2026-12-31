@@ -44,7 +44,8 @@ const form = reactive({
   album: "",
   albumArtist: "",
   genre: "",
-  year: null as number | null,
+  date: "",
+  comment: "",
   trackNumber: null as number | null,
   discNumber: null as number | null,
   lyrics: "",
@@ -64,7 +65,8 @@ const resetForm = (tags: TrackTags | null): void => {
   form.album = tags?.album ?? "";
   form.albumArtist = tags?.albumArtist ?? "";
   form.genre = tags?.genre ?? "";
-  form.year = tags?.year ?? null;
+  form.date = tags?.date ?? (tags?.year ? String(tags.year) : "");
+  form.comment = tags?.comment ?? "";
   form.trackNumber = tags?.trackNumber ?? null;
   form.discNumber = tags?.discNumber ?? null;
   form.lyrics = tags?.lyrics ?? "";
@@ -186,6 +188,7 @@ const handleSave = async (): Promise<void> => {
   const tags = original.value;
   if (!track?.path || !tags || saving.value) return;
   // 构造编辑请求，仅包含变更的字段
+  const origDate = tags.date ?? (tags.year ? String(tags.year) : undefined);
   const edit: TagEditRequest = {
     path: track.path,
     title: diffText(tags.title, form.title.trim()),
@@ -193,7 +196,8 @@ const handleSave = async (): Promise<void> => {
     album: diffText(tags.album, form.album.trim()),
     albumArtist: diffText(tags.albumArtist, form.albumArtist.trim()),
     genre: diffText(tags.genre, form.genre.trim()),
-    year: diffNumber(tags.year, form.year),
+    date: diffText(origDate, form.date.trim()),
+    comment: diffText(tags.comment, form.comment.trim()),
     trackNumber: diffNumber(tags.trackNumber, form.trackNumber),
     discNumber: diffNumber(tags.discNumber, form.discNumber),
     lyrics: diffText(tags.lyrics, form.lyrics),
@@ -326,23 +330,25 @@ const handleSave = async (): Promise<void> => {
           <SInput v-model="form.genre" />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-xs text-on-surface-variant">{{ t("tagEditor.fields.year") }}</span>
-          <SNumberInput v-model="form.year" :min="0" :max="9999" />
+          <span class="text-xs text-on-surface-variant">{{ t("tagEditor.fields.date") }}</span>
+          <SInput v-model="form.date" :placeholder="t('tagEditor.datePlaceholder')" clearable />
         </label>
-        <div class="grid grid-cols-2 gap-3">
-          <label class="flex flex-col gap-1">
-            <span class="text-xs text-on-surface-variant">
-              {{ t("tagEditor.fields.trackNumber") }}
-            </span>
-            <SNumberInput v-model="form.trackNumber" :min="0" :max="9999" />
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-xs text-on-surface-variant">
-              {{ t("tagEditor.fields.discNumber") }}
-            </span>
-            <SNumberInput v-model="form.discNumber" :min="0" :max="999" />
-          </label>
-        </div>
+        <label class="flex flex-col gap-1">
+          <span class="text-xs text-on-surface-variant">{{ t("tagEditor.fields.comment") }}</span>
+          <SInput v-model="form.comment" clearable />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-xs text-on-surface-variant">
+            {{ t("tagEditor.fields.trackNumber") }}
+          </span>
+          <SNumberInput v-model="form.trackNumber" :min="0" :max="9999" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-xs text-on-surface-variant">
+            {{ t("tagEditor.fields.discNumber") }}
+          </span>
+          <SNumberInput v-model="form.discNumber" :min="0" :max="999" />
+        </label>
       </div>
       <!-- 内嵌歌词 -->
       <label class="flex flex-col gap-1">
