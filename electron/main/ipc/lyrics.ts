@@ -83,7 +83,7 @@ const resolveById = async (
   try {
     switch (platform) {
       case "netease":
-        return { ok: true, data: await netease.getByPlatformId(id, prefetch) };
+        return { ok: true, data: await netease.getByPlatformId(id, prefetch, track) };
       case "qqmusic":
         return { ok: true, data: await qqmusic.getByPlatformId(id, undefined, prefetch) };
       case "kugou":
@@ -225,8 +225,13 @@ const resolveTTMLOverlay = async (
 export const registerLyricsIpc = (): void => {
   ipcMain.handle(
     "lyrics:matchById",
-    (_evt, platform: Platform, id: string, track?: Track, prefetch?: boolean) =>
-      dedup(`byId:${platform}:${id}`, () => resolveById(platform, id, track, prefetch)),
+    (_evt, platform: Platform, id: string, track?: Track, prefetch?: boolean) => {
+      const cloudSuffix =
+        platform === "netease" && netease.shouldFallbackCloudLyric(id, track) ? ":cloud" : "";
+      return dedup(`byId:${platform}:${id}${cloudSuffix}`, () =>
+        resolveById(platform, id, track, prefetch),
+      );
+    },
   );
   ipcMain.handle("lyrics:matchByQuery", (_evt, platform: Platform, track: Track) =>
     dedup(`byQuery:${platform}:${track.id}`, () => resolveByQuery(platform, track)),

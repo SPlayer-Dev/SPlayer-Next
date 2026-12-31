@@ -75,6 +75,7 @@ const NON_CACHEABLE: ReadonlySet<string> = new Set([
   "user_subcount",
   "user_cloud",
   "user_cloud_del",
+  "cloud_lyric_get",
   "cloud_match",
   "cloud_upload_check",
   "cloud_nos_token",
