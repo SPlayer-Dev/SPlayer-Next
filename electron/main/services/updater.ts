@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { sendToMain } from "@main/utils/broadcast";
 import { store } from "@main/store";
 import { isDev, isMac, isPortable, isAppX } from "@main/utils/config";
+import {
+  getGithubMirrorCandidates,
+  mirrorGithubUrl,
+  rememberGithubMirror,
+} from "@main/utils/githubMirror";
 import { updaterLog } from "@main/utils/logger";
 import type { UpdateEvent, UpdateMeta, UpdateMode, UpdateState } from "@shared/types/update";
 import { UPDATE_CHANNELS, type UpdateChannel } from "@shared/types/settings";
@@ -48,6 +53,7 @@ let state: UpdateState = {
 };
 let generation = 0;
 let disposed = false;
+let activeMirrorPrefix = "";
 let task: {
   kind: "check" | "download";
   generation: number;
@@ -91,6 +97,14 @@ const applyChannel = (): void => {
   );
 };
 
+/** 为更新器会话安装 GitHub 镜像重定向，随当前线路切换 */
+const configureUpdateMirror = (): void => {
+  autoUpdater.netSession.webRequest.onBeforeRequest((details, callback) => {
+    const redirectURL = mirrorGithubUrl(details.url, activeMirrorPrefix);
+    callback(redirectURL ? { redirectURL } : {});
+  });
+};
+
 /**
  * 将发布元数据转换为界面快照，不向渲染进程暴露下载器对象
  * @param info - 更新器返回的发布信息
@@ -128,19 +142,38 @@ const runCheck = (manual: boolean): void => {
   publish({ phase: "checking", meta: null, percent: 0, error: null });
   void (async () => {
     try {
-      applyChannel();
-      const result = await autoUpdater.checkForUpdates();
-      if (disposed || current.generation !== generation) return;
-      if (!result) throw new Error("当前安装形式无法检查更新");
-      if (result.isUpdateAvailable) {
-        publish(
-          { phase: "available", meta: toMeta(result.updateInfo) },
-          "available",
-          current.manual,
-        );
-      } else {
-        publish({ phase: "upToDate", meta: null }, "upToDate", current.manual);
+      let failure: unknown;
+      const candidates = getGithubMirrorCandidates();
+      for (let index = 0; index < candidates.length; index++) {
+        const prefix = candidates[index];
+        if (disposed || current.generation !== generation) return;
+        activeMirrorPrefix = prefix;
+        try {
+          applyChannel();
+          const result = await autoUpdater.checkForUpdates();
+          if (disposed || current.generation !== generation) return;
+          if (!result) throw new Error("当前安装形式无法检查更新");
+          rememberGithubMirror(prefix);
+          failure = undefined;
+          if (result.isUpdateAvailable) {
+            publish(
+              { phase: "available", meta: toMeta(result.updateInfo) },
+              "available",
+              current.manual,
+            );
+          } else {
+            publish({ phase: "upToDate", meta: null }, "upToDate", current.manual);
+          }
+          break;
+        } catch (error) {
+          if (disposed || current.generation !== generation) return;
+          failure = error;
+          if (index < candidates.length - 1) {
+            updaterLog.warn(`更新检查线路失败，尝试下一条线路: ${prefix || "直连"}`, error);
+          }
+        }
       }
+      if (failure) throw failure;
     } catch (error) {
       if (!disposed && current.generation === generation) {
         publish(
@@ -196,10 +229,28 @@ export const downloadUpdate = (): UpdateState => {
   publish({ phase: "downloading", percent: 0, error: null });
   void (async () => {
     try {
-      await autoUpdater.downloadUpdate(current.cancel);
-      if (!disposed && current.generation === generation) {
-        publish({ phase: "downloaded", percent: 100 }, "downloaded", true);
+      let failure: unknown;
+      const candidates = getGithubMirrorCandidates();
+      for (let index = 0; index < candidates.length; index++) {
+        const prefix = candidates[index];
+        if (disposed || current.generation !== generation) return;
+        activeMirrorPrefix = prefix;
+        try {
+          await autoUpdater.downloadUpdate(current.cancel);
+          if (disposed || current.generation !== generation) return;
+          rememberGithubMirror(prefix);
+          failure = undefined;
+          publish({ phase: "downloaded", percent: 100 }, "downloaded", true);
+          break;
+        } catch (error) {
+          if (disposed || current.generation !== generation) return;
+          failure = error;
+          if (index < candidates.length - 1) {
+            updaterLog.warn(`更新下载线路失败，尝试下一条线路: ${prefix || "直连"}`, error);
+          }
+        }
       }
+      if (failure) throw failure;
     } catch (error) {
       if (!disposed && current.generation === generation) {
         publish(
@@ -308,6 +359,7 @@ export const initUpdater = (): void => {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.forceDevUpdateConfig = isDev || state.mode === "external";
+  configureUpdateMirror();
   removeListeners();
   autoUpdater.on("download-progress", onProgress);
   autoUpdater.on("error", onError);

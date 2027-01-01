@@ -276,6 +276,17 @@ export interface NetworkProxySettings {
   port: number;
 }
 
+/** GitHub 镜像模式 */
+export type GithubMirrorMode = "auto" | "off" | "custom";
+
+/** GitHub 资源镜像配置 */
+export interface GithubMirrorSettings {
+  /** 自动选择内置镜像、直连或使用自定义前缀 */
+  mode: GithubMirrorMode;
+  /** 自定义镜像前缀，拼接在 GitHub 原始地址之前 */
+  prefix: string;
+}
+
 /** 外部 API 服务运行时状态 */
 export interface ExternalApiStatus {
   /** 是否正在监听 */
@@ -504,6 +515,8 @@ export interface SystemConfig {
     kugouLoginVersion: KugouLoginVersion;
     /** 网络代理配置 */
     networkProxy: NetworkProxySettings;
+    /** GitHub 资源镜像配置 */
+    githubMirror: GithubMirrorSettings;
     /** 听歌打卡开关 */
     neteaseScrobbleEnabled: boolean;
     /** 播放日志上报协议 */

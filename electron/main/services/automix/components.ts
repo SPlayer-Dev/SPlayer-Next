@@ -5,12 +5,13 @@ import { downloadComponent } from "@main/utils/downloadComponent";
 import { broadcast } from "@main/utils/broadcast";
 import { playerLog } from "@main/utils/logger";
 import { automixDirs } from "@main/utils/paths";
+import { getGithubUrls } from "@main/utils/githubMirror";
 import type {
   AutoMixComponentId,
   AutoMixComponentStatus,
   AutoMixModelStatus,
 } from "@shared/types/automix";
-import { AUTOMIX_COMPONENTS, AUTOMIX_MIRRORS, AUTOMIX_WORKER } from "./assets";
+import { AUTOMIX_COMPONENTS, AUTOMIX_RELEASE_URL, AUTOMIX_WORKER } from "./assets";
 import { extractAutoMixPackage } from "./runtime";
 
 const models: AutoMixModelStatus[] = (["beat", "demucs", "runtime"] as const).map((id) => ({
@@ -92,11 +93,11 @@ export const installAutoMixComponents = (
       const archive = path.join(staging, asset.file);
       model.total = asset.bytes;
       let failure: unknown;
-      for (const mirror of AUTOMIX_MIRRORS) {
+      for (const url of getGithubUrls(AUTOMIX_RELEASE_URL + asset.file)) {
         try {
           model.received = 0;
           const startedAt = performance.now();
-          await downloadComponent(mirror + asset.file, archive, asset, signal, (received) => {
+          await downloadComponent(url, archive, asset, signal, (received) => {
             model.received = received;
             model.bytesPerSecond = Math.round(
               (received * 1000) / Math.max(1, performance.now() - startedAt),
@@ -108,7 +109,7 @@ export const installAutoMixComponents = (
         } catch (error) {
           signal.throwIfAborted();
           failure = error;
-          playerLog.warn(`AutoMix 组件下载失败: ${mirror}`, error);
+          playerLog.warn(`AutoMix 组件下载失败: ${url}`, error);
         }
       }
       if (failure) throw failure;
