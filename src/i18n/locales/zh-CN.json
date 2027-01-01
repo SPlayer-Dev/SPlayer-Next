@@ -2075,6 +2075,18 @@
       "success": "该代理可正常使用",
       "failed": "代理测试失败，请检查配置"
     },
+    "githubMirrorMode": {
+      "label": "GitHub 加速",
+      "description": "为软件更新、模型下载等 GitHub 资源选择下载线路",
+      "auto": "自动选择镜像",
+      "off": "直连 GitHub",
+      "custom": "自定义镜像"
+    },
+    "githubMirrorPrefix": {
+      "label": "镜像前缀",
+      "description": "直接拼接在 GitHub 原始地址前，例如 https://gh-proxy.org/",
+      "placeholder": "https://gh-proxy.org/"
+    },
     "neteaseRealIp": {
       "label": "使用真实IP地址",
       "description": "在海外或部分地区可能会受到限制，可开启此处尝试解决"

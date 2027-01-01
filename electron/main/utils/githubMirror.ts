@@ -1,4 +1,5 @@
 import { net } from "electron";
+import { store } from "@main/store";
 
 /** 内置 GitHub 镜像前缀，按顺序尝试并在末尾回退直连 */
 export const GITHUB_MIRROR_PREFIXES = [
@@ -91,10 +92,19 @@ const canMirrorRequest = (init: RequestInit): boolean => {
 };
 
 /**
- * 获取内置 GitHub 镜像前缀
- * @returns 按优先级排列的镜像前缀
+ * 读取当前配置下的 GitHub 镜像前缀
+ * @returns 按优先级排列的镜像前缀，直连时为空数组
  */
-export const getGithubMirrorPrefixes = (): string[] => [...GITHUB_MIRROR_PREFIXES];
+export const getGithubMirrorPrefixes = (): string[] => {
+  const config = store.get("system.githubMirror");
+  if (config?.mode === "off") return [];
+  if (config?.mode === "custom") {
+    if (typeof config.prefix !== "string") return [];
+    const prefix = normalizePrefix(config.prefix);
+    return prefix ? [prefix] : [];
+  }
+  return [...GITHUB_MIRROR_PREFIXES];
+};
 
 /**
  * 返回本次应尝试的线路顺序，末尾空字符串表示直连

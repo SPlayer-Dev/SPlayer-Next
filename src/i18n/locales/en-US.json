@@ -2075,6 +2075,18 @@
       "success": "Proxy is available",
       "failed": "Proxy test failed. Check the configuration"
     },
+    "githubMirrorMode": {
+      "label": "GitHub acceleration",
+      "description": "Choose how GitHub resources for updates and downloads are fetched",
+      "auto": "Automatic mirror",
+      "off": "Direct GitHub",
+      "custom": "Custom mirror"
+    },
+    "githubMirrorPrefix": {
+      "label": "Mirror prefix",
+      "description": "Prepended to the original GitHub URL, for example https://gh-proxy.org/",
+      "placeholder": "https://gh-proxy.org/"
+    },
     "neteaseRealIp": {
       "label": "Use Real IP",
       "description": "May be restricted overseas or in some regions; enable this to try to resolve it"

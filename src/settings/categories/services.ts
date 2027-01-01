@@ -63,6 +63,27 @@ const servicesCategory: SettingCategory = {
           ],
         },
         {
+          key: "githubMirrorMode",
+          type: "select",
+          binding: { store: "settings", path: "system.system.githubMirror.mode" },
+          options: [
+            { value: "auto", labelKey: "settings.githubMirrorMode.auto" },
+            { value: "off", labelKey: "settings.githubMirrorMode.off" },
+            { value: "custom", labelKey: "settings.githubMirrorMode.custom" },
+          ],
+          defaultValue: "auto",
+          childrenCondition: () => useSettingsStore().system.system.githubMirror.mode === "custom",
+          children: [
+            {
+              key: "githubMirrorPrefix",
+              type: "text",
+              binding: { store: "settings", path: "system.system.githubMirror.prefix" },
+              defaultValue: "",
+              placeholderKey: "settings.githubMirrorPrefix.placeholder",
+            },
+          ],
+        },
+        {
           key: "neteaseRealIp",
           type: "switch",
           binding: { store: "settings", path: "system.system.neteaseRealIp" },
