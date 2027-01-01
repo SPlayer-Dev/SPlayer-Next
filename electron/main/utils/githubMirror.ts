@@ -3,12 +3,16 @@ import { store } from "@main/store";
 
 /** 内置 GitHub 镜像前缀，按顺序尝试并在末尾回退直连 */
 export const GITHUB_MIRROR_PREFIXES = [
-  "https://cdn.gh-proxy.org/",
-  "https://hk.gh-proxy.org/",
-  "https://edgeone.gh-proxy.org/",
+  "https://gh.monlor.com/",
+  "https://ghproxy.io/",
+  "https://wget.la/",
   "https://ghproxy.net/",
-  "https://gh-proxy.org/",
+  "https://edgeone.gh-proxy.org/",
+  "https://hk.gh-proxy.org/",
+  "https://cdn.gh-proxy.org/",
   "https://gh-proxy.com/",
+  "https://gh-proxy.org/",
+  "https://fastgit.cc/",
 ] as const;
 
 /** 需要走镜像的 GitHub 域名 */
