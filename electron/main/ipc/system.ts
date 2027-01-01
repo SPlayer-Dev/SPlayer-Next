@@ -10,6 +10,7 @@ import { systemLog } from "@main/utils/logger";
 import { refreshTray } from "@main/services/tray";
 import { getThumbar } from "@main/services/thumbar";
 import { getMainWindow, focusMainWindow } from "@main/window";
+import { sendToMain } from "@main/utils/broadcast";
 import { fetchBytes } from "@main/utils/fetchBytes";
 import { logsDir } from "@main/utils/paths";
 import { consumePendingOrpheusUrl } from "@main/services/orpheus";
@@ -83,7 +84,7 @@ export const registerSystemIpc = (): void => {
   // 在主窗口打开设置弹窗
   ipcMain.handle("system:openSettings", (_event, category?: string, highlight?: string) => {
     focusMainWindow();
-    getMainWindow()?.webContents.send("system:openSettings", { category, highlight });
+    sendToMain("system:openSettings", { category, highlight });
   });
 
   // 获取系统已安装字体

@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { store } from "@main/store";
 import { getMainWindow } from "@main/window";
+import { sendToWindow } from "@main/utils/broadcast";
 import { coreLog } from "@main/utils/logger";
 
 /** orpheus 协议 scheme 名 */
@@ -44,9 +45,7 @@ export const extractOrpheusUrl = (argv: readonly string[]): string | null => {
  */
 export const captureOrpheusUrl = (url: string): void => {
   const win = getMainWindow();
-  if (rendererReady && win) {
-    win.webContents.send("protocol:orpheus", url);
-  } else {
+  if (!rendererReady || !sendToWindow(win, "protocol:orpheus", url)) {
     pendingOrpheusUrl = url;
   }
   coreLog.info("[orpheus] 捕获唤起 URL", url);

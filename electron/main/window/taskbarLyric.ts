@@ -3,7 +3,7 @@ import { join } from "path";
 import { is } from "@electron-toolkit/utils";
 import { createWindow } from "./create";
 import { loadNativeModule } from "@main/utils/nativeLoader";
-import { broadcast } from "@main/utils/broadcast";
+import { broadcast, sendToWindow } from "@main/utils/broadcast";
 import { setTrayTaskbarLyric } from "@main/services/tray";
 import { store } from "@main/store";
 import { isAppQuitting } from "@main/utils/lifecycle";
@@ -201,7 +201,7 @@ const applyLayout = (layout: JsTaskbarLayout): void => {
     win.showInactive();
   }
 
-  win.webContents.send("taskbarLyric:layout", {
+  sendToWindow(win, "taskbarLyric:layout", {
     isCentered: layout.extra.isCentered,
     systemType: layout.extra.systemType,
     isLight: layout.extra.isLight,

@@ -2,6 +2,7 @@ import { ipcMain, dialog } from "electron";
 import path from "node:path";
 import { stat } from "node:fs/promises";
 import { uploadCloudSong } from "@main/services/cloudUpload";
+import { sendToWebContents } from "@main/utils/broadcast";
 import { cloudLog } from "@main/utils/logger";
 import { AUDIO_EXTENSIONS } from "@shared/types/cloudUpload";
 import type { CloudUploadProgress, CloudUploadResult, PickedSong } from "@shared/types/cloudUpload";
@@ -50,7 +51,7 @@ export const registerCloudIpc = (): void => {
           }
           lastEmit = now;
           const payload: CloudUploadProgress = { uploadId, stage, loaded, total };
-          if (!event.sender.isDestroyed()) event.sender.send("cloud:upload-progress", payload);
+          sendToWebContents(event.sender, "cloud:upload-progress", payload);
         });
         cloudLog.info(`上传完成: ${filePath} (instant=${res.instant})`);
         return res;

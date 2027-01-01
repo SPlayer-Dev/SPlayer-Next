@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { getMainWindow } from "@main/window";
+import { sendToWindow } from "@main/utils/broadcast";
 import { coreLog } from "@main/utils/logger";
 import { isAudioFile } from "@shared/utils/audioFile";
 
@@ -33,9 +34,7 @@ export const captureAudioFiles = (filePaths: readonly string[]): void => {
   const valid = filePaths.filter(isAudioFile).map((p) => resolve(p));
   if (valid.length === 0) return;
   const win = getMainWindow();
-  if (rendererReady && win) {
-    win.webContents.send("system:open-files", valid);
-  } else {
+  if (!rendererReady || !sendToWindow(win, "system:open-files", valid)) {
     pendingAudioFiles.push(...valid);
   }
   coreLog.info("[externalFile] 捕获打开音频文件", valid);
