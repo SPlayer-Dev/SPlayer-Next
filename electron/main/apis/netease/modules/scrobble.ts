@@ -48,6 +48,7 @@ const scrobble: NeteaseModule = async (query, request) => {
     { logs: JSON.stringify([{ action: wireAction, json }]) },
     {
       ...createOption(query, "eapi"),
+      client: undefined,
       cookie: {
         ...cookie,
         ...OS_MAP.osx,

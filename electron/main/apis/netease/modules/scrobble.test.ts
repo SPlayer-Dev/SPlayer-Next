@@ -10,6 +10,7 @@ const assertLogRequest = (
   options: Parameters<RequestFn>[2],
   cookie: Record<string, string>,
 ): void => {
+  assert.equal(options.client, undefined);
   assert.equal(options.crypto, "eapi");
   assert.equal(options.domain, "https://clientlog.music.163.com");
   assert.equal(options.retry, false);
