@@ -3,7 +3,7 @@ import { join } from "path";
 import { is } from "@electron-toolkit/utils";
 import { createWindow } from "./create";
 import { store } from "@main/store";
-import { broadcast } from "@main/utils/broadcast";
+import { broadcast, sendToWindow } from "@main/utils/broadcast";
 import { isMac } from "@main/utils/config";
 import { setTrayDynamicIsland } from "@main/services/tray";
 import { isAppQuitting } from "@main/utils/lifecycle";
@@ -197,7 +197,7 @@ const isCursorInsideBounds = (): boolean => {
 const startCursorPolling = (): void => {
   if (cursorPollTimer) return;
   lastCursorInside = isCursorInsideBounds();
-  dynamicIslandWindow?.webContents.send("dynamicIsland:cursorInside", lastCursorInside);
+  sendToWindow(dynamicIslandWindow, "dynamicIsland:cursorInside", lastCursorInside);
   cursorPollTimer = setInterval(() => {
     if (!dynamicIslandWindow || dynamicIslandWindow.isDestroyed()) {
       stopCursorPolling();
@@ -206,7 +206,7 @@ const startCursorPolling = (): void => {
     const inside = isCursorInsideBounds();
     if (inside !== lastCursorInside) {
       lastCursorInside = inside;
-      dynamicIslandWindow.webContents.send("dynamicIsland:cursorInside", inside);
+      sendToWindow(dynamicIslandWindow, "dynamicIsland:cursorInside", inside);
     }
   }, CURSOR_POLL_MS);
 };
@@ -219,7 +219,7 @@ const stopCursorPolling = (): void => {
   // 离开时推一次 false，避免渲染端卡在 inside=true 状态
   if (lastCursorInside) {
     lastCursorInside = false;
-    dynamicIslandWindow?.webContents.send("dynamicIsland:cursorInside", false);
+    sendToWindow(dynamicIslandWindow, "dynamicIsland:cursorInside", false);
   }
 };
 
@@ -416,7 +416,7 @@ const broadcastMode = (mode: "snapped" | "floating"): void => {
   if (mode === lastBroadcastMode) return;
   lastBroadcastMode = mode;
   const win = getDynamicIslandWindow();
-  win?.webContents.send("dynamicIsland:modeChange", mode);
+  sendToWindow(win, "dynamicIsland:modeChange", mode);
 };
 
 /**

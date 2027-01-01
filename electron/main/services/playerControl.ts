@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { getMainWindow } from "@main/window";
 import { queueQuerySchema } from "@main/services/music";
 import { getPlayer } from "@main/services/engine";
-import { sendToMain } from "@main/utils/broadcast";
+import { sendToMain, sendToWindow } from "@main/utils/broadcast";
 import { toMs } from "@main/utils/time";
 import type {
   ShuffleMode,
@@ -55,7 +55,11 @@ const requestPlayback = <T>(event: PlayerEvent, channel: string, timeout: number
       resolve(result);
     };
     ipc.once(channel, receive);
-    window.webContents.send("player:event", event);
+    if (!sendToWindow(window, "player:event", event)) {
+      clearTimeout(timer);
+      ipc.removeListener(channel, receive);
+      reject(new Error("Playback window is unavailable"));
+    }
   });
 };
 

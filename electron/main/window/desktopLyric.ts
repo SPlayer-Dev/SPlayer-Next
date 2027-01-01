@@ -4,7 +4,7 @@ import { is } from "@electron-toolkit/utils";
 import { createWindow } from "./create";
 import { setTrayDesktopLyric, setTrayDesktopLyricLocked } from "@main/services/tray";
 import { store } from "@main/store";
-import { broadcast } from "@main/utils/broadcast";
+import { broadcast, sendToWindow } from "@main/utils/broadcast";
 import { isLinux, isWin } from "@main/utils/config";
 import { isAppQuitting } from "@main/utils/lifecycle";
 import type { DesktopLyricUnlockButtonBounds } from "@shared/types/window";
@@ -86,7 +86,7 @@ const startCursorPolling = (): void => {
   if (cursorPollTimer) return;
   lastCursorInside = isCursorInsideBounds();
   // 推一次初始值
-  desktopLyricWindow?.webContents.send("desktopLyric:cursorInside", lastCursorInside);
+  sendToWindow(desktopLyricWindow, "desktopLyric:cursorInside", lastCursorInside);
   cursorPollTimer = setInterval(() => {
     if (!desktopLyricWindow || desktopLyricWindow.isDestroyed()) {
       stopCursorPolling();
@@ -96,7 +96,7 @@ const startCursorPolling = (): void => {
     if (isLinux) syncMousePassthrough();
     if (inside !== lastCursorInside) {
       lastCursorInside = inside;
-      desktopLyricWindow.webContents.send("desktopLyric:cursorInside", inside);
+      sendToWindow(desktopLyricWindow, "desktopLyric:cursorInside", inside);
     }
   }, CURSOR_POLL_MS);
 };
