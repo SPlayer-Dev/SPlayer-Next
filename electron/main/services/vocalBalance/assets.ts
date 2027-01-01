@@ -3,15 +3,26 @@ import { createReadStream } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { downloadComponent } from "@main/utils/downloadComponent";
+import { getGithubUrls } from "@main/utils/githubMirror";
 import { vocalModelDir } from "@main/utils/paths";
 
 const model = "UVR_MDXNET_9482";
 const mirrorPath = `nomadkaraoke/public_uvr_models/resolve/f47f33a33c05035e6829432e3063c2e37a99263f/${model}.onnx`;
-const locations = [
-  `https://hf-mirror.com/${mirrorPath}`,
-  `https://huggingface.co/${mirrorPath}`,
-  `https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/${model}.onnx`,
-];
+const githubUrl = `https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/${model}.onnx`;
+
+/**
+ * 生成模型下载线路：优先 GitHub 镜像，其次 HuggingFace 镜像与官方地址
+ * @returns 按优先级排列的下载地址
+ */
+const modelUrls = (): string[] => {
+  const githubMirrors = getGithubUrls(githubUrl).filter((url) => url !== githubUrl);
+  return [
+    ...githubMirrors,
+    `https://hf-mirror.com/${mirrorPath}`,
+    `https://huggingface.co/${mirrorPath}`,
+    githubUrl,
+  ];
+};
 
 // 微软 onnxruntime-node 1.23.2 平台包，只取动态库
 const runtimes: Record<string, [string, number, string][]> = {
@@ -41,13 +52,13 @@ const components = [
     name: model + ".onnx",
     bytes: 29_704_436,
     sha256: "f4f365207c56deb115bceedff3ad8fe98a751c745f9e370cecec6226b8b47184",
-    urls: locations,
+    urls: modelUrls,
   },
   ...(runtime ?? []).map(([name, bytes, digest]) => ({
     name,
     bytes,
     sha256: Buffer.from(digest, "base64").toString("hex"),
-    urls: ["https://unpkg.com/" + pkg + name, "https://cdn.jsdelivr.net/npm/" + pkg + name],
+    urls: () => ["https://unpkg.com/" + pkg + name, "https://cdn.jsdelivr.net/npm/" + pkg + name],
   })),
 ];
 export const VOCAL_MODEL_BYTES = components.reduce((total, item) => total + item.bytes, 0);
@@ -108,19 +119,16 @@ export const installVocalModels = async (
       }
       const target = join(vocalModelDir, item.name);
       pending.push(target);
-      for (const url of item.urls) {
+      const urls = item.urls();
+      for (const url of urls) {
         try {
-          await downloadComponent(
-            url,
-            target + ".part",
-            item,
-            AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-            (bytes) => progress(completed + bytes),
+          await downloadComponent(url, target + ".part", item, signal, (bytes) =>
+            progress(completed + bytes),
           );
           break;
         } catch (error) {
           signal.throwIfAborted();
-          if (url === item.urls.at(-1)) throw error;
+          if (url === urls.at(-1)) throw error;
           progress(completed);
         }
       }

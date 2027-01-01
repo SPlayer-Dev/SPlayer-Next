@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   download: vi.fn(),
   install: vi.fn(),
   feed: vi.fn(),
+  mirrorConfig: { mode: "off", prefix: "" } as { mode: string; prefix: string },
+  onBeforeRequest: vi.fn(),
   send: vi.fn(),
   open: vi.fn(),
   cancel: vi.fn(),
@@ -42,10 +44,17 @@ vi.mock("@main/utils/config", () => ({
   },
 }));
 vi.mock("@main/store", () => ({
-  store: { get: (key: string) => (key === "update.channel" ? mocks.channel : mocks.autoCheck) },
+  store: {
+    get: (key: string) =>
+      key === "update.channel"
+        ? mocks.channel
+        : key === "system.githubMirror"
+          ? mocks.mirrorConfig
+          : mocks.autoCheck,
+  },
 }));
 vi.mock("@main/utils/broadcast", () => ({ sendToMain: mocks.send }));
-vi.mock("@main/utils/logger", () => ({ updaterLog: { error: vi.fn() } }));
+vi.mock("@main/utils/logger", () => ({ updaterLog: { error: vi.fn(), warn: vi.fn() } }));
 vi.mock("electron-updater", () => ({
   default: {
     autoUpdater: Object.assign(new EventEmitter(), {
@@ -53,6 +62,9 @@ vi.mock("electron-updater", () => ({
       downloadUpdate: mocks.download,
       quitAndInstall: mocks.install,
       setFeedURL: mocks.feed,
+      netSession: {
+        webRequest: { onBeforeRequest: mocks.onBeforeRequest },
+      },
     }),
   },
   CancellationToken: class {
@@ -97,6 +109,7 @@ describe.each(["win32", "linux"])("统一更新任务（%s）", (platform) => {
       mac: false,
       portable: false,
       appx: false,
+      mirrorConfig: { mode: "off", prefix: "" },
     });
     mocks.check.mockReset().mockResolvedValue(available);
     mocks.download.mockReset().mockResolvedValue([]);
@@ -310,5 +323,48 @@ describe.each(["win32", "linux"])("统一更新任务（%s）", (platform) => {
     await flushPromises();
     expect(updater.listenerCount("error")).toBe(0);
     expect(mocks.check).toHaveBeenCalledOnce();
+  });
+
+  it("自定义镜像成功时更新器 GitHub 请求重定向到镜像", async () => {
+    mocks.mirrorConfig = { mode: "custom", prefix: "https://mirror.example/" };
+    const service = await import("./updater");
+    service.initUpdater();
+    service.checkForUpdates(true);
+    await flushPromises();
+    expect(mocks.check).toHaveBeenCalledOnce();
+    const listener = mocks.onBeforeRequest.mock.calls.at(-1)?.[0] as (
+      details: { url: string },
+      callback: (response: { redirectURL?: string }) => void,
+    ) => void;
+    let redirect: { redirectURL?: string } | undefined;
+    listener({ url: "https://github.com/SPlayer-Dev/SPlayer-Next/releases.atom" }, (response) => {
+      redirect = response;
+    });
+    expect(redirect?.redirectURL).toBe(
+      "https://mirror.example/https://github.com/SPlayer-Dev/SPlayer-Next/releases.atom",
+    );
+    let passthrough: { redirectURL?: string } | undefined;
+    listener({ url: "https://mirror.example/https://github.com/a" }, (response) => {
+      passthrough = response;
+    });
+    expect(passthrough).toEqual({});
+  });
+
+  it("镜像检查失败时回退直连，下载按线路重试", async () => {
+    mocks.mirrorConfig = { mode: "custom", prefix: "https://mirror.example/" };
+    mocks.check.mockRejectedValueOnce(new Error("mirror down")).mockResolvedValueOnce(available);
+    mocks.download
+      .mockRejectedValueOnce(new Error("mirror download down"))
+      .mockResolvedValueOnce([]);
+    const service = await import("./updater");
+    service.initUpdater();
+    service.checkForUpdates(true);
+    await flushPromises();
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    expect(service.getUpdateState().phase).toBe("available");
+    service.downloadUpdate();
+    await flushPromises();
+    expect(mocks.download).toHaveBeenCalledTimes(2);
+    expect(service.getUpdateState().phase).toBe("downloaded");
   });
 });

@@ -9,10 +9,9 @@ interface AutoMixAsset {
   files: readonly string[];
 }
 
-/** 国内镜像在前，全部失败再直连，内容统一由 sha256 校验 */
-export const AUTOMIX_MIRRORS = ["https://gh-proxy.com/", "https://ghfast.top/", ""].map(
-  (prefix) => `${prefix}https://github.com/SPlayer-Dev/SPlayer-Next/releases/download/AutoMix/`,
-);
+/** AutoMix 组件在 GitHub Releases 的发布目录，镜像与直连由统一线路选择 */
+export const AUTOMIX_RELEASE_URL =
+  "https://github.com/SPlayer-Dev/SPlayer-Next/releases/download/AutoMix/";
 
 const runtimeDigests: Record<string, [number, string]> = {
   "darwin-arm64": [10566937, "2d8109e818bbd8ee0faed50fdcb9b87879ff734788ee23b59f64cbfd781da83f"],
