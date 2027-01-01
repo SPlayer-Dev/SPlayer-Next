@@ -46,6 +46,22 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 describe("播放日志轮次", () => {
+  it("macOS 客户端日志把播放来源和来源 ID 传给 scrobble", async () => {
+    service.onTrackLoaded(
+      track,
+      { provider: "netease", originType: "playlist", originId: "456" },
+      256000,
+      true,
+    );
+    expect(mocks.call).toHaveBeenCalledWith("scrobble", {
+      id: "123",
+      resourceType: "song",
+      action: "startPlay",
+      source: "list",
+      sourceid: "456",
+      cookie: { MUSIC_U: "account-a" },
+    });
+  });
   it("NCBL 保留来源元数据，仅在结算时上报且轮次内切换设置不改变协议", async () => {
     mocks.mode = "ncbl";
     service.onTrackLoaded(

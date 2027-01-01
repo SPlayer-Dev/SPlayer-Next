@@ -2092,8 +2092,8 @@
     "neteaseScrobbleMode": {
       "label": "NCM 听歌打卡方式",
       "description": "选择同步播放记录时使用的上报协议",
-      "legacy": "网页日志接口",
-      "ncbl": "NCBL 加密接口"
+      "legacy": "客户端日志接口",
+      "ncbl": "NCBL 加密上传"
     },
     "orpheusProtocol": {
       "label": "通过 Orpheus 协议唤起本应用",

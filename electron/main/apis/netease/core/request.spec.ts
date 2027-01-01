@@ -95,6 +95,44 @@ describe("平台请求协议与解析", () => {
     }
   });
 
+  it("eapi 客户端日志使用 clientlog 域名并写入 osx 身份", async () => {
+    await createRequest(
+      "/api/feedback/weblog",
+      { logs: "[]" },
+      {
+        crypto: "eapi",
+        domain: "https://clientlog.music.163.com",
+        cookie: {
+          MUSIC_U: "listener",
+          __csrf: "token",
+          os: "osx",
+          appver: "3.1.10.5100",
+          osver: "15.5",
+          channel: "netease",
+        },
+      },
+    );
+    const [url, init] = api.fetch.mock.calls[0];
+    expect(url).toBe("https://clientlog.music.163.com/eapi/feedback/weblog");
+    expect(init.headers["Cookie"]).toContain("MUSIC_U=listener");
+    expect(init.headers["Cookie"]).toContain("os=osx");
+    expect(init.headers["Cookie"]).toContain("appver=3.1.10.5100");
+    expect(init.headers["Cookie"]).toContain("osver=15.5");
+    expect(init.headers["Cookie"]).toContain("channel=netease");
+    const params = new URLSearchParams(init.body);
+    const decrypted = eapiReqDecrypt(params.get("params")!);
+    expect(decrypted?.data).toMatchObject({
+      logs: "[]",
+      header: {
+        MUSIC_U: "listener",
+        os: "osx",
+        appver: "3.1.10.5100",
+        osver: "15.5",
+        channel: "netease",
+      },
+    });
+  });
+
   it("HTTP 200 的 HTML 错误页面不能伪装为成功响应", async () => {
     api.fetch.mockResolvedValueOnce(new Response("<html>gateway error</html>"));
     await expect(createRequest("/api/playlist/detail", { id: 1 }, {})).rejects.toMatchObject({

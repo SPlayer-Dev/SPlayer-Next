@@ -2092,8 +2092,8 @@
     "neteaseScrobbleMode": {
       "label": "NCM scrobble method",
       "description": "Choose the reporting protocol for syncing listening records",
-      "legacy": "Web log API",
-      "ncbl": "NCBL encrypted API"
+      "legacy": "Client log API",
+      "ncbl": "NCBL encrypted upload"
     },
     "orpheusProtocol": {
       "label": "Wake this app via the Orpheus protocol",
